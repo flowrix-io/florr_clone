@@ -24,6 +24,7 @@ constexpr const char* kIdPrefix = "id:";
 
 /// Lowercase, with the characters a display name spells a word break with
 /// taken out, so "Yin Yang", yin_yang and yinyang compare equal.
+/// Normalize the text for comparison.
 /// Time O(bytes), space O(bytes).
 std::string folded(const std::string& name) {
     std::string out;
@@ -35,6 +36,7 @@ std::string folded(const std::string& name) {
     return out;
 }
 
+// Find the rarity.
 // Time O(bytes), space O(bytes).
 bool findRarity(const std::string& word, Rarity& out) {
     const std::string wanted = folded(word);
@@ -51,6 +53,7 @@ bool findRarity(const std::string& word, Rarity& out) {
 
 /// The id first, across the whole catalogue, and only then the display name:
 /// a name may fold to some other petal's id, and the id is the exact one.
+/// Find the petal.
 /// Time O(queryBytes + catalogBytes), space O(queryBytes + longestName) (including folded names).
 const PetalConfig* findPetal(const std::string& word, const ContentRegistry& content) {
     const std::string wanted = folded(word);
@@ -66,6 +69,7 @@ const PetalConfig* findPetal(const std::string& word, const ContentRegistry& con
 }
 
 /// The comparison at the front of `text`, and how many characters it took.
+/// Read the compare.
 /// Time O(bytes), space O(1).
 std::size_t readCompare(const std::string& text, Compare& out) {
     if (text.rfind(">=", 0) == 0) {
@@ -98,6 +102,7 @@ std::size_t readCompare(const std::string& text, Compare& out) {
 /// `spec` is what comes before the comparison, the `loadout:` taken off:
 /// `petals` (or nothing), a rarity, a petal, or a rarity and a petal either way
 /// round.
+/// Read the subject.
 /// Time O(parts * catalogBytes + bytes), space O(bytes + longestName).
 bool readSubject(const std::string& spec, const ContentRegistry& content, Term& term,
                  std::string& error) {
@@ -145,6 +150,7 @@ bool readSubject(const std::string& spec, const ContentRegistry& content, Term& 
     return true;
 }
 
+// Read the number.
 // Time O(bytes), space O(1).
 bool readNumber(const std::string& text, double& out) {
     char* end = nullptr;
@@ -159,6 +165,7 @@ constexpr double kDayMillis = 24 * 60 * kMinuteMillis;
 /// ("7d": m, h, d or w), or a UTC date -- "2026-10", "2026-10-01" or
 /// "2026-10-01t18:30", the text being lowercased -- which names its whole
 /// month, day or minute.
+/// Parse the date or time in the search term.
 /// Time O(bytes + items), space O(bytes).
 bool readWhen(const std::string& text, Term& term) {
     static constexpr struct {
@@ -179,6 +186,7 @@ bool readWhen(const std::string& text, Term& term) {
 
     const std::size_t size = text.size();
     if (size != 7 && size != 10 && size != 16) return false;
+    // Read the next group of digits.
     // Callback time O(items), space O(1).
     const auto digits = [&](std::size_t from, std::size_t count, int& out) {
         out = 0;
@@ -227,10 +235,12 @@ struct StoredField {
     const std::string& (*text)(const Account&);
 };
 
+// Get the no number.
 // Time O(1), space O(1).
 double noNumber(const Account&) {
     return 0;
 }
+// Format the no text.
 // Time O(1), space O(1).
 const std::string& noText(const Account&) {
     static const std::string kEmpty;
@@ -242,64 +252,85 @@ const std::string& noText(const Account&) {
 // (passwordChosen true, adminTier 1) instead of "absent".
 constexpr StoredField kStoredFields[] = {
     {"id", "id", StoredKind::Text, noNumber,
+     // Read the account's ID.
      // Callback time O(1), space O(1).
      [](const Account& a) -> const std::string& { return a.id; }},
     {"username", "username", StoredKind::Text, noNumber,
+     // Read the account's username.
      // Callback time O(1), space O(1).
      [](const Account& a) -> const std::string& { return a.username; }},
     {"isplaintext", "isPlainText", StoredKind::Flag,
+     // Read the account's is plain text.
      // Callback time O(1), space O(1).
      [](const Account& a) { return a.isPlainText ? 1.0 : 0.0; }, noText},
+    // Read the account's admin.
     // Callback time O(1), space O(1).
     {"admin", "admin", StoredKind::Flag, [](const Account& a) { return a.admin ? 1.0 : 0.0; }, noText},
     {"owner", "owner", StoredKind::Flag,
+     // Read the account's admin tier.
      // Callback time O(1), space O(1).
      [](const Account& a) { return a.adminTier == kOwnerAdminTier ? 1.0 : 0.0; }, noText},
     {"admintier", "adminTier", StoredKind::Number,
+     // Read the account's admin tier.
      // Callback time O(1), space O(1).
      [](const Account& a) { return static_cast<double>(a.adminTier); }, noText},
     {"adminbanned", "adminBanned", StoredKind::Flag,
+     // Read the account's admin banned.
      // Callback time O(1), space O(1).
      [](const Account& a) { return a.adminBanned ? 1.0 : 0.0; }, noText},
     {"adminbannedat", "adminBannedAt", StoredKind::Time,
+     // Read the account's admin banned at time in milliseconds.
      // Callback time O(1), space O(1).
      [](const Account& a) { return static_cast<double>(a.adminBannedAtMillis); }, noText},
     {"adminbannedby", "adminBannedBy", StoredKind::Text, noNumber,
+     // Find who banned the account.
      // Callback time O(1), space O(1).
      [](const Account& a) -> const std::string& { return a.adminBannedBy; }},
     {"lastactiveat", "lastActiveAt", StoredKind::Time,
+     // Read the account's last active at time in milliseconds.
      // Callback time O(1), space O(1).
      [](const Account& a) { return static_cast<double>(a.lastActiveAtMillis); }, noText},
+    // Read the account's muted.
     // Callback time O(1), space O(1).
     {"muted", "muted", StoredKind::Flag, [](const Account& a) { return a.muted ? 1.0 : 0.0; }, noText},
     {"mutedat", "mutedAt", StoredKind::Time,
+     // Read the account's muted at time in milliseconds.
      // Callback time O(1), space O(1).
      [](const Account& a) { return static_cast<double>(a.mutedAtMillis); }, noText},
     {"mutedby", "mutedBy", StoredKind::Text, noNumber,
+     // Find who muted the account.
      // Callback time O(1), space O(1).
      [](const Account& a) -> const std::string& { return a.mutedBy; }},
     {"chatmoderator", "chatModerator", StoredKind::Flag,
+     // Read the account's chat moderator.
      // Callback time O(1), space O(1).
      [](const Account& a) { return a.chatModerator ? 1.0 : 0.0; }, noText},
     {"chatmoderatorby", "chatModeratorBy", StoredKind::Text, noNumber,
+     // Find who granted chat moderator privileges.
      // Callback time O(1), space O(1).
      [](const Account& a) -> const std::string& { return a.chatModeratorBy; }},
     {"createdat", "createdAt", StoredKind::Time,
+     // Read the account's created at time in milliseconds.
      // Callback time O(1), space O(1).
      [](const Account& a) { return static_cast<double>(a.createdAtMillis); }, noText},
     {"createdfromhash", "createdFromHash", StoredKind::Text, noNumber,
+     // Read the account's created from hash.
      // Callback time O(1), space O(1).
      [](const Account& a) -> const std::string& { return a.createdFromHash; }},
+    // Read the account's guest.
     // Callback time O(1), space O(1).
     {"guest", "guest", StoredKind::Flag, [](const Account& a) { return a.guest ? 1.0 : 0.0; }, noText},
     {"passwordchosen", "passwordChosen", StoredKind::Flag,
+     // Read the account's password chosen.
      // Callback time O(1), space O(1).
      [](const Account& a) { return a.passwordChosen ? 1.0 : 0.0; }, noText},
     {"profilehidden", "profileHidden", StoredKind::Flag,
+     // Read the account's profile hidden.
      // Callback time O(1), space O(1).
      [](const Account& a) { return a.profileHidden ? 1.0 : 0.0; }, noText},
 };
 
+// Find the stored field.
 // Time O(bytes), space O(1).
 const StoredField* findStoredField(const std::string& folded) {
     for (const StoredField& field : kStoredFields) {
@@ -309,6 +340,7 @@ const StoredField* findStoredField(const std::string& folded) {
 }
 
 /// true/false, yes/no, on/off, 1/0.
+/// Read the flag word.
 /// Time O(1), space O(1).
 bool readFlagWord(const std::string& text, double& out) {
     if (text == "true" || text == "yes" || text == "on" || text == "1") {
@@ -323,6 +355,7 @@ bool readFlagWord(const std::string& text, double& out) {
 }
 
 /// `key:operand` (`compared` false) or `key<op>operand`, `term.compare` read.
+/// Read the stored.
 /// Time O(bytes + items), space O(bytes).
 bool readStored(const StoredField& field, const std::string& word, bool compared,
                 const std::string& operand, Term& term, std::string& error) {
@@ -364,6 +397,7 @@ bool readStored(const StoredField& field, const std::string& word, bool compared
 }
 
 /// is:admin, not:guest.
+/// Read the flag.
 /// Time O(bytes), space O(bytes).
 bool readFlag(const std::string& word, Term& term, std::string& error) {
     const bool is = word.rfind("is:", 0) == 0;
@@ -388,6 +422,7 @@ bool readFlag(const std::string& word, Term& term, std::string& error) {
     return false;
 }
 
+// Read the term.
 // Time O(n^2), space O(bytes + longestName).
 bool readTerm(const std::string& word, const ContentRegistry& content, Term& term, std::string& error) {
     if (word.rfind("is:", 0) == 0 || word.rfind("not:", 0) == 0) {
@@ -459,6 +494,7 @@ bool readTerm(const std::string& word, const ContentRegistry& content, Term& ter
 }
 
 /// "2026-10-01 18:30", UTC.
+/// Format the date text.
 /// Time O(bytes), space O(bytes).
 std::string dateText(double millis) {
     const auto at = static_cast<std::int64_t>(millis);
@@ -472,6 +508,7 @@ std::string dateText(double millis) {
 }
 
 /// "12m ago", "5h ago", "3d ago": the units a search is typed in.
+/// Format the ago text.
 /// Time O(digits * bytes), space O(bytes).
 std::string agoText(double millis) {
     const double minutes = std::floor(std::max(0.0, millis) / kMinuteMillis);
@@ -483,6 +520,7 @@ std::string agoText(double millis) {
 
 } // namespace
 
+// Parse the account search.
 // Time O(bytes^2 + T), space O(bytes + S) (including readTerm()).
 bool parse(const std::string& text, const ContentRegistry& content, Query& out, std::string& error) {
     out = Query{};
@@ -515,6 +553,7 @@ bool parse(const std::string& text, const ContentRegistry& content, Query& out, 
     return true;
 }
 
+// Get the value.
 // Time O(n^2 + T), space O(bytes).
 double valueOf(const Term& term, const Subject& subject, int level) {
     const Account* account = subject.account;
@@ -587,6 +626,7 @@ double valueOf(const Term& term, const Subject& subject, int level) {
     }
 
     const std::string itemKey = "petal_" + term.petal;
+    // Count the bucket.
     // Callback time O(log fields + members * bytes), space O(1).
     const auto countBucket = [&](const Json& bucket) {
         if (!bucket.isObject()) return;
@@ -609,6 +649,7 @@ double valueOf(const Term& term, const Subject& subject, int level) {
     return total;
 }
 
+// Check whether the entry meets the requirements.
 // Time O(1), space O(1).
 bool satisfies(const Term& term, double value) {
     if (term.span > 0) {
@@ -642,31 +683,37 @@ bool satisfies(const Term& term, double value) {
     return false;
 }
 
+// Check the names match.
 // Time O(names * bytes + ids * bytes), space O(bytes).
 bool namesMatch(const Query& query, const Account& account) {
     const std::string name = lowerCase(account.username);
     const std::string id = lowerCase(account.id);
     return std::all_of(query.names.begin(), query.names.end(),
+                       // Check whether the entry matches.
                        // Callback time O(bytes), space O(1).
                        [&](const std::string& part) {
                            return name.find(part) != std::string::npos || id == part;
                        }) &&
            std::all_of(query.ids.begin(), query.ids.end(),
+                       // Check whether the entry matches.
                        // Callback time O(bytes), space O(1).
                        [&](const std::string& part) { return id.find(part) != std::string::npos; });
 }
 
+// Check the exact match.
 // Time O(bytes), space O(bytes).
 bool exactMatch(const Query& query, const Account& account) {
     return query.names.size() == 1 &&
            (lowerCase(account.username) == query.names[0] || lowerCase(account.id) == query.names[0]);
 }
 
+// Check the terms match.
 // Time O(items + T), space O(S) (including levelFromTotalXp() and valueOf()).
 bool termsMatch(const Query& query, const Subject& subject, std::vector<double>& values) {
     values.clear();
     // The walk up the XP table only for a search that asks for a level.
     const bool readsLevel = std::any_of(query.terms.begin(), query.terms.end(),
+                                        // Check the entry against the requested field.
                                         // Callback time O(1), space O(1).
                                         [](const Term& t) { return t.field == Field::Level; });
     const PlayerRecord* record = subject.record;
@@ -680,6 +727,7 @@ bool termsMatch(const Query& query, const Subject& subject, std::vector<double>&
     return true;
 }
 
+// Count the text.
 // Time O(digits * bytes), space O(bytes).
 std::string countText(double value) {
     char buffer[48];
@@ -693,6 +741,7 @@ std::string countText(double value) {
     return out;
 }
 
+// Format the value text.
 // Time O(digits * bytes), space O(bytes).
 std::string valueText(const Term& term, double value, const Account* account) {
     switch (term.field) {

@@ -21,6 +21,7 @@ namespace flix::ui {
 
 /// Lower case, with every run of spaces made one: "/Admin  Give" and
 /// "/admin give" are the same request.
+/// Format the normalized command text.
 /// Time O(bytes), space O(bytes).
 inline std::string normalizedCommandText(std::string_view typed) {
     std::string out;
@@ -33,6 +34,7 @@ inline std::string normalizedCommandText(std::string_view typed) {
 }
 
 /// Edits (insert, delete, change, or swap two neighbours) from `a` to `b`.
+/// Measure the command edit distance.
 /// Time O(items^2), space O(1).
 inline int commandEditDistance(std::string_view a, std::string_view b) {
     const std::size_t n = a.size();
@@ -69,6 +71,7 @@ inline int commandEditDistance(std::string_view a, std::string_view b) {
 /// 3 and 4 look only at the word still being typed, and only among commands
 /// that share everything before it, so a line that has moved on to its
 /// arguments ("/admin give bob") offers nothing and Enter sends it.
+/// Rank the command matches.
 /// Time O(commands * bytes + items + T), space O(n + S) (amortized).
 inline std::vector<std::size_t> rankCommandMatches(std::string_view typed,
                                                    const std::vector<std::string>& commands) {

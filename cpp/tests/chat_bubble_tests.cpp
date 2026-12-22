@@ -17,6 +17,7 @@ using flix::ChatBubbles;
 namespace {
 
 /// How many rows the speaker currently has up, ignoring who else is talking.
+/// Count the rows needed for the entries.
 /// Time O(items), space O(1).
 int rowsFor(const ChatBubbles& bubbles, std::uint32_t speaker) {
     int count = 0;
@@ -27,6 +28,7 @@ int rowsFor(const ChatBubbles& bubbles, std::uint32_t speaker) {
 }
 
 /// The newest line a speaker has up, or an empty string.
+/// Find the most recent matching entry.
 /// Time O(items * bytes), space O(bytes).
 std::string newestFor(const ChatBubbles& bubbles, std::uint32_t speaker) {
     for (const ChatBubble& bubble : bubbles.all()) {
@@ -37,6 +39,7 @@ std::string newestFor(const ChatBubbles& bubbles, std::uint32_t speaker) {
 
 } // namespace
 
+// Check that a line raises one bubble over its speaker.
 // Time O(items * bytes), space O(bytes).
 TEST(a_line_raises_one_bubble_over_its_speaker) {
     ChatBubbles bubbles;
@@ -47,6 +50,7 @@ TEST(a_line_raises_one_bubble_over_its_speaker) {
     CHECK_EQ(newestFor(bubbles, 7), std::string("hello"));
 }
 
+// Check that the server talking in its own voice raises nothing.
 // Time O(items + bytes), space O(bytes).
 TEST(the_server_talking_in_its_own_voice_raises_nothing) {
     // Notices, command answers and boss announcements all arrive with a zero
@@ -57,6 +61,7 @@ TEST(the_server_talking_in_its_own_voice_raises_nothing) {
     CHECK_EQ(bubbles.all().size(), std::size_t{0});
 }
 
+// Check that a newer line pushes the speakers older ones up.
 // Time O(items * bytes), space O(bytes).
 TEST(a_newer_line_pushes_the_speakers_older_ones_up) {
     ChatBubbles bubbles;
@@ -72,6 +77,7 @@ TEST(a_newer_line_pushes_the_speakers_older_ones_up) {
     }
 }
 
+// Check that one speakers stack does not move anothers.
 // Time O(items * bytes), space O(bytes).
 TEST(one_speakers_stack_does_not_move_anothers) {
     ChatBubbles bubbles;
@@ -85,6 +91,7 @@ TEST(one_speakers_stack_does_not_move_anothers) {
     }
 }
 
+// Check that a stack never grows past its cap.
 // Time O(items * bytes), space O(bytes).
 TEST(a_stack_never_grows_past_its_cap) {
     ChatBubbles bubbles;
@@ -98,6 +105,7 @@ TEST(a_stack_never_grows_past_its_cap) {
              std::string("line " + std::to_string(ChatBubbles::kRows + 2)));
 }
 
+// Check that a bubble retires on its own timer.
 // Time O(items + bytes), space O(bytes).
 TEST(a_bubble_retires_on_its_own_timer) {
     ChatBubbles bubbles;
@@ -108,6 +116,7 @@ TEST(a_bubble_retires_on_its_own_timer) {
     CHECK_EQ(bubbles.all().size(), std::size_t{0});
 }
 
+// Check that chat deletion closes only the gap in the speakers bubbles.
 // Time O(items * bytes), space O(bytes).
 TEST(chat_deletion_closes_only_the_gap_in_the_speakers_bubbles) {
     ChatBubbles bubbles;
@@ -127,6 +136,7 @@ TEST(chat_deletion_closes_only_the_gap_in_the_speakers_bubbles) {
     CHECK_EQ(newestFor(bubbles, 7), std::string("same"));
 }
 
+// Check that a bubble fades out over the tail of its life.
 // Time O(items + bytes), space O(bytes).
 TEST(a_bubble_fades_out_over_the_tail_of_its_life) {
     ChatBubbles bubbles;
@@ -139,6 +149,7 @@ TEST(a_bubble_fades_out_over_the_tail_of_its_life) {
     CHECK_NEAR(ChatBubbles::fade(bubbles.all()[0]), 0.5, 1e-9);
 }
 
+// Check that clearing takes every bubble with it.
 // Time O(items + bytes), space O(bytes).
 TEST(clearing_takes_every_bubble_with_it) {
     // Leaving a game, a realm change and a disconnect all clear the view, and

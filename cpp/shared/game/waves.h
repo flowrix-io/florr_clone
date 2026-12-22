@@ -81,9 +81,11 @@ inline constexpr std::array<WaveBiomeInfo, kWaveBiomeCount> kWaveBiomes{{
 }};
 
 /// Which biome an admin's word names, or false.
+/// Check the wave biome named.
 /// Time O(bytes), space O(1).
 bool waveBiomeNamed(const std::string& word, WaveBiome& out);
 
+// Get the wave biome info.
 // Time O(1), space O(1).
 inline const WaveBiomeInfo& waveBiomeInfo(WaveBiome biome) {
     const auto index = static_cast<std::size_t>(biome);
@@ -125,6 +127,7 @@ inline constexpr double kWaveApexChance = 0.001;
 /// operator's spawn on the disc have it too.
 inline constexpr double kWaveEternalHealthScale = 10.0;
 inline constexpr double kWaveApexHealthScale = 50.0;
+// Get the wave health scale.
 // Time O(1), space O(1).
 inline constexpr double waveHealthScale(Rarity rarity) {
     return rarity == Rarity::Apex      ? kWaveApexHealthScale
@@ -149,15 +152,18 @@ inline constexpr double kWaveReviveDistance = 200.0;
 
 /// How long a wave is, and its red clock if it needs one, in real seconds:
 /// CalculateWaveLength, 60 up to wave 10 and growing slowly after.
+/// Measure the wave length.
 /// Time O(1), space O(1).
 double waveLength(int wave);
 
 /// How far the disc reaches during `wave`: flooooio's 1500 at wave 1, 50 more
 /// each wave, 8000 at most (from wave 131).
+/// Get the wave radius.
 /// Time O(1), space O(1).
 double waveRadius(int wave);
 
 /// Every mob id the biome's waves can hold, in its table's order.
+/// Get the wave mob IDs.
 /// Time O(rules), space O(rules) (amortized).
 std::vector<const char*> waveMobIds(WaveBiome biome);
 
@@ -166,6 +172,7 @@ std::vector<const char*> waveMobIds(WaveBiome biome);
 /// spawning by this wave, mythic included from kWaveMythicEndsAfter; then
 /// supers from kWaveSuperFrom, and eternals and apexes from kWaveEternalFrom and
 /// kWaveApexFrom. Draws one number below kWaveSuperFrom, as it always has.
+/// Get the roll wave rarity.
 /// Time O(1), space O(1).
 Rarity rollWaveRarity(int wave, Rng& rng);
 
@@ -181,6 +188,7 @@ class WaveSpawner {
     /// special wave (one mob family in a swarm, on a 1000 point bonus).
     /// `forcedGroup` picks the special wave, for a test; kOrdinaryWave rules
     /// one out instead.
+    /// Get the next value.
     /// Time O(1), space O(1).
     void next(WaveBiome biome, int wave, Rng& rng, int forcedGroup = -1);
 
@@ -189,20 +197,25 @@ class WaveSpawner {
     static constexpr int kOrdinaryWave = -2;
 
     /// One step of the wave: the mobs to place now, into `out`.
+    /// Advance the wave spawner by one step.
     /// Time O(n + T), space O(queued) (amortized).
     void step(WaveBiome biome, int wave, Rng& rng, std::vector<WaveMob>& out);
 
+    // Get the points.
     // Time O(1), space O(1).
     int points() const { return points_; }
+    // Check for a special case.
     // Time O(1), space O(1).
     bool special() const { return group_ >= 0; }
     /// Every mob of this wave has been handed out. Until then, an empty disc only
     /// means the wave has barely started.
+    /// Check whether the wave spawner is finished.
     /// Time O(1), space O(1).
     bool finished() const { return points_ == 0 && queue_.empty(); }
     /// Gives up whatever of the wave has not come out yet. The red clock spawns
     /// nothing more, so what a full disc held back would never arrive, and a
     /// wave waiting on it could not end early however clear its disc got.
+    /// Build the forfeit.
     /// Time O(queued), space O(1).
     void forfeit() {
         points_ = 0;
@@ -210,6 +223,7 @@ class WaveSpawner {
     }
     /// How many times flooooio's pace this wave spawns at; 1 until its budget
     /// would not be spent within kWaveSpawnWindow of the wave.
+    /// Get the pace.
     /// Time O(1), space O(1).
     double pace() const { return pace_; }
 

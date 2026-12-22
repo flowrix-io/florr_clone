@@ -57,6 +57,7 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Split the commas.
 // Time O(bytes), space O(bytes) (amortized).
 std::vector<std::string> splitCommas(const std::string& text) {
     std::vector<std::string> out;
@@ -68,6 +69,7 @@ std::vector<std::string> splitCommas(const std::string& text) {
     return out;
 }
 
+// Set up the account.
 // Time O(T), space O(S) (including load() and createUser()).
 void seedAccount(const std::string& path) {
     Database db;
@@ -79,6 +81,7 @@ void seedAccount(const std::string& path) {
     db.save();
 }
 
+// Copy the values to the destination.
 // Time O(1), space O(1).
 bool copyOver(const std::string& from, const std::string& to) {
     std::ifstream in(from, std::ios::binary);
@@ -95,6 +98,7 @@ struct Rock {
 
 } // namespace
 
+// Run the petal DPS tool.
 // Time O(n^6 + T), space O(n^2 + S) (amortized).
 int main(int argc, char** argv) {
     std::vector<std::string> petalFilter;
@@ -148,6 +152,7 @@ int main(int argc, char** argv) {
         {{"arena", fixtureMap(cells, cells,
                               fixtureDoor("arena", "Arena", mid - kTileSize * 0.5,
                                           mid - kTileSize * 0.5, kTileSize, kTileSize, true),
+                              // Select the edge cells for the test door.
                               // Callback time O(1), space O(1).
                               {}, {}, [&](int x, int y) {
                                   return x == 0 || y == 0 || x == cells - 1 || y == cells - 1;
@@ -175,6 +180,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     client.joinGame(1920, 1080, {}, "tester");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; })) {
         std::fprintf(stderr, "never reached Playing\n");
@@ -215,6 +221,7 @@ int main(int argc, char** argv) {
     input.aimDistance = 400.0;
     std::uint32_t sequence = 0;
 
+    // Pin the player.
     // Callback time O(1), space O(1).
     const auto pinPlayer = [&] {
         Transform& at = world.get<Transform>(body);
@@ -227,6 +234,7 @@ int main(int argc, char** argv) {
         if (level > 0) world.get<PlayerProgress>(body).level = level;
     };
 
+    // Clear the loadout.
     // Callback time O(1), space O(1).
     const auto clearLoadout = [&] {
         Loadout& loadout = world.get<Loadout>(body);
@@ -234,6 +242,7 @@ int main(int argc, char** argv) {
             loadout.slots[slot] = LoadoutSlot{};
     };
 
+    // Advance the simulation by one step.
     // Callback time O(ticks + T), space O(S).
     const auto step = [&](int ticks) {
         for (int i = 0; i < ticks; ++i) {
@@ -298,6 +307,7 @@ int main(int argc, char** argv) {
                         const double distance = playerRadius + reach + 60.0 + 40.0 * (r / 2);
                         rocks[r].at = home + Vec2{std::cos(angle), std::sin(angle)} * distance;
                     }
+                    // Pin the rocks.
                     // Callback time O(items), space O(1).
                     const auto pinRocks = [&] {
                         for (Rock& rock : rocks) {

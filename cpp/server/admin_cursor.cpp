@@ -19,6 +19,7 @@ namespace {
 
 /// Whether `owner` wears the admin Cursor. foldModifiers ran this tick, so its
 /// server-resolved tier is read rather than all ten slots again per admin.
+/// Check the wears admin cursor.
 /// Time O(1), space O(1).
 bool wearsAdminCursor(const World& world, Entity owner) {
     const auto* modifiers = world.tryGet<PlayerModifiers>(owner);
@@ -27,6 +28,7 @@ bool wearsAdminCursor(const World& world, Entity owner) {
 
 /// Where in the world the admin's pointer is: the aim, from the body, inside
 /// the viewport that body may claim.
+/// Get the cursor pointer.
 /// Time O(items * bytes), space O(bytes).
 Vec2 cursorPointer(World& world, Entity owner, const PlayerInput& input, const Transform& origin) {
     const auto* location = world.tryGet<PlayerLocation>(owner);
@@ -38,6 +40,7 @@ Vec2 cursorPointer(World& world, Entity owner, const PlayerInput& input, const T
 }
 
 /// Lets go of whatever the cursor holds, and of the body it was bound to.
+/// Release the cursor.
 /// Time O(1), space O(1).
 void releaseCursor(Session& session) {
     session.cursorDragged = NULL_ENTITY;
@@ -48,6 +51,7 @@ void releaseCursor(Session& session) {
 /// Lets go of whatever the cursor holds and binds it to `owner` in `realm`,
 /// with `buttons` latched as already held: a button down at this moment
 /// cannot grab anything until it is released and pressed again.
+/// Latch the cursor.
 /// Time O(1), space O(1).
 void latchCursor(Session& session, Entity owner, Realm realm, std::uint8_t buttons) {
     session.cursorDragged = NULL_ENTITY;
@@ -58,6 +62,7 @@ void latchCursor(Session& session, Entity owner, Realm realm, std::uint8_t butto
 
 } // namespace
 
+// Set the admin phase.
 // Time O(T), space O(S) (including resolveCircle() and outside()).
 void GameServer::setAdminPhase(Session& session, bool enabled) {
     for (Entity entity : bodiesOf(session)) {
@@ -87,6 +92,7 @@ void GameServer::setAdminPhase(Session& session, bool enabled) {
     }
 }
 
+// Process the admin phase.
 // Time O(sessions + T), space O(S) (including setAdminPhase()).
 void GameServer::serviceAdminPhase() {
     for (auto& entry : sessions_) {
@@ -98,6 +104,7 @@ void GameServer::serviceAdminPhase() {
     }
 }
 
+// Process the admin cursor actions.
 // Time O(n^2 + T), space O(S).
 void GameServer::serviceAdminCursorActions() {
     for (auto& entry : sessions_) {
@@ -142,6 +149,7 @@ void GameServer::serviceAdminCursorActions() {
             teleportEntity(owner, destination, false);
             continue;
         }
+        // Check whether the value is valid.
         // Callback time O(1), space O(1).
         const auto valid = [&](Entity entity) {
             const auto* at = world_.tryGet<Transform>(entity);
@@ -160,6 +168,7 @@ void GameServer::serviceAdminCursorActions() {
         Entity selected = NULL_ENTITY;
         double best = 1.0;
         Query<Transform, Body> mobs{world_};
+        // Find the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity entity, Transform& at, Body& body) {
             if (!valid(entity)) return;
@@ -187,6 +196,7 @@ void GameServer::serviceAdminCursorActions() {
         } else
             commands_.destroy(selected);
         Query<BodySegment> segments{world_};
+        // Remove the matching segment.
         // Callback time O(1), space O(1).
         segments.each([&](Entity entity, BodySegment& segment) {
             if (segment.chainHead == selected) commands_.destroy(entity);
@@ -196,6 +206,7 @@ void GameServer::serviceAdminCursorActions() {
     }
 }
 
+// Process the admin cursor.
 // Time O(sessions^2 + T), space O(S).
 void GameServer::serviceAdminCursor() {
     for (auto& entry : sessions_) {
@@ -234,6 +245,7 @@ void GameServer::serviceAdminCursor() {
         const bool drag = (buttons & net::InputAdminDrag) != 0;
         const Vec2 pointer = cursorPointer(world_, owner, *input, *origin);
         const Realm realm = origin->realm;
+        // Check whether the value is valid.
         // Callback time O(sessions), space O(1).
         const auto valid = [&](Entity entity) {
             const auto* transform = world_.tryGet<Transform>(entity);
@@ -263,12 +275,14 @@ void GameServer::serviceAdminCursor() {
             }
             return world_.has<MobTag>(entity) || world_.has<NpcTag>(entity);
         };
+        // Pick the entity nearest the cursor.
         // Callback time O(candidates * sessions), space O(1).
         const auto pick = [&]() {
             Entity selected = NULL_ENTITY;
             double best = 1e100;
             bool selectedPlayer = false;
             Query<Transform> candidates{world_};
+            // Find the matching entity.
             // Callback time O(sessions), space O(1).
             candidates.each([&](Entity e, Transform& transform) {
                 if (!valid(e)) return;

@@ -13,9 +13,11 @@
 
 namespace flix {
 
+// Run the event setup.
 // Time O(n^3 + T), space O(n + S) (amortized).
 void GameServer::runEventSetup(Session& host, net::Connection& peer, const Json& q) {
     const auto kind = q["kind"].asString(), action = q["action"].asString();
+    // Report why the operation failed.
     // Callback time O(T), space O(S) (including sendAdminTools()).
     const auto fail = [&](const std::string& msg) { sendAdminTools(host, peer, kind, false, msg); };
     if (!host.admin || !adminMay(host, AdminPower::SpawnMobs)) {
@@ -377,6 +379,7 @@ void GameServer::runEventSetup(Session& host, net::Connection& peer, const Json&
             roster.push_back(row);
         }
     std::sort(roster.begin(), roster.end(),
+              // Compare roster for sorting.
               // Callback time O(bytes + log fields), space O(bytes).
               [](const Json& a, const Json& b) { return a["name"].asString() < b["name"].asString(); });
     int offset = std::clamp(q["offset"].asInt(), 0, int(roster.size()));

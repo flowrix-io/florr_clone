@@ -18,18 +18,21 @@ namespace {
 /// A position as the client decodes it from ByteWriter::position: the double
 /// itself. What Tracked holds, so that a FieldPositionDelta is measured from
 /// the very value the client will add it to.
+/// Get the wire position.
 /// Time O(1), space O(1).
 Vec2 wirePosition(Vec2 p) {
     return p;
 }
 
 // Most changes in facing already fall inside this range.
+// Wrap the angle fast.
 // Time O(1), space O(1).
 inline double wrapAngleFast(double a) {
     if (a > -kPi && a <= kPi) return a;
     return wrapAngle(a);
 }
 
+// Hash the bytes of a string.
 // Time O(bytes), space O(1).
 std::uint32_t stringHash(const std::string& id) {
     std::uint32_t h = 2166136261u;
@@ -40,6 +43,7 @@ std::uint32_t stringHash(const std::string& id) {
     return h;
 }
 
+// Write the player visuals.
 // Time O(bytes), space O(bytes) (including the packet).
 void writePlayerVisuals(ByteWriter& out, const PlayerVisualState& visuals) {
     out.u8(visuals.faceFlags);
@@ -64,6 +68,7 @@ void writePlayerVisuals(ByteWriter& out, const PlayerVisualState& visuals) {
 /// fades out to its rim), so that is what they are sent at. The other fields
 /// keep the 10: a pollen puff's disc is the grain lying on the ground, not the
 /// reach of its dust.
+/// Calculate the replicated radius.
 /// Time O(1), space O(1).
 double replicatedRadius(World& world, Entity e) {
     if (const Body* body = world.tryGet<Body>(e)) return body->radius;
@@ -86,6 +91,7 @@ double replicatedRadius(World& world, Entity e) {
 /// clump's shared ring bearing while the grain itself faces out along its own
 /// sub-bearing -- and the client needs the latter to turn a stinger's grains
 /// in towards the middle of their clump.
+/// Calculate the replicated angle.
 /// Time O(1), space O(1).
 double replicatedAngle(World& world, Entity e, const Transform& transform) {
     if (const PetalInstance* instance = world.tryGet<PetalInstance>(e)) {
@@ -96,6 +102,7 @@ double replicatedAngle(World& world, Entity e, const Transform& transform) {
 
 } // namespace
 
+// Compute the entity state.
 // Time O(1), space O(1).
 std::uint8_t computeEntityState(World& world, Entity e, double nowMillis) {
     std::uint8_t state = 0;
@@ -145,6 +152,7 @@ std::uint8_t computeEntityState(World& world, Entity e, double nowMillis) {
     return state;
 }
 
+// Compute the player visuals.
 // Time O(1), space O(1).
 PlayerVisualState computePlayerVisuals(World& world, Entity e, double nowMillis) {
     PlayerVisualState out;
@@ -217,11 +225,13 @@ PlayerVisualState computePlayerVisuals(World& world, Entity e, double nowMillis)
     return out;
 }
 
+// Index the entities that can appear in snapshots.
 // Time O(entities + cells), space O(entities + cells).
 // Sorting takes O(entities log entities) at 2^24 rows or more.
 void Replicator::indexWorld(World& world, double nowMillis) {
     index_.clear();
     Query<NetId, Replicated, Transform> replicated{world};
+    // Collect matching replicated entities.
     // Callback time O(1), space O(1) (amortized).
     replicated.each([&](Entity e, NetId& id, Replicated& record, Transform& transform) {
         Indexed entry{e, transform.position, id.value, transform.realm, world.has<DropItem>(e), false};
@@ -250,6 +260,7 @@ void Replicator::indexWorld(World& world, double nowMillis) {
         }
         index_.swap(sorted_);
     } else {
+        // Compare index by realm and network ID.
         // Callback time O(1), space O(1).
         std::sort(index_.begin(), index_.end(), [](const Indexed& a, const Indexed& b) {
             if (a.realm != b.realm) return static_cast<int>(a.realm) < static_cast<int>(b.realm);
@@ -277,6 +288,7 @@ constexpr std::int64_t kMaxIndexCells = std::int64_t{1} << 18;
 constexpr double kMaxFiledCoord = 1.0e12;
 constexpr std::uint32_t kLooseCell = 0xFFFFFFFFu;
 
+// Check whether the position fits the spatial index.
 // Time O(1), space O(1).
 bool fileable(Vec2 p) {
     return std::isfinite(p.x) && std::isfinite(p.y) && std::fabs(p.x) <= kMaxFiledCoord &&
@@ -285,6 +297,7 @@ bool fileable(Vec2 p) {
 
 } // namespace
 
+// Group indexed entities by spatial cell.
 // Time O(entities + cells), space O(entities + cells).
 void Replicator::fileIndex() {
     realmCells_.assign(kMaxRealms, RealmCells{});
@@ -362,6 +375,7 @@ void Replicator::fileIndex() {
     gathered_.clear();
 }
 
+// Prepare the world for this round of snapshots.
 // Time O(entities + cells), space O(entities + cells).
 // Sorting takes O(entities log entities) at 2^24 rows or more.
 void Replicator::beginPass(World& world, double nowMillis) {
@@ -369,6 +383,7 @@ void Replicator::beginPass(World& world, double nowMillis) {
     passIndexed_ = true;
 }
 
+// Look up cached entity details.
 // Time O(slots + bytes), space O(1) (constant on a cache hit).
 const Replicator::Facts& Replicator::factsOf(World& world, std::uint32_t at) {
     Facts& facts = facts_[at];
@@ -399,6 +414,7 @@ const Replicator::Facts& Replicator::factsOf(World& world, std::uint32_t at) {
     return facts;
 }
 
+// Look up the details sent when an entity first appears.
 // Time O(1), space O(1).
 const Replicator::SpawnFacts& Replicator::spawnFactsOf(World& world, std::uint32_t at) {
     SpawnFacts& facts = spawnFacts_[at];
@@ -464,6 +480,7 @@ const Replicator::SpawnFacts& Replicator::spawnFactsOf(World& world, std::uint32
     return facts;
 }
 
+// Build a snapshot for one viewer.
 // Time O(cells + candidates + tracked + events + bytes + T), space O(candidates + tracked + bytes + S).
 // Per viewer, including visibility checks.
 void Replicator::build(World& world, Entity viewer, ClientView& view, const Frame& frame,
@@ -502,6 +519,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
     const double reachX = reach.x;
     const double reachY = reach.y;
 
+    // Get the outside view.
     // Callback time O(1), space O(1).
     const auto outsideView = [&](Vec2 at, double extent = 0.0) {
         const double dx = at.x - centre.x;
@@ -522,6 +540,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
     // extra quarter covers art drawn past the hitbox (visual_scale reaches
     // ~1.16) and the bar under the body.
     constexpr double kDrawnReachPerRadius = 1.25;
+    // Get the outside near box.
     // Callback time O(1), space O(1).
     const auto outsideNearBox = [&](Vec2 at, double radius) {
         const double reach = radius * kDrawnReachPerRadius;
@@ -531,6 +550,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
     };
     // At most three entries, scanned linearly: a set for a squad would cost
     // more to build each tick than it could ever save looking through.
+    // Check whether this entity bypasses the visibility filter.
     // Callback time O(items), space O(1).
     const auto exempt = [&](Entity e) {
         // Public market hosts need current positions even beyond the viewport
@@ -552,11 +572,13 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
     const net::ConnectionId viewerOwner = viewerAccount != nullptr ? viewerAccount->connection : 0;
     // Outside a pass the listing is this build's own, and so are its facts.
     if (!passIndexed_) indexWorld(world, frame.nowMillis);
+    // Find where the requested realm begins.
     // Callback time O(1), space O(1).
     const auto runBegin = std::partition_point(index_.begin(), index_.end(), [&](const Indexed& x) {
         return static_cast<int>(x.realm) < static_cast<int>(realm);
     });
     const auto runEnd = std::partition_point(runBegin, index_.end(),
+                                             // Find where the requested realm ends.
                                              // Callback time O(1), space O(1).
                                              [&](const Indexed& x) { return x.realm == realm; });
     // Only the viewer's own realm: nothing in another is ever streamed to it --
@@ -577,6 +599,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
     int cx0 = 0, cx1 = -1, cy0 = 0, cy1 = -1;
     bool scanRun = !boxed;
     if (boxed && grid.filed) {
+        // Look up the cell.
         // Callback time O(1), space O(1).
         const auto cellOf = [&](double v, double origin, int count) {
             return std::clamp(static_cast<int>(std::floor((v - origin) / grid.size)), 0, count - 1);
@@ -598,6 +621,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         if (covered * 3 > static_cast<std::size_t>(runEnd - runBegin)) scanRun = true;
     }
     // What gets past the box: a drop's claims, and then the candidate list.
+    // Build the admit.
     // Callback time O(claims), space O(1) (amortized).
     const auto admit = [&](std::uint32_t at) {
         const Indexed& entry = index_[at];
@@ -652,12 +676,14 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         // A squadmate is exempt for its own reason -- see Frame::alwaysVisible
         // -- but only within the viewer's realm: a party member in the maze has
         // no position that means anything on an overworld screen.
+        // Get the exempt body.
         // Callback time O(log items), space O(1) (amortized).
         const auto exemptBody = [&](Entity e) {
             const NetId* id = world.tryGet<NetId>(e);
             if (id == nullptr) return;
             const auto it =
                 std::lower_bound(runBegin, runEnd, id->value,
+                                 // Compare entries by network ID.
                                  // Callback time O(1), space O(1).
                                  [](const Indexed& x, std::uint32_t netId) { return x.netId < netId; });
             if (it != runEnd && it->netId == id->value && it->entity == e) {
@@ -682,6 +708,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         std::nth_element(
             candidates_.begin(), candidates_.begin() + static_cast<std::ptrdiff_t>(maxEntities),
             candidates_.end(),
+            // Compare distances from the viewer.
             // Callback time O(1), space O(1).
             [](const Candidate& a, const Candidate& b) { return a.distanceSq < b.distanceSq; });
         candidates_.resize(maxEntities);
@@ -689,6 +716,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         // the one before (see the Snapshots layout in protocol.h). The realm's
         // run is already in that order, so only a cut list needs sorting.
         std::sort(candidates_.begin(), candidates_.end(),
+                  // Compare candidates by network ID.
                   // Callback time O(1), space O(1).
                   [](const Candidate& a, const Candidate& b) { return a.netId < b.netId; });
     }
@@ -778,6 +806,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         bool held = false;
     };
     const bool viewerBurrowed = CombatSystem::burrowed(world, viewer);
+    // Check which equipped petals to report to the viewer.
     // Callback time O(entities), space O(1).
     const auto report = [&](int i, SlotReport& out) {
         if (viewerLoadout == nullptr) return false;
@@ -852,6 +881,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
     removals_.clear();
     nextTracked_.clear();
     nextPlayers_.clear();
+    // Remember the player.
     // Callback time O(1), space O(1) (amortized).
     const auto rememberPlayer = [&](const PlayerAppearance& appearance) {
         nextPlayers_.push_back(appearance);
@@ -1095,6 +1125,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         // -- the viewerOwner the gather above read -- because a splitter's two
         // halves are one person, and the parked half's ring is still theirs.
         // A bot's connection is 0, and so matches nobody.
+        // Check the dealt by viewer.
         // Callback time O(1), space O(1).
         const auto dealtByViewer = [&](const WireEvent& event) {
             if ((event.kind != net::EventKind::Damage && event.kind != net::EventKind::Explosion) ||
@@ -1111,6 +1142,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         // flashes with it -- under the same exemption, and in the same realm
         // only, that streams the squadmate itself; marked, so it puts no
         // number in a world nobody is looking at.
+        // Check the squadmate hit.
         // Callback time O(items), space O(1).
         const auto squadmateHit = [&](const WireEvent& event) {
             return event.kind == net::EventKind::Damage && event.struck != NULL_ENTITY &&
@@ -1120,6 +1152,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         // bar, which is the HUD and not the world: it goes out wherever the
         // petal is -- a wax left behind off screen, or in another realm -- and
         // the blow that broke it goes to the wearer alone.
+        // Check the own tile.
         // Callback time O(1), space O(1).
         const auto ownTile = [&](const WireEvent& event) {
             return event.kind == net::EventKind::Damage && event.wornBy != NULL_ENTITY &&
@@ -1131,11 +1164,13 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         // number floating over the world.
         const NetId* viewerId = world.tryGet<NetId>(viewer);
         const std::uint32_t viewerNetId = viewerId != nullptr ? viewerId->value : 0;
+        // Check the own pickup.
         // Callback time O(1), space O(1).
         const auto ownPickup = [&](const WireEvent& event) {
             return event.kind == net::EventKind::PickedUp && viewerNetId != 0 &&
                    event.otherNetId == viewerNetId;
         };
+        // Write the next entry.
         // Callback time O(items), space O(1).
         const auto write = [&](const WireEvent& event, bool tile, bool offView) {
             std::uint8_t flag = event.flag;

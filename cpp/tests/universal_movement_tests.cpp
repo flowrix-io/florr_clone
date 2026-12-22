@@ -18,6 +18,7 @@ namespace {
 
 constexpr Vec2 kStart{20000.0, 30000.0};
 
+// Load the shipped game data for the test.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 void loadShippedContent() {
     std::string error;
@@ -35,6 +36,7 @@ struct MovementFixture {
     Entity target = NULL_ENTITY;
     double now = 10000.0;
 
+    // Initialize the movement fixture.
     // Time O(bytes), space O(bytes).
     MovementFixture(const char* id, Rarity rarity, bool encounter, bool chase = false,
                     bool disguised = false) {
@@ -84,6 +86,7 @@ struct MovementFixture {
         }
     }
 
+    // Get the think.
     // Time O(T), space O(S) (including run() and flush()).
     double think() {
         CommandBuffer commands{world};
@@ -94,6 +97,7 @@ struct MovementFixture {
         return world.get<Motion>(mob).velocity.length();
     }
 
+    // Move the movement fixture.
     // Time O(T), space O(S) (including run()).
     double move() {
         const Vec2 before = world.get<Transform>(mob).position;
@@ -105,6 +109,7 @@ struct MovementFixture {
 
 } // namespace
 
+// Check that universal movement scales chases overrides weaves and fixed jumps.
 // Time O(bytes + T), space O(S).
 TEST(universal_movement_scales_chases_overrides_weaves_and_fixed_jumps) {
     loadShippedContent();
@@ -120,6 +125,7 @@ TEST(universal_movement_scales_chases_overrides_weaves_and_fixed_jumps) {
     }
 }
 
+// Check that universal movement scales idle hops cruises crawls and roaming.
 // Time O(ticks + T), space O(S).
 TEST(universal_movement_scales_idle_hops_cruises_crawls_and_roaming) {
     loadShippedContent();
@@ -137,6 +143,7 @@ TEST(universal_movement_scales_idle_hops_cruises_crawls_and_roaming) {
     }
 }
 
+// Check that universal movement scales disguises without boosting NPCs or helpers.
 // Time O(T), space O(S) (including loadShippedContent() and think()).
 TEST(universal_movement_scales_disguises_without_boosting_npcs_or_helpers) {
     loadShippedContent();
@@ -158,6 +165,7 @@ TEST(universal_movement_scales_disguises_without_boosting_npcs_or_helpers) {
     CHECK_NEAR(universal.think(), apex.think(), 1e-8);
 }
 
+// Check that universal phase movement uses apex relative pace without rewriting the cached drive.
 // Time O(archetypes + T), space O(S).
 TEST(universal_phase_movement_uses_apex_relative_pace_without_rewriting_the_cached_drive) {
     loadShippedContent();
@@ -175,6 +183,7 @@ TEST(universal_phase_movement_uses_apex_relative_pace_without_rewriting_the_cach
     }
 }
 
+// Check that universal phase volley damage cadence and spin use launch phase.
 // Time O(shots + T), space O(shots + S).
 TEST(universal_phase_volley_damage_cadence_and_spin_use_launch_phase) {
     test::FixtureContent fixture{testsupport::tempDir("flix-universal-phase-volley"), R"({
@@ -195,6 +204,7 @@ TEST(universal_phase_volley_damage_cadence_and_spin_use_launch_phase) {
         CHECK_NEAR(shooter.world.get<Transform>(shooter.mob).angle, 0.0, 1e-8);
         Query<Projectile, UniversalAttack, Transform> shots{shooter.world};
         int count = 0;
+        // Count matching shots.
         // Callback time O(bytes), space O(bytes).
         shots.each([&](Entity, Projectile& shot, UniversalAttack& attack, Transform& at) {
             ++count;
@@ -221,6 +231,7 @@ TEST(universal_phase_volley_damage_cadence_and_spin_use_launch_phase) {
     }
 }
 
+// Check that universal phase ring reload uses the phase reached before deferred spawn.
 // Time O(T), space O(S) (including tempDir() and tickPetalRings()).
 TEST(universal_phase_ring_reload_uses_the_phase_reached_before_deferred_spawn) {
     test::FixtureContent fixture{testsupport::tempDir("flix-universal-phase-ring"), R"({
@@ -251,6 +262,7 @@ TEST(universal_phase_ring_reload_uses_the_phase_reached_before_deferred_spawn) {
                content().mobStats(content().mobIndex("flower"), Rarity::Apex).damage * 5.0, 1e-8);
 }
 
+// Check that universal phase dropped projectiles use apex damage and phase drop interval.
 // Time O(entities + shots + T), space O(shots + S).
 TEST(universal_phase_dropped_projectiles_use_apex_damage_and_phase_drop_interval) {
     test::FixtureContent fixture{testsupport::tempDir("flix-universal-phase-drop"), R"({
@@ -275,6 +287,7 @@ TEST(universal_phase_dropped_projectiles_use_apex_damage_and_phase_drop_interval
         const double apexDamage = apex.world.get<Projectile>(baseline[0]).damage;
         CHECK(!apex.world.has<UniversalAttack>(baseline[0]));
         int checked = 0;
+        // Check each event shot against the expected state.
         // Callback time O(1), space O(1).
         eventShots.each([&](Entity shotEntity, Projectile& shot, UniversalAttack& attack) {
             ++checked;
@@ -310,6 +323,7 @@ TEST(universal_phase_dropped_projectiles_use_apex_damage_and_phase_drop_interval
     }
 }
 
+// Check that universal phase fired ring petals use projectile scale and faster shedding.
 // Time O(n + T), space O(items + shots + S).
 TEST(universal_phase_fired_ring_petals_use_projectile_scale_and_faster_shedding) {
     test::FixtureContent fixture{testsupport::tempDir("flix-universal-phase-shed"), R"({
@@ -322,6 +336,7 @@ TEST(universal_phase_fired_ring_petals_use_projectile_scale_and_faster_shedding)
     const auto index = content().mobIndex("flower");
     const auto apexStats = content().mobStats(index, Rarity::Apex);
     const auto& spec = content().mob(index).petalRing;
+    // Fit the ring.
     // Callback time O(T), space O(S) (including spawnMobRingSeeds()).
     const auto fitRing = [&](MovementFixture& flower, Rarity rarity, double bodyScale) {
         MobPetalRing ring;
@@ -371,6 +386,7 @@ TEST(universal_phase_fired_ring_petals_use_projectile_scale_and_faster_shedding)
     }
 }
 
+// Check that universal movement keeps the boost when a stated cruise hits the player speed cap.
 // Time O(ticks + T), space O(S).
 TEST(universal_movement_keeps_the_boost_when_a_stated_cruise_hits_the_player_speed_cap) {
     test::FixtureContent fixture{testsupport::tempDir("flix-universal-movement"), R"({
@@ -403,6 +419,7 @@ struct HelPit {
     Vec2 centre{};
     double tile = 0.0;
 
+    // Initialize the Hel pit.
     // Time O(maps + T), space O(S).
     HelPit() {
         loadShippedContent();
@@ -422,6 +439,7 @@ struct HelPit {
         tile = bounds.w / 214.0;
     }
 
+    // Look up an entry by index.
     // Time O(1), space O(1).
     Vec2 at(double angleDegrees, double tiles) const {
         return centre + Vec2::fromAngle(angleDegrees * kPi / 180.0, tiles * tile);
@@ -429,6 +447,7 @@ struct HelPit {
 
     // Walks a mob from `from` at `velocity` for `ticks`, with a player beside
     // it so it is awake; returns where it ended up.
+    // Get the walk.
     // Time O(ticks + T), space O(S) (including run()).
     Vec2 walk(Vec2 from, Vec2 velocity, bool universal, int ticks) {
         const Entity mob = world.create();
@@ -465,6 +484,7 @@ struct HelPit {
 
 } // namespace
 
+// Check that universal encounter phases walls without a Hel map registry.
 // Time O(T), space O(S) (including HelPit() and walk()).
 TEST(universal_encounter_phases_walls_without_a_hel_map_registry) {
     HelPit hel;
@@ -480,6 +500,7 @@ TEST(universal_encounter_phases_walls_without_a_hel_map_registry) {
     CHECK(held < 22.0);
 }
 
+// Check that universal encounter goes through walls anywhere on Hel.
 // Time O(T), space O(S) (including HelPit() and walk()).
 TEST(universal_encounter_goes_through_walls_anywhere_on_hel) {
     // Far from the pit too: from the Mythic ring out through its outer wall
@@ -497,6 +518,7 @@ namespace {
 
 // Does a hostile mob at `mobAt` in Hel take aim at a flower at `playerAt`?
 // One movement step first, which is what marks a Universal as phasing.
+// Check the Hel mob targets.
 // Time O(T), space O(S) (including mobIndex() and run()).
 bool helMobTargets(HelPit& hel, Vec2 mobAt, Vec2 playerAt, bool universal) {
     const auto index = content().mobIndex("hornet");
@@ -549,6 +571,7 @@ bool helMobTargets(HelPit& hel, Vec2 mobAt, Vec2 playerAt, bool universal) {
 
 } // namespace
 
+// Check that universal encounter sees through the Hel walls it walks through.
 // Time O(T), space O(S) (including segmentBlocked() and helMobTargets()).
 TEST(universal_encounter_sees_through_the_hel_walls_it_walks_through) {
     HelPit hel;
@@ -566,12 +589,14 @@ TEST(universal_encounter_sees_through_the_hel_walls_it_walks_through) {
     CHECK(!helMobTargets(hel, hel.at(20.0, 28.0), hel.at(20.0, 43.0), false));
 }
 
+// Check that mobs part by rarity mass and a universal shoulders others aside.
 // Time O(T), space O(S) (including loadShippedContent()).
 TEST(mobs_part_by_rarity_mass_and_a_universal_shoulders_others_aside) {
     // Two mobs laid over each other are pushed apart. Of one tier, they part
     // evenly; a Universal against an apex, the apex gives way.
     loadShippedContent();
     struct Moves { double first; double second; };
+    // Get the part.
     // Callback time O(T), space O(S) (including mobIndex() and run()).
     const auto part = [](bool universal) {
         World world;
@@ -579,6 +604,7 @@ TEST(mobs_part_by_rarity_mass_and_a_universal_shoulders_others_aside) {
         MovementSystem movement;
         const auto index = content().mobIndex("hornet");
         const auto stats = content().mobStats(index, Rarity::Apex);
+        // Spawn the requested entity.
         // Callback time O(1), space O(1).
         const auto spawn = [&](Vec2 at, bool event) {
             const Entity mob = world.create();
@@ -629,6 +655,7 @@ TEST(mobs_part_by_rarity_mass_and_a_universal_shoulders_others_aside) {
 }
 
 
+// Check that universal apex offspring cannot target shovel players in any phase.
 // Time O(T), space O(S) (including loadShippedContent() and think()).
 TEST(universal_apex_offspring_cannot_target_shovel_players_in_any_phase) {
     loadShippedContent();
@@ -651,6 +678,7 @@ TEST(universal_apex_offspring_cannot_target_shovel_players_in_any_phase) {
     }
 }
 
+// Check that universal dash locks nearest living target and respects shovel and realms.
 // Time O(T), space O(S) (including loadShippedContent() and runUniversalDashes()).
 TEST(universal_dash_locks_nearest_living_target_and_respects_shovel_and_realms) {
     loadShippedContent();
@@ -658,6 +686,7 @@ TEST(universal_dash_locks_nearest_living_target_and_respects_shovel_and_realms) 
     World& w=f.world; Rng rng{123};
     const Vec2 origin=w.get<Transform>(f.mob).position;
     w.get<Transform>(f.target).position=origin+Vec2{200,0};
+    // Look up the player.
     // Callback time O(1), space O(1).
     const auto player=[&](Vec2 delta,Realm realm,bool burrowed,bool dead){
         Entity p=w.create();w.add<PlayerTag>(p);w.add<Transform>(p,Transform{origin+delta,0,realm});

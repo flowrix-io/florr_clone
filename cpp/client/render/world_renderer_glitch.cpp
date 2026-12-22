@@ -22,10 +22,12 @@ using namespace world_render;
 namespace {
 
 // One glitch bucket: how long a burst, and the pattern of one, holds.
+// Get the glitch bucket.
 // Time O(1), space O(1).
 std::uint32_t glitchBucket(double timeSeconds) {
     return static_cast<std::uint32_t>(std::max(0.0, std::floor(timeSeconds * 1000.0 / 70.0)));
 }
+// Check the glitch bursts.
 // Time O(1), space O(1).
 bool glitchBursts(std::uint32_t seed, std::uint32_t bucket) {
     return hash01(seed, bucket) < 0.45;
@@ -33,6 +35,7 @@ bool glitchBursts(std::uint32_t seed, std::uint32_t bucket) {
 // The square a glitched body is torn within, in canvas units, around its
 // centre. The body is nominally `radius`, but equipment (antennae, third eye)
 // and skins overshoot it, hence the generous margin.
+// Get the glitch side.
 // Time O(1), space O(1).
 int glitchSide(double radius) {
     return 2 * std::max(16, static_cast<int>(std::ceil(radius * 2.0 + 24.0)));
@@ -42,6 +45,7 @@ int glitchSide(double radius) {
 
 #ifdef __EMSCRIPTEN__
 
+// Place the glitch body.
 // Time O(1), space O(1).
 bool WorldRenderer::placeGlitchBody(std::uint32_t seed, int side,
                                     const std::function<void(Canvas&)>& body) const {
@@ -101,6 +105,7 @@ bool WorldRenderer::placeGlitchBody(std::uint32_t seed, int side,
     return true;
 }
 
+// Prepare the glitch atlas.
 // Time O(entities + items log items), space O(log items).
 void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& camera, Vec2 selfDrawn,
                                        double timeSeconds,
@@ -116,11 +121,13 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
         std::function<void(Canvas&)> paint;
     };
     std::vector<Burst> bursts;
+    // Get the fringes.
     // Callback time O(1), space O(1).
     const auto fringes = [](std::uint32_t seed, std::uint32_t bucket) {
         return hash01(seed ^ 0x27D4EB2Fu, bucket) < 0.65;
     };
     const double zoom = camera.zoom();
+    // Prepare the mob.
     // Callback time O(1), space O(1) (amortized).
     const auto prepareMob = [&](const MobDraw& mob) {
         if (!content_) return;
@@ -133,6 +140,7 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
         const double radius = pose.diameter * 0.5;
         const MobConfig* type = &config;
         bursts.push_back({mob.netId, glitchSide(glitchFlowerReach(config, pose)),
+                          // Render the flower and its petal ring.
                           // Callback time O(1), space O(1).
                           fringes(mob.netId, bucket), [this, type, mob, radius, pose](Canvas& target) {
                               drawPetalRingMob(target, *type, mob, radius, pose.rotation, pose.mirrored,
@@ -154,6 +162,7 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
             const double scale = radius / kFlowerArtRadius;
             const RemoteEntity* flower = &entity;
             bursts.push_back({entity.netId, glitchSide(radius), fringes(entity.netId, bucket),
+                              // Render one side of the glitch effect.
                               // Callback time O(1), space O(1).
                               [this, flower, scale, timeSeconds](Canvas& target) {
                                   // Turned on a pad, as drawFlower's own
@@ -197,6 +206,7 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
 
     // Fringed first, then biggest first within each: shelves pack tighter
     // tallest-first, and the fringed ones end up in a block at the top.
+    // Compare bursts by fringe and side.
     // Callback time O(1), space O(1).
     std::sort(bursts.begin(), bursts.end(), [](const Burst& a, const Burst& b) {
         if (a.fringe != b.fringe) return a.fringe;
@@ -248,6 +258,7 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
 
 #endif
 
+// Render the glitch effect.
 // Time O(T), space O(S).
 void WorldRenderer::drawGlitched(Canvas& canvas, Vec2 screen, double radius, std::uint32_t seed,
                                  double timeSeconds, const std::function<void(Canvas&)>& body) const {
@@ -257,6 +268,7 @@ void WorldRenderer::drawGlitched(Canvas& canvas, Vec2 screen, double radius, std
     // it composable with custom skins, and what lets the glitch flower tear
     // its petal ring along with its face.
     const std::uint32_t bucket = glitchBucket(timeSeconds);
+    // Render the plain.
     // Callback time O(T), space O(S).
     const auto drawPlain = [&] {
         canvas.save();
@@ -356,6 +368,7 @@ void WorldRenderer::drawGlitched(Canvas& canvas, Vec2 screen, double radius, std
     // surface, red on its left and cyan on its right. The native client has
     // no compositing backend, so it folds the tint into the blit.
 #ifdef __EMSCRIPTEN__
+    // Render the tint.
     // Callback time O(1), space O(1).
     const auto drawTint = [&](Color colour, double offset) {
         const double tintX = sourceX + (colour.r != 0 ? 0.0 : glitchAtlas_.size);
@@ -372,6 +385,7 @@ void WorldRenderer::drawGlitched(Canvas& canvas, Vec2 screen, double radius, std
     // a second canvas and blit THAT -- six passes over the surface for each of
     // the two copies, which cost more than every other part of the effect put
     // together.
+    // Render the tint.
     // Callback time O(1), space O(1).
     const auto drawTint = [&](Color colour, double offset) {
         canvas.drawCanvasTinted(buffer, 0, 0, static_cast<float>(side), static_cast<float>(side),

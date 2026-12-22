@@ -34,6 +34,7 @@ constexpr double kSplitSeparationRadii = 1.0;
 
 /// Whether this body is gone, or a corpse waiting on the reaper -- anything
 /// but a standing one (isStanding), NULL_ENTITY included.
+/// Check the body finished.
 /// Time O(1), space O(1).
 bool bodyFinished(const World& world, Entity body) {
     return !isStanding(world, body);
@@ -41,11 +42,13 @@ bool bodyFinished(const World& world, Entity body) {
 
 } // namespace
 
+// List the bodies controlled by the player.
 // Time O(1), space O(1).
 std::array<Entity, 2> GameServer::bodiesOf(const Session& session) const {
     return {session.entity, session.splitOther};
 }
 
+// Get the splitter slot.
 // Time O(bytes), space O(1).
 int GameServer::splitterSlotOf(Entity body) const {
     if (body == NULL_ENTITY || !world_.isAlive(body)) return -1;
@@ -65,6 +68,7 @@ int GameServer::splitterSlotOf(Entity body) const {
     return -1;
 }
 
+// Park the body.
 // Time O(1), space O(1).
 void GameServer::parkBody(Entity body) {
     if (body == NULL_ENTITY || !world_.isAlive(body)) return;
@@ -83,6 +87,7 @@ void GameServer::parkBody(Entity body) {
     if (Knockback* knockback = world_.tryGet<Knockback>(body)) *knockback = Knockback{};
 }
 
+// Arm the splitter reload.
 // Time O(items * bytes + slots + pets), space O(bytes + slots).
 void GameServer::armSplitterReload(const Session& session, double nowMillis) {
     // Spend it wherever it can be spent -- that is what takes the petal off
@@ -121,6 +126,7 @@ void GameServer::armSplitterReload(const Session& session, double nowMillis) {
     }
 }
 
+// Synchronize the split progress.
 // Time O(items), space O(1).
 void GameServer::syncSplitProgress(const Session& session) {
     if (!session.split()) return;
@@ -180,6 +186,7 @@ void GameServer::syncSplitProgress(const Session& session) {
     }
 }
 
+// Split the session.
 // Time O(T), space O(S) (including createPlayerBody() and forMember()).
 bool GameServer::splitSession(Session& session) {
     if (session.split() || !session.playing()) return false;
@@ -227,6 +234,7 @@ bool GameServer::splitSession(Session& session) {
     // (the sewers grate's 14-unit rail) would otherwise be stepped clean over.
     // A bigger flower (Air) hops further, so that was a way through every
     // rail on the map.
+    // Check whether the splitter is landing.
     // Callback time O(T), space O(S) (including blocked() and segmentBlocked()).
     const auto landing = [&](Vec2 want, Vec2& out) {
         if (terrain_->blocked(want, realm) || terrain_->segmentBlocked(centre, want, realm)) {
@@ -329,6 +337,7 @@ bool GameServer::splitSession(Session& session) {
     return true;
 }
 
+// End the split.
 // Time O(T), space O(S) (including handOverCredit() and armSplitterReload()).
 void GameServer::endSplit(Session& session, double nowMillis, bool armReload) {
     if (!session.split()) return;
@@ -380,6 +389,7 @@ void GameServer::endSplit(Session& session, double nowMillis, bool armReload) {
     }
 }
 
+// Switch the split half.
 // Time O(T), space O(S) (including armSplitterReload() and sendRealmChange()).
 void GameServer::switchSplitHalf(Session& session, double nowMillis) {
     if (!session.split()) return;
@@ -411,6 +421,7 @@ void GameServer::switchSplitHalf(Session& session, double nowMillis) {
     if (const Squad* squad = squads_.forMember(squadIdOf(session))) broadcastSquadUpdate(*squad);
 }
 
+// Process the splitters.
 // Time O(sessions + T), space O(S).
 void GameServer::serviceSplitters(double nowMillis) {
     for (auto& entry : sessions_) {
@@ -503,6 +514,7 @@ void GameServer::serviceSplitters(double nowMillis) {
     }
 }
 
+// Handle a request to use a petal.
 // Time O(T), space O(S) (including petalIsClickToUse() and splitterSlotOf()).
 void GameServer::handleUsePetal(Session& session, ByteReader& reader) {
     const std::uint8_t slot = reader.u8();
@@ -541,6 +553,7 @@ void GameServer::handleUsePetal(Session& session, ByteReader& reader) {
     switchSplitHalf(session, clockMillis_);
 }
 
+// Split the squad refusal.
 // Time O(bytes), space O(bytes) (expected).
 std::string GameServer::splitSquadRefusal(SquadMemberId who, const std::string& whoLabel) const {
     if (who.bot()) return {};

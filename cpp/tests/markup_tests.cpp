@@ -21,6 +21,7 @@ namespace {
 
 /// Everything the spans say, concatenated, so a test can assert on text
 /// without caring where the parser drew the run boundaries.
+/// Combine the nested entries into one list.
 /// Time O(bytes^2), space O(bytes) (amortized).
 std::string flatten(const std::vector<MarkupSpan>& spans) {
     std::string out;
@@ -32,6 +33,7 @@ std::string flatten(const std::vector<MarkupSpan>& spans) {
 }
 
 /// The first span covering `needle`, or a default span when there is none.
+/// Get the span containing.
 /// Time O(n^3), space O(1).
 MarkupSpan spanContaining(const std::vector<MarkupSpan>& spans, const std::string& needle) {
     for (const MarkupSpan& span : spans) {
@@ -42,6 +44,7 @@ MarkupSpan spanContaining(const std::vector<MarkupSpan>& spans, const std::strin
 
 } // namespace
 
+// Check that markup plain text is untouched.
 // Time O(bytes + T), space O(bytes + S) (including parseMarkup()).
 TEST(markup_plain_text_is_untouched) {
     const std::vector<MarkupSpan> spans = parseMarkup("hello there");
@@ -51,6 +54,7 @@ TEST(markup_plain_text_is_untouched) {
     CHECK(!spans[0].bold);
 }
 
+// Check that markup boss spawn announcement.
 // Time O(bytes + T), space O(bytes + S) (including parseMarkup() and flatten()).
 TEST(markup_boss_spawn_announcement) {
     // Verbatim from enemySpawner.ts, which is what the transcript used to
@@ -64,6 +68,7 @@ TEST(markup_boss_spawn_announcement) {
     CHECK_EQ(spans[0].color, std::uint32_t{0x2BFFA4u});
 }
 
+// Check that markup nested spans keep their own colours.
 // Time O(bytes + T), space O(bytes + S).
 TEST(markup_nested_spans_keep_their_own_colours) {
     // The boss-defeated line: an outer <b> with two coloured <span>s inside.
@@ -81,6 +86,7 @@ TEST(markup_nested_spans_keep_their_own_colours) {
     CHECK(spanContaining(spans, "bot").bold);
 }
 
+// Check that markup br becomes a hard break.
 // Time O(bytes + T), space O(bytes + S) (including parseMarkup() and flatten()).
 TEST(markup_br_becomes_a_hard_break) {
     const std::vector<MarkupSpan> spans =
@@ -93,6 +99,7 @@ TEST(markup_br_becomes_a_hard_break) {
     CHECK_EQ(breaks, 2);
 }
 
+// Check that markup style tags.
 // Time O(T), space O(S) (including parseMarkup() and spanContaining()).
 TEST(markup_style_tags) {
     const std::vector<MarkupSpan> spans = parseMarkup("<i>lean</i><u>rule</u><blink>on</blink>");
@@ -102,6 +109,7 @@ TEST(markup_style_tags) {
     CHECK(!spanContaining(spans, "lean").underline);
 }
 
+// Check that markup entities are decoded.
 // Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_entities_are_decoded) {
     CHECK_EQ(markupPlainText("Show what level &lt;name&gt; rolls"),
@@ -118,6 +126,7 @@ TEST(markup_entities_are_decoded) {
     CHECK_EQ(markupPlainText("100% & rising"), std::string("100% & rising"));
 }
 
+// Check that markup stray angle bracket is text.
 // Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_stray_angle_bracket_is_text) {
     CHECK_EQ(markupPlainText("2 < 3 and 4 > 1"), std::string("2 < 3 and 4 > 1"));
@@ -125,6 +134,7 @@ TEST(markup_stray_angle_bracket_is_text) {
     CHECK_EQ(markupPlainText("<b unclosed"), std::string("<b unclosed"));
 }
 
+// Check that markup script is dropped with its payload.
 // Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_script_is_dropped_with_its_payload) {
     const std::string line = "before<script>alert('pwned')</script>after";
@@ -134,6 +144,7 @@ TEST(markup_script_is_dropped_with_its_payload) {
     CHECK(markupPlainText(line).find("alert") == std::string::npos);
 }
 
+// Check that markup iframe is dropped with its payload.
 // Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_iframe_is_dropped_with_its_payload) {
     const std::string line =
@@ -142,16 +153,19 @@ TEST(markup_iframe_is_dropped_with_its_payload) {
     CHECK(markupPlainText(line).find("evil.example") == std::string::npos);
 }
 
+// Check that markup nested script close does not end early.
 // Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_nested_script_close_does_not_end_early) {
     CHECK_EQ(markupPlainText("a<script>x<script>y</script>z</script>b"), std::string("ab"));
 }
 
+// Check that markup unknown tags are dropped with their content.
 // Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_unknown_tags_are_dropped_with_their_content) {
     CHECK_EQ(markupPlainText("keep<video>gone</video>keep"), std::string("keepkeep"));
 }
 
+// Check that markup img is a span of its own.
 // Time O(bytes^2 + T), space O(bytes + S) (including parseMarkup() and markupPlainText()).
 TEST(markup_img_is_a_span_of_its_own) {
     const std::vector<MarkupSpan> spans =
@@ -170,6 +184,7 @@ TEST(markup_img_is_a_span_of_its_own) {
     CHECK_EQ(markupPlainText("<img src=\"https://x.example/y.png\">shown"), std::string("shown"));
 }
 
+// Check that markup img needs an http src.
 // Time O(bytes + T), space O(bytes + S) (including parseMarkup() and markupPlainText()).
 TEST(markup_img_needs_an_http_src) {
     for (const char* line : {"<img src=\"javascript:alert(1)\">", "<img src=\"data:image/png;base64,AA\">",
@@ -179,6 +194,7 @@ TEST(markup_img_needs_an_http_src) {
     }
 }
 
+// Check that markup code is numbered styling.
 // Time O(bytes + T), space O(bytes + S).
 TEST(markup_code_is_numbered_styling) {
     const std::vector<MarkupSpan> spans =
@@ -193,6 +209,7 @@ TEST(markup_code_is_numbered_styling) {
     CHECK(!spanContaining(spans, "make").preformatted);
 }
 
+// Check that markup pre is a block that keeps whitespace.
 // Time O(bytes + T), space O(bytes + S).
 TEST(markup_pre_is_a_block_that_keeps_whitespace) {
     const std::vector<MarkupSpan> spans =
@@ -206,12 +223,14 @@ TEST(markup_pre_is_a_block_that_keeps_whitespace) {
     CHECK_EQ(spanContaining(spans, "after").code, 0);
 }
 
+// Check that markup pre at the end owes no break.
 // Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_pre_at_the_end_owes_no_break) {
     CHECK_EQ(markupPlainText("<pre>x</pre>"), std::string("x"));
     CHECK_EQ(markupPlainText("a <pre>x</pre>"), std::string("a \nx"));
 }
 
+// Check that markup links are web only.
 // Time O(bytes + T), space O(bytes + S).
 TEST(markup_links_are_web_only) {
     const std::vector<MarkupSpan> spans =
@@ -227,6 +246,7 @@ TEST(markup_links_are_web_only) {
     }
 }
 
+// Check that markup javascript href is never kept.
 // Time O(bytes + T), space O(S) (including parseMarkup()).
 TEST(markup_javascript_href_is_never_kept) {
     const std::vector<MarkupSpan> spans =
@@ -234,16 +254,19 @@ TEST(markup_javascript_href_is_never_kept) {
     for (const MarkupSpan& span : spans) CHECK(span.href.empty());
 }
 
+// Check that markup comments never reach the transcript.
 // Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_comments_never_reach_the_transcript) {
     CHECK_EQ(markupPlainText("a<!-- secret -->b"), std::string("ab"));
 }
 
+// Check that markup unbalanced close is ignored.
 // Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_unbalanced_close_is_ignored) {
     CHECK_EQ(markupPlainText("</b>text</span>"), std::string("text"));
 }
 
+// Check that markup style attribute only yields colour.
 // Time O(T), space O(S) (including parseMarkup()).
 TEST(markup_style_attribute_only_yields_colour) {
     const std::vector<MarkupSpan> spans =
@@ -254,6 +277,7 @@ TEST(markup_style_attribute_only_yields_colour) {
     CHECK_EQ(spans[0].color, std::uint32_t{0xAABBCCu});
 }
 
+// Check that markup links can be read either way whatever the build.
 // Time O(bytes + T), space O(bytes + S) (including flatten() and parseMarkup()).
 TEST(markup_links_can_be_read_either_way_whatever_the_build) {
     // The server is built one way and serves clients of both, so it asks.

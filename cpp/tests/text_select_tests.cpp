@@ -23,6 +23,7 @@ using flix::ui::TextSelect;
 namespace {
 
 /// The layer is process-wide, so every test starts from a clean frame.
+/// Prepare a fresh test state.
 /// Time O(bands + items * bytes), space O(bands + bytes).
 TextSelect& fresh() {
     TextSelect& layer = TextSelect::instance();
@@ -32,11 +33,13 @@ TextSelect& fresh() {
 }
 
 /// Records one line of a panel: a label on its own baseline.
+/// Build the line.
 /// Time O(items * bytes), space O(bytes).
 void line(TextSelect& layer, const std::string& text, double y) {
     layer.record(text, 20.0, y, 14.0);
 }
 
+// Look up the point at the given position.
 // Time O(1), space O(1).
 TextPoint pointAt(const TextSelect& layer, std::size_t index, std::size_t offset) {
     return {layer.runs()[index].key, offset};
@@ -44,6 +47,7 @@ TextPoint pointAt(const TextSelect& layer, std::size_t index, std::size_t offset
 
 } // namespace
 
+// Check that runs are kept in paint order.
 // Time O(bands + items * bytes), space O(bytes + bands).
 TEST(runs_are_kept_in_paint_order) {
     TextSelect& layer = fresh();
@@ -55,6 +59,7 @@ TEST(runs_are_kept_in_paint_order) {
     CHECK_EQ(layer.runs()[2].text, std::string("third"));
 }
 
+// Check that a run painted twice over is recorded once.
 // Time O(bands + items * bytes), space O(bands + bytes).
 TEST(a_run_painted_twice_over_is_recorded_once) {
     // Every stroked-then-filled heading in the game draws its glyphs two or
@@ -66,6 +71,7 @@ TEST(a_run_painted_twice_over_is_recorded_once) {
     CHECK_EQ(layer.runs().size(), std::size_t{1});
 }
 
+// Check that the same label on two rows stays two runs.
 // Time O(bands + items * bytes), space O(bands + bytes).
 TEST(the_same_label_on_two_rows_stays_two_runs) {
     TextSelect& layer = fresh();
@@ -75,6 +81,7 @@ TEST(the_same_label_on_two_rows_stays_two_runs) {
     CHECK(layer.runs()[0].key != layer.runs()[1].key);
 }
 
+// Check that blank runs are ignored.
 // Time O(bands + items * bytes), space O(bands + bytes).
 TEST(blank_runs_are_ignored) {
     TextSelect& layer = fresh();
@@ -84,6 +91,7 @@ TEST(blank_runs_are_ignored) {
     CHECK_EQ(layer.runs().size(), std::size_t{0});
 }
 
+// Check that a selection survives the next frame.
 // Time O(bands + items * bytes), space O(bytes + bands).
 TEST(a_selection_survives_the_next_frame) {
     // Identity is content-derived, not the index into a list that is thrown
@@ -102,6 +110,7 @@ TEST(a_selection_survives_the_next_frame) {
     CHECK_EQ(layer.selectedText(), std::string("one\ntwo"));
 }
 
+// Check that a selection whose runs have gone reports nothing.
 // Time O(bands + items * bytes), space O(bytes + bands).
 TEST(a_selection_whose_runs_have_gone_reports_nothing) {
     TextSelect& layer = fresh();
@@ -115,6 +124,7 @@ TEST(a_selection_whose_runs_have_gone_reports_nothing) {
     CHECK_EQ(layer.selectedText(), std::string(""));
 }
 
+// Check that runs on one baseline join with a space.
 // Time O(bands + items * bytes), space O(bytes + bands).
 TEST(runs_on_one_baseline_join_with_a_space) {
     // A chat line is a dozen runs on one baseline: the timestamp, the author
@@ -129,6 +139,7 @@ TEST(runs_on_one_baseline_join_with_a_space) {
     CHECK_EQ(layer.selectedText(), std::string("[12:03] Mira: hello there"));
 }
 
+// Check that a change of baseline is a new line.
 // Time O(bands + items * bytes), space O(bytes + bands).
 TEST(a_change_of_baseline_is_a_new_line) {
     TextSelect& layer = fresh();
@@ -139,6 +150,7 @@ TEST(a_change_of_baseline_is_a_new_line) {
     CHECK_EQ(layer.selectedText(), std::string("hello there\nnext"));
 }
 
+// Check that a partial span takes the tail and the head of its ends.
 // Time O(bands + items * bytes), space O(bytes + bands).
 TEST(a_partial_span_takes_the_tail_and_the_head_of_its_ends) {
     TextSelect& layer = fresh();
@@ -149,6 +161,7 @@ TEST(a_partial_span_takes_the_tail_and_the_head_of_its_ends) {
     CHECK_EQ(layer.selectedText(), std::string("pha\nbravo\nchar"));
 }
 
+// Check that a span dragged backwards reads the same way.
 // Time O(bands + items * bytes), space O(bytes + bands).
 TEST(a_span_dragged_backwards_reads_the_same_way) {
     TextSelect& layer = fresh();
@@ -159,6 +172,7 @@ TEST(a_span_dragged_backwards_reads_the_same_way) {
     CHECK_EQ(layer.selectedText(), std::string("lpha\nbra"));
 }
 
+// Check that a span inside one run takes just that much.
 // Time O(bands + items * bytes), space O(bytes + bands).
 TEST(a_span_inside_one_run_takes_just_that_much) {
     TextSelect& layer = fresh();
@@ -168,6 +182,7 @@ TEST(a_span_inside_one_run_takes_just_that_much) {
     CHECK_EQ(layer.selectedText(), std::string("cactus"));
 }
 
+// Check that an empty span is no selection.
 // Time O(bands + items * bytes), space O(bytes + bands).
 TEST(an_empty_span_is_no_selection) {
     TextSelect& layer = fresh();
@@ -177,6 +192,7 @@ TEST(an_empty_span_is_no_selection) {
     CHECK_EQ(layer.selectedText(), std::string(""));
 }
 
+// Check that capture is off by default and scopes restore it.
 // Time O(1), space O(1).
 TEST(capture_is_off_by_default_and_scopes_restore_it) {
     CHECK(!capturingText());
@@ -192,6 +208,7 @@ TEST(capture_is_off_by_default_and_scopes_restore_it) {
     CHECK(!capturingText());
 }
 
+// Check that nothing is recorded while capture is off.
 // Time O(bands + items * bytes + pixels), space O(bytes + bands + pixels).
 TEST(nothing_is_recorded_while_capture_is_off) {
     // The guard lives in ui::text rather than in record(), so this pins the

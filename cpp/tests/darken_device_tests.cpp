@@ -22,6 +22,7 @@ namespace {
 constexpr int kWidth = 517;
 constexpr int kHeight = 300;
 
+// Get the painted background.
 // Time O(1), space O(1).
 Canvas paintedBackground() {
     Canvas canvas = Canvas::createVirtual(kWidth, kHeight);
@@ -40,6 +41,7 @@ Canvas paintedBackground() {
 }
 
 // Every value 0..255 somewhere, with long empty runs as a vignette has.
+// Get the test mask.
 // Time O(1), space O(1).
 std::vector<std::uint8_t> testMask() {
     std::vector<std::uint8_t> mask(static_cast<std::size_t>(kWidth) * kHeight, 0);
@@ -55,6 +57,7 @@ std::vector<std::uint8_t> testMask() {
 
 } // namespace
 
+// Check that darken device matches a black blit through the same mask.
 // Time O(items), space O(1).
 TEST(darken_device_matches_a_black_blit_through_the_same_mask) {
     const std::vector<std::uint8_t> mask = testMask();
@@ -82,6 +85,7 @@ TEST(darken_device_matches_a_black_blit_through_the_same_mask) {
     }
 }
 
+// Check that darken device leaves pixels under an empty mask untouched.
 // Time O(items), space O(1).
 TEST(darken_device_leaves_pixels_under_an_empty_mask_untouched) {
     const std::vector<std::uint8_t> mask = testMask();

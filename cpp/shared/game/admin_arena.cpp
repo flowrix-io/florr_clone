@@ -13,12 +13,14 @@
 namespace flix {
 namespace {
 
+// Get the directory part.
 // Time O(bytes), space O(bytes).
 std::string directoryPart(const std::string& path) {
     const std::size_t slash = path.find_last_of("/\\");
     return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
 }
 
+// Resolve against.
 // Time O(bytes), space O(bytes).
 std::string resolveAgainst(const std::string& file, const std::string& reference) {
     if (!reference.empty() && (reference[0] == '/' || reference[0] == '\\')) return reference;
@@ -27,6 +29,7 @@ std::string resolveAgainst(const std::string& file, const std::string& reference
 
 /// The gid that paints the tile whose art is `image`, through whichever of the
 /// document's tilesets holds it. 0 when none does.
+/// Get the gid of art.
 /// Time O(n^3 + T), space O(bytes + S).
 std::uint32_t gidOfArt(const Json& tilesets, const std::string& docPath, const std::string& image,
                        std::string& errorOut) {
@@ -51,6 +54,7 @@ std::uint32_t gidOfArt(const Json& tilesets, const std::string& docPath, const s
     return 0;
 }
 
+// Get the property.
 // Time O(log fields + bytes), space O(bytes).
 Json property(const char* name, bool value) {
     Json p = Json::object();
@@ -60,6 +64,7 @@ Json property(const char* name, bool value) {
     return p;
 }
 
+// Get the tile layer.
 // Time O(items + log fields + bytes), space O(bytes).
 Json tileLayer(int id, const char* name, bool collides, const std::vector<std::uint32_t>& gids,
                int cols, int rows) {
@@ -83,6 +88,7 @@ Json tileLayer(int id, const char* name, bool collides, const std::vector<std::u
     return layer;
 }
 
+// Flatten the tile layers.
 // Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 void flattenTileLayers(const Json& list, std::vector<const Json*>& out) {
     for (const Json& layer : list.items()) {
@@ -97,6 +103,7 @@ void flattenTileLayers(const Json& list, std::vector<const Json*>& out) {
 
 } // namespace
 
+// Build the admin arena map.
 // Time O(n^2 + T), space O(bytes + nodes + S).
 bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, TiledMap& out,
                         std::string& pathOut, std::string& errorOut) {
@@ -184,6 +191,7 @@ bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, T
     const std::uint32_t wallGid = gidOfArt(doc["tilesets"], pathOut, wallTheme.wall, errorOut);
     if (wallGid == 0) return false;
 
+    // Read the edit at this position in the arena layout.
     // Callback time O(1), space O(1).
     const auto edit = [&](std::size_t i) { return static_cast<AdminArenaEdit>(layout.edits[i]); };
 
@@ -223,6 +231,7 @@ bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, T
     std::vector<std::uint32_t> walls(cellCount, 0);
     for (std::size_t i = 0; i < cellCount; ++i)
         if (edit(i) == AdminArenaEdit::Wall) walls[i] = wallGid;
+    // Respond to the border event.
     // Callback time O(1), space O(1).
     const auto onBorder = [&](int x, int y) {
         return x == 0 || y == 0 || x == cols - 1 || y == rows - 1;
@@ -259,6 +268,7 @@ bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, T
     return out.load(doc, pathOut, errorOut);
 }
 
+// Serialize the admin arena edits as text.
 // Time O(items + bytes), space O(bytes) (amortized).
 std::string adminArenaEditsToText(const std::vector<std::uint8_t>& edits) {
     std::string text;
@@ -268,6 +278,7 @@ std::string adminArenaEditsToText(const std::vector<std::uint8_t>& edits) {
     return text;
 }
 
+// Read the admin arena edits from text.
 // Time O(bytes + items), space O(items + bytes) (amortized).
 bool adminArenaEditsFromText(const std::string& text, std::size_t expected,
                              std::vector<std::uint8_t>& out) {

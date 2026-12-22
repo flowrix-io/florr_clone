@@ -114,8 +114,10 @@ constexpr double kWheelStep = 100.0;
 
 /// A path round `r` with corners of `radius` drawn the way florr's widgets
 /// draw them: a quadratic through the corner point, not a circular arc.
+/// Get the quad round path.
 /// Time O(1), space O(1).
 void quadRoundPath(Canvas& canvas, Rect r, double radius) {
+    // Convert the coordinate to a float.
     // Callback time O(1), space O(1).
     const auto f = [](double v) { return static_cast<float>(v); };
     const double x0 = r.x, y0 = r.y, x1 = r.right(), y1 = r.bottom();
@@ -133,12 +135,14 @@ void quadRoundPath(Canvas& canvas, Rect r, double radius) {
 }
 
 /// The width of the grid's list for `columns` cells.
+/// Measure the list width.
 /// Time O(1), space O(1).
 double listWidth(std::size_t columns) {
     return static_cast<double>(columns) * kGridPitch + kListExtra;
 }
 
 /// Never a universal column: no card -- forge, oracle or trader -- takes one.
+/// Get the tier columns.
 /// Time O(1), space O(1).
 std::size_t tierColumns(bool withApex) {
     return withApex ? static_cast<std::size_t>(kLadderRarityCount)
@@ -147,6 +151,7 @@ std::size_t tierColumns(bool withApex) {
 
 /// Particle jitter. Not reproducible and not meant to be, exactly as the world
 /// renderer's is: nobody else sees this slot.
+/// Get the jitter.
 /// Time O(1), space O(1).
 double jitter() {
     static std::uint32_t state = 0x9E3779B9u;
@@ -158,9 +163,11 @@ double jitter() {
 
 } // namespace
 
+// Get the slot card shade.
 // Time O(1), space O(1).
 std::uint32_t slotCardShade(std::uint32_t theme) {
     // florr squares the channel back after scaling its root by 0.9, and rounds.
+    // Get the shade.
     // Callback time O(1), space O(1).
     const auto shade = [](std::uint32_t c) {
         return static_cast<std::uint32_t>(std::lround(static_cast<double>(c) * 0.81));
@@ -169,11 +176,13 @@ std::uint32_t slotCardShade(std::uint32_t theme) {
            shade(theme & 0xFFu);
 }
 
+// Get the slot card skin.
 // Time O(1), space O(1).
 PanelSkin slotCardSkin(std::uint32_t theme) {
     return PanelSkin{theme};
 }
 
+// Fill the quad round.
 // Time O(1), space O(1).
 void fillQuadRound(Canvas& canvas, Rect r, double radius, std::uint32_t rgb) {
     setFill(canvas, rgb);
@@ -181,6 +190,7 @@ void fillQuadRound(Canvas& canvas, Rect r, double radius, std::uint32_t rgb) {
     canvas.fill();
 }
 
+// Render the florr rim.
 // Time O(1), space O(1).
 void drawFlorrRim(Canvas& canvas, Rect panel, std::uint32_t rim) {
     // florr draws it as four edge strips and four quarter-disc corners, which
@@ -194,6 +204,7 @@ void drawFlorrRim(Canvas& canvas, Rect panel, std::uint32_t rim) {
     canvas.restore();
 }
 
+// Render the florr panel.
 // Time O(1), space O(1).
 void drawFlorrPanel(Canvas& canvas, Rect panel, std::uint32_t fill) {
     setFill(canvas, fill);
@@ -202,6 +213,7 @@ void drawFlorrPanel(Canvas& canvas, Rect panel, std::uint32_t fill) {
     drawFlorrRim(canvas, panel, borderOf(fill));
 }
 
+// Render the florr button.
 // Time O(1), space O(1).
 void drawFlorrButton(Canvas& canvas, Rect rect, std::uint32_t face, double border, double radius,
                      bool hovered, bool pressed) {
@@ -209,6 +221,7 @@ void drawFlorrButton(Canvas& canvas, Rect rect, std::uint32_t face, double borde
     if (hovered || pressed) {
         // Per channel and truncated: c * 0.9, plus 25.5 hovered.
         const double lift = pressed ? 0.0 : 25.5;
+        // Get the selected channel.
         // Callback time O(1), space O(1).
         const auto channel = [&](int shift) {
             const double c = static_cast<double>((face >> shift) & 0xFFu) * 0.9 + lift;
@@ -223,6 +236,7 @@ void drawFlorrButton(Canvas& canvas, Rect rect, std::uint32_t face, double borde
                   face);
 }
 
+// Render the florr close.
 // Time O(1), space O(1).
 void drawFlorrClose(Canvas& canvas, Rect square, bool hovered, bool pressed) {
     drawFlorrButton(canvas, square, kCloseFaceInk, kCloseRimOut * 2.0, kCloseFaceRadius, hovered,
@@ -242,6 +256,7 @@ void drawFlorrClose(Canvas& canvas, Rect square, bool hovered, bool pressed) {
     canvas.restore();
 }
 
+// Render the slot switch.
 // Time O(bytes + pixels), space O(bytes + pixels).
 Rect drawSlotSwitch(Canvas& canvas, const SlotCardLayout& layout, std::uint32_t face, Vec2 mouse,
                     bool held) {
@@ -257,11 +272,13 @@ Rect drawSlotSwitch(Canvas& canvas, const SlotCardLayout& layout, std::uint32_t 
     return hit;
 }
 
+// Measure the slot card width.
 // Time O(1), space O(1).
 double slotCardWidth(bool withApex) {
     return slotCardColumnsWidth(tierColumns(withApex));
 }
 
+// Measure the slot card columns width.
 // Time O(1), space O(1).
 double slotCardColumnsWidth(std::size_t columns) {
     // florr's list is 576 wide in its 610: 17 either side. Our ladder has a
@@ -270,12 +287,14 @@ double slotCardColumnsWidth(std::size_t columns) {
     return std::max(kWindowMinWidth, listWidth(columns) + 2.0 * (kWindowPad + 7.0));
 }
 
+// Measure the slot card height.
 // Time O(1), space O(1).
 double slotCardHeight(std::size_t rows) {
     return std::min(kWindowMaxHeight,
                     kListTop + kCellInsetY + static_cast<double>(rows) * kGridPitch + kListBottomPad);
 }
 
+// Get the slot card bounds.
 // Time O(1), space O(1).
 Rect slotCardBounds(double width, double height, int, int viewHeight) {
     const double bottom = static_cast<double>(viewHeight) - kWindowBottom;
@@ -283,6 +302,7 @@ Rect slotCardBounds(double width, double height, int, int viewHeight) {
     return {kWindowX, bottom - fitted, width, fitted};
 }
 
+// Render the slot card.
 // Time O(bytes + pixels), space O(bytes + pixels).
 SlotCardLayout drawSlotCard(Canvas& canvas, Rect panel, const PanelSkin& skin, const char* title,
                             const char* button, Vec2 mouse) {
@@ -325,6 +345,7 @@ SlotCardLayout drawSlotCard(Canvas& canvas, Rect panel, const PanelSkin& skin, c
     return layout;
 }
 
+// Render the slot plate.
 // Time O(T), space O(S) (including drawItemTile()).
 void drawSlotPlate(Canvas& canvas, const SpriteCache& sprites, Rect rect, const PanelSkin& skin) {
     ItemTile plate;
@@ -334,6 +355,7 @@ void drawSlotPlate(Canvas& canvas, const SpriteCache& sprites, Rect rect, const 
     drawItemTile(canvas, sprites, rect, plate);
 }
 
+// Render the slot tile.
 // Time O(T), space O(S) (including drawItemTile()).
 void drawSlotTile(Canvas& canvas, const SpriteCache& sprites, Vec2 centre, double side, double rotation,
                   const ItemTile& tile) {
@@ -344,6 +366,7 @@ void drawSlotTile(Canvas& canvas, const SpriteCache& sprites, Vec2 centre, doubl
     canvas.restore();
 }
 
+// Render the slot button.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void drawSlotButton(Canvas& canvas, Rect rect, const char* label, std::optional<std::uint32_t> tint,
                     bool hovered, bool pressed) {
@@ -357,12 +380,14 @@ void drawSlotButton(Canvas& canvas, Rect rect, const char* label, std::optional<
                  panelLabel(kButtonLabelSize, Align::Centre, Baseline::Middle), kSlotCardLabelStroke);
 }
 
+// Render the slot chance.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void drawSlotChance(Canvas& canvas, const SlotCardLayout& layout, const std::string& text) {
     outlinedText(canvas, text, layout.button.x + layout.button.w * 0.5, layout.chanceY,
                  panelLabel(kChanceSize, Align::Centre, Baseline::Middle), kSlotCardLabelStroke);
 }
 
+// Render the slot line.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void drawSlotLine(Canvas& canvas, const SlotCardLayout& layout, const std::string& text,
                   std::optional<std::uint32_t> ink, bool second) {
@@ -372,6 +397,7 @@ void drawSlotLine(Canvas& canvas, const SlotCardLayout& layout, const std::strin
                  kSlotCardLabelStroke);
 }
 
+// Render the slot refusal.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void drawSlotRefusal(Canvas& canvas, const SlotCardLayout& layout, const std::string& text) {
     TextStyle style = panelLabel(12.0, Align::Centre, Baseline::Top);
@@ -388,6 +414,7 @@ namespace {
 
 /// The petal types a grid has rows for: held at some tier `held` accepts,
 /// in id order -- florr's list is the inventory's petal ids, in order.
+/// Collect the types currently held.
 /// Time O(stacks * items), space O(items) (amortized).
 template <typename Held>
 std::vector<std::uint16_t> heldTypes(const Profile& profile, Held held) {
@@ -406,6 +433,7 @@ std::vector<std::uint16_t> heldTypes(const Profile& profile, Held held) {
 }
 
 /// Wheel and touch scrolling over the list, clamped to what it holds.
+/// Scroll the list.
 /// Time O(1), space O(1).
 void scrollList(MenuContext& ctx, ui::Scroller& scroll, const SlotCardLayout& layout,
                 double contentHeight) {
@@ -422,6 +450,7 @@ void scrollList(MenuContext& ctx, ui::Scroller& scroll, const SlotCardLayout& la
 
 /// The list's clip: as wide as its columns, centred, down to the view's
 /// bottom.
+/// Get the list clip.
 /// Time O(1), space O(1).
 Rect listClip(const SlotCardLayout& layout, std::size_t columns) {
     const double width = listWidth(columns);
@@ -429,6 +458,7 @@ Rect listClip(const SlotCardLayout& layout, std::size_t columns) {
             layout.listView.h};
 }
 
+// Find the content height.
 // Time O(1), space O(1).
 double contentHeightFor(std::size_t rows, double insetY) {
     return insetY + static_cast<double>(rows) * kGridPitch;
@@ -436,13 +466,16 @@ double contentHeightFor(std::size_t rows, double insetY) {
 
 } // namespace
 
+// Get the rows.
 // Time O(stacks * items), space O(items).
 std::size_t SlotGrid::rows(const Profile& profile, bool withApex) {
     const int columns = static_cast<int>(tierColumns(withApex));
+    // Check whether the rarity has a visible column.
     // Callback time O(1), space O(1).
     return heldTypes(profile, [&](Rarity r) { return rarityIndex(r) < columns; }).size();
 }
 
+// Render the slot grid.
 // Time O(n^3 + T), space O(bytes + S).
 std::optional<SlotGrid::Pick> SlotGrid::render(
     MenuContext& ctx, const SlotCardLayout& layout, const PanelSkin& skin, bool withApex,
@@ -456,6 +489,7 @@ std::optional<SlotGrid::Pick> SlotGrid::render(
     // A stack only a column the grid does not have would show -- an apex one
     // on a card that stops at eternal -- does not earn its type a row.
     const std::vector<std::uint16_t> types =
+        // Check whether the rarity has a visible column.
         // Callback time O(1), space O(1).
         heldTypes(profile, [&](Rarity r) { return rarityIndex(r) < static_cast<int>(columns); });
 
@@ -509,14 +543,17 @@ std::optional<SlotGrid::Pick> SlotGrid::render(
     return hovered;
 }
 
+// Get the rows.
 // Time O(stacks * items), space O(items).
 std::size_t SlotTierGrid::rows(const Profile& profile, Rarity tier, std::size_t columns) {
     columns = std::max<std::size_t>(1, columns);
+    // Select items from the requested tier.
     // Callback time O(1), space O(1).
     const std::size_t types = heldTypes(profile, [&](Rarity r) { return r == tier; }).size();
     return (types + columns - 1) / columns;
 }
 
+// Render the slot tier grid.
 // Time O(n^3 + T), space O(bytes + S).
 std::optional<SlotTierGrid::Pick> SlotTierGrid::render(
     MenuContext& ctx, const SlotCardLayout& layout, const PanelSkin& skin, Rarity tier,
@@ -527,6 +564,7 @@ std::optional<SlotTierGrid::Pick> SlotTierGrid::render(
     const Vec2 mouse = ctx.mouse();
     columns = std::max<std::size_t>(1, columns);
 
+    // Select items from the requested tier.
     // Callback time O(1), space O(1).
     const std::vector<std::uint16_t> types = heldTypes(profile, [&](Rarity r) { return r == tier; });
     const std::size_t rows = (types.size() + columns - 1) / columns;
@@ -615,6 +653,7 @@ constexpr double kGrainGravity = 200.0;
 constexpr double kGrainDrag = 0.95;
 constexpr std::size_t kMaxSlotGrains = 512;
 
+// Calculate the eased animation value.
 // Time O(1), space O(1).
 double eased(double dtMs, double rate) {
     return 1.0 - std::exp(-rate * dtMs);
@@ -622,6 +661,7 @@ double eased(double dtMs, double rate) {
 
 } // namespace
 
+// Get the slot burst grains.
 // Time O(1), space O(1).
 int slotBurstGrains(Rarity rarity) {
     static constexpr std::array<int, 6> kGrains = {3, 4, 5, 7, 12, 25};
@@ -630,6 +670,7 @@ int slotBurstGrains(Rarity rarity) {
         std::min<int>(rarityIndex(rarity), static_cast<int>(kGrains.size()) - 1))];
 }
 
+// Clear the slot motion.
 // Time O(items), space O(1).
 void SlotMotion::clear() {
     stopRoll();
@@ -642,6 +683,7 @@ void SlotMotion::clear() {
     sceneKey_ = 0xFFFFFFFFu;
 }
 
+// Advance the roll.
 // Time O(1), space O(1).
 void SlotMotion::stepRoll(double dtMs, bool rolling, bool showing, double spinTarget, double upRate,
                           double downRate) {
@@ -653,6 +695,7 @@ void SlotMotion::stepRoll(double dtMs, bool rolling, bool showing, double spinTa
     show_ += ((showing ? 1.0 : 0.0) - show_) * eased(dtMs, kShowRate);
 }
 
+// Render the growing.
 // Time O(T), space O(S) (including drawSlotTile()).
 void SlotMotion::drawGrowing(Canvas& canvas, const SpriteCache& sprites, Vec2 centre, double side,
                              double alpha, std::uint32_t key, double dtMs, ItemTile tile) {
@@ -667,12 +710,14 @@ void SlotMotion::drawGrowing(Canvas& canvas, const SpriteCache& sprites, Vec2 ce
                  tile);
 }
 
+// Start the pop.
 // Time O(1), space O(1).
 void SlotMotion::startPop() {
     pop_ = 1.0;
     pulse_ = 1.0;
 }
 
+// Render the popped.
 // Time O(T), space O(S) (including drawSlotTile()).
 void SlotMotion::drawPopped(Canvas& canvas, const SpriteCache& sprites, Vec2 centre, double side,
                             double dtMs, ItemTile tile) {
@@ -692,6 +737,7 @@ void SlotMotion::drawPopped(Canvas& canvas, const SpriteCache& sprites, Vec2 cen
     drawSlotTile(canvas, sprites, centre, side * scale, turn, tile);
 }
 
+// Build the vanish.
 // Time O(1), space O(1) (amortized).
 void SlotMotion::vanish(Vec2 centre, double side, const ItemTile& tile) {
     Vanishing v;
@@ -701,11 +747,13 @@ void SlotMotion::vanish(Vec2 centre, double side, const ItemTile& tile) {
     vanishing_.push_back(v);
 }
 
+// Build the burst.
 // Time O(items), space O(1).
 void SlotMotion::burst(Vec2 at, Rarity rarity, int count, const SlotBurstShape& shape, Vec2 carry) {
     burst(at, rarityColor(rarity), count, shape, carry);
 }
 
+// Build the burst.
 // Time O(items), space O(1) (amortized).
 void SlotMotion::burst(Vec2 at, std::uint32_t color, int count, const SlotBurstShape& shape,
                        Vec2 carry) {
@@ -723,6 +771,7 @@ void SlotMotion::burst(Vec2 at, std::uint32_t color, int count, const SlotBurstS
     }
 }
 
+// Render the grains.
 // Time O(items), space O(1).
 void SlotMotion::drawGrains(Canvas& canvas, double dtMs) {
     // Drawn where they stand, then moved: a fresh grain first shows the frame
@@ -747,11 +796,13 @@ void SlotMotion::drawGrains(Canvas& canvas, double dtMs) {
         g.angle += kTau * seconds;
     }
     grains_.erase(
+        // Choose which grains to remove.
         // Callback time O(1), space O(1).
         std::remove_if(grains_.begin(), grains_.end(), [](const Grain& g) { return g.alpha <= 0.0; }),
         grains_.end());
 }
 
+// Render the vanishing.
 // Time O(items + T), space O(S) (including drawSlotTile()).
 void SlotMotion::drawVanishing(Canvas& canvas, const SpriteCache& sprites, double dtMs) {
     for (Vanishing& v : vanishing_) {
@@ -763,11 +814,13 @@ void SlotMotion::drawVanishing(Canvas& canvas, const SpriteCache& sprites, doubl
         v.progress += dtMs / kVanishMs;
     }
     vanishing_.erase(std::remove_if(vanishing_.begin(), vanishing_.end(),
+                                    // Choose which vanishing to remove.
                                     // Callback time O(1), space O(1).
                                     [](const Vanishing& v) { return v.progress >= kVanishDone; }),
                      vanishing_.end());
 }
 
+// Render the slot scene.
 // Time O(T), space O(S) (including draw calls).
 void SlotMotion::drawSlotScene(Canvas& canvas, const SpriteCache& sprites, const SlotCardLayout& card,
                                const PanelSkin& skin, double sinceClickMs, double dtMs,

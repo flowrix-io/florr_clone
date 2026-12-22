@@ -35,6 +35,7 @@ constexpr double kKeyboardLiftMargin = 16.0;
 const double kKeyboardLiftEaseSeconds = easeTimeConstant(0.3);
 } // namespace
 
+// Mark the phase operations.
 // Time O(1), space O(1).
 void App::markPhaseOps(OpPhase phase) {
 #ifdef __EMSCRIPTEN__
@@ -48,11 +49,13 @@ void App::markPhaseOps(OpPhase phase) {
 
 // Update the simulation view before drawing. Draw order also sets which panel
 // receives a click when two panels overlap.
+// Process input, update the game and render a frame.
 // Time O(events + T), space O(S) (including updates and drawing).
 void App::frame(double dt) {
     const double easeStep = framePeriod().advance(dt);
     framePhases_ = {};
     auto last = std::chrono::steady_clock::now();
+    // Take the phase.
     // Callback time O(1), space O(1).
     const auto takePhase = [&](double& elapsed) {
         const auto now = std::chrono::steady_clock::now();
@@ -113,11 +116,13 @@ void App::frame(double dt) {
     collectCanvasStats();
 }
 
+// Check whether the game world is visible.
 // Time O(1), space O(1).
 bool App::showingWorld() const {
     return screen_ == Screen::Playing || screen_ == Screen::Dead;
 }
 
+// Refresh the designs.
 // Time O(items + T), space O(S) (including refreshPetal() and refreshMob()).
 void App::refreshDesigns() {
     for (const NetClient::ChangedDesign& design : net_.takeChangedCreationDesigns()) {
@@ -128,6 +133,7 @@ void App::refreshDesigns() {
     }
 }
 
+// Start collecting input for the frame.
 // Time O(bands + items * bytes), space O(bands + bytes).
 void App::beginInputFrame() {
     // Fields and scroll regions register during both update and draw.
@@ -137,6 +143,7 @@ void App::beginInputFrame() {
     window_.setCursorShape(CursorShape::Arrow);
 }
 
+// Update the frame stats.
 // Time O(bytes + items log items), space O(items).
 void App::updateFrameStats() {
     // Sample all counters over the same one-second window.
@@ -208,6 +215,7 @@ void App::updateFrameStats() {
 #endif
 }
 
+// Set up the canvas for the frame.
 // Time O(1), space O(1).
 Canvas& App::prepareCanvas() {
     window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
@@ -257,6 +265,7 @@ Canvas& App::prepareCanvas() {
     return canvas;
 }
 
+// Update the touch controls.
 // Time O(T), space O(S) (including update() and releaseLost()).
 void App::updateTouchControls(double dt) {
     mobile_.layout(window_.width(), window_.height(),
@@ -272,6 +281,7 @@ void App::updateTouchControls(double dt) {
     mobile_.setAdminCursor(adminCursorEquipped());
     if (touchControlsVisible() && adminCursorEquipped() && !chatOpen_ &&
         (menus_.open() == MenuId::None)) {
+        // Check whether the pointer is free for gameplay.
         // Callback time O(buttons), space O(1).
         adminTouch_.update(window_.touchEvents(), [this](Vec2 at) {
             return !mobile_.hits(at.x, at.y) && !menus_.capturesMouse(at) &&
@@ -293,6 +303,7 @@ void App::updateTouchControls(double dt) {
     }
 }
 
+// Update the world view.
 // Time O(n^2), space O(1).
 void App::updateWorldView(double easeStep) {
     const bool teleported = net_.takeTeleported();
@@ -323,6 +334,7 @@ void App::updateWorldView(double easeStep) {
     }
 }
 
+// Update the screen.
 // Time O(T), space O(S) (including updateConnecting() and updateLogin()).
 void App::updateScreen(double dt) {
     if (showingWorld()) {
@@ -369,6 +381,7 @@ void App::updateScreen(double dt) {
     menus_.recordDebugSample(dt, net_);
 }
 
+// Update the render options.
 // Time O(n^3), space O(bytes).
 double App::updateRenderOptions(bool inWorld) {
     renderer_.options = menus_.settings().render;
@@ -393,6 +406,7 @@ double App::updateRenderOptions(bool inWorld) {
     return loadoutZoomTarget;
 }
 
+// Respond to menu actions.
 // Time O(T), space O(S) (including nearbyNpc() and leaveToTitle()).
 void App::handleMenuRequests(bool inWorld) {
     menus_.setInGame(inWorld);
@@ -428,6 +442,7 @@ void App::handleMenuRequests(bool inWorld) {
     }
 }
 
+// Start the draw.
 // Time O(items * bytes), space O(bytes).
 void App::beginDraw() {
     chatBox_ = {};
@@ -442,6 +457,7 @@ void App::beginDraw() {
 #endif
 }
 
+// Prepare the world for rendering.
 // Time O(T), space O(S) (including tallyRunLoot() and applyLootAdjustments()).
 Vec2 App::prepareWorld(double dt, double zoomTarget) {
     tallyRunLoot();
@@ -459,6 +475,7 @@ Vec2 App::prepareWorld(double dt, double zoomTarget) {
     return selfDrawn;
 }
 
+// Prepare the terrain cache for a zoom change.
 // Time O(n^3), space O(bytes).
 void App::prepareZoomCache(double target) {
     // Warm the cache for the other loadout first, then the widest zoom we own.
@@ -474,6 +491,7 @@ void App::prepareZoomCache(double target) {
     setArtCacheZoomEasing(easing);
 }
 
+// Render the world overlays.
 // Time O(n^3), space O(height).
 void App::drawWorldOverlays(Canvas& canvas) {
     drawDarkness(canvas);
@@ -488,6 +506,7 @@ void App::drawWorldOverlays(Canvas& canvas) {
     drawLowHealthVignette(canvas);
 }
 
+// Render the game panels.
 // Time O(T), space O(S) (including drawChat() and drawWorldMap()).
 void App::drawGamePanels(Canvas& canvas, double dt) {
     const MenuId open = menus_.open();
@@ -495,6 +514,7 @@ void App::drawGamePanels(Canvas& canvas, double dt) {
     if (menus_.settings().showChat && !panelHidesChat && !hudHidden_) {
         drawChat(canvas, timeSeconds_);
     }
+    // Update the death card.
     // Callback time O(T), space O(S) (including drawDeathCard() and drawRunLoot()).
     const auto deathCard = [&] {
         if (deathCardSlide_ > 0.01) {
@@ -520,6 +540,7 @@ void App::drawGamePanels(Canvas& canvas, double dt) {
                                    : menus_.craftPanelBounds(window_.width(), window_.height()));
 }
 
+// Render the title panels.
 // Time O(T), space O(S) (including drawTitleBackground() and drawLogin()).
 void App::drawTitlePanels(Canvas& canvas, double dt) {
     drawTitleBackground(canvas, timeSeconds_);
@@ -547,6 +568,7 @@ void App::drawTitlePanels(Canvas& canvas, double dt) {
     drawConsoleLogs(canvas, false);
 }
 
+// Send a ping when the timer expires.
 // Time O(bytes + frames), space O(bytes).
 void App::pingIfDue() {
     const NetClient::Status status = net_.status();
@@ -558,6 +580,7 @@ void App::pingIfDue() {
     }
 }
 
+// Collect the canvas stats.
 // Time O(items), space O(1).
 void App::collectCanvasStats() {
 #ifdef __EMSCRIPTEN__

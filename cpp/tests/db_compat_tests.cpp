@@ -86,6 +86,7 @@ const char* kLegacyDatabase = R"({
 /// Database is long gone, and the removal sticks.
 struct ScratchFiles {
     std::vector<std::string> paths;
+    // Release resources held by the scratch files.
     // Time O(paths * bytes), space O(bytes).
     ~ScratchFiles() {
         for (const std::string& path : paths) {
@@ -98,6 +99,7 @@ struct ScratchFiles {
 };
 
 /// A database file of this process's own, in the tests' scratch directory.
+/// Get the scratch path.
 /// Time O(bytes + iterations), space O(bytes) (amortized).
 std::string scratchPath(const char* name) {
     static ScratchFiles handedOut;
@@ -106,12 +108,14 @@ std::string scratchPath(const char* name) {
     return path;
 }
 
+// Write the file.
 // Time O(bytes), space O(1).
 void writeFile(const std::string& path, const std::string& text) {
     testsupport::writeText(path, text);
 }
 
 /// The file as it is on disk now, or "" when it cannot be read.
+/// Read a file into memory.
 /// Time O(bytes), space O(bytes).
 std::string readFile(const std::string& path) {
     std::string text;
@@ -121,6 +125,7 @@ std::string readFile(const std::string& path) {
 
 } // namespace
 
+// Check that a legacy database loads with its accounts intact.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_legacy_database_loads_with_its_accounts_intact) {
     const std::string path = scratchPath("load");
@@ -152,6 +157,7 @@ TEST(a_legacy_database_loads_with_its_accounts_intact) {
     std::remove(path.c_str());
 }
 
+// Check that a save cycle loses nothing including unknown fields.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_save_cycle_loses_nothing_including_unknown_fields) {
     const std::string path = scratchPath("roundtrip");
@@ -203,6 +209,7 @@ TEST(a_save_cycle_loses_nothing_including_unknown_fields) {
     std::remove(path.c_str());
 }
 
+// Check that an unreadable database blocks writes instead of replacing it.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(an_unreadable_database_blocks_writes_instead_of_replacing_it) {
     const std::string path = scratchPath("corrupt");
@@ -224,6 +231,7 @@ TEST(an_unreadable_database_blocks_writes_instead_of_replacing_it) {
     std::remove(path.c_str());
 }
 
+// Check that a missing database starts empty and is writable.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_missing_database_starts_empty_and_is_writable) {
     const std::string path = scratchPath("missing");
@@ -250,6 +258,7 @@ TEST(a_missing_database_starts_empty_and_is_writable) {
     std::remove(path.c_str());
 }
 
+// Check that duplicate registration is refused.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(duplicate_registration_is_refused) {
     const std::string path = scratchPath("dupe");
@@ -270,6 +279,7 @@ TEST(duplicate_registration_is_refused) {
     std::remove(path.c_str());
 }
 
+// Check that a set password rehashes and survives a reload.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_set_password_rehashes_and_survives_a_reload) {
     const std::string path = scratchPath("setpassword");
@@ -304,6 +314,7 @@ TEST(a_set_password_rehashes_and_survives_a_reload) {
     std::remove(path.c_str());
 }
 
+// Check that a set password refuses what validPassword refuses.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_set_password_refuses_what_validPassword_refuses) {
     const std::string path = scratchPath("setpassword-rules");
@@ -329,6 +340,7 @@ TEST(a_set_password_refuses_what_validPassword_refuses) {
     std::remove(path.c_str());
 }
 
+// Check that the admin flag comes only from the file.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(the_admin_flag_comes_only_from_the_file) {
     // No account is an admin because of its NAME. A row called a19kisme with
@@ -381,6 +393,7 @@ TEST(the_admin_flag_comes_only_from_the_file) {
     std::remove(freshPath.c_str());
 }
 
+// Check that an admin tier is read strictly and kept by a save.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(an_admin_tier_is_read_strictly_and_kept_by_a_save) {
     // Absent is tier 1: every admin from before tiers keeps everything, and
@@ -409,6 +422,7 @@ TEST(an_admin_tier_is_read_strictly_and_kept_by_a_save) {
     Database db;
     std::string error;
     CHECK(db.load(path, error));
+    // Look up the tier.
     // Callback time O(bytes), space O(bytes).
     const auto tierOf = [&](const char* name) {
         const Account* account = db.findUser(name);
@@ -487,6 +501,7 @@ TEST(an_admin_tier_is_read_strictly_and_kept_by_a_save) {
     std::remove(path.c_str());
 }
 
+// Check that a mute history round trips and keeps only what it can read.
 // Time O(n + T), space O(nodes + bytes + S).
 TEST(a_mute_history_round_trips_and_keeps_only_what_it_can_read) {
     Account account;
@@ -549,6 +564,7 @@ TEST(a_mute_history_round_trips_and_keeps_only_what_it_can_read) {
     CHECK(!accountRecordJson(Account{}).contains("muteHistory"));
 }
 
+// Check that the database never sets an admins password.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(the_database_never_sets_an_admins_password) {
     // Whoever is asking: the refusal is the database's own, below every
@@ -582,6 +598,7 @@ TEST(the_database_never_sets_an_admins_password) {
     std::remove(path.c_str());
 }
 
+// Check that sessions are stored hashed and expire.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(sessions_are_stored_hashed_and_expire) {
     const std::string path = scratchPath("sessions");
@@ -613,6 +630,7 @@ TEST(sessions_are_stored_hashed_and_expire) {
     std::remove(path.c_str());
 }
 
+// Check that a star balance past 32 bits survives the database.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_star_balance_past_32_bits_survives_the_database) {
     // Stars are a double for the same reason XP is: the reference keeps the
@@ -651,6 +669,7 @@ TEST(a_star_balance_past_32_bits_survives_the_database) {
     std::remove(path.c_str());
 }
 
+// Check that a stack stops at the cap instead of wrapping.
 // Time O(log fields + fields * bytes), space O(bytes).
 TEST(a_stack_stops_at_the_cap_instead_of_wrapping) {
     // One past a full stack used to wrap the int negative, and a stack at or
@@ -681,6 +700,7 @@ TEST(a_stack_stops_at_the_cap_instead_of_wrapping) {
     CHECK_EQ(record.itemCount(Rarity::Rare, "petal_rose"), 0);
 }
 
+// Check that a save rewrites every row changed since the last one.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_save_rewrites_every_row_changed_since_the_last_one) {
     // A save assembles the file from each row's cached text and re-serialises
@@ -695,6 +715,7 @@ TEST(a_save_rewrites_every_row_changed_since_the_last_one) {
     CHECK(db.load(path, error));
     db.setPasswordCost(crypto::kBcryptMinCost);
 
+    // Set up the matches rebuild.
     // Callback time O(bytes + T), space O(bytes + S).
     const auto matchesRebuild = [&](const char* edit) {
         const bool same = db.serialise() == db.toJson().dump(0);
@@ -746,6 +767,7 @@ TEST(a_save_rewrites_every_row_changed_since_the_last_one) {
     std::remove(path.c_str());
 }
 
+// Check that equipped petals stay in the stored inventory.
 // Time O(log fields + nodes + T), space O(nodes + S).
 TEST(equipped_petals_stay_in_the_stored_inventory) {
     // Live, equipping takes a petal out of the bag. Stored, it stays in it and
@@ -784,6 +806,7 @@ TEST(equipped_petals_stay_in_the_stored_inventory) {
     CHECK_EQ(bare.itemCount(Rarity::Rare, "petal_stinger"), 1);
 }
 
+// Check that a stored loadout cannot wear what the inventory lacks.
 // Time O(T), space O(S) (including parse() and parsePlayerRecord()).
 TEST(a_stored_loadout_cannot_wear_what_the_inventory_lacks) {
     // Two slots naming the one rare stinger the bag holds: the first is
@@ -803,6 +826,7 @@ TEST(a_stored_loadout_cannot_wear_what_the_inventory_lacks) {
     CHECK_EQ(record.itemCount(Rarity::Rare, "petal_stinger"), 0);
 }
 
+// Check that legacy consumables load as their petals.
 // Time O(log fields + T), space O(S).
 TEST(legacy_consumables_load_as_their_petals) {
     // The TypeScript build kept consumables as bare keys in the rarity
@@ -832,6 +856,7 @@ TEST(legacy_consumables_load_as_their_petals) {
     CHECK_EQ(saved["inventory"]["epic"]["petal_shell"].asInt(), 7);
 }
 
+// Check that magic eyes saved under the old ID load as one magic third eye stack.
 // Time O(n + T), space O(bytes + S).
 TEST(magic_eyes_saved_under_the_old_id_load_as_one_magic_third_eye_stack) {
     // The Magic Eye was `magic_eye` until it was renamed magic_third_eye. A
@@ -860,6 +885,7 @@ TEST(magic_eyes_saved_under_the_old_id_load_as_one_magic_third_eye_stack) {
     CHECK_EQ(saved["loadout"][0]["petalType"].asString(), std::string("magic_third_eye"));
 }
 
+// Check that the two old sponge mobs kills load as one sponge.
 // Time O(log fields + T), space O(S).
 TEST(the_two_old_sponge_mobs_kills_load_as_one_sponge) {
     // sponge_1 and sponge_2 were one mob per colour; they are one `sponge`
@@ -886,6 +912,7 @@ TEST(the_two_old_sponge_mobs_kills_load_as_one_sponge) {
     CHECK_EQ(saved["mobKills"]["sponge"]["common"].asInt(), 11);
 }
 
+// Check that an unmarked record keeps its worn petals out of the bag.
 // Time O(log fields + T), space O(S).
 TEST(an_unmarked_record_keeps_its_worn_petals_out_of_the_bag) {
     // The old shape: worn petals are not in the stored inventory, so the load
@@ -905,6 +932,7 @@ TEST(an_unmarked_record_keeps_its_worn_petals_out_of_the_bag) {
     CHECK_EQ(migrated["inventory"]["rare"]["petal_stinger"].asInt(), 1);
 }
 
+// Check that the chat filters edits and a moderator survive a save.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(the_chat_filters_edits_and_a_moderator_survive_a_save) {
     const std::string path = scratchPath("chat-terms");

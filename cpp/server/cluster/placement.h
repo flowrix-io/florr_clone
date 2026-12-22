@@ -54,12 +54,14 @@ struct Move {
 /// go: heaviest first, each to the server with the least to do, never the
 /// last biome to a server that would then hold them all. A biome the rule
 /// leaves over stays at -1 and is offered again when a server joins.
+/// Place the orphans.
 /// Time O(n^2), space O(biomes + items + servers) (amortized).
 std::vector<Move> placeOrphans(const std::vector<BiomeLoad>& biomes,
                                const std::vector<ServerLoad>& servers);
 
 /// Every biome that is on one server and assigned to another that is up, with
 /// somewhere to put it: an admin's word, so it waits for nobody to leave it.
+/// Find the realms ready to return to their home server.
 /// Time O(biomes + servers), space O(biomes + servers) (amortized).
 std::vector<Move> homecomings(const std::vector<BiomeLoad>& biomes,
                               const std::vector<ServerLoad>& servers);
@@ -71,6 +73,7 @@ std::vector<Move> homecomings(const std::vector<BiomeLoad>& biomes,
 /// in it moves only off a server that is struggling (kOverloadedTickMillis):
 /// they are carried across, but its mobs are stocked afresh on the far side,
 /// and that is worth doing to rescue a tick and not to tidy a number.
+/// Balance the biomes across available servers.
 /// Time O(servers + biomes), space O(servers).
 Move rebalance(const std::vector<BiomeLoad>& biomes, const std::vector<ServerLoad>& servers);
 

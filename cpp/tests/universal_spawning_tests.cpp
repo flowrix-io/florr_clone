@@ -14,6 +14,7 @@ using namespace flix;
 
 namespace {
 
+// Access the data in the universal spawning.
 // Time O(T), space O(S) (including shippedContent()).
 const ContentRegistry& data() { return testsupport::shippedContent(); }
 
@@ -31,6 +32,7 @@ struct UniversalWorld {
     SpawnSystem spawner;
     Rng rng{0x9142u};
 
+    // Initialize the universal world.
     // Time O(n^2 log n + T), space O(bytes + S).
     explicit UniversalWorld(const std::vector<UniversalBand>& bands = {{100.0,
         "bee 20% centipede 20% ant_hole 20% pharaoh_beetle 20% tomb 20% target_dummy 1% titan 1%"}}) {
@@ -84,15 +86,18 @@ struct UniversalWorld {
         spawner.worldMaps = &maps;
     }
 
+    // Spawn the test entity.
     // Time O(bytes + T), space O(bytes + S) (including spawnUniversalMob() and mobIndex()).
     Entity spawn(const char* id) {
         return spawner.spawnUniversalMob(world, terrain, data(), data().mobIndex(id),
                                          Realm::Overworld, 1000.0, rng);
     }
 
+    // Check for the candidate.
     // Time O(candidates + T), space O(S).
     bool hasCandidate(const char* id) {
         const auto candidates = spawner.universalCandidates(data());
+        // Check the entry against the requested mob index and realm.
         // Callback time O(bytes), space O(bytes).
         return std::any_of(candidates.begin(), candidates.end(), [&](const auto& candidate) {
             return candidate.mobIndex == data().mobIndex(id) && candidate.realm == Realm::Overworld;
@@ -102,6 +107,7 @@ struct UniversalWorld {
 
 } // namespace
 
+// Check that universal encounter stats scale size and speed without changing existing NPCs.
 // Time O(items), space O(1).
 TEST(universal_encounter_stats_scale_size_and_speed_without_changing_existing_npcs) {
     for (std::uint16_t i = 0; i < data().mobCount(); ++i) {
@@ -129,6 +135,7 @@ TEST(universal_encounter_stats_scale_size_and_speed_without_changing_existing_np
     }
 }
 
+// Check that universal encounter requires explicit spawn path.
 // Time O(T), space O(S) (including spawnMob() and mobIndex()).
 TEST(universal_encounter_requires_explicit_spawn_path) {
     UniversalWorld fixture;
@@ -158,6 +165,7 @@ TEST(universal_encounter_requires_explicit_spawn_path) {
                                      data().mobIndex("hornet"), 2000.0, fixture.rng) == NULL_ENTITY);
 }
 
+// Check that universal encounter segments share one reward root.
 // Time O(mobs + T), space O(S).
 TEST(universal_encounter_segments_share_one_reward_root) {
     UniversalWorld fixture;
@@ -167,6 +175,7 @@ TEST(universal_encounter_segments_share_one_reward_root) {
     int roots = 0;
     int segments = 0;
     Query<UniversalEvent, MobType> marked{fixture.world};
+    // Check each entity against the expected state.
     // Callback time O(1), space O(1).
     marked.each([&](Entity entity, UniversalEvent& event, MobType& type) {
         CHECK_EQ(event.root, head);
@@ -181,10 +190,12 @@ TEST(universal_encounter_segments_share_one_reward_root) {
     CHECK_EQ(segments, data().mob(data().mobIndex("centipede")).segmentCount);
 }
 
+// Check that universal encounter spawn clearance respects its five times apex body.
 // Time O(T), space O(S) (including spawn()).
 TEST(universal_encounter_spawn_clearance_respects_its_five_times_apex_body) {
     UniversalWorld fixture({{100.0, "bee", {30000.0, 30000.0, 10.0, 10.0}}});
     CommandBuffer commands{fixture.world};
+    // Set the viewer.
     // Callback time O(T), space O(S) (including run() and flush()).
     const auto setViewer = [&](Vec2 position) {
         // Gather the viewer without stocking unrelated ambient mobs.
@@ -207,6 +218,7 @@ TEST(universal_encounter_spawn_clearance_respects_its_five_times_apex_body) {
     CHECK(gap >= kMinSpawnDistance);
 }
 
+// Check that universal encounter nest helpers are marked before they can pay loot.
 // Time O(mobs + T), space O(S).
 TEST(universal_encounter_nest_helpers_are_marked_before_they_can_pay_loot) {
     UniversalWorld fixture;
@@ -215,6 +227,7 @@ TEST(universal_encounter_nest_helpers_are_marked_before_they_can_pay_loot) {
     if (head == NULL_ENTITY) return;
     int helpers = 0;
     Query<UniversalEvent, MobType> marked{fixture.world};
+    // Count matching entities.
     // Callback time O(1), space O(1).
     marked.each([&](Entity entity, UniversalEvent& event, MobType& type) {
         CHECK_EQ(event.root, head);
@@ -229,6 +242,7 @@ TEST(universal_encounter_nest_helpers_are_marked_before_they_can_pay_loot) {
     if (pharaoh != NULL_ENTITY) CHECK(!fixture.world.has<RisesUndead>(pharaoh));
 }
 
+// Check that universal encounter death summons keep the original reward root.
 // Time O(mobs + T), space O(S).
 TEST(universal_encounter_death_summons_keep_the_original_reward_root) {
     UniversalWorld fixture;
@@ -241,6 +255,7 @@ TEST(universal_encounter_death_summons_keep_the_original_reward_root) {
         fixture.spawner.answerDeaths(fixture.world, fixture.terrain, data(), {tomb}, fixture.rng,
                                      2000.0, 0.0, commands);
         Query<UniversalEvent, MobType> marked{fixture.world};
+        // Find the matching entity.
         // Callback time O(bytes), space O(bytes).
         marked.each([&](Entity entity, UniversalEvent& event, MobType& type) {
             if (event.root != tomb || entity == tomb) return;
@@ -253,6 +268,7 @@ TEST(universal_encounter_death_summons_keep_the_original_reward_root) {
     CHECK(found);
 }
 
+// Check that universal encounter helpers end with the root without extra deaths.
 // Time O(helpers + entities + T), space O(S).
 TEST(universal_encounter_helpers_end_with_the_root_without_extra_deaths) {
     UniversalWorld fixture;
@@ -262,6 +278,7 @@ TEST(universal_encounter_helpers_end_with_the_root_without_extra_deaths) {
     if (head == NULL_ENTITY) return;
     std::vector<Entity> helpers;
     Query<UniversalEvent> marked{fixture.world};
+    // Collect matching entities.
     // Callback time O(1), space O(1) (amortized).
     marked.each([&](Entity entity, UniversalEvent& event) {
         if (event.root == head && entity != head) helpers.push_back(entity);
@@ -275,6 +292,7 @@ TEST(universal_encounter_helpers_end_with_the_root_without_extra_deaths) {
     for (const Entity helper : helpers) CHECK(!fixture.world.isAlive(helper));
 }
 
+// Check that universal encounter candidates ignore hosting but placement obeys it.
 // Time O(candidates + T), space O(S).
 TEST(universal_encounter_candidates_ignore_hosting_but_placement_obeys_it) {
     UniversalWorld fixture;
@@ -297,6 +315,7 @@ TEST(universal_encounter_candidates_ignore_hosting_but_placement_obeys_it) {
     CHECK(fixture.spawn("titan") == NULL_ENTITY);
 }
 
+// Check that universal encounter native mobs move from lower bands to the biomes ultra zone.
 // Time O(T), space O(S) (including hasCandidate() and spawn()).
 TEST(universal_encounter_native_mobs_move_from_lower_bands_to_the_biomes_ultra_zone) {
     // The bee is native only to Common and Super ground here. An event still
@@ -325,6 +344,7 @@ TEST(universal_encounter_native_mobs_move_from_lower_bands_to_the_biomes_ultra_z
     }
 }
 
+// Check that universal encounter ultra zone uses the weighted difficulty blend.
 // Time O(T), space O(S) (including hasCandidate() and spawn()).
 TEST(universal_encounter_ultra_zone_uses_the_weighted_difficulty_blend) {
     // Both sides of pure Ultra count when Ultra dominates: the shipped
@@ -338,6 +358,7 @@ TEST(universal_encounter_ultra_zone_uses_the_weighted_difficulty_blend) {
     }
 }
 
+// Check that universal encounter has no candidates or fallback without ultra ground.
 // Time O(T), space O(S) (including universalCandidates() and spawn()).
 TEST(universal_encounter_has_no_candidates_or_fallback_without_ultra_ground) {
     for (const double difficulty : {-1.0, 0.0, 85.0, 180.0, 200.0, 300.0}) {
@@ -350,6 +371,7 @@ TEST(universal_encounter_has_no_candidates_or_fallback_without_ultra_ground) {
     CHECK(bandless.spawn("bee") == NULL_ENTITY);
 }
 
+// Check that universal encounter does not fall back when ultra ground is blocked.
 // Time O(T), space O(S) (including hasCandidate() and blocked()).
 TEST(universal_encounter_does_not_fall_back_when_ultra_ground_is_blocked) {
     UniversalWorld fixture({
@@ -364,6 +386,7 @@ TEST(universal_encounter_does_not_fall_back_when_ultra_ground_is_blocked) {
     CHECK(fixture.spawn("bee") == NULL_ENTITY);
 }
 
+// Check that universal encounter obeys the effective band on overlapping ground.
 // Time O(T), space O(S) (including spawn() and difficultyAt()).
 TEST(universal_encounter_obeys_the_effective_band_on_overlapping_ground) {
     // Band lookups use map order. The later Ultra rectangle does not turn
@@ -385,6 +408,7 @@ TEST(universal_encounter_obeys_the_effective_band_on_overlapping_ground) {
     CHECK(covered.spawn("bee") == NULL_ENTITY);
 }
 
+// Check that universal encounter shipped biomes place native mobs on ultra ground.
 // Time O(n^2 + T), space O(candidates + S).
 TEST(universal_encounter_shipped_biomes_place_native_mobs_on_ultra_ground) {
     World world;
@@ -423,6 +447,7 @@ TEST(universal_encounter_shipped_biomes_place_native_mobs_on_ultra_ground) {
     CHECK_EQ(checked.size(), std::size_t{9});
 }
 
+// Check that universal encounter spawns in the ultra zone of its own area.
 // Time O(T), space O(S) (including UniversalWorld() and spawn()).
 TEST(universal_encounter_spawns_in_the_ultra_zone_of_its_own_area) {
     // Two areas on one map, each with its own Ultra zone: a mob of one area
@@ -449,6 +474,7 @@ TEST(universal_encounter_spawns_in_the_ultra_zone_of_its_own_area) {
     }
 }
 
+// Check that universal encounter ant hell keeps each ant in its own area.
 // Time O(candidates * bytes + T), space O(bytes + S).
 TEST(universal_encounter_ant_hell_keeps_each_ant_in_its_own_area) {
     World world;
@@ -461,6 +487,7 @@ TEST(universal_encounter_ant_hell_keeps_each_ant_in_its_own_area) {
     spawner.worldMaps = &maps;
     // Ultra zones in ant_hell.tmj as x ranges: ah2 (ant), ah1 (fire ant),
     // and the two termite ones (termite and ah3).
+    // Get the expected.
     // Callback time O(bytes), space O(1).
     const auto expected = [](const std::string& id) -> std::pair<double, double> {
         if (id.find("termite") != std::string::npos) return {18848.0, 31488.0};
@@ -488,6 +515,7 @@ TEST(universal_encounter_ant_hell_keeps_each_ant_in_its_own_area) {
     CHECK(checked > 0);
 }
 
+// Check that a universal sacrifice brings a universal encounter and charges no clock.
 // Time O(items + T), space O(items + S).
 TEST(a_universal_sacrifice_brings_a_universal_encounter_and_charges_no_clock) {
     UniversalWorld fixture;
@@ -517,6 +545,7 @@ TEST(a_universal_sacrifice_brings_a_universal_encounter_and_charges_no_clock) {
     }
 }
 
+// Check that a universal sacrifice needs ultra ground.
 // Time O(T), space O(S) (including universalCandidates() and planSacrifice()).
 TEST(a_universal_sacrifice_needs_ultra_ground) {
     // Mythic ground takes an apex sacrifice, but not a Universal one.

@@ -81,6 +81,7 @@ namespace {
 
 /// An array step: a plain decimal, no sign and no leading zero, so "01" and
 /// "1" cannot both name the same element.
+/// Parse the index.
 /// Time O(bytes), space O(1).
 bool parseIndex(const std::string& step, std::size_t& out) {
     if (step.empty() || step.size() > 9) return false;
@@ -94,6 +95,7 @@ bool parseIndex(const std::string& step, std::size_t& out) {
 
 /// The first `steps` steps of `path`, walked mutably. Never inserts: the
 /// inserting operator[] is only reached for a key that is already there.
+/// Follow the requested path through the database.
 /// Time O(steps * keyBytes * log fields + T), space O(bytes + S) (including path decoding).
 Json* walk(Json& root, const net::AdminDbPath& path, std::size_t steps, std::string& error) {
     Json* node = &root;
@@ -120,6 +122,7 @@ Json* walk(Json& root, const net::AdminDbPath& path, std::size_t steps, std::str
 
 } // namespace
 
+// Look up the node at the given position.
 // Time O(items * log fields + items * bytes), space O(1).
 const Json* nodeAt(const Json& root, const net::AdminDbPath& path) {
     const Json* node = &root;
@@ -138,6 +141,7 @@ const Json* nodeAt(const Json& root, const net::AdminDbPath& path) {
     return node;
 }
 
+// Look up the set at the given position.
 // Time O(steps * keyBytes * log fields + T), space O(bytes + S) (including row updates).
 bool setAt(Json& root, const net::AdminDbPath& path, Json value, std::string& error) {
     if (path.empty()) {
@@ -173,6 +177,7 @@ bool setAt(Json& root, const net::AdminDbPath& path, Json value, std::string& er
     return false;
 }
 
+// Look up the remove at the given position.
 // Time O(n + T), space O(bytes + S).
 bool removeAt(Json& root, const net::AdminDbPath& path, std::string& error) {
     if (path.empty()) {
@@ -195,6 +200,7 @@ bool removeAt(Json& root, const net::AdminDbPath& path, std::string& error) {
     return false;
 }
 
+// Describe the path.
 // Time O(items * bytes), space O(bytes).
 std::string describePath(const net::AdminDbPath& path) {
     std::string out;
@@ -207,6 +213,7 @@ std::string describePath(const net::AdminDbPath& path) {
 
 namespace {
 
+// Append the changes to the output.
 // Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 void diffInto(const Json& base, const Json& edited, net::AdminDbPath& path, std::vector<Change>& out) {
     if (base.isObject() && edited.isObject()) {
@@ -231,6 +238,7 @@ void diffInto(const Json& base, const Json& edited, net::AdminDbPath& path, std:
 
 } // namespace
 
+// Get the diff.
 // Time O(T), space O(S) (including diffInto()).
 std::vector<Change> diff(const Json& base, const Json& edited) {
     std::vector<Change> out;
@@ -239,6 +247,7 @@ std::vector<Change> diff(const Json& base, const Json& edited) {
     return out;
 }
 
+// Look up the patch at the given position.
 // Time O(bytes + changes * nodes + T), space O(bytes + nodes + S).
 bool patchAt(Json& root, const net::AdminDbPath& path, const std::vector<Change>& changes,
              std::string& error) {
@@ -282,6 +291,7 @@ using net::AdminDbScope;
 
 /// A value as the log prints it: compact, and cut short. The log is for
 /// finding out who changed what, not for restoring it -- the backups are.
+/// Log the value.
 /// Time O(bytes + nodes * log fields), space O(bytes + depth).
 std::string logValue(const Json& value) {
     std::string text = value.dump();
@@ -290,6 +300,7 @@ std::string logValue(const Json& value) {
     return text;
 }
 
+// Start the reply.
 // Time O(1), space O(1).
 ByteWriter beginReply(AdminDbReply kind) {
     ByteWriter w;
@@ -302,6 +313,7 @@ ByteWriter beginReply(AdminDbReply kind) {
 /// which is no use to read and is set through its own action, and the mute
 /// history, which is tier 1's and the owner's to read (`/admin mute_history`)
 /// while the editor opens at tier 2.
+/// Get the account document.
 /// Time O(log fields + T), space O(S).
 Json accountDocument(const Account& account, const PlayerRecord* record) {
     Json shown = accountRecordJson(account);
@@ -316,6 +328,7 @@ Json accountDocument(const Account& account, const PlayerRecord* record) {
 
 /// Why the account row's `field` cannot be changed from the editor, or empty
 /// when it can. See the top of this file for each.
+/// Get the locked field reason.
 /// Time O(bytes), space O(1).
 std::string lockedFieldReason(const std::string& field) {
     if (field == "password") {
@@ -343,6 +356,7 @@ std::string lockedFieldReason(const std::string& field) {
 
 } // namespace
 
+// Send the admin database open.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::sendAdminDbOpen(net::Connection& connection, const std::string& username) {
     ByteWriter w = beginReply(AdminDbReply::Open);
@@ -350,6 +364,7 @@ void GameServer::sendAdminDbOpen(net::Connection& connection, const std::string&
     connection.send(w);
 }
 
+// Send the admin database result.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::sendAdminDbResult(net::Connection& connection, bool ok, net::AdminDbScope scope,
                                    const std::string& key, bool gone, const std::string& message) {
@@ -362,6 +377,7 @@ void GameServer::sendAdminDbResult(net::Connection& connection, bool ok, net::Ad
     connection.send(w);
 }
 
+// Get the admin database account flags.
 // Time O(sessions * bytes), space O(1).
 std::uint8_t GameServer::adminDbAccountFlags(const Account& account) const {
     std::uint8_t flags = 0;
@@ -376,6 +392,7 @@ std::uint8_t GameServer::adminDbAccountFlags(const Account& account) const {
     return flags;
 }
 
+// Send the admin database account.
 // Time O(sessions * bytes + T), space O(bytes + S).
 bool GameServer::sendAdminDbAccount(net::Connection& connection, const std::string& username,
                                     const net::AdminDbPath& path) {
@@ -402,6 +419,7 @@ bool GameServer::sendAdminDbAccount(net::Connection& connection, const std::stri
     return true;
 }
 
+// Send the admin database table.
 // Time O(bytes + names + T), space O(bytes + S).
 bool GameServer::sendAdminDbTable(net::Connection& connection, const std::string& table,
                                   const net::AdminDbPath& path) {
@@ -420,6 +438,7 @@ bool GameServer::sendAdminDbTable(net::Connection& connection, const std::string
     return true;
 }
 
+// Handle the admin database message.
 // Time O(names * bytes + T), space O(bytes + S).
 void GameServer::handleAdminDb(Session& session, net::Connection& connection, ByteReader& reader) {
     // Not a word to anyone else, as `/admin` answers a stranger: an editor
@@ -483,10 +502,12 @@ void GameServer::handleAdminDb(Session& session, net::Connection& connection, By
     }
 }
 
+// Search the accounts.
 // Time O(n + T), space O(strings + S) (amortized).
 std::vector<GameServer::AccountSearchHit>
 GameServer::searchAccounts(const account_search::Query& query) {
     const bool readsLevel =
+        // Check the entry against the requested field.
         // Callback time O(1), space O(1).
         std::any_of(query.terms.begin(), query.terms.end(), [](const account_search::Term& t) {
             return t.field == account_search::Field::Level;
@@ -516,6 +537,7 @@ GameServer::searchAccounts(const account_search::Query& query) {
     return hits;
 }
 
+// Update the admin database list.
 // Time O(n^3 + T), space O(n + S) (expected, amortized).
 void GameServer::adminDbList(net::Connection& connection, const std::string& search,
                              std::uint32_t offset) {
@@ -553,6 +575,7 @@ void GameServer::adminDbList(net::Connection& connection, const std::string& sea
     const bool fewestFirst =
         !query.terms.empty() && (query.terms[0].compare == account_search::Compare::Less ||
                                  query.terms[0].compare == account_search::Compare::AtMost);
+    // Compare rows by exact and values.
     // Callback time O(bytes), space O(1).
     std::sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
         if (a.exact != b.exact) return a.exact;
@@ -599,6 +622,7 @@ void GameServer::adminDbList(net::Connection& connection, const std::string& sea
     connection.send(w);
 }
 
+// Update the admin database edit.
 // Time O(n^2 + T), space O(bytes + changes + S) (amortized).
 void GameServer::adminDbEdit(Session& session, net::Connection& connection, ByteReader& reader,
                              net::AdminDbOp op) {
@@ -618,6 +642,7 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
     if (!reader.ok()) return;
     if (scope != AdminDbScope::Account && scope != AdminDbScope::Table) return;
 
+    // Reject the request with an explanation.
     // Callback time O(bytes + frames), space O(bytes).
     const auto refuse = [&](const std::string& why) {
         sendAdminDbResult(connection, false, scope, key, false, why);
@@ -648,6 +673,7 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
             return;
         }
     }
+    // Apply the pending change.
     // Callback time O(nodes + T), space O(nodes + S).
     const auto apply = [&](Json& doc, const AdminDbPath& at, std::string& error) {
         if (remove) return admin_db::removeAt(doc, at, error);
@@ -824,6 +850,7 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
         // A change counts as stored if it landed as typed, or if it moved the
         // field at all -- a value set back to its default reads back absent.
         // One that left the field as it was did nothing.
+        // Check whether both entries match.
         // Callback time O(bytes + nodes * log fields), space O(depth + bytes).
         const auto same = [](const Json* a, const Json* b) {
             return a == nullptr || b == nullptr ? a == b : a->dump() == b->dump();
@@ -886,6 +913,7 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
     sendAdminDbResult(connection, stored, scope, key, false, message);
 }
 
+// Update the admin database refresh live.
 // Time O(sessions * bytes + T), space O(S).
 void GameServer::adminDbRefreshLive(const std::string& userId) {
     // The edit may have rewritten the row's skinVotes, which the skins'
@@ -923,6 +951,7 @@ void GameServer::adminDbRefreshLive(const std::string& userId) {
     }
 }
 
+// Get the admin database sign out connections.
 // Time O(sessions * bytes + T), space O(S).
 int GameServer::adminDbSignOutConnections(const std::string& userId, const std::string& reason) {
     int signedOut = 0;
@@ -943,6 +972,7 @@ int GameServer::adminDbSignOutConnections(const std::string& userId, const std::
     return signedOut;
 }
 
+// Update the admin database account action.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::adminDbAccountAction(Session& session, net::Connection& connection, net::AdminDbOp op,
                                       ByteReader& reader) {
@@ -959,6 +989,7 @@ void GameServer::adminDbAccountAction(Session& session, net::Connection& connect
     const std::string username = account->username;
     const std::string userId = account->id;
     const bool self = userId == session.userId;
+    // Reject the request with an explanation.
     // Callback time O(bytes + frames), space O(bytes).
     const auto refuse = [&](const std::string& why) {
         sendAdminDbResult(connection, false, scope, username, false, why);

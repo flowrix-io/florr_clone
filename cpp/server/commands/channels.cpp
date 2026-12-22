@@ -8,13 +8,16 @@
 namespace flix {
 using namespace command;
 
+// Handle the channel command.
 // Time O(log fields + members * bytes + T), space O(bytes + members + S) (amortized).
 bool GameServer::handleChannelCommand(Session& session, net::Connection& connection,
                                       const std::string& verb, const std::string& argument) {
+    // Append the next result.
     // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, text); };
 
     // Chat shortcuts share the same rate limit as ordinary messages.
+    // Check whether the player can send.
     // Callback time O(bytes + frames), space O(bytes).
     const auto canSend = [&]() {
         if (spend(session.chatAllowance)) return true;

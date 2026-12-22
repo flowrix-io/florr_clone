@@ -114,6 +114,7 @@ inline constexpr const char* const kBotPetalPool[] = {
 /// djb2-style hash, so a bot with a given name always seeds the same stream and
 /// therefore always has the same build. "A bot named X plays like X" is the
 /// whole point of seeding off the name rather than off the spawn.
+/// Get the hash name.
 /// Time O(bytes), space O(1).
 inline std::uint32_t hashName(const std::string& s) {
     std::int32_t h = 5381;
@@ -129,9 +130,11 @@ inline std::uint32_t hashName(const std::string& s) {
 /// have to be the numbers the browser build rolled for it.
 class BotRng {
   public:
+    // Initialize the bot random number generator.
     // Time O(1), space O(1).
     explicit BotRng(std::uint32_t seed) : state_(seed) {}
 
+    // Get a unit value.
     // Time O(1), space O(1).
     double unit() {
         state_ += 0x6d2b79f5u;
@@ -146,6 +149,7 @@ class BotRng {
 };
 
 /// Uniform 1..225. Roughly a ninth of bots land at apex tier.
+/// Get the roll bot level.
 /// Time O(1), space O(1).
 inline int rollBotLevel(BotRng& rng) {
     return static_cast<int>(rng.unit() * 225.0) + 1;
@@ -158,6 +162,7 @@ inline int rollBotLevel(BotRng& rng) {
 /// `rng*2 + total - 2` lands in the last two units of the cumulative range, so
 /// a bot's petals come from the top of its band's table almost every time --
 /// which is why the rare entries are held down to a weight of one or two.
+/// Get the roll bot petal rarity.
 /// Time O(entries), space O(1).
 inline Rarity rollBotPetalRarity(int level, BotRng& rng) {
     struct Entry {
@@ -283,6 +288,7 @@ struct BotIdentity {
     std::vector<Slot> slots;
 };
 
+// Get the bot identity for name.
 // Time O(n^2), space O(slots + bytes) (amortized).
 inline BotIdentity botIdentityForName(const std::string& name, int slotCount) {
     BotIdentity identity;

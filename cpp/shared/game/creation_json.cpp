@@ -37,16 +37,19 @@ namespace {
 
 using Notes = std::vector<std::string>*;
 
+// Note the creation JSON.
 // Time O(1), space O(1) (amortized).
 void note(Notes notes, std::string text) {
     if (notes != nullptr) notes->push_back(std::move(text));
 }
 
+// Get the quoted.
 // Time O(bytes), space O(bytes).
 std::string quoted(const std::string& key) {
     return "\"" + key + "\"";
 }
 
+// Format the number text.
 // Time O(bytes), space O(1).
 std::string numberText(double v) {
     if (v == std::floor(v) && std::fabs(v) < 1e15) return std::to_string(static_cast<long long>(v));
@@ -59,6 +62,7 @@ std::string numberText(double v) {
 
 /// `value` held to lo..hi when it is a number; a number outside is moved in
 /// and noted. Anything else is left for the loader to warn about.
+/// Limit the value to the permitted range.
 /// Time O(nodes + bytes), space O(nodes + bytes).
 Json clamped(const std::string& path, const Json& value, double lo, double hi, Notes notes) {
     if (!value.isNumber()) return value;
@@ -76,11 +80,13 @@ Json clamped(const std::string& path, const Json& value, double lo, double hi, N
 }
 
 /// A mob id a design may name: another design's, never the file's.
+/// Check the design mob.
 /// Time O(bytes), space O(bytes).
 bool designMob(const Json& value) {
     return value.isString() && isCustomMobId(value.asString());
 }
 
+// Get the mob ref refusal.
 // Time O(bytes), space O(bytes).
 std::string mobRefRefusal(const std::string& path, const Json& value) {
     const std::string named = value.isString() ? "\"" + value.asString() + "\"" : "that";
@@ -98,6 +104,7 @@ struct Bound {
     double lo, hi;
 };
 
+// Get the bound object.
 // Time O(n^3 + T), space O(bytes + nodes + S) (including clamped()).
 Json boundObject(const std::string& path, const Json& in, std::initializer_list<Bound> bounds,
                  Notes notes) {
@@ -117,6 +124,7 @@ Json boundObject(const std::string& path, const Json& in, std::initializer_list<
 /// What to do with one key of an entry. `out` is unset when the key goes.
 using Rule = bool (*)(const std::string& key, const Json& in, Json& out, SkinKind kind, Notes);
 
+// Keep the creation JSON.
 // Time O(1), space O(1).
 bool keep(const std::string&, const Json& in, Json& out, SkinKind, Notes) {
     out = in;
@@ -138,17 +146,22 @@ constexpr double kMaxRadius = 2000;
 /// The art's own scales: a petal's picture up to five times its body.
 constexpr double kMaxArtScale = 5;
 
+// Check the pet count rule.
 // Time O(1), space O(1).
 FLIX_CLAMP_RULE(petCountRule, 1, kMaxPets)
+// Check the radius rule.
 // Time O(1), space O(1).
 FLIX_CLAMP_RULE(radiusRule, 0, kMaxRadius)
+// Check the art scale rule.
 // Time O(1), space O(1).
 FLIX_CLAMP_RULE(artScaleRule, 0, kMaxArtScale)
 // A wider view is a PVP advantage, and a far one costs every client what it
 // draws: a little either way.
+// Check the camera zoom rule.
 // Time O(1), space O(1).
 FLIX_CLAMP_RULE(cameraZoomRule, 0.5, 2)
 
+// Check the mob ref rule.
 // Time O(bytes), space O(bytes).
 bool mobRefRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     if (!designMob(in)) {
@@ -160,6 +173,7 @@ bool mobRefRule(const std::string& key, const Json& in, Json& out, SkinKind, Not
 }
 
 /// A list of mob designs, at most `most` of them.
+/// Get the mob list.
 /// Time O(items * bytes + items * nodes), space O(bytes + nodes).
 Json mobList(const std::string& path, const Json& in, std::size_t most, Notes notes) {
     Json out = Json::array();
@@ -178,12 +192,14 @@ Json mobList(const std::string& path, const Json& in, std::size_t most, Notes no
     return out;
 }
 
+// Check the mob list rule.
 // Time O(items * bytes + items * nodes), space O(bytes + nodes).
 bool mobListRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     out = mobList(key, in, static_cast<std::size_t>(kMaxBodies), notes);
     return out.size() > 0;
 }
 
+// Spawn the waves rule.
 // Time O(items * bytes + T), space O(bytes + S) (including quoted() and mobList()).
 bool spawnWavesRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     out = Json::array();
@@ -200,6 +216,7 @@ bool spawnWavesRule(const std::string& key, const Json& in, Json& out, SkinKind,
 }
 
 /// An object whose `mobType` must be a design and whose counts are capped.
+/// Spawn the spec.
 /// Time O(n + T), space O(bytes + items + S).
 bool spawnSpec(const std::string& key, const Json& in, Json& out, Notes notes,
                std::initializer_list<Bound> bounds) {
@@ -215,6 +232,7 @@ bool spawnSpec(const std::string& key, const Json& in, Json& out, Notes notes,
     return true;
 }
 
+// Check the periodic spawn rule.
 // Time O(T), space O(S) (including spawnSpec()).
 bool periodicSpawnRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     // At most a few alive at once per parent, and not faster than once a
@@ -222,16 +240,19 @@ bool periodicSpawnRule(const std::string& key, const Json& in, Json& out, SkinKi
     return spawnSpec(key, in, out, notes, {{"maxAlive", 0, kMaxBodies}, {"intervalMs", 1000, 1e9}});
 }
 
+// Check the death spawn rule.
 // Time O(T), space O(S) (including spawnSpec()).
 bool deathSpawnRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     return spawnSpec(key, in, out, notes, {{"count", 0, kMaxBodies}});
 }
 
+// Check the ambush rule.
 // Time O(T), space O(S) (including spawnSpec()).
 bool ambushRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     return spawnSpec(key, in, out, notes, {{"count", 0, kMaxBodies}});
 }
 
+// Disguise the rule.
 // Time O(log fields + bytes), space O(bytes).
 bool disguiseRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     if (!in.isObject()) {
@@ -246,6 +267,7 @@ bool disguiseRule(const std::string& key, const Json& in, Json& out, SkinKind, N
     return true;
 }
 
+// Check the projectile rule.
 // Time O(log fields + bytes + T), space O(bytes + S).
 bool projectileRule(const std::string& key, const Json& in, Json& out, SkinKind kind, Notes notes) {
     if (!in.isObject()) {
@@ -264,6 +286,7 @@ bool projectileRule(const std::string& key, const Json& in, Json& out, SkinKind 
     return true;
 }
 
+// Check the petal ring rule.
 // Time O(T), space O(S) (including boundObject()).
 bool petalRingRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     if (!in.isObject()) {
@@ -276,6 +299,7 @@ bool petalRingRule(const std::string& key, const Json& in, Json& out, SkinKind, 
     return true;
 }
 
+// Check the rarity counts rule.
 // Time O(n^2 + T), space O(bytes + S) (including clamped()).
 bool rarityCountsRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     if (!in.isObject()) {
@@ -289,6 +313,7 @@ bool rarityCountsRule(const std::string& key, const Json& in, Json& out, SkinKin
     return true;
 }
 
+// Check the rarity buffs rule.
 // Time O(n^2 + T), space O(bytes + nodes + S) (including boundObject()).
 bool rarityBuffsRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     if (!in.isObject()) {
@@ -304,6 +329,7 @@ bool rarityBuffsRule(const std::string& key, const Json& in, Json& out, SkinKind
     return true;
 }
 
+// Check the player modifiers rule.
 // Time O(T), space O(S) (including boundObject()).
 bool playerModifiersRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     if (!in.isObject()) {
@@ -318,6 +344,7 @@ bool playerModifiersRule(const std::string& key, const Json& in, Json& out, Skin
     return true;
 }
 
+// Check the radiation rule.
 // Time O(T), space O(S) (including boundObject()).
 bool radiationRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     if (!in.isObject()) {
@@ -328,6 +355,7 @@ bool radiationRule(const std::string& key, const Json& in, Json& out, SkinKind, 
     return true;
 }
 
+// Choose a random size rule.
 // Time O(nodes + bytes), space O(nodes + bytes).
 bool randomSizeRule(const std::string& key, const Json& in, Json& out, SkinKind kind, Notes notes) {
     out = Json::array();
@@ -342,6 +370,7 @@ bool randomSizeRule(const std::string& key, const Json& in, Json& out, SkinKind 
     return true;
 }
 
+// Equip the flags rule.
 // Time O(bytes), space O(bytes).
 bool equipFlagsRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     static const char* const kAllowed[] = {"Cutter",   "ThirdEye", "Observer",
@@ -357,6 +386,7 @@ bool equipFlagsRule(const std::string& key, const Json& in, Json& out, SkinKind,
     return false;
 }
 
+// Check the mob minimum rarity rule.
 // Time O(bytes), space O(bytes).
 bool mobMinRarityRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
     // The Custom mode fields common to ultra and an apex on its own clock: a
@@ -551,6 +581,7 @@ const Barred kBarred[] = {
 
 } // namespace
 
+// Sanitize the creation entry JSON.
 // Time O(keys * log fields + keys * bytes), space O(bytes).
 Json sanitizeCreationEntryJson(SkinKind kind, const Json& entry, std::vector<std::string>* notes) {
     if (kind != SkinKind::Petal && kind != SkinKind::Mob) return Json();
@@ -604,6 +635,7 @@ Json sanitizeCreationEntryJson(SkinKind kind, const Json& entry, std::vector<std
     return out;
 }
 
+// Sanitize the creation entry.
 // Time O(bytes + T), space O(bytes + S).
 std::string sanitizeCreationEntry(SkinKind kind, const std::string& text,
                                   std::vector<std::string>* notes) {

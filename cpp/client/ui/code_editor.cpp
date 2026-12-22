@@ -47,6 +47,7 @@ constexpr std::uint32_t kPunctuationInk = 0xA9B1B8u;
 constexpr std::uint32_t kTagInk = 0x7FC8FFu;
 constexpr std::uint32_t kAttributeInk = 0xB9F6A6u;
 
+// Get the code style.
 // Time O(1), space O(1).
 TextStyle codeStyle(std::uint32_t fill, Align align = Align::Left) {
     TextStyle style;
@@ -58,6 +59,7 @@ TextStyle codeStyle(std::uint32_t fill, Align align = Align::Left) {
     return style;
 }
 
+// Clip the canvas.
 // Time O(1), space O(1).
 void clipCanvas(Canvas& canvas, Rect r) {
     canvas.beginPath();
@@ -66,11 +68,13 @@ void clipCanvas(Canvas& canvas, Rect r) {
     canvas.clip();
 }
 
+// Check whether the code editor is lead.
 // Time O(1), space O(1).
 bool isLead(char byte) {
     return (static_cast<unsigned char>(byte) & 0xC0) != 0x80;
 }
 
+// Get the token ink.
 // Time O(1), space O(1).
 std::uint32_t tokenInk(assets::Token token) {
     switch (token) {
@@ -95,6 +99,7 @@ std::uint32_t tokenInk(assets::Token token) {
 }
 
 /// The advance of each ASCII character at the editor's size, measured once.
+/// Get the ASCII advance.
 /// Time O(bytes), space O(bytes).
 double asciiAdvance(unsigned char c) {
     static std::array<double, 128> table{};
@@ -114,6 +119,7 @@ double asciiAdvance(unsigned char c) {
 /// The width one character takes in the editor, and where the next begins. A
 /// tab is kTabSpaces spaces; a carriage return and the other controls take
 /// nothing, as nothing is drawn for them.
+/// Measure the advance at the given position.
 /// Time O(bytes), space O(bytes).
 double advanceAt(const std::string& buffer, std::size_t at, std::size_t& next) {
     const auto c = static_cast<unsigned char>(buffer[at]);
@@ -127,6 +133,7 @@ double advanceAt(const std::string& buffer, std::size_t at, std::size_t& next) {
 }
 
 /// The width of [from, to), stopping early once it passes `cap`.
+/// Get the width.
 /// Time O(width * bytes), space O(bytes).
 double widthOf(const std::string& buffer, std::size_t from, std::size_t to, double cap = 1e300) {
     double width = 0;
@@ -141,6 +148,7 @@ double widthOf(const std::string& buffer, std::size_t from, std::size_t to, doub
 
 /// The characters of [from, to) as they are drawn: a tab as spaces, the
 /// controls left out.
+/// Read the value shown on screen.
 /// Time O(items * bytes), space O(bytes).
 std::string displayed(const std::string& buffer, std::size_t from, std::size_t to) {
     std::string out;
@@ -157,6 +165,7 @@ std::string displayed(const std::string& buffer, std::size_t from, std::size_t t
 
 /// Draws [from, to) of `buffer` with its left edge at `x`, in short pieces --
 /// see kRunChunk.
+/// Render the run.
 /// Time O(bytes * iterations + T), space O(S).
 void drawRun(Canvas& canvas, const std::string& buffer, std::size_t from, std::size_t to, double x,
              double y, std::uint32_t ink) {
@@ -175,6 +184,7 @@ void drawRun(Canvas& canvas, const std::string& buffer, std::size_t from, std::s
 
 /// The first indented line's indent, as what Tab types: a tab if the text
 /// indents with tabs, that many spaces if with spaces, four if it has none.
+/// Get the indent.
 /// Time O(iterations + bytes), space O(1).
 std::string indentOf(const std::string& buffer) {
     std::size_t at = 0;
@@ -194,6 +204,7 @@ std::string indentOf(const std::string& buffer) {
 
 // --- the buffer -------------------------------------------------------------
 
+// Load the code editor.
 // Time O(n), space O(bytes).
 void CodeEditor::load(std::string text, assets::Syntax syntax, bool hex) {
     *this = CodeEditor{};
@@ -206,6 +217,7 @@ void CodeEditor::load(std::string text, assets::Syntax syntax, bool hex) {
     history_.reset(text_);
 }
 
+// Reload the code editor.
 // Time O(n), space O(bytes).
 void CodeEditor::reload(std::string text) {
     text_ = std::move(text);
@@ -218,6 +230,7 @@ void CodeEditor::reload(std::string text) {
     field_.selection.collapse(std::min(field_.selection.caret, text_.size()));
 }
 
+// Focus at start.
 // Time O(1), space O(1).
 void CodeEditor::focusAtStart(double timeSeconds) {
     field_.focusAtEnd(text_, timeSeconds);
@@ -225,18 +238,21 @@ void CodeEditor::focusAtStart(double timeSeconds) {
     follow_ = true;
 }
 
+// Build the blur.
 // Time O(1), space O(1).
 void CodeEditor::blur() {
     field_.blur();
     barDragging_ = false;
 }
 
+// Get the caret line.
 // Time O(log items), space O(1).
 std::size_t CodeEditor::caretLine() const {
     const std::size_t caret = std::min(field_.selection.caret, text_.size());
     return assets::lineOf(lines_, caret) + 1;
 }
 
+// Get the caret column.
 // Time O(items + bytes), space O(1).
 std::size_t CodeEditor::caretColumn() const {
     const std::size_t caret = std::min(field_.selection.caret, text_.size());
@@ -246,6 +262,7 @@ std::size_t CodeEditor::caretColumn() const {
     return column;
 }
 
+// Build the reindex.
 // Time O(lines + bytes), space O(bytes).
 void CodeEditor::reindex() {
     lines_ = assets::lineStarts(text_);
@@ -256,12 +273,14 @@ void CodeEditor::reindex() {
     }
 }
 
+// Get the row count.
 // Time O(1), space O(1).
 std::size_t CodeEditor::rowCount() const {
     return hex_ ? (text_.size() + 15) / 16 : lines_.size();
 }
 
 /// Where line `line` ends, its newline left out.
+/// Get the line end.
 /// Time O(1), space O(1).
 std::size_t CodeEditor::lineEnd(std::size_t line) const {
     return line + 1 < lines_.size() ? lines_[line + 1] - 1 : text_.size();
@@ -269,6 +288,7 @@ std::size_t CodeEditor::lineEnd(std::size_t line) const {
 
 /// Where the shown part of line `line` begins: the horizontal scroll's count
 /// of bytes in, on a character boundary, and never past the line's end.
+/// Get the visible start.
 /// Time O(bytes), space O(1).
 std::size_t CodeEditor::visibleStart(std::size_t line) const {
     const std::size_t stop = lineEnd(line);
@@ -278,6 +298,7 @@ std::size_t CodeEditor::visibleStart(std::size_t line) const {
     return at;
 }
 
+// Replace the selection.
 // Time O(bytes), space O(bytes).
 void CodeEditor::replaceSelection(const std::string& with) {
     TextSelection& selection = field_.selection;
@@ -289,6 +310,7 @@ void CodeEditor::replaceSelection(const std::string& with) {
 }
 
 /// After Enter: the new line starts with the indent of the one it broke from.
+/// Carry the indent.
 /// Time O(bytes), space O(bytes) (amortized).
 void CodeEditor::carryIndent() {
     const std::size_t caret = field_.selection.caret;
@@ -307,6 +329,7 @@ void CodeEditor::carryIndent() {
 
 // --- the view's arithmetic --------------------------------------------------
 
+// Lay out the code editor.
 // Time O(width * bytes), space O(bytes).
 CodeEditor::Layout CodeEditor::layout(Rect box) const {
     Layout out;
@@ -327,18 +350,21 @@ CodeEditor::Layout CodeEditor::layout(Rect box) const {
     return out;
 }
 
+// Get the maximum scroll y.
 // Time O(1), space O(1).
 double CodeEditor::maxScrollY(const Layout& layout) const {
     return std::max(0.0,
                     static_cast<double>(rowCount()) * kLineHeight + kLineHeight * 0.5 - layout.view.h);
 }
 
+// Clamp the scroll.
 // Time O(1), space O(1).
 void CodeEditor::clampScroll(const Layout& layout) {
     scrollY_ = clamp(scrollY_, 0.0, maxScrollY(layout));
     if (scrollCol_ > longest_) scrollCol_ = longest_;
 }
 
+// Get the thumb.
 // Time O(1), space O(1).
 CodeEditor::Thumb CodeEditor::thumbOf(const Layout& layout) const {
     const double content = static_cast<double>(rowCount()) * kLineHeight + kLineHeight * 0.5;
@@ -351,6 +377,7 @@ CodeEditor::Thumb CodeEditor::thumbOf(const Layout& layout) const {
 
 /// The byte offset a point lands on: the line under it, and the character
 /// boundary nearest it on that line.
+/// Look up the offset at the given position.
 /// Time O(iterations * bytes), space O(bytes).
 std::size_t CodeEditor::offsetAt(const Layout& layout, Vec2 point) const {
     if (lines_.empty()) return 0;
@@ -372,6 +399,7 @@ std::size_t CodeEditor::offsetAt(const Layout& layout, Vec2 point) const {
 /// Where `offset` on line `line` is drawn. An offset scrolled off to the left
 /// is just left of the view, which is where a highlight that starts there is
 /// cut off.
+/// Get the x.
 /// Time O(width * bytes), space O(bytes).
 double CodeEditor::xOf(const Layout& layout, std::size_t line, std::size_t offset) const {
     const std::size_t from = visibleStart(line);
@@ -380,6 +408,7 @@ double CodeEditor::xOf(const Layout& layout, std::size_t line, std::size_t offse
 }
 
 /// Scrolls so the caret is on screen, with some room around it.
+/// Follow the caret.
 /// Time O(iterations + T), space O(S).
 void CodeEditor::followCaret(const Layout& layout) {
     const std::size_t caret = std::min(field_.selection.caret, text_.size());
@@ -411,6 +440,7 @@ void CodeEditor::followCaret(const Layout& layout) {
 
 // --- input ------------------------------------------------------------------
 
+// Update the code editor.
 // Time O(T), space O(S) (including trackTextMouseWith() and redo()).
 CodeEditor::Input CodeEditor::update(MenuContext& ctx, const Layout& layout, Rect keepFocus) {
     Window& window = ctx.window;
@@ -437,6 +467,7 @@ CodeEditor::Input CodeEditor::update(MenuContext& ctx, const Layout& layout, Rec
     if (!hex_ && !pressOnBar && !barDragging_) {
         trackTextMouseWith(
             window, field_, layout.view, text_, now,
+            // Find the character under the pointer.
             // Callback time O(iterations * bytes), space O(bytes).
             [&](Vec2 point) { return offsetAt(layout, point); }, false);
         if (insideInclusive(layout.view, mouse)) window.setCursorShape(CursorShape::Text);
@@ -523,6 +554,7 @@ CodeEditor::Input CodeEditor::update(MenuContext& ctx, const Layout& layout, Rec
 
 // --- drawing ----------------------------------------------------------------
 
+// Render the text.
 // Time O(n^2 + T), space O(bytes + S).
 void CodeEditor::drawText(Canvas& canvas, const Layout& layout, double now) const {
     const std::size_t rows = rowCount();
@@ -591,6 +623,7 @@ void CodeEditor::drawText(Canvas& canvas, const Layout& layout, double now) cons
     }
 }
 
+// Render the gutter.
 // Time O(rows * bytes + T), space O(bytes + S).
 void CodeEditor::drawGutter(Canvas& canvas, const Layout& layout) const {
     const std::size_t rows = rowCount();
@@ -613,6 +646,7 @@ void CodeEditor::drawGutter(Canvas& canvas, const Layout& layout) const {
     }
 }
 
+// Render the hex.
 // Time O(rows * bytes + T), space O(bytes + S).
 void CodeEditor::drawHex(Canvas& canvas, const Layout& layout) const {
     const std::size_t rows = rowCount();
@@ -645,6 +679,7 @@ void CodeEditor::drawHex(Canvas& canvas, const Layout& layout) const {
     }
 }
 
+// Render the code editor.
 // Time O(T), space O(S) (including draw calls).
 void CodeEditor::draw(Canvas& canvas, const Layout& layout, Vec2 mouse, double now) const {
     fillRound(canvas, layout.box, 6.0, kEditorFill);

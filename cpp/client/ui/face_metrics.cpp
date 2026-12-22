@@ -27,6 +27,7 @@ constexpr std::uint32_t kUncovered = 1u << 31;
 struct AsciiRows {
     std::uint32_t row[128];
 };
+// Get the ASCII rows.
 // Time O(1), space O(1).
 constexpr AsciiRows asciiRows() {
     AsciiRows rows{};
@@ -41,6 +42,7 @@ constexpr AsciiRows kAsciiRows = asciiRows();
 
 /// The advance of the glyph `codepoint` is set in, and whether the face maps
 /// it at all. What it does not map is set in .notdef, as Font sets it.
+/// Advance the face metrics.
 /// Time O(log glyphs), space O(1).
 std::uint16_t advance(std::uint32_t codepoint, bool& mapped) {
     if (codepoint < 128) {
@@ -55,6 +57,7 @@ std::uint16_t advance(std::uint32_t codepoint, bool& mapped) {
 
 /// The next codepoint, as Font reads one. ASCII inline, the rest through
 /// Font's own decoder, so a malformed string decodes the same way here.
+/// Get the next value.
 /// Time O(1), space O(1).
 std::uint32_t next(const std::string& utf8, std::size_t& i) {
     const unsigned char c = static_cast<unsigned char>(utf8[i]);
@@ -67,6 +70,7 @@ std::uint32_t next(const std::string& utf8, std::size_t& i) {
 
 /// Font's emBoxEdge, operation for operation: the em box rescaled to span one
 /// em, snapped to 64ths of a pixel.
+/// Get the em box edge.
 /// Time O(1), space O(1).
 float emBoxEdge(int metric, float pixelSize) {
     const int span = kEmAscent - kEmDescent;
@@ -76,11 +80,13 @@ float emBoxEdge(int metric, float pixelSize) {
 
 } // namespace
 
+// Check whether the description matches.
 // Time O(items), space O(1).
 bool describes(const std::uint8_t* data, std::size_t size) {
     return size == kFileSize && fingerprint(data, size) == kFileHash;
 }
 
+// Measure the face metrics.
 // Time O(bytes * log glyphs), space O(1) (linear with the fixed font table).
 float measure(const std::string& utf8, float pixelSize, bool* covered) {
     // Font::measure sums the advances in float, a glyph at a time, and scales
@@ -141,6 +147,7 @@ float measure(const std::string& utf8, float pixelSize, bool* covered) {
     return width * (pixelSize / static_cast<float>(kUnitsPerEm));
 }
 
+// Check whether the requested range is covered.
 // Time O(bytes * log glyphs), space O(1) (linear with the fixed font table).
 bool covers(const std::string& utf8) {
     std::size_t i = 0;
@@ -153,10 +160,12 @@ bool covers(const std::string& utf8) {
     return true;
 }
 
+// Get the ascent.
 // Time O(1), space O(1).
 float ascent(float pixelSize) {
     return emBoxEdge(kEmAscent, pixelSize);
 }
+// Get the descent.
 // Time O(1), space O(1).
 float descent(float pixelSize) {
     return emBoxEdge(kEmDescent, pixelSize);

@@ -71,16 +71,19 @@ inline constexpr double kEmissiveMobLight = 200.0;
 
 /// How far the light `entity` gives off reaches, in world units, body radius
 /// included; 0 for none. `content` may be null (nothing is then emissive).
+/// Get the light reach.
 /// Time O(1), space O(1).
 double lightReach(const RemoteEntity& entity, const ContentRegistry* content);
 
 /// The bulb's reach for a petal of `rarity`, body radius not included.
+/// Get the bulb light.
 /// Time O(1), space O(1).
 double bulbLight(Rarity rarity);
 
 /// What a map's dark colour (0xRRGGBB) shades the world down to out in the
 /// dark: florr lifts it a tenth of the way to white, `c * 0.9 + 25.5`, cut to
 /// a byte.
+/// Get the darkness floor.
 /// Time O(1), space O(1).
 Color darknessFloor(std::uint32_t darkColor);
 
@@ -101,6 +104,7 @@ struct LightDisc {
 
 /// Every light in `view`, at the entities' drawn positions -- the viewer's
 /// own flower at `selfDrawn`.
+/// Gather the lights.
 /// Time O(entities + items), space O(entities) (amortized).
 void gatherLights(const WorldView& view, Vec2 selfDrawn, const ContentRegistry* content,
                   std::vector<LightSource>& out);
@@ -114,8 +118,10 @@ class DarkMap {
         bool present = false;
     };
 
+    // Initialize the dark map.
     // Time O(1), space O(1).
     DarkMap();
+    // Release resources held by the dark map.
     // Time O(1), space O(1).
     ~DarkMap();
     DarkMap(const DarkMap&) = delete;
@@ -124,31 +130,38 @@ class DarkMap {
     /// One frame of florr's light table: what is in `sources` is refreshed
     /// and eases in, what is not eases out where it was, `stepSeconds` on.
     /// `snap` lands every fade where it is heading at once.
+    /// Advance the lighting simulation.
     /// Time O(items + sources), space O(1) (expected).
     void step(const std::vector<LightSource>& sources, double stepSeconds, bool snap = false);
     /// Forgets every light at once: a new realm is a new set of entities.
+    /// Clear the dark map.
     /// Time O(items), space O(1).
     void clear() { lights_.clear(); }
 
     /// This frame's discs, `timeSeconds` driving the breathe.
+    /// Build the discs.
     /// Time O(items), space O(items) (amortized).
     void discs(double timeSeconds, std::vector<LightDisc>& out) const;
 
     /// Stage 2: multiplies everything `canvas` holds by the dark, `floor` out
     /// in it (see darknessFloor), lifted by `discs`. `camera` is the one the
     /// world was drawn through.
+    /// Build the shade.
     /// Time O(n^3), space O(height).
     void shade(Canvas& canvas, const Camera& camera, const std::vector<LightDisc>& discs, Color floor);
 
     /// florr's breathe at `timeSeconds`: 1 to 1 + kLightBreathe.
+    /// Get the breathe.
     /// Time O(1), space O(1).
     static double breathe(double timeSeconds);
 
+    // Get the lights.
     // Time O(1), space O(1).
     const std::unordered_map<std::uint32_t, Light>& lights() const { return lights_; }
 
 #ifdef __EMSCRIPTEN__
     /// Gives up the surface it paints into; see App::dropCanvasCaches.
+    /// Release the cached canvases.
     /// Time O(1), space O(1).
     void dropCanvasCaches() { layer_.reset(); }
 #endif

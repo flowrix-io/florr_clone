@@ -183,8 +183,10 @@ struct Session {
         std::vector<std::uint32_t> order;
         std::map<std::uint32_t, std::vector<std::uint32_t>> runs;
 
+        // Note the profile changes.
         // Time O(log items), space O(1) (amortized).
         void note(std::uint16_t index, Rarity rarity);
+        // Clear the profile changes.
         // Time O(items), space O(1).
         void clear() {
             order.clear();
@@ -407,6 +409,7 @@ struct Session {
         /// sent to a server's proxied hostname, never to its own port.
         bool viaProxy = false;
 
+        // Check whether work is still in progress.
         // Time O(1), space O(1).
         bool busy() const { return fenced || leaving || entering != nullptr; }
     };
@@ -434,36 +437,44 @@ struct Session {
     bool awaitingGateway = false;
     std::deque<std::vector<std::byte>> heldForGateway;
 
+    // Check whether the player is signed in.
     // Time O(1), space O(1).
     bool authenticated() const {
         return stage == SessionStage::Authenticated || stage == SessionStage::Playing;
     }
+    // Check whether the player is in the game.
     // Time O(1), space O(1).
     bool playing() const { return stage == SessionStage::Playing && entity != NULL_ENTITY; }
     /// What the flower's nameplate says: the name typed on the title screen,
     /// or the account's when none was.
+    /// Get the nameplate.
     /// Time O(1), space O(1).
     const std::string& nameplate() const { return displayName.empty() ? username : displayName; }
     /// Whether the session's body is in `r`.
+    /// Find the playing in the selected area.
     /// Time O(1), space O(1).
     bool playingIn(Realm r) const { return playing() && realm == r; }
     /// The realm whose rules the account is on now: the body's, or the
     /// overworld's with no body. The maze shifts the ring and has a track of
     /// its own, so the Profile and the bar are read through this.
+    /// Get the account realm.
     /// Time O(1), space O(1).
     Realm accountRealm() const { return playing() ? realm : Realm::Overworld; }
     /// Whether the account is on a Trial Grounds run: picked from the floor
     /// picker, standing in a trial realm, or (on the gateway) reported in one
     /// by the server its body is on. Its bag is read-only until it leaves.
+    /// Check whether the player is in a trial.
     /// Time O(1), space O(1).
     bool inTrial() const {
         return trialFloor > 0 || (playing() && isTrialRealm(realm)) ||
                (elsewhere.state.playing && isTrialRealm(elsewhere.state.realm));
     }
     /// Whether a splitter has given this connection a second body.
+    /// Split the player session.
     /// Time O(1), space O(1).
     bool split() const { return splitOther != NULL_ENTITY; }
     /// Whether `body` is one of this session's own -- either half.
+    /// Check whether the player owns the item.
     /// Time O(1), space O(1).
     bool owns(Entity body) const {
         return body != NULL_ENTITY && (body == entity || body == splitOther);
@@ -471,26 +482,31 @@ struct Session {
 };
 
 /// Refills the per-session allowances. Called once per tick for every session.
+/// Refill the allowances.
 /// Time O(1), space O(1).
 void refillAllowances(Session& session, double nowMillis);
 
 /// Takes one unit from `allowance` if available. Returns false when the client
 /// has exceeded its budget, in which case the caller drops the message.
+/// Spend the session.
 /// Time O(1), space O(1).
 bool spend(double& allowance, double cost = 1.0);
 
 inline constexpr double kChatCooldownMillis = 500.0;
+// Claim the chat cooldown.
 // Time O(1), space O(1).
 bool claimChatCooldown(Session&, double nowMillis);
 
 /// Strips control characters and clamps a typed flower name to the browser
 /// build's twenty characters. An empty or all-blank name becomes "Unnamed",
 /// because a nameplate has to say something.
+/// Sanitize the player name.
 /// Time O(bytes), space O(bytes).
 std::string sanitizePlayerName(const std::string& name);
 
 /// Strips control characters and clamps length for anything a player typed
 /// that another player will see.
+/// Sanitize the chat.
 /// Time O(bytes), space O(bytes).
 std::string sanitizeChat(const std::string& text);
 

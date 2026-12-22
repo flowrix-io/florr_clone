@@ -142,12 +142,14 @@ enum Button : int {
 /// for a guest the sign-up form.
 enum class Page { Home, Password, LogIn };
 
+// Check whether the value is masked.
 // Time O(1), space O(1).
 bool masked(int field) {
     return field == kCurrentPassword || field == kNewPassword || field == kConfirmPassword ||
            field == kLoginPassword;
 }
 
+// Get the field cap.
 // Time O(1), space O(1).
 std::size_t fieldCap(int field) {
     switch (field) {
@@ -169,6 +171,7 @@ std::size_t fieldCap(int field) {
 /// page asks for a name and -- unless the guest already set one -- a password;
 /// the password page asks for the current one only of an account that has one
 /// to type.
+/// Check whether the field is shown.
 /// Time O(1), space O(1).
 bool fieldShown(int field, Page page, const Profile& profile) {
     switch (page) {
@@ -195,6 +198,7 @@ struct RequestLine {
     bool ok = false;
     std::string message;
 
+    // Clear the request line.
     // Time O(1), space O(1).
     void clear() {
         pending = false;
@@ -244,12 +248,14 @@ struct PanelState {
     double contentHeight = 0;
 };
 
+// Get the panel state.
 // Time O(1), space O(1).
 PanelState& panelState() {
     static PanelState s;
     return s;
 }
 
+// Focus the field.
 // Time O(1), space O(1).
 void focusField(PanelState& st, int field, double timeSeconds) {
     st.focused = field;
@@ -267,6 +273,7 @@ void focusField(PanelState& st, int field, double timeSeconds) {
 }
 
 /// The next box Tab lands on, skipping the ones this page does not show.
+/// Get next field.
 /// Time O(1), space O(1).
 int nextField(int from, Page page, const Profile& profile) {
     for (int step = 1; step <= kFieldCount; ++step) {
@@ -279,6 +286,7 @@ int nextField(int from, Page page, const Profile& profile) {
 /// Swaps the card to another page. Nothing typed on the last one comes along,
 /// nor what it was told -- unless a request is still out, whose answer is due
 /// and will land where it belongs.
+/// Open the page.
 /// Time O(values), space O(1).
 void openPage(PanelState& st, Page page, double timeSeconds) {
     st.page = page;
@@ -293,6 +301,7 @@ void openPage(PanelState& st, Page page, double timeSeconds) {
     if (page != Page::Home) st.notice.clear();
 }
 
+// Check the armed now.
 // Time O(1), space O(1).
 bool armedNow(const PanelState& st, int button, double timeSeconds) {
     return st.armed == button && timeSeconds < st.armedUntil;
@@ -300,6 +309,7 @@ bool armedNow(const PanelState& st, int button, double timeSeconds) {
 
 /// True when this click is the one that should act: the second inside the
 /// window, or the only one when `ask` is false. Arms on a first click.
+/// Confirm the account.
 /// Time O(1), space O(1).
 bool confirm(PanelState& st, int button, bool ask, double timeSeconds) {
     if (!ask || armedNow(st, button, timeSeconds)) {
@@ -317,6 +327,7 @@ bool confirm(PanelState& st, int button, bool ask, double timeSeconds) {
 
 /// The password rules, checked on this side of the round trip. Empty when
 /// `next` and `again` pass; `current` is only compared when there is one.
+/// Get the password problem.
 /// Time O(bytes), space O(1).
 std::string passwordProblem(const std::string* current, const std::string& next,
                             const std::string& again) {
@@ -329,6 +340,7 @@ std::string passwordProblem(const std::string* current, const std::string& next,
     return {};
 }
 
+// Submit the sign up.
 // Time O(bytes + frames), space O(bytes).
 void submitSignUp(MenuContext& ctx, PanelState& st) {
     const Profile& profile = ctx.net.profile();
@@ -356,6 +368,7 @@ void submitSignUp(MenuContext& ctx, PanelState& st) {
     st.signup.message = "Creating your account...";
 }
 
+// Submit the password.
 // Time O(bytes + frames), space O(bytes).
 void submitPassword(MenuContext& ctx, PanelState& st) {
     if (st.password.pending) return;
@@ -377,6 +390,7 @@ void submitPassword(MenuContext& ctx, PanelState& st) {
     st.password.message = hasPassword ? "Changing..." : "Setting...";
 }
 
+// Submit the login.
 // Time O(bytes + frames), space O(bytes).
 void submitLogin(MenuContext& ctx, PanelState& st) {
     if (st.login.pending) return;
@@ -401,6 +415,7 @@ void submitLogin(MenuContext& ctx, PanelState& st) {
 
 // --- primitives -------------------------------------------------------------
 
+// Get the body style.
 // Time O(1), space O(1).
 TextStyle bodyStyle(double size, std::uint32_t fill, Align align = Align::Left) {
     TextStyle style;
@@ -411,6 +426,7 @@ TextStyle bodyStyle(double size, std::uint32_t fill, Align align = Align::Left) 
     return style;
 }
 
+// Get the gardn style.
 // Time O(1), space O(1).
 ButtonStyle gardnStyle(std::uint32_t fill, double textSize) {
     ButtonStyle style;
@@ -433,11 +449,14 @@ struct Painter {
     double cy = 0;
     bool consumed = false;
 
+    // Get the canvas.
     // Time O(1), space O(1).
     Canvas& canvas() const { return ctx.canvas; }
+    // Check whether the pointer is over the painter.
     // Time O(1), space O(1).
     bool over(Rect r) const { return inView && r.contains(ctx.mouse()); }
 
+    // Click the selected control.
     // Time O(1), space O(1).
     bool click(Rect r) {
         if (!over(r) || !ctx.released()) return false;
@@ -445,6 +464,7 @@ struct Painter {
         return true;
     }
 
+    // Build the heading.
     // Time O(bytes + pixels), space O(bytes + pixels).
     void heading(const std::string& caption) {
         text(canvas(), caption, x, cy + 10.0, bodyStyle(15.0, kPaper));
@@ -453,11 +473,13 @@ struct Painter {
 
     /// A line of explanation, word-wrapped to the column: the card is narrow
     /// and these are sentences.
+    /// Note the painter.
     /// Time O(bytes^2 + T), space O(bytes + S).
     void note(const std::string& caption, std::uint32_t fill = kNoteFill) {
         constexpr double kSize = 12.0;
         std::string line;
         std::size_t at = 0;
+        // Write the pending output.
         // Callback time O(bytes + pixels), space O(bytes + pixels).
         const auto flush = [&] {
             text(canvas(), line, x, cy + 8.0, bodyStyle(kSize, fill));
@@ -483,6 +505,7 @@ struct Painter {
 
     /// One box, focused by a click on its release -- through click(), so the
     /// same release does not then read as a click on nothing and blur it.
+    /// Build the field.
     /// Time O(n^2), space O(bytes + pixels).
     void field(int id, const char* placeholder) {
         const auto at = static_cast<std::size_t>(id);
@@ -504,6 +527,7 @@ struct Painter {
 
     /// What the last request said, white while it is still out: "Setting..."
     /// is not a refusal, and red is what this row means when it is one.
+    /// Build the answer.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     void answer(const RequestLine& line) {
         if (line.message.empty()) return;
@@ -513,6 +537,7 @@ struct Painter {
     }
 
     /// One checkbox row, the whole row the target. Returns true when clicked.
+    /// Toggle the painter.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     bool toggle(const std::string& caption, bool on) {
         const Rect row{x, cy, w, kToggleRow};
@@ -526,6 +551,7 @@ struct Painter {
 
     /// A gardn button. Painted greyed and dead while `pending`: there is
     /// nothing to press until the answer lands. Returns true when clicked.
+    /// Render a button.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     bool button(const std::string& caption, std::uint32_t fill, int id, bool pending) {
         const Rect r{x, cy, kButtonWidth, kButtonHeight};
@@ -541,6 +567,7 @@ struct Painter {
 
     /// One of the home page's buttons: the column's width and taller than a
     /// form's, so each thing the account can do is one plain target.
+    /// Check the selected option.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     bool choice(const std::string& caption, std::uint32_t fill, int id) {
         const Rect r{x, cy, w, kChoiceHeight};
@@ -551,6 +578,7 @@ struct Painter {
     }
 
     /// A page's way home, above its heading.
+    /// Go back to the previous screen.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     bool back() {
         const Rect r{x, cy, kBackWidth, kBackHeight};
@@ -564,6 +592,7 @@ struct Painter {
 /// Ends Sign Up, well or badly. A refused name leaves the player on the form
 /// with what they typed; a saved account starts the home page afresh and says
 /// so.
+/// Finish the sign up.
 /// Time O(bytes + values), space O(bytes).
 void finishSignUp(MenuContext& ctx, PanelState& st, bool ok, const std::string& message) {
     st.signup.pending = false;
@@ -580,6 +609,7 @@ void finishSignUp(MenuContext& ctx, PanelState& st, bool ok, const std::string& 
 }
 
 /// Reads every answer the server has sent since the last frame.
+/// Read the answers.
 /// Time O(bytes + values + frames), space O(bytes).
 void readAnswers(MenuContext& ctx, PanelState& st) {
     UsernameOutcome& named = ctx.net.usernameOutcome();
@@ -667,15 +697,18 @@ void readAnswers(MenuContext& ctx, PanelState& st) {
 
 } // namespace
 
+// Get the preferred width.
 // Time O(1), space O(1).
 double AccountPanel::preferredWidth() {
     return kWidth;
 }
+// Get the preferred height.
 // Time O(1), space O(1).
 double AccountPanel::preferredHeight() {
     return kHeight;
 }
 
+// Reset the account panel.
 // Time O(values), space O(1).
 void AccountPanel::reset() {
     // Typed passwords and names do not outlive the card, and neither does what
@@ -690,6 +723,7 @@ void AccountPanel::reset() {
     scroll_.offset = 0;
 }
 
+// Render the account panel.
 // Time O(bytes + T), space O(bytes + S).
 bool AccountPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;

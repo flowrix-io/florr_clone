@@ -150,6 +150,7 @@ constexpr double kSparkleWhiten = 0.5;
 
 /// Moves one pool of grains on by `dt` in the stepper's order -- drift, then
 /// drag, then turn -- and forgets the ones that have faded out.
+/// Advance the grains.
 /// Time O(items), space O(1).
 void stepGrains(std::vector<EffectParticle>& grains, double dt) {
     const double drag = std::pow(kGrainDragPerFrame, dt * kFramesPerSecond);
@@ -160,6 +161,7 @@ void stepGrains(std::vector<EffectParticle>& grains, double dt) {
         p.lifeSeconds -= dt;
     }
     grains.erase(std::remove_if(grains.begin(), grains.end(),
+                                // Identify expired grains.
                                 // Callback time O(1), space O(1).
                                 [](const EffectParticle& p) { return p.lifeSeconds <= 0; }),
                  grains.end());
@@ -190,6 +192,7 @@ enum class NumberChannel : std::uint8_t { Hit, Poison, Lightning, Glitch, Elemen
 constexpr int kElementalChannel = static_cast<int>(NumberChannel::Elemental);
 constexpr int kNumberChannelCount = kElementalChannel + static_cast<int>(ElementalDamage::Count);
 
+// Damage the element.
 // Time O(1), space O(1).
 ElementalDamage damageElement(NumberChannel channel) {
     const int index = static_cast<int>(channel) - kElementalChannel;
@@ -198,6 +201,7 @@ ElementalDamage damageElement(NumberChannel channel) {
                : ElementalDamage::None;
 }
 
+// Get the number color.
 // Time O(1), space O(1).
 std::uint32_t numberColor(NumberChannel channel) {
     const auto element = damageElement(channel);
@@ -218,12 +222,14 @@ std::uint32_t numberColor(NumberChannel channel) {
 
 /// The throttle bucket one channel's numbers accumulate in for one body. The
 /// channel rides above the 32-bit net id, which is the whole of the key.
+/// Get the number key.
 /// Time O(1), space O(1).
 std::uint64_t numberKey(std::uint32_t netId, NumberChannel channel) {
     return static_cast<std::uint64_t>(netId) | (static_cast<std::uint64_t>(channel) << 32);
 }
 
 /// The channel a Damage event's flag byte names.
+/// Get the channel.
 /// Time O(1), space O(1).
 NumberChannel channelOf(std::uint8_t flags, std::uint32_t element) {
     if (element > 0 && element < static_cast<std::uint32_t>(ElementalDamage::Count)) {
@@ -239,6 +245,7 @@ NumberChannel channelOf(std::uint8_t flags, std::uint32_t element) {
 }
 
 /// The type size for a hit of `value`, between `base` and kNumberMaxSize.
+/// Find the number size.
 /// Time O(1), space O(1).
 double numberSizeFor(double base, double value) {
     if (value <= 1.0 || base >= kNumberMaxSize) return base;
@@ -249,6 +256,7 @@ double numberSizeFor(double base, double value) {
 /// Ultra and up glitter: florr's drop pass tests the rarity byte against 6,
 /// which is Ultra on our ladder too, and every tier above it passes. The
 /// petals' glints take the same tiers.
+/// Check the sparkling rarity.
 /// Time O(1), space O(1).
 bool sparklingRarity(Rarity rarity) {
     return rarity >= Rarity::Ultra;
@@ -257,6 +265,7 @@ bool sparklingRarity(Rarity rarity) {
 /// Jitter for a particle burst. Deliberately not reproducible across clients:
 /// nothing seeded from it is simulated, and debris that matched frame for
 /// frame on two machines would still look the same as debris that did not.
+/// Choose a random unit.
 /// Time O(1), space O(1).
 double randomUnit() {
     static std::uint32_t state = 0x2545F491u;
@@ -268,11 +277,13 @@ double randomUnit() {
 
 /// The launch speed that leaves a particle `reach` from where it started when
 /// its life runs out, under `drag`.
+/// Find the launch speed.
 /// Time O(1), space O(1).
 double launchSpeedFor(double reach, double drag, double lifeSeconds) {
     return reach * drag / (1.0 - std::exp(-drag * lifeSeconds));
 }
 
+// Pick the color.
 // Time O(1), space O(1).
 template <std::size_t N>
 std::uint32_t pickColor(const std::uint32_t (&palette)[N]) {
@@ -281,6 +292,7 @@ std::uint32_t pickColor(const std::uint32_t (&palette)[N]) {
 }
 
 /// One grain of `rarity`'s colour thrown from `at` (see kGrainSeconds).
+/// Get the florr grain.
 /// Time O(1), space O(1).
 EffectParticle florrGrain(Vec2 at, Rarity rarity) {
     const double angle = randomUnit() * kTau;
@@ -300,6 +312,7 @@ EffectParticle florrGrain(Vec2 at, Rarity rarity) {
 /// a clock shifted by a phase hashed from its net id. florr keeps a deadline
 /// per drop for this; a phase gives the same steady 50 a second with nothing
 /// stored per drop, and keeps drops that landed together from throwing in step.
+/// Get the grains due.
 /// Time O(1), space O(1).
 int grainsDue(std::uint32_t netId, double from, double to) {
     const double phase = static_cast<double>((netId * 2654435761u) >> 8) * (kGrainSeconds / 16777216.0);
@@ -316,6 +329,7 @@ int grainsDue(std::uint32_t netId, double from, double to) {
 /// arm anchored at both ends however hard it is shaken -- it starts where the
 /// strike landed and finishes on the mob, which is the whole point of drawing
 /// it.
+/// Build the lightning bolt.
 /// Time O(items + points), space O(points + items) (amortized).
 void buildLightningBolt(Vec2 from, Vec2 to, std::vector<Vec2>& out) {
     out.clear();
@@ -389,6 +403,7 @@ constexpr double kRitualShakePerTraced = 0.5;
 
 } // namespace
 
+// Turn world events into visual effects.
 // Time O(events + T), space O(effects + S) (including effect updates).
 void WorldRenderer::ingestEvents(WorldView& view) {
     if (universalEchoRealm_ != view.realm() || view.epoch() != universalEchoEpoch_) {
@@ -396,12 +411,14 @@ void WorldRenderer::ingestEvents(WorldView& view) {
     }
     universalEchoRealm_ = view.realm();
     universalEchoEpoch_ = view.epoch();
+    // Check for a player.
     // Callback time O(1), space O(1) (expected).
     const auto isPlayer = [&view](std::uint32_t netId) {
         const auto it = view.entities().find(netId);
         return it != view.entities().end() && it->second.kind == net::EntityKind::Player;
     };
     // A number thrown off a body that is not drawn would hang over nothing.
+    // Check for a hidden.
     // Callback time O(1), space O(1) (expected).
     const auto isHidden = [this, &view](std::uint32_t netId) {
         const auto it = view.entities().find(netId);
@@ -412,6 +429,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
     // over the damage events the server marks as this viewer's own
     // (net::DamageByViewer): a dummy is a measure of your build, and one that
     // summed everybody's hits would credit you with the flower beside you.
+    // Check for a target dummy.
     // Callback time O(1), space O(1) (expected).
     const auto isTargetDummy = [this, &view](std::uint32_t netId) {
         if (!content_) return false;
@@ -424,6 +442,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
         }
         return content_->mob(it->second.typeIndex).id == "target_dummy";
     };
+    // Push the number.
     // Callback time O(1), space O(1) (amortized).
     const auto pushNumber = [this](Vec2 at, double value, double size, NumberChannel channel) {
         if (effects_.size() >= maxEffects) return;
@@ -450,6 +469,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
     // emission -- evenly spaced angles with a little jitter. The browser build
     // integrates these once per 60 Hz frame, so its speeds are per frame and
     // are converted here the way the explosion's debris is.
+    // Push the sparkle.
     // Callback time O(items), space O(items) (amortized).
     const auto pushSparkle = [this](Vec2 at, Rarity rarity, int count, double speedBase,
                                     double speedSpread, double lifeBase, double lifeSpread,
@@ -490,6 +510,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
     // Disable Ultra+ Particles takes every grain an Ultra-or-better drop would
     // throw, its landing burst as well as its shimmer; a lower drop keeps its
     // burst.
+    // Push the drop grain.
     // Callback time O(1), space O(1) (amortized).
     const auto pushDropGrain = [this](Vec2 at, Rarity rarity, std::size_t budget) {
         if (!options.ultraParticles && sparklingRarity(rarity)) return;
@@ -858,6 +879,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
     }
 }
 
+// Advance animations and retire expired effects.
 // Time O(effects + particles + events + T), space O(events + S).
 // Including ritual updates and expiring effects.
 void WorldRenderer::update(double dt) {
@@ -900,6 +922,7 @@ void WorldRenderer::update(double dt) {
         echo.ageSeconds += dt;
     universalEchoes_.erase(
         std::remove_if(universalEchoes_.begin(), universalEchoes_.end(),
+                       // Identify expired universal echoes.
                        // Callback time O(1), space O(1).
                        [](const UniversalEcho& echo) { return echo.ageSeconds >= 1.6; }),
         universalEchoes_.end());
@@ -912,6 +935,7 @@ void WorldRenderer::update(double dt) {
         }
     }
     effects_.erase(std::remove_if(effects_.begin(), effects_.end(),
+                                  // Identify expired effects.
                                   // Callback time O(1), space O(1).
                                   [](const Effect& e) { return e.ageSeconds >= e.lifeSeconds; }),
                    effects_.end());
@@ -920,6 +944,7 @@ void WorldRenderer::update(double dt) {
         bolt.ageSeconds += dt;
     bolts_.erase(
         std::remove_if(bolts_.begin(), bolts_.end(),
+                       // Identify expired bolts.
                        // Callback time O(1), space O(1).
                        [](const LightningBolt& b) { return b.ageSeconds >= kLightningLifeSeconds; }),
         bolts_.end());
@@ -934,6 +959,7 @@ void WorldRenderer::update(double dt) {
     for (DyingDrop& drop : dyingDrops_)
         drop.ageSeconds += dt;
     dyingDrops_.erase(std::remove_if(dyingDrops_.begin(), dyingDrops_.end(),
+                                     // Identify expired dying drops.
                                      // Callback time O(1), space O(1).
                                      [](const DyingDrop& d) {
                                          return d.ageSeconds >= (d.takerNetId != 0
@@ -946,6 +972,7 @@ void WorldRenderer::update(double dt) {
         petal.ageSeconds += dt;
     dyingPetals_.erase(
         std::remove_if(dyingPetals_.begin(), dyingPetals_.end(),
+                       // Identify expired dying petals.
                        // Callback time O(1), space O(1).
                        [](const DyingPetal& p) { return p.ageSeconds >= kPetalDeathSeconds; }),
         dyingPetals_.end());
@@ -954,6 +981,7 @@ void WorldRenderer::update(double dt) {
         mob.ageSeconds += dt;
     dying_.erase(
         std::remove_if(dying_.begin(), dying_.end(),
+                       // Identify expired dying.
                        // Callback time O(1), space O(1).
                        [](const DyingMob& m) { return m.ageSeconds >= kDeathAnimationSeconds; }),
         dying_.end());
@@ -992,6 +1020,7 @@ void WorldRenderer::update(double dt) {
     if (mobPaces_.size() > kMaxMobShadows) mobPaces_.clear();
 }
 
+// Combine the hit.
 // Time O(hits), space O(1) (amortized).
 void WorldRenderer::foldHit(std::vector<HitFlash>& hits, double share) {
     if (hits.empty() || hits.back().atSeconds >= 0.0) {
@@ -1004,12 +1033,14 @@ void WorldRenderer::foldHit(std::vector<HitFlash>& hits, double share) {
         static_cast<float>(clamp(std::pow(hit.share, kHitFlashExponent), kHitFlashFloor, 1.0));
 }
 
+// Advance the flashes.
 // Time O(hits), space O(1).
 void WorldRenderer::ageFlashes(std::vector<HitFlash>& hits) const {
     for (HitFlash& hit : hits) {
         if (hit.atSeconds < 0.0) hit.atSeconds = nowSeconds_;
     }
     hits.erase(std::remove_if(hits.begin(), hits.end(),
+                              // Choose which hits to remove.
                               // Callback time O(1), space O(1).
                               [this](const HitFlash& hit) {
                                   return nowSeconds_ - hit.atSeconds >= kHitFlashSeconds;
@@ -1017,6 +1048,7 @@ void WorldRenderer::ageFlashes(std::vector<HitFlash>& hits) const {
                hits.end());
 }
 
+// Hit the tint.
 // Time O(hits), space O(1) (expected).
 Color WorldRenderer::hitTint(std::uint32_t netId) const {
     const auto found = hitFlashes_.find(netId);
@@ -1024,17 +1056,20 @@ Color WorldRenderer::hitTint(std::uint32_t netId) const {
     return compositeFlashes(found->second);
 }
 
+// Get the slot hit tint.
 // Time O(hits), space O(1).
 Color WorldRenderer::slotHitTint(int slot) const {
     if (slot < 0 || slot >= kLoadoutActiveSlots) return Color{0, 0, 0, 0};
     return compositeFlashes(slotFlashes_[static_cast<std::size_t>(slot)]);
 }
 
+// Get the composite flashes.
 // Time O(hits), space O(1).
 Color WorldRenderer::compositeFlashes(const std::vector<HitFlash>& hits) const {
     // Composited in bytes, cut back to a byte after every hit, in float, as
     // florr does it: each hit is a premultiplied colour laid OVER the ones
     // before it.
+    // Check whether the pointer is over the events.
     // Callback time O(1), space O(1).
     const auto over = [](std::uint8_t under, std::uint8_t channel, float alpha) {
         const float add = static_cast<std::uint8_t>(static_cast<int>(channel * alpha)) / 255.0f;
@@ -1059,6 +1094,7 @@ Color WorldRenderer::compositeFlashes(const std::vector<HitFlash>& hits) const {
     constexpr int kMaxAlpha = static_cast<int>(kHitFlashMaxAlpha * 255.0);
     if (tint.a > kMaxAlpha) {
         const float scale = static_cast<float>(kMaxAlpha) / static_cast<float>(tint.a);
+        // Get the dim.
         // Callback time O(1), space O(1).
         const auto dim = [scale](std::uint8_t channel) {
             return static_cast<std::uint8_t>(static_cast<int>(channel * scale + 0.5f));

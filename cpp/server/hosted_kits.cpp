@@ -13,10 +13,12 @@
 
 namespace flix {
 
+// Clear the hosted gear.
 // Time O(entities * n), space O(1).
 void GameServer::clearHostedGear(Session& s) {
     std::vector<Entity> gear;
     Query<Transform> owned{world_};
+    // Collect matching entities.
     // Callback time O(1), space O(1) (amortized).
     owned.each([&](Entity e, Transform&) {
         Entity owner = NULL_ENTITY;
@@ -36,6 +38,7 @@ void GameServer::clearHostedGear(Session& s) {
         destroyBody(e);
 }
 
+// Find the hosted team.
 // Time O(bytes + log fields), space O(bytes).
 int GameServer::hostedTeamFor(const Session& s) const {
     const auto mode = hostedArenaTeams_["mode"].asString();
@@ -45,6 +48,7 @@ int GameServer::hostedTeamFor(const Session& s) const {
     return 0;
 }
 
+// Apply the hosted team.
 // Time O(bytes + log fields), space O(bytes).
 void GameServer::applyHostedTeam(Session& s) {
     for (Entity e : bodiesOf(s))
@@ -54,6 +58,7 @@ void GameServer::applyHostedTeam(Session& s) {
         }
 }
 
+// End the hosted kit.
 // Time O(T), space O(S) (including clearHostedGear() and levelFromTotalXp()).
 void GameServer::endHostedKit(Session& s) {
     for (Entity e : bodiesOf(s))
@@ -71,6 +76,7 @@ void GameServer::endHostedKit(Session& s) {
     applyAccountToSession(s);
 }
 
+// Apply the hosted kit.
 // Time O(T), space O(S) (including clearHostedGear() and endHostedKit()).
 void GameServer::applyHostedKit(Session& s) {
     const double stars = s.eventKit ? s.eventKit->stars : database_.progress(s.userId).stars;
@@ -92,6 +98,7 @@ void GameServer::applyHostedKit(Session& s) {
     applyHostedTeam(s);
 }
 
+// Rebuild the hosted rules.
 // Time O(petals * bans * keyBytes + T), space O(rules + S) (including rarity checks).
 void GameServer::rebuildHostedRules() {
     // Replies must round-trip through the rules editor, including old saves.
@@ -128,6 +135,7 @@ void GameServer::rebuildHostedRules() {
     }
 }
 
+// Enforce the hosted rules.
 // Time O(n^2 + T), space O(n + S).
 void GameServer::enforceHostedRules(Session& s) {
     if (!s.eventKit) return;
@@ -135,6 +143,7 @@ void GameServer::enforceHostedRules(Session& s) {
     if (!s.eventRestricted) s.eventRestricted = std::make_unique<PlayerRecord>();
     auto& hidden = *s.eventRestricted;
     hidden.loadout.resize(kit.loadout.size());
+    // Check whether the operation is permitted.
     // Callback time O(bytes), space O(bytes).
     const auto allowed = [&](const std::string& id, int rarity) {
         const auto index = content().petalIndex(id);
@@ -143,6 +152,7 @@ void GameServer::enforceHostedRules(Session& s) {
     };
     const int slots = std::clamp(hostedArenaRules_["activeSlots"].asInt(kLoadoutActiveSlots), 1,
                                  int(kLoadoutActiveSlots));
+    // Get the slot allowed.
     // Callback time O(bytes), space O(bytes).
     const auto slotAllowed = [&](std::size_t i, const StoredItem& item) {
         return allowed(item.petalType, int(item.rarity)) &&

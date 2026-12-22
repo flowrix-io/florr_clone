@@ -50,6 +50,7 @@ struct ExcludedMobs {
     std::uint16_t spawner = kInvalidIndex;
 };
 
+// Get the excluded mobs.
 // Time O(bytes), space O(bytes).
 const ExcludedMobs& excludedMobs() {
     static const ExcludedMobs kExcluded{content().mobIndex("target_dummy"),
@@ -57,6 +58,7 @@ const ExcludedMobs& excludedMobs() {
     return kExcluded;
 }
 
+// Get the excluded mob type.
 // Time O(bytes), space O(bytes).
 bool excludedMobType(std::uint16_t configIndex) {
     const ExcludedMobs& excluded = excludedMobs();
@@ -139,6 +141,7 @@ constexpr const char* const kBossShoutApex[] = {
     "{tier} {mob} carry code {code}",
 };
 
+// Replace the all.
 // Time O(bytes), space O(bytes).
 void replaceAll(std::string& text, const std::string& from, const std::string& to) {
     if (from.empty()) return;
@@ -166,6 +169,7 @@ constexpr Neighbour kAStarNeighbours[] = {
     {1, 1, kSqrt2}, {1, -1, kSqrt2}, {-1, 1, kSqrt2}, {-1, -1, kSqrt2},
 };
 
+// Get the octile heuristic.
 // Time O(1), space O(1).
 double octileHeuristic(int ax, int ay, int bx, int by) {
     const double dx = std::abs(ax - bx);
@@ -175,6 +179,7 @@ double octileHeuristic(int ax, int ay, int bx, int by) {
 
 /// The bucket key raiders converging on one boss share. Rounded, so a boss
 /// drifting by a pixel or two does not split its raid into two crowds.
+/// Get the raid bucket key.
 /// Time O(1), space O(1).
 std::uint64_t raidBucketKey(Vec2 anchor) {
     const auto qx = static_cast<std::int32_t>(std::llround(anchor.x / 8.0));
@@ -189,6 +194,7 @@ std::uint64_t raidBucketKey(Vec2 anchor) {
 /// This exists because the old controller's "liveliness" was a fresh random
 /// number every tick, which does not read as a living thing: it reads as
 /// vibration. A slow continuous wobble reads as a hand on a mouse.
+/// Get the bot noise.
 /// Time O(1), space O(1).
 double botNoise(double nowMillis, double phase) {
     return 0.6 * std::sin(nowMillis / 1300.0 + phase) + 0.4 * std::sin(nowMillis / 431.0 + phase * 2.7);
@@ -196,6 +202,7 @@ double botNoise(double nowMillis, double phase) {
 
 /// How much a bot wants to fight a mob of this tier, in the same units the
 /// score below counts distance in. Rarer is worth walking further for.
+/// Get the tier appetite.
 /// Time O(1), space O(1).
 double tierAppetite(Rarity rarity) {
     if (isBotBossTier(rarity)) return 6000.0;
@@ -204,6 +211,7 @@ double tierAppetite(Rarity rarity) {
 
 } // namespace
 
+// Get the bot activity name.
 // Time O(1), space O(1).
 const char* botActivityName(BotActivity activity) {
     switch (activity) {
@@ -247,6 +255,7 @@ const char* botActivityName(BotActivity activity) {
 // and the activity machine over them -- is the rest of this file, and
 // bot_ai.h explains its shape.
 
+// Maintain the bots.
 // Time O(n^2 + T), space O(bytes + bots + S) (amortized).
 void GameServer::maintainBots(double nowMillis) {
     // A human in the world resets the idle clock. Past the grace period with
@@ -279,6 +288,7 @@ void GameServer::maintainBots(double nowMillis) {
     std::vector<std::vector<MobDisc>> blockersByRealm(kMaxRealms);
     {
         Query<MobTag, Transform, Body> mobs{world_};
+        // Collect matching mobs.
         // Callback time O(1), space O(1) (amortized).
         mobs.each([&](Entity, MobTag&, Transform& transform, Body& body) {
             blockersByRealm[realmIndex(transform.realm)].push_back({transform.position, body.radius});
@@ -429,6 +439,7 @@ void GameServer::maintainBots(double nowMillis) {
     }
 }
 
+// Get the bot for entity.
 // Time O(bots), space O(1).
 GameServer::Bot* GameServer::botForEntity(Entity body) {
     for (Bot& bot : bots_) {
@@ -437,6 +448,7 @@ GameServer::Bot* GameServer::botForEntity(Entity body) {
     return nullptr;
 }
 
+// Calculate the cull score.
 // Time O(sessions), space O(1).
 double GameServer::cullScore(const Bot& bot) const {
     // Higher culls sooner. A body the world has already taken, or one nobody
@@ -481,6 +493,7 @@ double GameServer::cullScore(const Bot& bot) const {
 ///
 /// A band-less map fails this too, and should: nothing grows there, so a bot
 /// posted to it would stand in an empty field for the life of the server.
+/// Check the realm holds bots.
 /// Time O(elements), space O(1).
 bool GameServer::realmHoldsBots(Realm realm) const {
     const MapData* map = worldMaps_.forRealm(realm);
@@ -496,6 +509,7 @@ bool GameServer::realmHoldsBots(Realm realm) const {
     return false;
 }
 
+// Get the bot biomes.
 // Time O(n^2 + T), space O(bytes + S) (amortized).
 const std::vector<GameServer::BotBiome>& GameServer::botBiomes() const {
     if (botBiomesReady_) return botBiomes_;
@@ -511,6 +525,7 @@ const std::vector<GameServer::BotBiome>& GameServer::botBiomes() const {
         // ...and that somebody could live in. See realmHoldsBots().
         if (!realmHoldsBots(choice.realm)) continue;
         auto found = std::find_if(botBiomes_.begin(), botBiomes_.end(),
+                                  // Check the entry against the requested name.
                                   // Callback time O(bytes), space O(1).
                                   [&](const BotBiome& entry) { return entry.name == biome; });
         if (found == botBiomes_.end()) {
@@ -525,6 +540,7 @@ const std::vector<GameServer::BotBiome>& GameServer::botBiomes() const {
     return botBiomes_;
 }
 
+// Get the bot share.
 // Time O(n^2 + T), space O(choices + S) (amortized).
 int GameServer::botShareOf(int total) const {
     if (hosted_.all) return total;
@@ -541,16 +557,19 @@ int GameServer::botShareOf(int total) const {
     return static_cast<int>(std::lround(total * share));
 }
 
+// Get the bot population target.
 // Time O(T), space O(S) (including botShareOf()).
 int GameServer::botPopulationTarget() const {
     return botShareOf(kBotTargetTotalPlayers);
 }
 
+// Get the bot override share.
 // Time O(T), space O(S) (including botShareOf()).
 int GameServer::botOverrideShare() const {
     return botShareOf(botCountOverride_);
 }
 
+// Get the bot biome names.
 // Time O(biomes + T), space O(biomes + S) (including botBiomes()).
 std::vector<std::string> GameServer::botBiomeNames() const {
     std::vector<std::string> out;
@@ -559,6 +578,7 @@ std::vector<std::string> GameServer::botBiomeNames() const {
     return out;
 }
 
+// Get the bot biome bucket.
 // Time O(biomes^2 + T), space O(S) (including botBiomes()).
 std::size_t GameServer::botBiomeBucket(Realm realm) const {
     const std::vector<BotBiome>& biomes = botBiomes();
@@ -571,6 +591,7 @@ std::size_t GameServer::botBiomeBucket(Realm realm) const {
     return biomes.size();
 }
 
+// Count the bots per biome.
 // Time O(bots + biomes + T), space O(biomes + S) (including botBiomes() and botBiomeBucket()).
 void GameServer::countBotsPerBiome(std::vector<int>& out) const {
     out.assign(botBiomes().size() + 1, 0);
@@ -578,6 +599,7 @@ void GameServer::countBotsPerBiome(std::vector<int>& out) const {
         ++out[botBiomeBucket(bot.realm)];
 }
 
+// Pick the bot realm.
 // Time O(biomes + T), space O(S) (including botBiomes() and countBotsPerBiome()).
 Realm GameServer::pickBotRealm() {
     const std::vector<BotBiome>& biomes = botBiomes();
@@ -607,6 +629,7 @@ Realm GameServer::pickBotRealm() {
     return realms[botRng_.below(static_cast<std::uint32_t>(realms.size()))];
 }
 
+// Pick the bot spawn.
 // Time O(T), space O(S) (including collectSpawnBlockers() and pickBotSpawn()).
 Vec2 GameServer::pickBotSpawn(Realm realm) {
     std::vector<MobDisc> blockers;
@@ -614,6 +637,7 @@ Vec2 GameServer::pickBotSpawn(Realm realm) {
     return pickBotSpawn(realm, blockers);
 }
 
+// Pick the bot spawn.
 // Time O(n + T), space O(spawns + elements + S) (amortized).
 Vec2 GameServer::pickBotSpawn(Realm realm, const std::vector<MobDisc>& blockers) {
     // EVERY area a real player can actually appear in on this map, and nothing
@@ -661,6 +685,7 @@ Vec2 GameServer::pickBotSpawn(Realm realm, const std::vector<MobDisc>& blockers)
     return map->defaultSpawn(botRng_, *terrain_, &blockers);
 }
 
+// Create the bot body.
 // Time O(n^2), space O(bytes + slots).
 Entity GameServer::createBotBody(const std::string& name, Realm realm, Vec2 spawn) {
     // Level and loadout are derived from the NAME, not from the spawn, so a
@@ -727,6 +752,7 @@ Entity GameServer::createBotBody(const std::string& name, Realm realm, Vec2 spaw
     return entity;
 }
 
+// Update the destroy bot.
 // Time O(T), space O(S) (including removeBotFromSquad() and destroyBody()).
 void GameServer::destroyBot(Bot& bot) {
     if (bot.entity == NULL_ENTITY) return;
@@ -744,6 +770,7 @@ void GameServer::destroyBot(Bot& bot) {
 // Reach and gear
 // ---------------------------------------------------------------------------
 
+// Get the bot maximum rarity index.
 // Time O(1), space O(1).
 int GameServer::botMaxRarityIndex(const Bot& bot) const {
     const Loadout* loadout = world_.tryGet<Loadout>(bot.entity);
@@ -757,6 +784,7 @@ int GameServer::botMaxRarityIndex(const Bot& bot) const {
     return best;
 }
 
+// Get the bot map tier ceiling.
 // Time O(maps * elements), space O(1).
 int GameServer::botMapTierCeiling() const {
     if (botMapCeiling_ >= 0) return botMapCeiling_;
@@ -771,6 +799,7 @@ int GameServer::botMapTierCeiling() const {
     return botMapCeiling_;
 }
 
+// Get the bot petal reach.
 // Time O(copies), space O(1).
 double GameServer::botPetalReach(const Bot& bot, double ringGap) const {
     // The whole combat controller is built on this one number: the distance at
@@ -841,6 +870,7 @@ double GameServer::botPetalReach(const Bot& bot, double ringGap) const {
 // Steering primitives
 // ---------------------------------------------------------------------------
 
+// Check the bot ray hits wall.
 // Time O(tiles + T), space O(S) (including wall checks).
 bool GameServer::botRayHitsWall(Realm realm, Vec2 from, Vec2 to) const {
     // A sampled raycast, every half tile along the segment. Deliberately NOT
@@ -861,6 +891,7 @@ bool GameServer::botRayHitsWall(Realm realm, Vec2 from, Vec2 to) const {
     return false;
 }
 
+// Steer the bot's around walls.
 // Time O(T), space O(S) (including botRayHitsWall()).
 Vec2 GameServer::botSteerAroundWalls(Realm realm, Vec2 from, Vec2 direction,
                                      double probeDistance) const {
@@ -873,6 +904,7 @@ Vec2 GameServer::botSteerAroundWalls(Realm realm, Vec2 from, Vec2 direction,
     return direction;
 }
 
+// Get the bot avoid mobs.
 // Time O(n^2), space O(hits + bytes).
 Vec2 GameServer::botAvoidMobs(Realm realm, Vec2 at, Entity except, Vec2 heading,
                               double sidePreference) {
@@ -945,6 +977,7 @@ Vec2 GameServer::botAvoidMobs(Realm realm, Vec2 at, Entity except, Vec2 heading,
     return out;
 }
 
+// Set the bot's petals.
 // Time O(1), space O(1).
 void GameServer::botSetPetals(Bot& bot, bool out, double nowMillis, bool defending) {
     PlayerInput* input = world_.tryGet<PlayerInput>(bot.entity);
@@ -968,6 +1001,7 @@ void GameServer::botSetPetals(Bot& bot, bool out, double nowMillis, bool defendi
     input->current.flags = ai.petalsOut ? static_cast<std::uint8_t>(net::InputAttack) : std::uint8_t{0};
 }
 
+// Update the bot hold.
 // Time O(1), space O(1).
 void GameServer::botHold(Bot& bot) {
     PlayerInput* input = world_.tryGet<PlayerInput>(bot.entity);
@@ -975,6 +1009,7 @@ void GameServer::botHold(Bot& bot) {
     input->current.moveStrength = 0.0;
 }
 
+// Update the bot drive.
 // Time O(n^2), space O(hits + bytes).
 void GameServer::botDrive(Bot& bot, Vec2 direction, double speedMultiplier, double avoidStrength,
                           double agility, Entity engaging) {
@@ -1052,6 +1087,7 @@ void GameServer::botDrive(Bot& bot, Vec2 direction, double speedMultiplier, doub
     }
 }
 
+// Handle the bot's stuck.
 // Time O(T), space O(S) (including botDrive() and botRayHitsWall()).
 bool GameServer::botHandleStuck(Bot& bot, double nowMillis) {
     BotAiState& ai = bot.ai;
@@ -1126,6 +1162,7 @@ bool GameServer::botHandleStuck(Bot& bot, double nowMillis) {
 // A*
 // ---------------------------------------------------------------------------
 
+// Clear the bot's path.
 // Time O(1), space O(1).
 void GameServer::botClearPath(BotAiState& ai) {
     ai.pathNodes.clear();
@@ -1135,6 +1172,7 @@ void GameServer::botClearPath(BotAiState& ai) {
     ai.pathCreatedMillis = 0;
 }
 
+// Build the bot's walk grid.
 // Time O(n^2 + T), space O(steps + items * iterations + S) (including blocked() and botRayHitsWall()).
 void GameServer::botBuildWalkGrid(Realm realm, BotPathScratch& scratch) const {
     // Built from the shapes, not from the tile grid. A tile with any collision
@@ -1144,6 +1182,7 @@ void GameServer::botBuildWalkGrid(Realm realm, BotPathScratch& scratch) const {
     // five began on one, and nearly all of them failed.
     const int cols = scratch.cols;
     const int rows = scratch.rows;
+    // Look up the entry at these coordinates.
     // Callback time O(1), space O(1).
     const auto at = [cols](int tx, int ty) {
         return static_cast<std::size_t>(ty) * static_cast<std::size_t>(cols) +
@@ -1208,6 +1247,7 @@ void GameServer::botBuildWalkGrid(Realm realm, BotPathScratch& scratch) const {
     }
 }
 
+// Find a route for the bot.
 // Time O(nodes log nodes + T), space O(nodes + S) (including grid setup and ray tests).
 bool GameServer::botFindPath(Realm realm, Vec2 start, Vec2 goal, std::vector<Vec2>& out) {
     // 8-connected, octile heuristic, no corner cutting, over the walk grid
@@ -1241,6 +1281,7 @@ bool GameServer::botFindPath(Realm realm, Vec2 start, Vec2 goal, std::vector<Vec
         scratch.stampValue = 0;
         botBuildWalkGrid(realm, scratch);
     }
+    // Check whether the bot can enter this tile.
     // Callback time O(1), space O(1).
     const auto open = [&](int tx, int ty) {
         return tx >= 0 && ty >= 0 && tx < cols && ty < rows &&
@@ -1288,6 +1329,7 @@ bool GameServer::botFindPath(Realm realm, Vec2 start, Vec2 goal, std::vector<Vec
     // it can, and one with no such point fails here, unsearched.
     const std::uint16_t home = scratch.region[static_cast<std::size_t>(sy) * cols + sx];
     if (home == 0) return false;
+    // Get the reachable.
     // Callback time O(1), space O(1).
     const auto reachable = [&](int tx, int ty) {
         return open(tx, ty) && scratch.region[static_cast<std::size_t>(ty) * cols + tx] == home;
@@ -1327,6 +1369,7 @@ bool GameServer::botFindPath(Realm realm, Vec2 start, Vec2 goal, std::vector<Vec
     scratch.heapX.clear();
     scratch.heapY.clear();
     scratch.heapSize = 0;
+    // Update the heap push.
     // Callback time O(depth), space O(1) (amortized).
     const auto heapPush = [&](double f, int tx, int ty) {
         scratch.heapF.push_back(f);
@@ -1345,6 +1388,7 @@ bool GameServer::botFindPath(Realm realm, Vec2 start, Vec2 goal, std::vector<Vec
     double popF = 0;
     int popX = 0;
     int popY = 0;
+    // Update the heap pop.
     // Callback time O(iterations), space O(1).
     const auto heapPop = [&]() {
         popF = scratch.heapF[0];
@@ -1442,6 +1486,7 @@ bool GameServer::botFindPath(Realm realm, Vec2 start, Vec2 goal, std::vector<Vec
     return false;
 }
 
+// Follow the bot's path.
 // Time O(nodes + T), space O(S).
 bool GameServer::botFollowPath(Bot& bot, double nowMillis, Vec2 goal, double speedMultiplier,
                                double avoidStrength, Entity engaging) {
@@ -1540,6 +1585,7 @@ bool GameServer::botFollowPath(Bot& bot, double nowMillis, Vec2 goal, double spe
     return true;
 }
 
+// Get the bot strafe direction.
 // Time O(1), space O(1).
 int GameServer::botStrafeDirection(Bot& bot, double nowMillis) {
     BotAiState& ai = bot.ai;
@@ -1559,6 +1605,7 @@ int GameServer::botStrafeDirection(Bot& bot, double nowMillis) {
 // Per-tick indexes
 // ---------------------------------------------------------------------------
 
+// Note the boss sighting.
 // Time O(items + entities), space O(1) (expected, amortized).
 void GameServer::noteBossSighting(Entity boss, double nowMillis) {
     if (boss == NULL_ENTITY || !world_.isAlive(boss)) return;
@@ -1579,10 +1626,12 @@ void GameServer::noteBossSighting(Entity boss, double nowMillis) {
     botBossAlerts_.push_back(boss);
 }
 
+// Rebuild the bot boss index.
 // Time O(items + bosses + mobs * bytes), space O(bytes) (expected).
 void GameServer::rebuildBotBossIndex(double nowMillis) {
     botBosses_.clear();
     Query<MobTag, MobType, Transform> mobs{world_};
+    // Collect matching mobs.
     // Callback time O(bytes), space O(bytes) (expected, amortized).
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& at) {
         if (!isBotBossTier(type.rarity)) return;
@@ -1612,6 +1661,7 @@ void GameServer::rebuildBotBossIndex(double nowMillis) {
     }
 }
 
+// Rebuild the bot mob heat.
 // Time O(n^2 + T), space O(rows + S).
 void GameServer::rebuildBotMobHeat() {
     // One grid per realm THAT HAS A BOT IN IT. A single world-wide grid was
@@ -1645,6 +1695,7 @@ void GameServer::rebuildBotMobHeat() {
     }
 
     Query<MobTag, MobType, Transform> mobs{world_};
+    // Count matching mobs.
     // Callback time O(items + bytes), space O(bytes).
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& transform) {
         BotHeatGrid& grid = botMobHeat_[realmIndex(transform.realm)];
@@ -1669,6 +1720,7 @@ void GameServer::rebuildBotMobHeat() {
     });
 }
 
+// Look up the bot mob heat at the given position.
 // Time O(1), space O(1).
 int GameServer::botMobHeatAt(Realm realm, Vec2 at) const {
     if (botMobHeat_.size() <= realmIndex(realm)) return 0;
@@ -1692,6 +1744,7 @@ int GameServer::botMobHeatAt(Realm realm, Vec2 at) const {
     return total;
 }
 
+// Compute the bot raid slots.
 // Time O(bots + targets + T), space O(bots + targets + S) (including raid assignment).
 void GameServer::computeBotRaidSlots(double nowMillis) {
     // Each raiding bot owns a fixed angular slot around its rally point, so a
@@ -1721,6 +1774,7 @@ void GameServer::computeBotRaidSlots(double nowMillis) {
         std::vector<std::size_t>& members = entry.second;
         // Sorted by id, so the slots do not shuffle from tick to tick.
         std::sort(members.begin(), members.end(),
+                  // Compare members for sorting.
                   // Callback time O(1), space O(1).
                   [&](std::size_t a, std::size_t b) { return bots_[a].id < bots_[b].id; });
         const double count = static_cast<double>(members.size());
@@ -1740,6 +1794,7 @@ namespace {
 
 /// Squared distance to the nearest live human, or the largest double when
 /// nobody is connected -- in which case recency alone decides the raid target.
+/// Get the dist squared to nearest human.
 /// Time O(sessions), space O(1).
 double distSqToNearestHuman(const World& world,
                             const std::unordered_map<net::ConnectionId, Session>& sessions,
@@ -1758,6 +1813,7 @@ double distSqToNearestHuman(const World& world,
 
 } // namespace
 
+// Get the best raid boss.
 // Time O(bosses * sessions), space O(1) (expected).
 Entity GameServer::bestRaidBoss(std::optional<Realm> realm, std::optional<Vec2> within,
                                 bool humanTieBreak) const {
@@ -1807,6 +1863,7 @@ Entity GameServer::bestRaidBoss(std::optional<Realm> realm, std::optional<Vec2> 
     return best;
 }
 
+// Check the bot nearest boss.
 // Time O(bosses * sessions), space O(1).
 bool GameServer::botNearestBoss(const Bot& bot, Vec2& out, double& distOut) {
     // Only bosses within rally range of THIS bot. Without the range gate every
@@ -1828,6 +1885,7 @@ bool GameServer::botNearestBoss(const Bot& bot, Vec2& out, double& distOut) {
     return true;
 }
 
+// Trigger the bot raid.
 // Time O(bots + bosses * sessions), space O(1).
 bool GameServer::triggerBotRaid(double nowMillis) {
     // The best boss in the WORLD, ignoring distance: eternals strictly first,
@@ -1854,6 +1912,7 @@ bool GameServer::triggerBotRaid(double nowMillis) {
     return true;
 }
 
+// Get the active forced raid anchor.
 // Time O(bosses * sessions), space O(1).
 bool GameServer::activeForcedRaidAnchor(double nowMillis, Realm realm, Vec2& out) {
     if (!botForcedRaid_.active) return false;
@@ -1883,6 +1942,7 @@ bool GameServer::activeForcedRaidAnchor(double nowMillis, Realm realm, Vec2& out
     return true;
 }
 
+// Announce new bosses.
 // Time O(n^2 + T), space O(bytes + S) (expected, amortized).
 void GameServer::announceNewBosses(double nowMillis) {
     // First pass: silently absorb every boss that was already alive when the
@@ -1988,6 +2048,7 @@ void GameServer::announceNewBosses(double nowMillis) {
 // Squads
 // ---------------------------------------------------------------------------
 
+// Update the bot squads.
 // Time O(bots * items + bots * bytes + T), space O(bytes + S).
 void GameServer::updateBotSquads(double nowMillis) {
     for (Bot& bot : bots_) {
@@ -2009,6 +2070,7 @@ void GameServer::updateBotSquads(double nowMillis) {
         std::vector<const Squad*> open = squads_.publicSquads();
         open.erase(
             std::remove_if(open.begin(), open.end(),
+                           // Choose which open to remove.
                            // Callback time O(T), space O(S) (including squadAcceptsBiome()).
                            [&](const Squad* squad) { return !squadAcceptsBiome(*squad, member); }),
             open.end());
@@ -2039,6 +2101,7 @@ namespace {
 /// so an apex bot does not walk around with a permanently rolled apex petal
 /// nobody else can craft, and a common bot is not handed something it could
 /// never own.
+/// Swap the rarity.
 /// Time O(1), space O(1).
 Rarity swapRarity(const Loadout& loadout, int floorIndex) {
     int best = 0;
@@ -2052,6 +2115,7 @@ Rarity swapRarity(const Loadout& loadout, int floorIndex) {
 
 } // namespace
 
+// Equip the bot's powder.
 // Time O(bytes), space O(bytes).
 void GameServer::botEquipPowder(Bot& bot) {
     BotAiState& ai = bot.ai;
@@ -2072,6 +2136,7 @@ void GameServer::botEquipPowder(Bot& bot) {
     slot.rarity = swapRarity(*loadout, kBotPowderMinRarityIndex);
 }
 
+// Update the bot unequip powder.
 // Time O(1), space O(1).
 void GameServer::botUnequipPowder(Bot& bot) {
     BotAiState& ai = bot.ai;
@@ -2082,6 +2147,7 @@ void GameServer::botUnequipPowder(Bot& bot) {
     }
 }
 
+// Equip the bot's yggdrasil.
 // Time O(bytes), space O(bytes).
 void GameServer::botEquipYggdrasil(Bot& bot) {
     BotAiState& ai = bot.ai;
@@ -2101,6 +2167,7 @@ void GameServer::botEquipYggdrasil(Bot& bot) {
     slot.rarity = swapRarity(*loadout, 0);
 }
 
+// Update the bot unequip yggdrasil.
 // Time O(1), space O(1).
 void GameServer::botUnequipYggdrasil(Bot& bot) {
     BotAiState& ai = bot.ai;
@@ -2111,6 +2178,7 @@ void GameServer::botUnequipYggdrasil(Bot& bot) {
     }
 }
 
+// Check the bot has nearby buddy.
 // Time O(bots), space O(1).
 bool GameServer::botHasNearbyBuddy(const Bot& bot, double range) const {
     const Transform* transform = world_.tryGet<Transform>(bot.entity);
@@ -2127,6 +2195,7 @@ bool GameServer::botHasNearbyBuddy(const Bot& bot, double range) const {
     return false;
 }
 
+// Find the bot's revive target.
 // Time O(bots + bytes), space O(bytes).
 Entity GameServer::botFindReviveTarget(const Bot& bot, double nowMillis) const {
     // No yggdrasil, no revive capability, and no reason to make the trip. The
@@ -2172,6 +2241,7 @@ Entity GameServer::botFindReviveTarget(const Bot& bot, double nowMillis) const {
 // Senses
 // ---------------------------------------------------------------------------
 
+// Update the bot sense.
 // Time O(candidates + T), space O(S).
 void GameServer::botSense(Bot& bot, double nowMillis, BotSenses& out) {
     out = BotSenses{};
@@ -2220,6 +2290,7 @@ void GameServer::botSense(Bot& bot, double nowMillis, BotSenses& out) {
     double bestPickupScore = kBotItemSeekRange;
     double nearestBlocker = std::numeric_limits<double>::max();
     double nearestThreat = std::numeric_limits<double>::max();
+    // Check the claimed by a human.
     // Callback time O(items), space O(1).
     const auto claimedByAHuman = [&](Vec2 at) {
         for (const RealmPoint& spot : botHumanSpots_) {
@@ -2329,6 +2400,7 @@ void GameServer::botSense(Bot& bot, double nowMillis, BotSenses& out) {
 // Hunting grounds
 // ---------------------------------------------------------------------------
 
+// Pick the bot's hunting ground.
 // Time O(n^2 + T), space O(n^2 + S) (including spawnInElement()).
 bool GameServer::botPickHuntingGround(const Bot& bot, Vec2& out) {
     const Transform* self = world_.tryGet<Transform>(bot.entity);
@@ -2487,6 +2559,7 @@ bool GameServer::botPickHuntingGround(const Bot& bot, Vec2& out) {
     return true;
 }
 
+// Update the bot's home.
 // Time O(T), space O(S) (including activeForcedRaidAnchor() and botNearestBoss()).
 void GameServer::botUpdateHome(Bot& bot, double nowMillis, const BotSenses& senses) {
     BotAiState& ai = bot.ai;
@@ -2555,6 +2628,7 @@ void GameServer::botUpdateHome(Bot& bot, double nowMillis, const BotSenses& sens
 // The activities
 // ---------------------------------------------------------------------------
 
+// Update the bot enter.
 // Time O(1), space O(1).
 void GameServer::botEnter(Bot& bot, BotActivity activity, double nowMillis) {
     BotAiState& ai = bot.ai;
@@ -2575,6 +2649,7 @@ void GameServer::botEnter(Bot& bot, BotActivity activity, double nowMillis) {
     if (activity != BotActivity::Roam) ai.idleUntilMillis = 0;
 }
 
+// Update the bot fight.
 // Time O(n^2), space O(hits + bytes) (expected).
 void GameServer::botFight(Bot& bot, const BotSenses& senses, double nowMillis) {
     PlayerInput* input = world_.tryGet<PlayerInput>(bot.entity);
@@ -2682,6 +2757,7 @@ void GameServer::botFight(Bot& bot, const BotSenses& senses, double nowMillis) {
     botDrive(bot, move, effective, kBotAvoidStrengthFight, 1.0, senses.target);
 }
 
+// Update the bot hunt.
 // Time O(T), space O(S) (including botFollowPath() and botDrive()).
 void GameServer::botHunt(Bot& bot, const BotSenses& senses, double nowMillis) {
     PlayerInput* input = world_.tryGet<PlayerInput>(bot.entity);
@@ -2717,6 +2793,7 @@ void GameServer::botHunt(Bot& bot, const BotSenses& senses, double nowMillis) {
              senses.target);
 }
 
+// Update the bot loot.
 // Time O(T), space O(S) (including botDrive() and botSteerAroundWalls()).
 void GameServer::botLoot(Bot& bot, const BotSenses& senses, double nowMillis) {
     PlayerInput* input = world_.tryGet<PlayerInput>(bot.entity);
@@ -2734,6 +2811,7 @@ void GameServer::botLoot(Bot& bot, const BotSenses& senses, double nowMillis) {
              0.9, kBotAvoidStrengthTravel);
 }
 
+// Update the bot retreat.
 // Time O(T), space O(S) (including botDrive() and botSteerAroundWalls()).
 void GameServer::botRetreat(Bot& bot, const BotSenses& senses, double nowMillis) {
     PlayerInput* input = world_.tryGet<PlayerInput>(bot.entity);
@@ -2769,6 +2847,7 @@ void GameServer::botRetreat(Bot& bot, const BotSenses& senses, double nowMillis)
              kBotAvoidStrengthTravel, 1.6);
 }
 
+// Update the bot travel.
 // Time O(T), space O(S) (including botFollowPath() and botDrive()).
 void GameServer::botTravel(Bot& bot, const BotSenses& senses, double nowMillis, Vec2 goal) {
     PlayerInput* input = world_.tryGet<PlayerInput>(bot.entity);
@@ -2788,6 +2867,7 @@ void GameServer::botTravel(Bot& bot, const BotSenses& senses, double nowMillis, 
              kBotAvoidStrengthTravel);
 }
 
+// Update the bot roam.
 // Time O(T), space O(S) (including botSteerAroundWalls() and botDrive()).
 void GameServer::botRoam(Bot& bot, const BotSenses& senses, double nowMillis) {
     PlayerInput* input = world_.tryGet<PlayerInput>(bot.entity);
@@ -2867,6 +2947,7 @@ void GameServer::botRoam(Bot& bot, const BotSenses& senses, double nowMillis) {
     botDrive(bot, steered, cruise, kBotAvoidStrengthTravel);
 }
 
+// Update the bot revive.
 // Time O(T), space O(S) (including botDrive() and botSteerAroundWalls()).
 void GameServer::botRevive(Bot& bot, const BotSenses& senses, double nowMillis, Entity downed) {
     PlayerInput* input = world_.tryGet<PlayerInput>(bot.entity);
@@ -2886,6 +2967,7 @@ void GameServer::botRevive(Bot& bot, const BotSenses& senses, double nowMillis, 
 // The pass
 // ---------------------------------------------------------------------------
 
+// Advance the bots.
 // Time O(n + T), space O(S) (amortized).
 void GameServer::stepBots(double nowMillis) {
     if (bots_.empty()) return;
@@ -2916,6 +2998,7 @@ void GameServer::stepBots(double nowMillis) {
     }
 }
 
+// Advance one bot.
 // Time O(T), space O(S) (including botSense() and botUpdateHome()).
 void GameServer::stepOneBot(Bot& bot, double nowMillis) {
     Transform* transform = world_.tryGet<Transform>(bot.entity);

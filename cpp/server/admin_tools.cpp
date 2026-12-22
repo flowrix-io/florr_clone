@@ -7,6 +7,7 @@
 #include <cstdio>
 namespace flix {
 namespace {
+// Check for an integer value.
 // Time O(1), space O(1).
 bool integer(const Json& j, int lo, int hi, int& out) {
     const double v = j.asDouble(-1);
@@ -15,6 +16,7 @@ bool integer(const Json& j, int lo, int hi, int& out) {
     return true;
 }
 }
+// Send the admin tools.
 // Time O(bytes + nodes * log fields + frames), space O(nodes + bytes + depth).
 void GameServer::sendAdminTools(Session& s, net::Connection& peer, const std::string& kind, bool ok,
                                 const std::string& message, const Json& data) {
@@ -28,6 +30,7 @@ void GameServer::sendAdminTools(Session& s, net::Connection& peer, const std::st
     w.str(reply.dump());
     peer.send(w);
 }
+// Handle the request for the admin tools.
 // Time O(n^2 + T), space O(bytes + nodes + S).
 void GameServer::handleAdminTools(Session& s, net::Connection& peer, ByteReader& reader) {
     const auto raw = reader.str();

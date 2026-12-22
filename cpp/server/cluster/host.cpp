@@ -19,6 +19,7 @@ constexpr double kRelinkRetryMillis = 250.0;
 
 } // namespace
 
+// Start the server host.
 // Time O(T), space O(S) (including boot()).
 bool ServerHost::start(const ServerConfig& config, bool pinned, std::string& errorOut) {
     base_ = config;
@@ -26,6 +27,7 @@ bool ServerHost::start(const ServerConfig& config, bool pinned, std::string& err
     return boot(errorOut);
 }
 
+// Start the test session.
 // Time O(bytes + T), space O(bytes + S).
 bool ServerHost::boot(std::string& errorOut) {
     ServerConfig config = base_;
@@ -84,6 +86,7 @@ bool ServerHost::boot(std::string& errorOut) {
     return true;
 }
 
+// Start the simulation.
 // Time O(bytes + T), space O(bytes + S) (including start()).
 bool ServerHost::startSimulation(std::unique_ptr<GameServer>& simulation, std::string& errorOut) {
     const ServerConfig& config = gatewayConfig_;
@@ -121,6 +124,7 @@ bool ServerHost::startSimulation(std::unique_ptr<GameServer>& simulation, std::s
     return true;
 }
 
+// Restart the server host.
 // Time O(T), space O(S) (including shutdown() and setLocalSimulation()).
 bool ServerHost::restart(std::string& errorOut) {
     if (server_) {
@@ -135,6 +139,7 @@ bool ServerHost::restart(std::string& errorOut) {
     return boot(errorOut);
 }
 
+// Advance the server host by one step.
 // Time O(bytes + T), space O(S).
 bool ServerHost::step() {
     if (!server_) {
@@ -200,6 +205,7 @@ bool ServerHost::step() {
     return true;
 }
 
+// Run the server host.
 // Time O(items + T), space O(S) (including step()).
 void ServerHost::run() {
     for (;;) {
@@ -209,6 +215,7 @@ void ServerHost::run() {
     }
 }
 
+// Stop the server host.
 // Time O(1), space O(1).
 void ServerHost::stop() {
     // From a signal handler: flags only.
@@ -216,6 +223,7 @@ void ServerHost::stop() {
     if (server_) server_->stop();
 }
 
+// Get the time in milliseconds until tick.
 // Time O(1), space O(1).
 double ServerHost::millisUntilTick() const {
     double wait = server_ ? server_->millisUntilTick() : kRelinkRetryMillis;
@@ -223,18 +231,21 @@ double ServerHost::millisUntilTick() const {
     return wait;
 }
 
+// Process the arrivals.
 // Time O(arrivals + T), space O(S) (including connection setup).
 void ServerHost::serviceArrivals() {
     if (server_) server_->serviceArrivals();
     if (simulation_) simulation_->serviceArrivals();
 }
 
+// Process the network.
 // Time O(connections + bytes + T), space O(buffers + S) (including callbacks).
 void ServerHost::serviceNetwork(int timeoutMillis) {
     if (server_) server_->serviceNetwork(timeoutMillis);
     if (simulation_) simulation_->serviceNetwork(timeoutMillis);
 }
 
+// Advance the server host by one tick.
 // Time O(T), space O(S) (including tick() and serviceNetwork()).
 void ServerHost::tick(double nowMillis) {
     if (simulation_) simulation_->tick(nowMillis);

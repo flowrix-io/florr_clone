@@ -76,6 +76,7 @@ struct Body {
 /// shot's recoil: its own mass, or a flower's 1 when it has no Body or one
 /// whose mass was never set. The floor is what keeps every division by it
 /// finite.
+/// Get the body mass.
 /// Time O(1), space O(1).
 inline double bodyMass(const Body* body) {
     return body != nullptr && body->mass > 1e-6 ? body->mass : 1.0;
@@ -131,13 +132,16 @@ struct Health {
     double hitCooldownUntilMillis = 0;
 
     /// Whether either window is refusing damage at `nowMillis`.
+    /// Check whether a shield is active.
     /// Time O(1), space O(1).
     bool shielded(double nowMillis) const {
         return nowMillis < invulnerableUntilMillis || nowMillis < hitCooldownUntilMillis;
     }
 
+    // Get the fraction.
     // Time O(1), space O(1).
     double fraction() const { return max > 0 ? clamp(current / max, 0.0, 1.0) : 0.0; }
+    // Check whether the target is alive.
     // Time O(1), space O(1).
     bool alive() const { return current > 0; }
 };
@@ -198,6 +202,7 @@ struct HitCooldowns {
     };
     std::vector<Entry> entries;
 
+    // Check whether the hit cooldown has expired.
     // Time O(entries), space O(1).
     bool ready(Entity victim, double nowMillis) const {
         for (const Entry& e : entries) {
@@ -208,6 +213,7 @@ struct HitCooldowns {
 
     /// Whether `victim` has an entry at all, ready or not: a body this source
     /// has met within the last sweep, as against one it has only just reached.
+    /// Check whether the target has a recorded cooldown.
     /// Time O(entries), space O(1).
     bool knows(Entity victim) const {
         for (const Entry& e : entries) {
@@ -216,6 +222,7 @@ struct HitCooldowns {
         return false;
     }
 
+    // Arm the hit cooldowns.
     // Time O(entries), space O(1) (amortized).
     void arm(Entity victim, double readyAtMillis) {
         for (Entry& e : entries) {
@@ -235,6 +242,7 @@ struct HitCooldowns {
     /// rather than growing the list, so the list stays as long as the number
     /// of victims hit within the last window -- what is actually touching the
     /// petal -- and not however many it has met since the last prune().
+    /// Try to arm the effect.
     /// Time O(entries), space O(1) (amortized).
     bool tryArm(Entity victim, double nowMillis, double readyAtMillis) {
         Entry* spare = nullptr;
@@ -263,13 +271,16 @@ struct HitCooldowns {
     /// `damageCooldownPerMob` (glass) keeps per-victim entries instead.
     double nextHitAtMillis = 0;
 
+    // Check whether the global is ready.
     // Time O(1), space O(1).
     bool globalReady(double nowMillis) const { return nowMillis >= nextHitAtMillis; }
+    // Arm the global.
     // Time O(1), space O(1).
     void armGlobal(double readyAtMillis) { nextHitAtMillis = readyAtMillis; }
 
     /// Drops expired entries. Called on a slow cadence: without it a petal
     /// that has grazed a thousand mobs carries all thousand forever.
+    /// Remove stale the hit cooldowns.
     /// Time O(entries), space O(entries).
     void prune(double nowMillis) {
         std::size_t out = 0;
@@ -388,18 +399,23 @@ struct Afflictions {
     /// alike. It is a lockout rather than a rate, so there is nothing to sum.
     double noHealUntilMillis = 0;
 
+    // Check whether the target is poisoned.
     // Time O(1), space O(1).
     bool poisoned(double nowMillis) const {
         return nowMillis < poisonUntilMillis && poisonPerSecond > 0;
     }
+    // Check whether the target is slowed.
     // Time O(1), space O(1).
     bool slowed(double nowMillis) const { return nowMillis < slowUntilMillis && slowFactor < 1.0; }
+    // Check whether the target is caught in a web.
     // Time O(1), space O(1).
     bool webbed(double nowMillis) const { return nowMillis < webbedUntilMillis && webbedFactor < 1.0; }
+    // Heal the blocked.
     // Time O(1), space O(1).
     bool healBlocked(double nowMillis) const { return nowMillis < noHealUntilMillis; }
 
     /// Armour currently stripped off, or zero once the debuff has lapsed.
+    /// Get the shred.
     /// Time O(1), space O(1).
     double shred(double nowMillis) const {
         return nowMillis < armorShredUntilMillis ? armorShred : 0.0;
@@ -407,6 +423,7 @@ struct Afflictions {
 
     /// The stack this poisoner already has here, or nullptr: by connection,
     /// so it is one per PLAYER whichever body bit, else by source.
+    /// Identify the source of the stack.
     /// Time O(stacks), space O(1).
     PoisonStack* stackFrom(Entity source, net::ConnectionId connection) {
         for (PoisonStack& s : poisonStacks) {
@@ -417,6 +434,7 @@ struct Afflictions {
 
     /// Drops lapsed stacks. Without this a boss accumulates one entry per
     /// player who has ever poisoned it.
+    /// Remove stale the stacks.
     /// Time O(stacks), space O(stacks).
     void pruneStacks(double nowMillis) {
         std::size_t out = 0;
@@ -464,6 +482,7 @@ struct RisesUndead {
 struct Unrevivable {
     double untilMillis = 0;
 
+    // Check whether the unrevivable is active.
     // Time O(1), space O(1).
     bool active(double nowMillis) const { return nowMillis < untilMillis; }
 };
@@ -476,6 +495,7 @@ struct Unrevivable {
 struct ShieldState {
     double amount = 0;
 
+    // Check whether the shield state is active.
     // Time O(1), space O(1).
     bool active() const { return amount > 0.0; }
 };
@@ -496,8 +516,10 @@ struct ManaPool {
     // Infinite use is a rule, never an IEEE infinity in saved/wire numbers.
     bool infinite = false;
 
+    // Check whether the mana pool has the requested entry.
     // Time O(1), space O(1).
     bool has() const { return max > 0.0; }
+    // Check whether the player can afford the cost.
     // Time O(1), space O(1).
     bool canAfford(double cost) const {
         return std::isfinite(cost) && (cost <= 0.0 || infinite || current >= cost);
@@ -556,6 +578,7 @@ struct LoadoutSlot {
     double reloadReadyAtMillis = 0;
     bool broken = false;
 
+    // Check whether the loadout slot is empty.
     // Time O(1), space O(1).
     bool empty() const { return configIndex == kNoPetal; }
 };
@@ -613,6 +636,7 @@ struct PlayerInput {
     /// One tick of the AFK clock. Any change of movement restarts it, except
     /// the angle of a flower that is not walking: it means nothing (see
     /// InputFrame::moveAngle), and a resting client may send anything there.
+    /// Track the stillness.
     /// Time O(1), space O(1).
     void trackStillness(double dtMillis) {
         const bool resting = !(current.moveStrength > 0.0) && !(stillMoveStrength > 0.0);
@@ -696,6 +720,7 @@ struct PlayerVisuals {
     bool corrupted = false;
     Rarity equippedCorruption = Rarity::Common;
     bool corruptionNearby = false;
+    // Check whether the player is corrupted.
     // Time O(1), space O(1).
     bool isCorrupted() const {
         return corrupted || equippedCorruption != Rarity::Common || corruptionNearby;
@@ -727,6 +752,7 @@ struct PlayerVisuals {
     /// The tier of the best Disguise petal on the active bar, kept up to date
     /// every tick, so upgrading the petal strengthens the disguise already up.
     Rarity disguisePetalRarity = Rarity::Common;
+    // Check whether the player is disguised.
     // Time O(1), space O(1).
     bool disguised() const { return disguiseMob != kNoDisguise; }
     /// The highest tier a disguise can take in, whatever the petal's own: a
@@ -735,6 +761,7 @@ struct PlayerVisuals {
     static constexpr Rarity kTopFooledRarity = Rarity::Ultra;
     /// Whether a `mobRarity` mob is taken in by a `petalRarity` disguise of
     /// its kind: below the petal's own tier, and no higher than ultra.
+    /// Get the fools tier.
     /// Time O(1), space O(1).
     static bool foolsTier(Rarity mobRarity, Rarity petalRarity) {
         return rarityIndex(mobRarity) < rarityIndex(petalRarity) &&
@@ -743,6 +770,7 @@ struct PlayerVisuals {
     /// Whether a `mobRarity` mob of kind `mobIndex` is taken in: the disguise
     /// is of its kind and foolsTier. A mob of the petal's own tier or above,
     /// or above ultra, sees through it (user's rule, 2026-12-10).
+    /// Check whether the disguise fools this viewer.
     /// Time O(1), space O(1).
     bool fools(std::uint16_t mobIndex, Rarity mobRarity) const {
         return disguised() && disguiseMob == mobIndex && foolsTier(mobRarity, disguisePetalRarity);
@@ -1304,11 +1332,13 @@ struct MobPetalRing {
 
     /// The bearing of seat `index` -- and, because the ring holds still, the
     /// direction a seed shot from it flies.
+    /// Get the bearing.
     /// Time O(1), space O(1).
     double bearing(std::size_t index) const {
         return phase + (seats.empty() ? 0.0 : index * (kTau / static_cast<double>(seats.size())));
     }
     /// Where seat `index` sits, relative to the mob's centre.
+    /// Get the seat.
     /// Time O(1), space O(1).
     Vec2 seat(std::size_t index) const { return Vec2::fromAngle(bearing(index), orbit); }
 };
@@ -1433,6 +1463,7 @@ struct PetalInstance {
         // cooldown: on the ring this is still a normal damage-dealing petal.
         double returnedAtMillis = -1;
 
+        // Check the visited mob.
         // Time O(hits), space O(1).
         bool visitedMob(Entity mob) const {
             for (std::uint8_t i = 0; i < hits; ++i) {
@@ -1440,11 +1471,13 @@ struct PetalInstance {
             }
             return false;
         }
+        // Check the allows hit.
         // Time O(hits), space O(1).
         bool allowsHit(Entity victim, double nowMillis) const {
             return !enabled || (!active && nowMillis > returnedAtMillis) ||
                    (active && !returning && target == victim && !visitedMob(victim));
         }
+        // Build the landed.
         // Time O(hits), space O(1).
         void landed(Entity victim, double nowMillis) {
             if (!enabled || returning || nowMillis < readyAtMillis || visitedMob(victim)) return;
@@ -1704,15 +1737,19 @@ struct LootClaim {
     Entity body = NULL_ENTITY;
     net::ConnectionId owner = 0;
 
+    // Get the loot claim.
     // Time O(1), space O(1).
     LootClaim() = default;
     // Implicit on purpose: every caller that reserved a drop for a list of
     // bodies still reads as one.
+    // Initialize the loot claim.
     // Time O(1), space O(1).
     LootClaim(Entity claimant) : body(claimant) {} // NOLINT(google-explicit-constructor)
+    // Initialize the loot claim.
     // Time O(1), space O(1).
     LootClaim(Entity claimant, net::ConnectionId connection) : body(claimant), owner(connection) {}
 
+    // Check for a matching loot claim.
     // Time O(1), space O(1).
     bool matches(Entity claimant, net::ConnectionId connection) const {
         if (owner != 0 && connection != 0) return owner == connection;
@@ -1720,6 +1757,7 @@ struct LootClaim {
     }
 };
 
+// Check whether the reward has been claimed.
 // Time O(claims), space O(1).
 inline bool claimed(const std::vector<LootClaim>& claims, Entity body, net::ConnectionId owner) {
     for (const LootClaim& claim : claims) {
@@ -1812,6 +1850,7 @@ inline constexpr double kSacrificeStarInner = 0.38196601125;
 /// client fills, not its circle. The star is drawn round its centre, so the
 /// point is inside exactly when it is on the centre's side of the one edge
 /// whose wedge it falls in.
+/// Check the inside sacrifice star.
 /// Time O(1), space O(1).
 inline bool insideSacrificeStar(Vec2 centre, double facing, double radius, Vec2 point) {
     const Vec2 offset = point - centre;
@@ -1820,12 +1859,14 @@ inline bool insideSacrificeStar(Vec2 centre, double facing, double radius, Vec2 
     double along = std::fmod(offset.angle() - facing, kTau);
     if (along < 0.0) along += kTau;
     const int corner = std::min(9, static_cast<int>(along / kStep));
+    // Look up the entry at these coordinates.
     // Callback time O(1), space O(1).
     const auto at = [&](int k) {
         return Vec2::fromAngle(facing + k * kStep, k % 2 == 0 ? radius : radius * kSacrificeStarInner);
     };
     const Vec2 a = at(corner);
     const Vec2 edge = at(corner + 1) - a;
+    // Get the cross.
     // Callback time O(1), space O(1).
     const auto cross = [&](Vec2 v) { return edge.x * v.y - edge.y * v.x; };
     return cross(offset - a) * cross(-a) >= 0.0;
@@ -1911,6 +1952,7 @@ struct GroundEffect {
 /// close in -- (1 - gap/radius)^3, so a quarter of the way out takes 42% and
 /// half way out an eighth. The server scales the pulse's damage by it and
 /// the client draws the cloud's glow on it, so what you see is what lands.
+/// Get the radiation strength.
 /// Time O(1), space O(1).
 inline double radiationStrength(double gap, double radius) {
     if (!(radius > 0.0)) return 0.0;
@@ -2061,6 +2103,7 @@ namespace flix {
 /// target, a nest of whoever last hit it, a dungeon of its brood, the petal
 /// pass of each flower and the splitter of both halves. Below the
 /// registrations, because it names Dead and Health to the World.
+/// Check the player's standing.
 /// Time O(1), space O(1).
 inline bool isStanding(const World& world, Entity e) {
     if (!world.isAlive(e) || world.has<Dead>(e)) return false;
@@ -2073,6 +2116,7 @@ inline bool isStanding(const World& world, Entity e) {
 /// what a chamber mob makes of itself -- a pharaoh beetle's summons, a
 /// divider's pieces -- which never went through spawnTrialWave. Nothing in a
 /// trial pays out loot, XP or kills; only the floor reward does.
+/// Check whether the player is in the trial grounds.
 /// Time O(1), space O(1).
 inline bool inTrialGrounds(const World& world, Entity e) {
     if (world.has<TrialMob>(e)) return true;

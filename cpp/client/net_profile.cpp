@@ -13,6 +13,7 @@ namespace flix {
 namespace {
 
 // Full profiles and deltas use the same format for each section.
+// Read the profile section.
 // Time O(items * slots + bytes), space O(bytes + items * slots) (amortized).
 void readProfileSection(ByteReader& reader, std::uint8_t section, Profile& profile) {
     switch (section) {
@@ -78,6 +79,7 @@ void readProfileSection(ByteReader& reader, std::uint8_t section, Profile& profi
 
 } // namespace
 
+// Update the player's profile.
 // Time O(n + T), space O(kills + S).
 void NetClient::handleProfile(ByteReader& reader) {
     Profile next;
@@ -118,6 +120,7 @@ void NetClient::handleProfile(ByteReader& reader) {
     traderReadyAtMillis_ = renderClockMillis() + static_cast<double>(profile_.traderCooldownMillis);
 }
 
+// Handle the profile delta message.
 // Time O(n^2 + T), space O(counts + bytes + S) (including readProfileSection() and apply()).
 void NetClient::handleProfileDelta(ByteReader& reader) {
     const std::uint32_t revision = reader.u32();
@@ -184,6 +187,7 @@ void NetClient::handleProfileDelta(ByteReader& reader) {
     }
 }
 
+// Handle a request to change a password result.
 // Time O(bytes), space O(bytes).
 void NetClient::handleChangePasswordResult(ByteReader& reader) {
     PasswordOutcome outcome;
@@ -203,6 +207,7 @@ void NetClient::handleChangePasswordResult(ByteReader& reader) {
     passwordOutcome_ = std::move(outcome);
 }
 
+// Handle a request to set a username result.
 // Time O(bytes), space O(bytes).
 void NetClient::handleSetUsernameResult(ByteReader& reader) {
     UsernameOutcome outcome;
@@ -219,6 +224,7 @@ void NetClient::handleSetUsernameResult(ByteReader& reader) {
     usernameOutcome_ = std::move(outcome);
 }
 
+// Handle the request for the leaderboard.
 // Time O(rows + items * bytes), space O(rows + bytes + items) (amortized).
 void NetClient::handleLeaderboard(ByteReader& reader) {
     std::vector<LeaderboardRow> rows;
@@ -240,10 +246,12 @@ void NetClient::handleLeaderboard(ByteReader& reader) {
     leaderboardPending_ = false;
 }
 
+// Handle the player profile view message.
 // Time O(n), space O(n) (amortized).
 void NetClient::handlePlayerProfileView(ByteReader& reader) {
     // A number off the wire the panel will format and divide by: a non-finite
     // one is the server's bug, shown as zero rather than as "nan".
+    // Check whether the value is finite.
     // Callback time O(1), space O(1).
     const auto finite = [](double value) { return std::isfinite(value) ? value : 0.0; };
 

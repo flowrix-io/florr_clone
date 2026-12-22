@@ -21,11 +21,13 @@
 namespace flix {
 
 /// What turns `from` into `to`, or null when nothing differs.
+/// Get the row difference.
 /// Time O(T), space O(S) (including difference()).
 Json rowDifference(const Json& from, const Json& to);
 
 /// Applies a difference. An amount that would take a count below zero leaves
 /// it at zero: whatever the other side spent meanwhile is spent.
+/// Apply the row difference.
 /// Time O(bytes + nodes * log fields), space O(depth + bytes) (including copied values).
 void applyRowDifference(Json& row, const Json& difference);
 

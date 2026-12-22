@@ -26,15 +26,18 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Get the body.
 // Time O(players), space O(1).
 Transform* bodyOf(Harness& h) {
     Transform* found = nullptr;
     Query<PlayerTag, Transform> people{h.server.world()};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { found = &t; });
     return found;
 }
 
+// Get the endless world.
 // Time O(maps), space O(1).
 GeneratedWorld* endlessWorld(Harness& h) {
     for (const MapData& map : h.server.worldMaps().maps())
@@ -44,17 +47,20 @@ GeneratedWorld* endlessWorld(Harness& h) {
 
 /// Asks for the areas discovered in the zone rectangle and steps until the
 /// answer lands, then a second, which refills the allowance it spent.
+/// Ask the areas.
 /// Time O(T), space O(S) (including requestDiscoveredAreas() and stepUntil()).
 bool askAreas(Harness& h, NetClient& client, int x0, int y0, int x1, int y1) {
     const std::uint32_t before = client.discoveredAreas().revision;
     client.requestDiscoveredAreas(x0, y0, x1, y1);
     const bool answered =
+        // Check the expected revision.
         // Callback time O(1), space O(1).
         h.stepUntil({&client}, [&] { return client.discoveredAreas().revision != before; }, 100);
     h.step(net::kTicksPerSecond, {&client});
     return answered;
 }
 
+// Check the even odd holds.
 // Time O(items), space O(1).
 bool evenOddHolds(const std::vector<Vec2>& p, Vec2 at) {
     bool inside = false;
@@ -69,6 +75,7 @@ bool evenOddHolds(const std::vector<Vec2>& p, Vec2 at) {
 
 } // namespace
 
+// Check that section keys name their zone both sides of the origin.
 // Time O(n^2 + T), space O(items + S).
 TEST(section_keys_name_their_zone_both_sides_of_the_origin) {
     WorldMaps maps;
@@ -94,6 +101,7 @@ TEST(section_keys_name_their_zone_both_sides_of_the_origin) {
     }
 }
 
+// Check that the discovered areas table is a few bytes a zone and reads back whole.
 // Time O(n^2 + T), space O(n^2 + S) (amortized).
 TEST(the_discovered_areas_table_is_a_few_bytes_a_zone_and_reads_back_whole) {
     WorldMaps maps;
@@ -165,6 +173,7 @@ TEST(the_discovered_areas_table_is_a_few_bytes_a_zone_and_reads_back_whole) {
     CHECK(!decodeDiscoveredAreas("d1.gA", back));   // a varint that never ends
 }
 
+// Check that only exploring flowers discover the areas they stand in for everybody.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(only_exploring_flowers_discover_the_areas_they_stand_in_for_everybody) {
     std::uint64_t seededKey = 0;
@@ -177,6 +186,7 @@ TEST(only_exploring_flowers_discover_the_areas_they_stand_in_for_everybody) {
         for (const MapData& map : maps.maps())
             if (map.endless() != nullptr) seededKey = map.endless()->zoneSections(-500, 700).front().key;
     }
+    // Create the test accounts.
     // Callback time O(bytes + log fields + T), space O(bytes + S).
     Harness h("discovery", [&](const std::string& path) {
         seedUser(path, "walker", "password7", false);
@@ -200,9 +210,11 @@ TEST(only_exploring_flowers_discover_the_areas_they_stand_in_for_everybody) {
     client.setWorldMaps(&clientMaps);
     CHECK(loginAs(h, client, "walker", "password7"));
     client.joinGame(1920, 1080, "infinite", "Walker");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     Query<PlayerTag, Health> flowers{h.server.world()};
+    // Inspect the health of the flower.
     // Callback time O(1), space O(1).
     flowers.each([](Entity, PlayerTag&, Health& health) { health.invulnerableUntilMillis = 1e300; });
     h.step(net::kTicksPerSecond * 2, {&client});
@@ -291,6 +303,7 @@ TEST(only_exploring_flowers_discover_the_areas_they_stand_in_for_everybody) {
     CHECK(stored.isString());
     std::vector<std::uint64_t> keys;
     CHECK(decodeDiscoveredAreas(stored.asString(), keys));
+    // Check whether the discovery has the requested entry.
     // Callback time O(keys), space O(1).
     const auto has = [&](std::uint64_t key) { return std::find(keys.begin(), keys.end(), key) != keys.end(); };
     CHECK(has(home.key));

@@ -19,6 +19,7 @@ using namespace flix;
 
 namespace {
 
+// Get the participant.
 // Time O(bytes), space O(bytes).
 UniversalParticipant participant(unsigned id) {
     return {"user-" + std::to_string(id), static_cast<Entity>(id), id};
@@ -28,6 +29,7 @@ struct RewardFixture {
     ContentRegistry content;
     std::string path;
 
+    // Initialize the reward fixture.
     // Time O(bytes + T), space O(bytes + S).
     RewardFixture() {
         const std::string dir = testsupport::tempDir("universal_reward_pool");
@@ -60,6 +62,7 @@ struct RewardFixture {
     }
 };
 
+// Get the reward player.
 // Time O(bytes), space O(bytes).
 Entity rewardPlayer(World& world, unsigned account) {
     const Entity e = world.create();
@@ -73,6 +76,7 @@ Entity rewardPlayer(World& world, unsigned account) {
     return e;
 }
 
+// Get the event mob.
 // Time O(1), space O(1).
 Entity eventMob(World& world, std::uint16_t mob, double health = 100.0) {
     const Entity e = world.create();
@@ -94,6 +98,7 @@ Entity eventMob(World& world, std::uint16_t mob, double health = 100.0) {
 
 // Exercise the real corpse-to-ground pipeline with a single qualifying
 // account. Keeping it far from the corpse prevents collection during run().
+// Get the rolled rewards.
 // Time O(drops + T), space O(S).
 std::vector<DropItem> rolledRewards(const ContentRegistry& registry, const std::string& path,
                                     std::uint16_t mob, bool universal, unsigned seed,
@@ -113,6 +118,7 @@ std::vector<DropItem> rolledRewards(const ContentRegistry& registry, const std::
         world.get<Bounty>(root).credit(player, 100.0);
     }
     world.add<Dead>(root, Dead{player});
+    // Choose who receives the Universal drop.
     // Callback time O(1), space O(1).
     loot.universalRecipients = [&](Entity corpse) {
         CHECK_EQ(corpse, root);
@@ -126,6 +132,7 @@ std::vector<DropItem> rolledRewards(const ContentRegistry& registry, const std::
     commands.flush();
     std::vector<DropItem> result;
     Query<DropItem> drops{world};
+    // Collect matching drops.
     // Callback time O(claims), space O(1) (amortized).
     drops.each([&](Entity, const DropItem& drop) {
         CHECK_EQ(drop.eligible.size(), std::size_t{1});
@@ -138,6 +145,7 @@ std::vector<DropItem> rolledRewards(const ContentRegistry& registry, const std::
 
 } // namespace
 
+// Check that universal loot solo and squad floors include the exact boundary.
 // Time O(items + T), space O(items + S) (amortized).
 TEST(universal_loot_solo_and_squad_floors_include_the_exact_boundary) {
     for (unsigned count = 1; count <= 4; ++count) {
@@ -154,6 +162,7 @@ TEST(universal_loot_solo_and_squad_floors_include_the_exact_boundary) {
     CHECK_EQ(universalDamageFloorPercent(6), 88.125);
 }
 
+// Check that universal loot squad changes merge history without lowering the floor.
 // Time O(T), space O(S) (including participant() and recordUniversalDamage()).
 TEST(universal_loot_squad_changes_merge_history_without_lowering_the_floor) {
     UniversalDamageLedger ledger;
@@ -176,6 +185,7 @@ TEST(universal_loot_squad_changes_merge_history_without_lowering_the_floor) {
     CHECK_EQ(universalCohortDamageFor(ledger, a.userId), 8250.0);
 }
 
+// Check that universal loot pays each account on its own damage at the exact boundary.
 // Time O(T), space O(S) (including participant() and recordUniversalDamage()).
 TEST(universal_loot_pays_each_account_on_its_own_damage_at_the_exact_boundary) {
     UniversalDamageLedger ledger;
@@ -194,6 +204,7 @@ TEST(universal_loot_pays_each_account_on_its_own_damage_at_the_exact_boundary) {
     CHECK_EQ(universalDamageFor(ledger, a.userId), floor);
 }
 
+// Check that universal loot has no player cap beyond the damage floor.
 // Time O(T), space O(S) (including recordUniversalDamage() and participant()).
 TEST(universal_loot_has_no_player_cap_beyond_the_damage_floor) {
     UniversalDamageLedger ledger;
@@ -204,6 +215,8 @@ TEST(universal_loot_has_no_player_cap_beyond_the_damage_floor) {
     CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{66});
 }
 
+// Check that universal loot accounts survive respawn reconnect and splitter without duplicate
+// rewards.
 // Time O(T), space O(S) (including participant() and recordUniversalDamage()).
 TEST(universal_loot_accounts_survive_respawn_reconnect_and_splitter_without_duplicate_rewards) {
     UniversalDamageLedger ledger;
@@ -222,6 +235,7 @@ TEST(universal_loot_accounts_survive_respawn_reconnect_and_splitter_without_dupl
     CHECK_EQ(universalDamageFor(ledger, a.userId), 150.0);
 }
 
+// Check that universal loot bots do not receive inventory rewards or carry their squad.
 // Time O(T), space O(S) (including participant() and recordUniversalDamage()).
 TEST(universal_loot_bots_do_not_receive_inventory_rewards_or_carry_their_squad) {
     UniversalDamageLedger ledger;
@@ -238,6 +252,7 @@ TEST(universal_loot_bots_do_not_receive_inventory_rewards_or_carry_their_squad) 
     CHECK_EQ(ledger.creditedDamage, 5150.0);
 }
 
+// Check that universal combat credits only applied damage not heals overkill or dead hits.
 // Time O(T), space O(S) (including rewardPlayer() and applyDamage()).
 TEST(universal_combat_credits_only_applied_damage_not_heals_overkill_or_dead_hits) {
     World world;
@@ -246,6 +261,7 @@ TEST(universal_combat_credits_only_applied_damage_not_heals_overkill_or_dead_hit
     const Entity mob = eventMob(world, 0);
     double recorded = 0.0;
     int hits = 0;
+    // Record damage dealt to the Universal.
     // Callback time O(1), space O(1).
     combat.onUniversalDamage = [&](Entity victim, Entity credited, double applied) {
         CHECK_EQ(victim, mob);
@@ -268,6 +284,7 @@ TEST(universal_combat_credits_only_applied_damage_not_heals_overkill_or_dead_hit
     CHECK_EQ(world.get<PlayerProgress>(player).totalXp, 0.0);
 }
 
+// Check that universal combat attributes petals and reflected projectiles to their owner.
 // Time O(T), space O(S) (including rewardPlayer() and applyDamage()).
 TEST(universal_combat_attributes_petals_and_reflected_projectiles_to_their_owner) {
     World world;
@@ -285,6 +302,7 @@ TEST(universal_combat_attributes_petals_and_reflected_projectiles_to_their_owner
     world.add<Projectile>(projectile, shot);
     world.add<Faction>(projectile, Faction{Team::Players, false});
     int hits = 0;
+    // Record damage dealt to the Universal.
     // Callback time O(1), space O(1).
     combat.onUniversalDamage = [&](Entity, Entity credited, double applied) {
         CHECK_EQ(credited, player);
@@ -296,6 +314,7 @@ TEST(universal_combat_attributes_petals_and_reflected_projectiles_to_their_owner
     CHECK_EQ(hits, 2);
 }
 
+// Check that universal spawn pool uses eternal compatible apex drop types.
 // Time O(items + T), space O(S).
 TEST(universal_spawn_pool_uses_eternal_compatible_apex_drop_types) {
     RewardFixture fixture;
@@ -308,6 +327,7 @@ TEST(universal_spawn_pool_uses_eternal_compatible_apex_drop_types) {
     CHECK(std::find(pool.begin(), pool.end(), fixture.content.petalIndex("apex_only")) == pool.end());
 }
 
+// Check that boss ant holes drop full soldier egg clutches only.
 // Time O(drops * log items + T), space O(S).
 TEST(boss_ant_holes_drop_full_soldier_egg_clutches_only) {
     ContentRegistry registry;
@@ -324,6 +344,7 @@ TEST(boss_ant_holes_drop_full_soldier_egg_clutches_only) {
     }
 }
 
+// Check that universal normal batches use apex rules with their own grading and sixty copies.
 // Time O(drops * log items + T), space O(S).
 TEST(universal_normal_batches_use_apex_rules_with_their_own_grading_and_sixty_copies) {
     RewardFixture fixture;
@@ -366,6 +387,7 @@ TEST(universal_normal_batches_use_apex_rules_with_their_own_grading_and_sixty_co
     }
 }
 
+// Check that universal each normal drop guarantees fifty eternals but bonus rows still roll.
 // Time O(drops * log items + bytes + T), space O(bytes + S).
 TEST(universal_each_normal_drop_guarantees_fifty_eternals_but_bonus_rows_still_roll) {
     RewardFixture fixture;
@@ -394,6 +416,7 @@ TEST(universal_each_normal_drop_guarantees_fifty_eternals_but_bonus_rows_still_r
     }
 }
 
+// Check that universal ordinary rewards obey the same orb conversion and cap as apex.
 // Time O(drops + T), space O(S).
 TEST(universal_ordinary_rewards_obey_the_same_orb_conversion_and_cap_as_apex) {
     RewardFixture fixture;
@@ -414,6 +437,8 @@ TEST(universal_ordinary_rewards_obey_the_same_orb_conversion_and_cap_as_apex) {
     }
 }
 
+// Check that universal event crown rolls once per recipient and leaves one exclusive universal
+// drop.
 // Time O(n + T), space O(bytes + S).
 TEST(universal_event_crown_rolls_once_per_recipient_and_leaves_one_exclusive_universal_drop) {
     CHECK_NEAR(kUniversalEventCrownChance, 0.01, 1e-12);
@@ -436,6 +461,7 @@ TEST(universal_event_crown_rolls_once_per_recipient_and_leaves_one_exclusive_uni
         const Entity root = eventMob(world, fixture.content.mobIndex("event_mob"));
         world.add<Dead>(root, Dead{bystander});
         int recipientCalls = 0;
+        // Choose who receives the Universal drop.
         // Callback time O(1), space O(1).
         loot.universalRecipients = [&](Entity corpse) {
             CHECK_EQ(corpse, root);
@@ -443,6 +469,7 @@ TEST(universal_event_crown_rolls_once_per_recipient_and_leaves_one_exclusive_uni
             return std::vector<Entity>{first, second};
         };
         std::map<Entity, int> crownChecks;
+        // Check eligibility for the Universal crown.
         // Callback time O(log entities), space O(1).
         loot.mayFindUniversalCrown = [&](Entity player) {
             ++crownChecks[player];
@@ -466,6 +493,7 @@ TEST(universal_event_crown_rolls_once_per_recipient_and_leaves_one_exclusive_uni
         int crowns = 0;
         std::map<Entity, int> ordinary;
         Query<DropItem> drops{world};
+        // Collect matching drops.
         // Callback time O(items * log entities + claims), space O(1) (amortized).
         drops.each([&](Entity, DropItem& drop) {
             CHECK(!drop.eligible.empty());
@@ -495,6 +523,8 @@ TEST(universal_event_crown_rolls_once_per_recipient_and_leaves_one_exclusive_uni
     }
 }
 
+// Check that universal event crown respects the existing ownership gate without reducing other
+// rewards.
 // Time O(n + T), space O(bytes + S).
 TEST(universal_event_crown_respects_the_existing_ownership_gate_without_reducing_other_rewards) {
     RewardFixture fixture;
@@ -509,9 +539,11 @@ TEST(universal_event_crown_respects_the_existing_ownership_gate_without_reducing
         const Entity finder = rewardPlayer(world, 2);
         const Entity root = eventMob(world, fixture.content.mobIndex("event_mob"));
         world.add<Dead>(root, Dead{finder});
+        // Choose who receives the Universal drop.
         // Callback time O(1), space O(1).
         loot.universalRecipients = [&](Entity) { return std::vector<Entity>{holder, finder}; };
         std::map<Entity, int> crownChecks;
+        // Check eligibility for the Universal crown.
         // Callback time O(log entities), space O(1).
         loot.mayFindUniversalCrown = [&](Entity player) {
             ++crownChecks[player];
@@ -528,6 +560,7 @@ TEST(universal_event_crown_respects_the_existing_ownership_gate_without_reducing
         int crowns = 0;
         std::map<Entity, int> ordinary;
         Query<DropItem> drops{world};
+        // Check each drop against the expected state.
         // Callback time O(items * log entities + claims), space O(1).
         drops.each([&](Entity, DropItem& drop) {
             if (drop.configIndex == crown) {
@@ -549,6 +582,7 @@ TEST(universal_event_crown_respects_the_existing_ownership_gate_without_reducing
     }
 }
 
+// Check that universal random rows choose a petal for each of sixty copies.
 // Time O(n^2 + T), space O(bytes + S).
 TEST(universal_random_rows_choose_a_petal_for_each_of_sixty_copies) {
     RewardFixture fixture;
@@ -570,6 +604,7 @@ TEST(universal_random_rows_choose_a_petal_for_each_of_sixty_copies) {
     CHECK(types.size() > 1);
 }
 
+// Check that universal bonus rows keep apex chances ranges and fixed single copy rewards.
 // Time O(drops * log items + T), space O(S).
 TEST(universal_bonus_rows_keep_apex_chances_ranges_and_fixed_single_copy_rewards) {
     RewardFixture fixture;
@@ -601,6 +636,7 @@ TEST(universal_bonus_rows_keep_apex_chances_ranges_and_fixed_single_copy_rewards
     }
 }
 
+// Check that universal bonus probability overrides only the event roll and spawn pool.
 // Time O(drops + bytes + T), space O(bytes + S).
 TEST(universal_bonus_probability_overrides_only_the_event_roll_and_spawn_pool) {
     RewardFixture fixture;
@@ -630,6 +666,7 @@ TEST(universal_bonus_probability_overrides_only_the_event_roll_and_spawn_pool) {
     }
 }
 
+// Check that universal bonus probability requires a finite chance on a bonus row.
 // Time O(bytes + T), space O(bytes + S).
 TEST(universal_bonus_probability_requires_a_finite_chance_on_a_bonus_row) {
     RewardFixture fixture;
@@ -652,6 +689,8 @@ TEST(universal_bonus_probability_requires_a_finite_chance_on_a_bonus_row) {
     CHECK(!error.empty());
 }
 
+// Check that universal shipped gambler batch is fifteen percent without changing apex or fixed
+// bonus.
 // Time O(items + T), space O(S).
 TEST(universal_shipped_gambler_batch_is_fifteen_percent_without_changing_apex_or_fixed_bonus) {
     ContentRegistry registry;
@@ -682,6 +721,7 @@ TEST(universal_shipped_gambler_batch_is_fifteen_percent_without_changing_apex_or
     CHECK_NEAR(kUniversalEventCrownChance, 0.01, 1e-12);
 }
 
+// Check that universal normal and bonus rows for one petal pay separate batches like apex.
 // Time O(drops + T), space O(S).
 TEST(universal_normal_and_bonus_rows_for_one_petal_pay_separate_batches_like_apex) {
     RewardFixture fixture;
@@ -699,6 +739,7 @@ TEST(universal_normal_and_bonus_rows_for_one_petal_pay_separate_batches_like_ape
     }
 }
 
+// Check that universal caps fixed bonus and preserves the shared same tier ceiling.
 // Time O(drops * log items + T), space O(S).
 TEST(universal_caps_fixed_bonus_and_preserves_the_shared_same_tier_ceiling) {
     RewardFixture fixture;
@@ -725,6 +766,8 @@ TEST(universal_caps_fixed_bonus_and_preserves_the_shared_same_tier_ceiling) {
     }
 }
 
+// Check that universal helpers and segments never roll loot or crowns and missing eligibility never
+// pays.
 // Time O(drops + T), space O(S).
 TEST(universal_helpers_and_segments_never_roll_loot_or_crowns_and_missing_eligibility_never_pays) {
     RewardFixture fixture;
@@ -735,6 +778,7 @@ TEST(universal_helpers_and_segments_never_roll_loot_or_crowns_and_missing_eligib
     loot.universalEventCrownChance = 1.0;
     loot.universalCrownChance = 1.0;
     int crownChecks = 0;
+    // Check eligibility for the Universal crown.
     // Callback time O(1), space O(1).
     loot.mayFindUniversalCrown = [&](Entity) {
         ++crownChecks;
@@ -753,6 +797,7 @@ TEST(universal_helpers_and_segments_never_roll_loot_or_crowns_and_missing_eligib
     world.add<Dead>(segment, Dead{player});
     world.add<Dead>(root, Dead{player});
     int callbacks = 0;
+    // Choose who receives the Universal drop.
     // Callback time O(1), space O(1).
     loot.universalRecipients = [&](Entity corpse) {
         CHECK_EQ(corpse, root);
@@ -767,6 +812,7 @@ TEST(universal_helpers_and_segments_never_roll_loot_or_crowns_and_missing_eligib
     commands.flush();
     Query<DropItem> drops{world};
     int count = 0;
+    // Count matching drops.
     // Callback time O(1), space O(1).
     drops.each([&](Entity, DropItem&) { ++count; });
     CHECK_EQ(count, 0);
@@ -777,10 +823,13 @@ TEST(universal_helpers_and_segments_never_roll_loot_or_crowns_and_missing_eligib
     CHECK(world.has<LootAwarded>(root));
 }
 
+// Check that universal event crown checks the qualified account between lives and refuses an
+// existing holder.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_event_crown_checks_the_qualified_account_between_lives_and_refuses_an_existing_holder) {
     using namespace flix::testsupport;
     for (const bool alreadyHoldsCrown : {false, true}) {
+        // Prepare the test inventory.
         // Callback time O(bytes * log records), space O(bytes).
         Harness h("universal-crown-between-lives", [&](const std::string& path) {
             seedUser(path, "uni_crown", "password7");
@@ -793,12 +842,14 @@ TEST(universal_event_crown_checks_the_qualified_account_between_lives_and_refuse
         NetClient client, watcher;
         CHECK(loginAs(h, watcher, "uni_watcher", "password7"));
         watcher.joinGame(1000, 800, {}, "Watcher");
+        // Check whether the client is in the game.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&watcher}, [&] {
             return watcher.status() == NetClient::Status::Playing;
         }));
         CHECK(loginAs(h, client, "uni_crown", "password7"));
         client.joinGame(1000, 800, {}, "Crown Finder");
+        // Check whether the client is in the game.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client, &watcher}, [&] {
             return client.status() == NetClient::Status::Playing;
@@ -809,6 +860,7 @@ TEST(universal_event_crown_checks_the_qualified_account_between_lives_and_refuse
         const Entity root = eventMob(world, content().mobIndex("gambler"));
         GameServerPeer::creditUniversal(h.server, root, body, 2.0);
         client.leaveGame();
+        // Check whether the player has the expected body.
         // Callback time O(sessions * bytes), space O(1).
         CHECK(h.stepUntil({&client, &watcher}, [&] {
             return GameServerPeer::bodyOf(h.server, "uni_crown") == NULL_ENTITY;
@@ -839,6 +891,7 @@ TEST(universal_event_crown_checks_the_qualified_account_between_lives_and_refuse
         // and nothing is left on the ground.
         int crowns = 0;
         Query<DropItem> drops{world};
+        // Count matching drops.
         // Callback time O(1), space O(1).
         drops.each([&](Entity, DropItem& drop) {
             if (drop.configIndex == crown && drop.rarity == Rarity::Universal) ++crowns;
@@ -854,9 +907,11 @@ TEST(universal_event_crown_checks_the_qualified_account_between_lives_and_refuse
     }
 }
 
+// Check that universal server banks qualified rewards and gallery without a bystanders claim.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_claim) {
     using namespace flix::testsupport;
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("universal-bank-rewards", [](const std::string& path) {
         seedUser(path, "uni_fighter", "password7");
@@ -864,15 +919,18 @@ TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_c
     }, dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
     NetClient fighterClient, bystanderClient;
+    // Connect the player and enter the test world.
     // Callback time O(bytes + T), space O(bytes + S).
     const auto join = [&](NetClient& client, const char* name) {
         if (!connectClient(h, client)) return false;
         client.requestLogin(name, "password7");
+        // Check whether the client is signed in.
         // Callback time O(1), space O(1).
         if (!h.stepUntil({&fighterClient, &bystanderClient}, [&] {
                 return client.status() == NetClient::Status::LoggedIn;
             })) return false;
         client.joinGame(1920, 1080, {}, name);
+        // Check whether the client is in the game.
         // Callback time O(1), space O(1).
         return h.stepUntil({&fighterClient, &bystanderClient}, [&] {
             return client.status() == NetClient::Status::Playing;
@@ -925,6 +983,7 @@ TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_c
     std::map<std::pair<std::uint16_t, Rarity>, std::uint32_t> expectedDrops;
     std::map<std::uint16_t, int> byType;
     int onGround = 0;
+    // Check each drop against the expected state.
     // Callback time O(log items), space O(1).
     drops.each([&](Entity, DropItem& item, Transform& at) {
         ++onGround;
@@ -946,6 +1005,7 @@ TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_c
     CHECK_EQ(onGround, 240 + corruption);
     h.step(2, {&fighterClient, &bystanderClient});
     int unclaimed = 0;
+    // Count matching drops.
     // Callback time O(1), space O(1).
     drops.each([&](Entity, DropItem&, Transform& at) {
         ++unclaimed;
@@ -954,12 +1014,14 @@ TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_c
     CHECK_EQ(unclaimed, onGround);
     h.step(2, {&fighterClient, &bystanderClient});
     for (const auto& [key, count] : expectedDrops) {
+        // Check whether the profile reflects the change.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&fighterClient, &bystanderClient}, [&] {
             return fighterClient.profile().stackCount(key.first, key.second) == count;
         }, 100));
         CHECK_EQ(bystanderClient.profile().stackCount(key.first, key.second), 0u);
     }
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&fighterClient, &bystanderClient}, [&] {
         return fighterClient.profile().killCount(gambler, Rarity::Universal) == 1u;
@@ -980,6 +1042,7 @@ TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_c
     const std::string credited =
         "A Universal Gambler has been defeated by <span style=\"color: #00ff00;\">"
         "@uni_fighter</span> [<span style=\"color: yellow;\">uni_fighter</span>]</b>";
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&fighterClient, &bystanderClient}, [&] {
         return sawText(fighterClient, credited) && sawText(bystanderClient, credited);
@@ -1000,9 +1063,11 @@ TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_c
     }
 }
 
+// Check that universal admin cleanup announces only the event root.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_admin_cleanup_announces_only_the_event_root) {
     using namespace flix::testsupport;
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("universal-cleanup-announce", [](const std::string& path) {
         seedUser(path, "uni_admin", "password7", true);
@@ -1011,6 +1076,7 @@ TEST(universal_admin_cleanup_announces_only_the_event_root) {
     NetClient client;
     CHECK(loginAs(h, client, "uni_admin", "password7"));
     client.joinGame(1920, 1080, {}, "Admin");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.status() == NetClient::Status::Playing;
@@ -1026,13 +1092,16 @@ TEST(universal_admin_cleanup_announces_only_the_event_root) {
     world.get<UniversalEvent>(segment).root = root;
 
     CHECK(say(h, client, "/admin killall"));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] {
         return !world.isAlive(root) && !world.isAlive(helper) && !world.isAlive(segment) &&
                sawText(client, "A Universal Gambler has been defeated!</b>");
     }));
+    // Check which side wins the encounter.
     // Callback time O(items * bytes), space O(bytes).
     const auto defeats = [&](const std::string& target) {
+        // Read the latest chat result.
         // Callback time O(bytes), space O(bytes).
         return std::count_if(client.chat().begin(), client.chat().end(), [&](const ChatLine& line) {
             return line.text.find("A " + target + " has been defeated") != std::string::npos;

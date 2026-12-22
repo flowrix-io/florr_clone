@@ -10,12 +10,14 @@
 namespace flix {
 using namespace command;
 
+// Manage the arena.
 // Time O(T), space O(S) (including lacks() and runHostedArenaCommand()).
 void GameServer::AdminCommand::arena() {
     if (lacks(AdminPower::SpawnMobs)) return;
     server.runHostedArenaCommand(session, connection, rest);
 }
 
+// Start the waves.
 // Time O(bytes + T), space O(bytes + S) (including lacks() and runStartWavesCommand()).
 void GameServer::AdminCommand::startWaves() {
     if (lacks(AdminPower::ManageWaves)) return;
@@ -23,12 +25,14 @@ void GameServer::AdminCommand::startWaves() {
                                 std::vector<std::string>(words.begin() + 1, words.end()));
 }
 
+// Stop the waves.
 // Time O(T), space O(S) (including lacks() and runStopWavesCommand()).
 void GameServer::AdminCommand::stopWaves() {
     if (lacks(AdminPower::ManageWaves)) return;
     server.runStopWavesCommand(session, connection);
 }
 
+// Take control of a target.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::control() {
     if (words.size() != 2) {
@@ -53,6 +57,7 @@ void GameServer::AdminCommand::control() {
     out(answer);
 }
 
+// Give up control of the target.
 // Time O(T), space O(S) (including releaseFlower() and out()).
 void GameServer::AdminCommand::release() {
     std::string answer;
@@ -60,6 +65,7 @@ void GameServer::AdminCommand::release() {
     out(answer);
 }
 
+// Show recent admin activity.
 // Time O(T), space O(S) (including out() and sendAdminHistory()).
 void GameServer::AdminCommand::history() {
     // The database flag, as the poll results are: a console lent for one
@@ -72,6 +78,7 @@ void GameServer::AdminCommand::history() {
     server.sendAdminHistory(session, connection, 0, rest, true);
 }
 
+// Create the poll.
 // Time O(log fields + T), space O(S) (including out() and sendAdminTools()).
 void GameServer::AdminCommand::createPoll() {
     if (!session.admin) {
@@ -84,6 +91,7 @@ void GameServer::AdminCommand::createPoll() {
                           "Create a timed poll for all online players.", data);
 }
 
+// Broadcast an announcement.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::announce() {
     // The database flag, as grant_admin and the editor check it, and not

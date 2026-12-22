@@ -5,6 +5,7 @@
 
 namespace flix {
 
+// Add an entry to the chat bubbles.
 // Time O(items + bytes), space O(bytes) (amortized).
 void ChatBubbles::add(std::uint32_t speakerNetId, std::string text, std::uint64_t messageId) {
     if (speakerNetId == 0 || text.empty()) return;
@@ -16,6 +17,7 @@ void ChatBubbles::add(std::uint32_t speakerNetId, std::string text, std::uint64_
         if (bubble.speakerNetId == speakerNetId) ++bubble.row;
     }
     bubbles_.erase(std::remove_if(bubbles_.begin(), bubbles_.end(),
+                                  // Choose which bubbles to remove.
                                   // Callback time O(1), space O(1).
                                   [](const ChatBubble& b) { return b.row >= kRows; }),
                    bubbles_.end());
@@ -27,9 +29,11 @@ void ChatBubbles::add(std::uint32_t speakerNetId, std::string text, std::uint64_
     bubbles_.push_back(std::move(fresh));
 }
 
+// Remove an entry from the chat bubbles.
 // Time O(items), space O(1).
 void ChatBubbles::remove(std::uint64_t messageId) {
     if (messageId == 0) return;
+    // Check the entry against the requested message ID.
     // Callback time O(1), space O(1).
     const auto found = std::find_if(bubbles_.begin(), bubbles_.end(), [messageId](const ChatBubble& b) {
         return b.messageId == messageId;
@@ -41,16 +45,19 @@ void ChatBubbles::remove(std::uint64_t messageId) {
     bubbles_.erase(found);
 }
 
+// Update the chat bubbles.
 // Time O(items), space O(1).
 void ChatBubbles::update(double dtSeconds) {
     for (ChatBubble& bubble : bubbles_)
         bubble.ageSeconds += dtSeconds;
     bubbles_.erase(std::remove_if(bubbles_.begin(), bubbles_.end(),
+                                  // Identify expired bubbles.
                                   // Callback time O(1), space O(1).
                                   [](const ChatBubble& b) { return b.ageSeconds >= kLifetimeSeconds; }),
                    bubbles_.end());
 }
 
+// Get the fade.
 // Time O(1), space O(1).
 double ChatBubbles::fade(const ChatBubble& bubble) {
     const double left = kLifetimeSeconds - bubble.ageSeconds;

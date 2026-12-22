@@ -15,6 +15,7 @@ namespace {
 const char* const kComputerMobs[] = {"javascript", "c++",   "dust",   "glitch",
                                      "glitch_flower", "cube", "server", "c--"};
 
+// Load the shipped drops.
 // Time O(T), space O(S) (including load() and shippedContent()).
 DropTables shippedDrops() {
     DropTables tables;
@@ -26,6 +27,7 @@ DropTables shippedDrops() {
 
 } // namespace
 
+// Check that fragments split the slot at rare and eternal.
 // Time O(T), space O(S) (including shippedContent() and petalIndex()).
 TEST(fragments_split_the_slot_at_rare_and_eternal) {
     const auto& data = testsupport::shippedContent();
@@ -44,6 +46,7 @@ TEST(fragments_split_the_slot_at_rare_and_eternal) {
     }
 }
 
+// Check that the universal mjolnir uses current dev balance and remains unique.
 // Time O(bytes + items + T), space O(bytes + S).
 TEST(the_universal_mjolnir_uses_current_dev_balance_and_remains_unique) {
     const auto& data = testsupport::shippedContent();
@@ -71,6 +74,7 @@ TEST(the_universal_mjolnir_uses_current_dev_balance_and_remains_unique) {
     CHECK(std::find(random.begin(), random.end(), mjolnir) == random.end());
 }
 
+// Check that every computer mob but the sun rolls a bonus fragment beside its own loot.
 // Time O(drops + bytes + T), space O(bytes + S).
 TEST(every_computer_mob_but_the_sun_rolls_a_bonus_fragment_beside_its_own_loot) {
     const auto& data = testsupport::shippedContent();
@@ -94,6 +98,7 @@ TEST(every_computer_mob_but_the_sun_rolls_a_bonus_fragment_beside_its_own_loot) 
     CHECK(drops.bonusForMob(sun).empty());
 }
 
+// Check that an ultra computer mob drops an ultra fragment about three kills in ten.
 // Time O(T), space O(S) (including shippedContent() and shippedDrops()).
 TEST(an_ultra_computer_mob_drops_an_ultra_fragment_about_three_kills_in_ten) {
     const auto& data = testsupport::shippedContent();

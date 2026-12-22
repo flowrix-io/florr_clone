@@ -28,6 +28,7 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Set up the waves.
 // Time O(bytes * log records), space O(bytes).
 void seedWaves(const std::string& path) {
     seedUser(path, "boss", "password7", true);
@@ -39,14 +40,17 @@ void seedWaves(const std::string& path) {
     seedUser(path, "owner", "password7", true, kOwnerAdminTier);
 }
 
+// Check whether the player is in the game.
 // Time O(T), space O(S) (including loginAs() and joinGame()).
 bool playing(Harness& h, NetClient& client, const char* name, const std::string& where = {}) {
     if (!loginAs(h, client, name, "password7")) return false;
     client.joinGame(1000, 800, where);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; });
 }
 
+// Get the body.
 // Time O(sessions * bytes), space O(bytes).
 Entity bodyOf(Harness& h, const char* name) {
     const Session* session = GameServerPeer::sessionOf(h.server, name);
@@ -54,6 +58,7 @@ Entity bodyOf(Harness& h, const char* name) {
 }
 
 /// Puts a flower on the open rift and waits for it to be taken through.
+/// Check whether the player crossed the rift.
 /// Time O(items + T), space O(items + S) (including bodyOf() and stepUntil()).
 bool throughTheRift(Harness& h, std::vector<NetClient*> clients, NetClient& client,
                     const char* name) {
@@ -61,24 +66,29 @@ bool throughTheRift(Harness& h, std::vector<NetClient*> clients, NetClient& clie
     Entity body = bodyOf(h, name);
     if (body == NULL_ENTITY) return false;
     h.server.world().get<Transform>(body).position = client.rift().position;
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     return h.stepUntil(clients, [&] { return client.view().realm() == kWavesRealm; }, 200);
 }
 
+// Build the immortal.
 // Time O(sessions * bytes), space O(bytes).
 void immortal(Harness& h, const char* name) {
     h.server.world().get<Health>(bodyOf(h, name)).invulnerableUntilMillis = 1e15;
 }
 
+// Kill the target.
 // Time O(sessions * bytes), space O(bytes).
 void kill(Harness& h, const char* name) {
     h.server.world().add<Dead>(bodyOf(h, name), Dead{NULL_ENTITY});
 }
 
+// Get the mobs on the disc.
 // Time O(mobs), space O(1).
 int mobsOnTheDisc(World& world) {
     int mobs = 0;
     Query<MobTag, Transform> query{world};
+    // Count matching mobs.
     // Callback time O(1), space O(1).
     query.each([&](Entity, MobTag&, Transform& at) {
         if (at.realm == kWavesRealm) ++mobs;
@@ -87,12 +97,14 @@ int mobsOnTheDisc(World& world) {
 }
 
 /// Kills every mob on the disc but the first `keep` of them.
+/// Kill the mobs leaving.
 /// Time O(mobs), space O(1).
 void killMobsLeaving(Harness& h, int keep) {
     World& world = h.server.world();
     std::vector<Entity> mobs;
     Query<MobTag, Transform> query{world};
     query.without<Dead>();
+    // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     query.each([&](Entity e, MobTag&, Transform& at) {
         if (at.realm == kWavesRealm) mobs.push_back(e);
@@ -102,6 +114,7 @@ void killMobsLeaving(Harness& h, int keep) {
     }
 }
 
+// Get the heard rift line.
 // Time O(bytes^2), space O(1).
 bool heardRiftLine(const NetClient& client) {
     for (const auto& line : client.chat()) {
@@ -113,11 +126,13 @@ bool heardRiftLine(const NetClient& client) {
 // The hourly rift's wall clock: the database's, which is the one it reads.
 constexpr std::int64_t kHour = 60 * 60 * 1000;
 std::int64_t hourlyWallMillis = 0;
+// Get the hourly clock.
 // Time O(1), space O(1).
 std::int64_t hourlyClock() { return hourlyWallMillis; }
 
 /// A harness with the hourly rift on and its wall clock in the test's hands,
 /// started half way through an hour.
+/// Drive the hour.
 /// Time O(1), space O(1).
 void driveTheHour(Harness& h) {
     auto& db = const_cast<Database&>(h.server.database());
@@ -125,12 +140,14 @@ void driveTheHour(Harness& h) {
     db.setClock(&hourlyClock);
 }
 
+// Set up the hourly rifts.
 // Time O(1), space O(1).
 void hourlyRifts(ServerConfig& config) { config.hourlyRifts = true; }
 
 /// Whether `at` is on the garden's common ground: inside one of its bands at
 /// difficulty 0, read from the map the server loaded.
 /// On the common ground of the map `realm` is -- its easiest spawn band.
+/// Check whether the bodies share the same ground.
 /// Time O(elements * vertices), space O(1).
 bool onCommonGround(const GameServer& server, Realm realm, Vec2 at) {
     const MapData* map = server.worldMaps().forRealm(realm);
@@ -148,6 +165,7 @@ bool onCommonGround(const GameServer& server, Realm realm, Vec2 at) {
 }
 
 /// The last rift line a client heard.
+/// Get last rift line.
 /// Time O(bytes^2), space O(bytes).
 std::string lastRiftLine(const NetClient& client) {
     std::string last;
@@ -161,6 +179,7 @@ std::string lastRiftLine(const NetClient& client) {
 
 // -- the rules --------------------------------------------------------------
 
+// Check that a wave is a minute until wave ten then keeps growing.
 // Time O(1), space O(1).
 TEST(a_wave_is_a_minute_until_wave_ten_then_keeps_growing) {
     CHECK_EQ(waveLength(1), 60.0);
@@ -174,6 +193,7 @@ TEST(a_wave_is_a_minute_until_wave_ten_then_keeps_growing) {
     CHECK(std::abs(waveLength(100) - 77.5) < 0.1);
 }
 
+// Check that the disc grows fifty a wave from flooooios size to its most.
 // Time O(1), space O(1).
 TEST(the_disc_grows_fifty_a_wave_from_flooooios_size_to_its_most) {
     CHECK_EQ(waveRadius(1), kWavesStartRadius);
@@ -186,6 +206,7 @@ TEST(the_disc_grows_fifty_a_wave_from_flooooios_size_to_its_most) {
     CHECK_EQ(waveRadius(0), kWavesStartRadius);
 }
 
+// Check that a wave spends ten points a wave on mobs the game has.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wave_spends_ten_points_a_wave_on_mobs_the_game_has) {
     std::vector<WaveMob> due;
@@ -209,6 +230,7 @@ TEST(a_wave_spends_ten_points_a_wave_on_mobs_the_game_has) {
     }
 }
 
+// Check that the first wave holds only what spawns from wave one.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_first_wave_holds_only_what_spawns_from_wave_one) {
     Rng rng(11);
@@ -224,6 +246,7 @@ TEST(the_first_wave_holds_only_what_spawns_from_wave_one) {
     for (const std::string& id : seen) CHECK(id == "bee" || id == "baby_ant");
 }
 
+// Check that every biome names only mobs the game has.
 // Time O(ids * bytes + T), space O(bytes + S).
 TEST(every_biome_names_only_mobs_the_game_has) {
     for (std::size_t biome = 0; biome < kWaveBiomes.size(); ++biome) {
@@ -233,6 +256,7 @@ TEST(every_biome_names_only_mobs_the_game_has) {
     }
 }
 
+// Check that every biome paves its disc with tile art that ships.
 // Time O(bytes), space O(bytes).
 TEST(every_biome_paves_its_disc_with_tile_art_that_ships) {
     // Every .svg in maps/tiles is staged; a name that is not one leaves the
@@ -244,6 +268,7 @@ TEST(every_biome_paves_its_disc_with_tile_art_that_ships) {
     }
 }
 
+// Check that every biome has a first wave and it ends.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(every_biome_has_a_first_wave_and_it_ends) {
     // A table whose every mob waits for a later wave would spend nothing, and
@@ -265,6 +290,7 @@ TEST(every_biome_has_a_first_wave_and_it_ends) {
     }
 }
 
+// Check that every biomes special waves are each one family.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(every_biomes_special_waves_are_each_one_family) {
     // A family naming a mob its biome's table lacks would quietly fall back on
@@ -291,6 +317,7 @@ TEST(every_biomes_special_waves_are_each_one_family) {
             CHECK(kinds.size() <= 3);
             for (const std::string& kind : kinds) {
                 CHECK(std::any_of(table.begin(), table.end(),
+                                  // Check whether the entry matches.
                                   // Callback time O(bytes), space O(1).
                                   [&](const char* id) { return kind == id; }));
             }
@@ -299,6 +326,7 @@ TEST(every_biomes_special_waves_are_each_one_family) {
     }
 }
 
+// Check that a special wave swarms with one family on a bonus budget.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_special_wave_swarms_with_one_family_on_a_bonus_budget) {
     Rng rng(13);
@@ -322,6 +350,7 @@ TEST(a_special_wave_swarms_with_one_family_on_a_bonus_budget) {
     CHECK(steps < waveLength(20) * kWaveStepsPerSecond);
 }
 
+// Check that a high wave spawns faster so its mobs are out well before its clock.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_high_wave_spawns_faster_so_its_mobs_are_out_well_before_its_clock) {
     std::vector<WaveMob> due;
@@ -351,6 +380,7 @@ TEST(a_high_wave_spawns_faster_so_its_mobs_are_out_well_before_its_clock) {
     CHECK(lastPace > 10.0);
 }
 
+// Check that a special wave at a high wave is out before its clock too.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_special_wave_at_a_high_wave_is_out_before_its_clock_too) {
     std::vector<WaveMob> due;
@@ -369,6 +399,7 @@ TEST(a_special_wave_at_a_high_wave_is_out_before_its_clock_too) {
     }
 }
 
+// Check that special waves start at fifteen.
 // Time O(1), space O(1).
 TEST(special_waves_start_at_fifteen) {
     Rng rng(17);
@@ -384,9 +415,11 @@ TEST(special_waves_start_at_fifteen) {
     CHECK(from > 200 && from < 400);   // 15% of 2000
 }
 
+// Check that rarity climbs with the wave to ultra then super.
 // Time O(items), space O(1).
 TEST(rarity_climbs_with_the_wave_to_ultra_then_super) {
     Rng rng(19);
+    // Get the mean.
     // Callback time O(1), space O(1).
     const auto mean = [&rng](int wave) {
         double total = 0.0;
@@ -397,12 +430,14 @@ TEST(rarity_climbs_with_the_wave_to_ultra_then_super) {
     CHECK(mean(10) > mean(1));
     CHECK(mean(30) > mean(10));
     CHECK(mean(70) > mean(50));
+    // Get the share.
     // Callback time O(items), space O(1).
     const auto share = [&rng](int wave, Rarity rarity, int rolls = 2000) {
         int hits = 0;
         for (int i = 0; i < rolls; ++i) hits += rollWaveRarity(wave, rng) == rarity;
         return hits / static_cast<double>(rolls);
     };
+    // Get the only between.
     // Callback time O(1), space O(1).
     const auto onlyBetween = [&rng](int wave, Rarity lowest, Rarity highest) {
         bool inside = true;
@@ -431,10 +466,12 @@ TEST(rarity_climbs_with_the_wave_to_ultra_then_super) {
     }
 }
 
+// Check that from wave 300 one in a hundred is eternal and from 400 one in a thousand apex.
 // Time O(1), space O(1).
 TEST(from_wave_300_one_in_a_hundred_is_eternal_and_from_400_one_in_a_thousand_apex) {
     Rng rng(23);
     constexpr int kRolls = 200000;
+    // Count the matches.
     // Callback time O(1), space O(1).
     const auto count = [&rng](int wave) {
         std::array<int, kRarityCount> tally{};
@@ -457,6 +494,7 @@ TEST(from_wave_300_one_in_a_hundred_is_eternal_and_from_400_one_in_a_thousand_ap
     }
 }
 
+// Check that the waves realm is a disc of open floor.
 // Time O(T), space O(S) (including blocked() and resolveWall()).
 TEST(the_waves_realm_is_a_disc_of_open_floor) {
     CHECK(!isWorldRealm(kWavesRealm));
@@ -489,6 +527,7 @@ TEST(the_waves_realm_is_a_disc_of_open_floor) {
     CHECK(kWavesCentre.y - kWavesMaxRadius > 0.0);
 }
 
+// Check that a mob stays inside the disc grid as well.
 // Time O(T), space O(S) (including sizeToRealms() and insert()).
 TEST(a_mob_stays_inside_the_disc_grid_as_well) {
     Terrain terrain;
@@ -508,6 +547,7 @@ TEST(a_mob_stays_inside_the_disc_grid_as_well) {
 
 // -- the rift ---------------------------------------------------------------
 
+// Check that start waves opens a black rift everyone hears about.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(start_waves_opens_a_black_rift_everyone_hears_about) {
     Harness h("waves-open", seedWaves, dataDir(), 0);
@@ -524,6 +564,7 @@ TEST(start_waves_opens_a_black_rift_everyone_hears_about) {
 
     const Vec2 was = h.server.world().get<Transform>(bodyOf(h, "boss")).position;
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(bytes^2), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return alice.rift().open && heardRiftLine(alice); }));
     CHECK(boss.rift().open);
@@ -547,6 +588,7 @@ TEST(start_waves_opens_a_black_rift_everyone_hears_about) {
     CHECK(bob.rift().open);
 }
 
+// Check that only tier 1 and the owner manage wave rooms.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(only_tier_1_and_the_owner_manage_wave_rooms) {
     Harness h("waves-tier", seedWaves, dataDir(), 0);
@@ -581,10 +623,12 @@ TEST(only_tier_1_and_the_owner_manage_wave_rooms) {
     CHECK(GameServerPeer::waves(h.server).phase == WavePhase::Idle);
     CHECK(say(h, owner, "/admin start_waves"));
     CHECK(GameServerPeer::waves(h.server).phase == WavePhase::Open);
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return tier2.rift().open; }));
 }
 
+// Check that a rift only opens on a map.
 // Time O(setup + T), space O(state + S).
 TEST(a_rift_only_opens_on_a_map) {
     Harness h("waves-map-only", seedWaves, dataDir(), 0);
@@ -597,6 +641,7 @@ TEST(a_rift_only_opens_on_a_map) {
     CHECK(GameServerPeer::waves(h.server).phase == WavePhase::Idle);
 }
 
+// Check that on the hour one time in five a rift opens on the common ground of any biome.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(on_the_hour_one_time_in_five_a_rift_opens_on_the_common_ground_of_any_biome) {
     Harness h("waves-hourly", seedWaves, dataDir(), 0, hourlyRifts);
@@ -643,6 +688,7 @@ TEST(on_the_hour_one_time_in_five_a_rift_opens_on_the_common_ground_of_any_biome
             CHECK_EQ(waves.startWave, 1);
             places.insert(map->id());
             // Everyone hears where.
+            // Check whether the rift has reached the expected state.
             // Callback time O(bytes^2), space O(1).
             CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open && heardRiftLine(boss); }));
             CHECK(boss.rift().realm == waves.riftRealm);
@@ -655,6 +701,7 @@ TEST(on_the_hour_one_time_in_five_a_rift_opens_on_the_common_ground_of_any_biome
             // Not say(): the client keeps 100 chat lines, and 300 hours of
             // rifts fill them, so a reply no longer grows the list.
             boss.sendChat("/admin stop_waves");
+            // Check the expected phase.
             // Callback time O(1), space O(1).
             CHECK(h.stepUntil({&boss}, [&] {
                 return GameServerPeer::waves(h.server).phase == WavePhase::Idle;
@@ -677,6 +724,7 @@ TEST(on_the_hour_one_time_in_five_a_rift_opens_on_the_common_ground_of_any_biome
     CHECK(opened >= 35 && opened <= 85);
 }
 
+// Check that the hour leaves an open or running game of waves alone.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_hour_leaves_an_open_or_running_game_of_waves_alone) {
     Harness h("waves-hourly-busy", seedWaves, dataDir(), 0, hourlyRifts);
@@ -688,9 +736,11 @@ TEST(the_hour_leaves_an_open_or_running_game_of_waves_alone) {
     driveTheHour(h);
     h.step(2, {&boss, &alice});
     CHECK(say(h, boss, "/admin start_waves desert 5"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return alice.rift().open; }));
     const Vec2 rift = GameServerPeer::waves(h.server).riftPosition;
+    // Check whether the wave state stayed the same.
     // Callback time O(1), space O(1).
     const auto unchanged = [&] {
         const auto& waves = GameServerPeer::waves(h.server);
@@ -717,6 +767,7 @@ TEST(the_hour_leaves_an_open_or_running_game_of_waves_alone) {
     CHECK(held);
 }
 
+// Check that start waves reads its biome and starting wave.
 // Time O(setup + T), space O(state + S).
 TEST(start_waves_reads_its_biome_and_starting_wave) {
     Harness h("waves-args", seedWaves, dataDir(), 0);
@@ -738,6 +789,7 @@ TEST(start_waves_reads_its_biome_and_starting_wave) {
     CHECK_EQ(GameServerPeer::waves(h.server).startWave, 7);
 }
 
+// Check that start waves with no biome sends the waves of the map it opens on and says where.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(start_waves_with_no_biome_sends_the_waves_of_the_map_it_opens_on_and_says_where) {
     Harness h("waves-here", seedWaves, dataDir(), 0);
@@ -747,6 +799,7 @@ TEST(start_waves_with_no_biome_sends_the_waves_of_the_map_it_opens_on_and_says_w
     CHECK(playing(h, boss, "boss", "desert"));
     CHECK(say(h, boss, "/admin start_waves 3"));
     CHECK(GameServerPeer::waves(h.server).biome == WaveBiome::Desert);
+    // Check whether the rift announcement arrived.
     // Callback time O(bytes^2), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return heardRiftLine(boss); }));
     CHECK(lastRiftLine(boss).find("opened in the Desert!") != std::string::npos);
@@ -756,6 +809,7 @@ TEST(start_waves_with_no_biome_sends_the_waves_of_the_map_it_opens_on_and_says_w
     CHECK(GameServerPeer::waves(h.server).biome == WaveBiome::Ocean);
 }
 
+// Check that standing on the rift takes a flower to the disc and starts the first wave.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(standing_on_the_rift_takes_a_flower_to_the_disc_and_starts_the_first_wave) {
     Harness h("waves-enter", seedWaves, dataDir(), 0);
@@ -765,6 +819,7 @@ TEST(standing_on_the_rift_takes_a_flower_to_the_disc_and_starts_the_first_wave) 
     CHECK(playing(h, boss, "boss"));
     CHECK(playing(h, alice, "alice"));
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return alice.rift().open; }));
 
@@ -778,9 +833,11 @@ TEST(standing_on_the_rift_takes_a_flower_to_the_disc_and_starts_the_first_wave) 
     CHECK(GameServerPeer::waves(h.server).phase == WavePhase::Open);
     CHECK((h.server.world().get<TeleporterState>(body).chargingRift));
 
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return alice.view().realm() == kWavesRealm; }, 200));
     CHECK(GameServerPeer::waves(h.server).phase == WavePhase::Playing);
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return alice.wave().known; }));
     CHECK_EQ(alice.wave().wave, 1);
@@ -795,10 +852,12 @@ TEST(standing_on_the_rift_takes_a_flower_to_the_disc_and_starts_the_first_wave) 
 
     // Mobs come, on the disc, clear of the flower, and the HUD is told of them.
     immortal(h, "alice");
+    // Check the updated world state.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return mobsOnTheDisc(h.server.world()) > 0; }, 200));
     {
         Query<MobTag, Transform> mobs{h.server.world()};
+        // Check each mob against the expected state.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& mob) {
             if (mob.realm != kWavesRealm) return;
@@ -806,10 +865,12 @@ TEST(standing_on_the_rift_takes_a_flower_to_the_disc_and_starts_the_first_wave) 
             CHECK(distance(mob.position, arrived) >= kWaveSpawnSafety);
         });
     }
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return !alice.wave().groups.empty(); }, 100));
 }
 
+// Check that the disc grows each wave and a new game starts small.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_disc_grows_each_wave_and_a_new_game_starts_small) {
     Harness h("waves-grow", seedWaves, dataDir(), 0);
@@ -818,6 +879,7 @@ TEST(the_disc_grows_each_wave_and_a_new_game_starts_small) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves garden 20"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
@@ -826,6 +888,7 @@ TEST(the_disc_grows_each_wave_and_a_new_game_starts_small) {
     const Terrain& terrain = h.server.terrain();
     // From the start, at the starting wave's size.
     CHECK_EQ(terrain.wavesRadius, waveRadius(20));
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.wave().known && boss.wave().radius == waveRadius(20); }));
     CHECK_EQ(boss.terrain().wavesRadius, waveRadius(20));
@@ -836,10 +899,12 @@ TEST(the_disc_grows_each_wave_and_a_new_game_starts_small) {
     const Vec2 edge{kWavesCentre.x + waveRadius(20) - 30.0, kWavesCentre.y};
     world.get<Transform>(body).position = edge;
     GameServerPeer::endThisWave(h.server);
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.wave == 21; }, 20));
     CHECK_EQ(terrain.wavesRadius, waveRadius(21));
     CHECK(distance(world.get<Transform>(body).position, edge) < 50.0);
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.wave().radius == waveRadius(21); }));
     // And it can walk out into the new ground.
@@ -848,17 +913,21 @@ TEST(the_disc_grows_each_wave_and_a_new_game_starts_small) {
     // The next game starts at its own starting size again.
     CHECK(say(h, boss, "/admin stop_waves"));
     CHECK_EQ(terrain.wavesRadius, kWavesStartRadius);
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.view().realm() != kWavesRealm; }));
     CHECK(say(h, boss, "/admin start_waves garden 3"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
     CHECK_EQ(terrain.wavesRadius, waveRadius(3));
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.wave().radius == waveRadius(3); }));
 }
 
+// Check that a wave goes red over a crowd then ends whatever is left.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wave_goes_red_over_a_crowd_then_ends_whatever_is_left) {
     Harness h("waves-red", seedWaves, dataDir(), 0);
@@ -867,11 +936,13 @@ TEST(a_wave_goes_red_over_a_crowd_then_ends_whatever_is_left) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves garden 10"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
     immortal(h, "boss");
     auto& run = GameServerPeer::waves(h.server);
+    // Check the mob state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.mobs > kWaveRedMobCount; }, 600));
 
@@ -884,10 +955,12 @@ TEST(a_wave_goes_red_over_a_crowd_then_ends_whatever_is_left) {
     const int points = run.spawner.points();
     h.step(120, {&boss});
     CHECK_EQ(run.spawner.points(), points);
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.wave().redTimer > 0.0; }));
 
     run.redTimer = waveLength(run.wave);
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.wave == 11; }, 20));
     CHECK(!run.red);
@@ -896,6 +969,7 @@ TEST(a_wave_goes_red_over_a_crowd_then_ends_whatever_is_left) {
     CHECK_EQ(run.spawner.points() > 0, true);
 }
 
+// Check that a wave lasts its length in real seconds.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wave_lasts_its_length_in_real_seconds) {
     // Wave 30, where the length has grown past the minute.
@@ -905,6 +979,7 @@ TEST(a_wave_lasts_its_length_in_real_seconds) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves garden 30"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
@@ -914,6 +989,7 @@ TEST(a_wave_lasts_its_length_in_real_seconds) {
     CHECK(length > 60.0);
     const double started = h.clock;
     const int budget = static_cast<int>((length + 10.0) * 1000.0 / net::kTickMillis);
+    // Check whether the wave timer reached its limit.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.timer >= length; }, budget));
     CHECK(std::abs((h.clock - started) / 1000.0 - length) < 0.5);
@@ -923,6 +999,7 @@ TEST(a_wave_lasts_its_length_in_real_seconds) {
     CHECK(run.red);
 }
 
+// Check that a wave does not end early while it still has mobs to come.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wave_does_not_end_early_while_it_still_has_mobs_to_come) {
     Harness h("waves-not-early", seedWaves, dataDir(), 0);
@@ -931,6 +1008,7 @@ TEST(a_wave_does_not_end_early_while_it_still_has_mobs_to_come) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
@@ -939,6 +1017,7 @@ TEST(a_wave_does_not_end_early_while_it_still_has_mobs_to_come) {
     // The disc starts empty, which must not read as cleared.
     CHECK(!run.spawner.finished());
     bool stayed = true;
+    // Check that the first wave lasted through spawning.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] {
         stayed = stayed && run.wave == 1;
@@ -949,6 +1028,7 @@ TEST(a_wave_does_not_end_early_while_it_still_has_mobs_to_come) {
     CHECK(run.mobs > kWaveClearedMobCount);
 }
 
+// Check that clearing a wave starts the next at once and gets the dead up.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(clearing_a_wave_starts_the_next_at_once_and_gets_the_dead_up) {
     Harness h("waves-cleared", seedWaves, dataDir(), 0);
@@ -959,30 +1039,36 @@ TEST(clearing_a_wave_starts_the_next_at_once_and_gets_the_dead_up) {
     CHECK(playing(h, alice, "alice"));
     std::vector<NetClient*> all{&boss, &alice};
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.rift().open && alice.rift().open; }));
     CHECK(throughTheRift(h, all, boss, "boss"));
     CHECK(throughTheRift(h, all, alice, "alice"));
     immortal(h, "boss");
     auto& run = GameServerPeer::waves(h.server);
+    // Check whether the wave finished spawning mobs.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return run.spawner.finished() && !run.spawnedSinceSurvey; }, 600));
     kill(h, "alice");
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return alice.dead(); }));
     CHECK_EQ(run.wave, 1);
 
     killMobsLeaving(h, 0);
     // A survey's worth of ticks, a fifth of a second, and no more.
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return run.wave == 2; },
                       static_cast<int>(400.0 / net::kTickMillis) + 2));
     CHECK(run.timer < 1.0);
     CHECK(!run.red);
+    // Check whether the player is alive.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !alice.dead(); }, 30));
 }
 
+// Check that two mobs left ends a wave and three do not.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(two_mobs_left_ends_a_wave_and_three_do_not) {
     Harness h("waves-two-left", seedWaves, dataDir(), 0);
@@ -991,11 +1077,13 @@ TEST(two_mobs_left_ends_a_wave_and_three_do_not) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
     immortal(h, "boss");
     auto& run = GameServerPeer::waves(h.server);
+    // Check whether the wave finished spawning mobs.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.spawner.finished() && !run.spawnedSinceSurvey; }, 600));
 
@@ -1006,6 +1094,7 @@ TEST(two_mobs_left_ends_a_wave_and_three_do_not) {
     {
         Query<MobTag, Transform> mobs{h.server.world()};
         mobs.without<Dead>();
+        // Set the position of the mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& at) {
             if (at.realm == kWavesRealm) at.position = far;
@@ -1017,11 +1106,13 @@ TEST(two_mobs_left_ends_a_wave_and_three_do_not) {
 
     killMobsLeaving(h, 2);
     h.step(1, {&boss});
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.wave == 2; },
                       static_cast<int>(400.0 / net::kTickMillis) + 2));
 }
 
+// Check that the HUD counts each kind and rarity left on the disc.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_hud_counts_each_kind_and_rarity_left_on_the_disc) {
     Harness h("waves-hud-counts", seedWaves, dataDir(), 0);
@@ -1030,11 +1121,13 @@ TEST(the_hud_counts_each_kind_and_rarity_left_on_the_disc) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
     immortal(h, "boss");
     auto& run = GameServerPeer::waves(h.server);
+    // Check whether the wave finished spawning mobs.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.spawner.finished() && !run.spawnedSinceSurvey; }, 600));
     const std::uint16_t rock = content().mobIndex("rock");
@@ -1051,6 +1144,7 @@ TEST(the_hud_counts_each_kind_and_rarity_left_on_the_disc) {
     const double length = std::hypot(away.x, away.y);
     away = length > 1.0 ? away * (1.0 / length) : Vec2{1.0, 0.0};
     std::set<Entity> placed;
+    // Place the next item.
     // Callback time O(log entities + T), space O(S) (including spawnMob()).
     const auto place = [&](Rarity rarity, double along) {
         const Vec2 at = kWavesCentre + away * 1100.0 + Vec2{-away.y, away.x} * along;
@@ -1068,6 +1162,7 @@ TEST(the_hud_counts_each_kind_and_rarity_left_on_the_disc) {
         std::vector<Entity> others;
         Query<MobTag, Transform> mobs{world};
         mobs.without<Dead>();
+        // Collect matching mobs.
         // Callback time O(log items), space O(1) (amortized).
         mobs.each([&](Entity e, MobTag&, Transform& at) {
             if (at.realm == kWavesRealm && placed.count(e) == 0) others.push_back(e);
@@ -1075,6 +1170,7 @@ TEST(the_hud_counts_each_kind_and_rarity_left_on_the_disc) {
         for (const Entity e : others) world.add<Dead>(e, Dead{NULL_ENTITY});
     }
 
+    // Count the matching items.
     // Callback time O(groups), space O(1).
     const auto countOf = [&](Rarity rarity) -> int {
         for (const auto& group : boss.wave().groups) {
@@ -1082,6 +1178,7 @@ TEST(the_hud_counts_each_kind_and_rarity_left_on_the_disc) {
         }
         return -1;
     };
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.wave().groups.size() == 2; },
                       static_cast<int>(2000.0 / net::kTickMillis)));
@@ -1091,6 +1188,7 @@ TEST(the_hud_counts_each_kind_and_rarity_left_on_the_disc) {
     CHECK_EQ(run.wave, 1);
 }
 
+// Check that clearing a red wave ends it though mobs were still to come.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(clearing_a_red_wave_ends_it_though_mobs_were_still_to_come) {
     // A high wave's disc fills before its budget is spent, and the rest waits
@@ -1101,11 +1199,13 @@ TEST(clearing_a_red_wave_ends_it_though_mobs_were_still_to_come) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves garden 10"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
     immortal(h, "boss");
     auto& run = GameServerPeer::waves(h.server);
+    // Check the mob state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.mobs > kWaveRedMobCount; }, 600));
     CHECK(!run.spawner.finished());
@@ -1115,6 +1215,7 @@ TEST(clearing_a_red_wave_ends_it_though_mobs_were_still_to_come) {
     CHECK(run.red);
     CHECK(run.spawner.finished());
     killMobsLeaving(h, 0);
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.wave == 11; },
                       static_cast<int>(400.0 / net::kTickMillis) + 2));
@@ -1122,6 +1223,7 @@ TEST(clearing_a_red_wave_ends_it_though_mobs_were_still_to_come) {
     CHECK(run.redTimer < 1.0);
 }
 
+// Check that a hostile wave mob hunts a flower from across a grown disc.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hostile_wave_mob_hunts_a_flower_from_across_a_grown_disc) {
     // Wave 60's disc reaches 4450 from the middle: the far side is further from
@@ -1133,6 +1235,7 @@ TEST(a_hostile_wave_mob_hunts_a_flower_from_across_a_grown_disc) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves garden 60"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
@@ -1145,10 +1248,12 @@ TEST(a_hostile_wave_mob_hunts_a_flower_from_across_a_grown_disc) {
     killMobsLeaving(h, 0);
     World& world = h.server.world();
     Entity hunter = NULL_ENTITY;
+    // Check the expected hunter.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&boss}, [&] {
         Query<MobTag, Transform, MobAi> mobs{world};
         mobs.without<Dead, BodySegment>();
+        // Check the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, Transform& at, MobAi& ai) {
             if (hunter == NULL_ENTITY && at.realm == kWavesRealm && ai.kind == AiKind::Hostile) {
@@ -1177,6 +1282,7 @@ TEST(a_hostile_wave_mob_hunts_a_flower_from_across_a_grown_disc) {
     CHECK(distance(world.get<Transform>(hunter).position, now) < before - 300.0);
 }
 
+// Check that on a grown disc wave mobs spawn evenly over it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(on_a_grown_disc_wave_mobs_spawn_evenly_over_it) {
     // Wave 60's disc reaches 4450 from the middle. Mobs land all over it, not
@@ -1187,6 +1293,7 @@ TEST(on_a_grown_disc_wave_mobs_spawn_evenly_over_it) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves garden 60"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
@@ -1204,6 +1311,7 @@ TEST(on_a_grown_disc_wave_mobs_spawn_evenly_over_it) {
         const Vec2 me = world.get<Transform>(flower).position;
         Query<MobTag, Transform, MobType> mobs{world};
         mobs.without<Dead>();
+        // Check each mob against the expected state.
         // Callback time O(log entities), space O(1).
         mobs.each([&](Entity e, MobTag&, Transform& at, MobType& type) {
             if (at.realm != kWavesRealm || !seen.insert(e).second) return;
@@ -1225,6 +1333,7 @@ TEST(on_a_grown_disc_wave_mobs_spawn_evenly_over_it) {
     CHECK(farFromFlower * 5 >= checked);
 }
 
+// Check that a handful left at the bell goes straight to the next wave.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_handful_left_at_the_bell_goes_straight_to_the_next_wave) {
     Harness h("waves-handful", seedWaves, dataDir(), 0);
@@ -1233,23 +1342,28 @@ TEST(a_handful_left_at_the_bell_goes_straight_to_the_next_wave) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
     immortal(h, "boss");
     auto& run = GameServerPeer::waves(h.server);
+    // Check whether the wave finished spawning mobs.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.spawner.finished() && !run.spawnedSinceSurvey; }, 600));
     killMobsLeaving(h, kWaveRedMobCount);
+    // Check the expected mobs.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.mobs == kWaveRedMobCount; }, 30));
     CHECK_EQ(run.wave, 1);
     run.timer = waveLength(run.wave);
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.wave == 2; }, 20));
     CHECK(!run.red);
 }
 
+// Check that the early end waits for a count that has seen the last spawn.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_early_end_waits_for_a_count_that_has_seen_the_last_spawn) {
     Harness h("waves-fresh-count", seedWaves, dataDir(), 0);
@@ -1258,6 +1372,7 @@ TEST(the_early_end_waits_for_a_count_that_has_seen_the_last_spawn) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
@@ -1272,10 +1387,12 @@ TEST(the_early_end_waits_for_a_count_that_has_seen_the_last_spawn) {
     h.step(10, {&boss});
     CHECK_EQ(run.wave, 1);
     run.spawnedSinceSurvey = false;
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.wave == 2; }, 10));
 }
 
+// Check that the dead watch until the next wave gets them up beside a survivor.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_dead_watch_until_the_next_wave_gets_them_up_beside_a_survivor) {
     Harness h("waves-revive", seedWaves, dataDir(), 0);
@@ -1285,6 +1402,7 @@ TEST(the_dead_watch_until_the_next_wave_gets_them_up_beside_a_survivor) {
     CHECK(playing(h, boss, "boss"));
     CHECK(playing(h, alice, "alice"));
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return alice.rift().open && boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss, &alice}, alice, "alice"));
@@ -1293,6 +1411,7 @@ TEST(the_dead_watch_until_the_next_wave_gets_them_up_beside_a_survivor) {
     World& world = h.server.world();
 
     kill(h, "alice");
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return alice.dead(); }));
     // Still in the game, and not on a game over: somebody is standing.
@@ -1303,6 +1422,7 @@ TEST(the_dead_watch_until_the_next_wave_gets_them_up_beside_a_survivor) {
     // The camera moves on to the nearest thing still up.
     const Entity body = bodyOf(h, "alice");
     const Session* session = GameServerPeer::sessionOf(h.server, "alice");
+    // Check the expected wave spectating.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return session->waveSpectating != NULL_ENTITY; }, 120));
     h.step(2, {&boss, &alice});
@@ -1313,6 +1433,7 @@ TEST(the_dead_watch_until_the_next_wave_gets_them_up_beside_a_survivor) {
 
     const Vec2 standing = world.get<Transform>(bodyOf(h, "boss")).position;
     GameServerPeer::endThisWave(h.server);
+    // Check whether the player is alive.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return !alice.dead(); }, 30));
     CHECK(!world.has<Dead>(body));
@@ -1323,10 +1444,12 @@ TEST(the_dead_watch_until_the_next_wave_gets_them_up_beside_a_survivor) {
 
     // And it can die again: the death is reported a second time.
     kill(h, "alice");
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &alice}, [&] { return alice.dead(); }));
 }
 
+// Check that nobody standing closes the room and brings everyone back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(nobody_standing_closes_the_room_and_brings_everyone_back) {
     Harness h("waves-over", seedWaves, dataDir(), 0);
@@ -1338,6 +1461,7 @@ TEST(nobody_standing_closes_the_room_and_brings_everyone_back) {
     CHECK(playing(h, bob, "bob"));
     std::vector<NetClient*> all{&boss, &alice, &bob};
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.rift().open && alice.rift().open; }));
     const Realm home = alice.rift().realm;
@@ -1345,21 +1469,26 @@ TEST(nobody_standing_closes_the_room_and_brings_everyone_back) {
     CHECK(throughTheRift(h, all, boss, "boss"));
     CHECK(throughTheRift(h, all, alice, "alice"));
     auto& run = GameServerPeer::waves(h.server);
+    // Check the updated world state.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil(all, [&] { return mobsOnTheDisc(h.server.world()) > 0; }, 200));
 
     // One down is not the end.
     kill(h, "alice");
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return alice.dead(); }));
     h.step(10, all);
     CHECK(run.phase == WavePhase::Playing);
 
     kill(h, "boss");
+    // Check the expected phase.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return run.phase == WavePhase::Idle; }, 30));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !bob.rift().open && !boss.rift().open; }));
+    // Check whether the player is alive.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return alice.view().realm() == home && boss.view().realm() == home && !alice.dead() &&
@@ -1380,6 +1509,7 @@ TEST(nobody_standing_closes_the_room_and_brings_everyone_back) {
     CHECK(run.phase == WavePhase::Open);
 }
 
+// Check that everyone walking out leaves the rift open for the next arrival.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(everyone_walking_out_leaves_the_rift_open_for_the_next_arrival) {
     Harness h("waves-empty", seedWaves, dataDir(), 0);
@@ -1390,15 +1520,18 @@ TEST(everyone_walking_out_leaves_the_rift_open_for_the_next_arrival) {
     CHECK(playing(h, alice, "alice"));
     std::vector<NetClient*> all{&boss, &alice};
     CHECK(say(h, boss, "/admin start_waves garden 5"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return alice.rift().open; }));
     CHECK(throughTheRift(h, all, alice, "alice"));
     auto& run = GameServerPeer::waves(h.server);
+    // Check the updated world state.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil(all, [&] { return mobsOnTheDisc(h.server.world()) > 0; }, 200));
     run.wave = 9;
 
     alice.leaveGame();
+    // Check the expected phase.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return run.phase == WavePhase::Open; }, 60));
     h.step(5, all);
@@ -1411,6 +1544,7 @@ TEST(everyone_walking_out_leaves_the_rift_open_for_the_next_arrival) {
     CHECK(due.empty());
 }
 
+// Check that stop waves brings everyone back where they went in.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(stop_waves_brings_everyone_back_where_they_went_in) {
     Harness h("waves-stop", seedWaves, dataDir(), 0);
@@ -1423,6 +1557,7 @@ TEST(stop_waves_brings_everyone_back_where_they_went_in) {
     std::vector<NetClient*> all{&boss, &alice, &bob};
     CHECK(say(h, boss, "/admin stop_waves"));   // nothing to stop
     CHECK(say(h, boss, "/admin start_waves"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return alice.rift().open && bob.rift().open; }));
     const Realm home = alice.rift().realm;
@@ -1430,8 +1565,10 @@ TEST(stop_waves_brings_everyone_back_where_they_went_in) {
     CHECK(throughTheRift(h, all, alice, "alice"));
     CHECK(throughTheRift(h, all, bob, "bob"));
     kill(h, "bob");
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return bob.dead(); }));
+    // Check the updated world state.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil(all, [&] { return mobsOnTheDisc(h.server.world()) > 0; }, 200));
 
@@ -1441,10 +1578,12 @@ TEST(stop_waves_brings_everyone_back_where_they_went_in) {
 
     CHECK(say(h, boss, "/admin stop_waves"));
     CHECK(GameServerPeer::waves(h.server).phase == WavePhase::Idle);
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return alice.view().realm() == home && bob.view().realm() == home && !boss.rift().open;
     }));
+    // Check whether the player is alive.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !bob.dead(); }));
     World& world = h.server.world();
@@ -1454,6 +1593,7 @@ TEST(stop_waves_brings_everyone_back_where_they_went_in) {
     CHECK_EQ(mobsOnTheDisc(world), 0);
 }
 
+// Check that a full disc holds the rest of the wave until there is room.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_full_disc_holds_the_rest_of_the_wave_until_there_is_room) {
     Harness h("waves-full", seedWaves, dataDir(), 0);
@@ -1462,12 +1602,14 @@ TEST(a_full_disc_holds_the_rest_of_the_wave_until_there_is_room) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     CHECK(say(h, boss, "/admin start_waves garden 260"));
+    // Check whether the rift has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open; }));
     CHECK(throughTheRift(h, {&boss}, boss, "boss"));
     immortal(h, "boss");
     auto& run = GameServerPeer::waves(h.server);
     // Supers fill it in seconds, long before the wave's 2600 points are spent.
+    // Check the player body.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.bodyArea >= kWaveMaxBodyArea; },
                       static_cast<int>(20000.0 / net::kTickMillis)));
@@ -1481,11 +1623,13 @@ TEST(a_full_disc_holds_the_rest_of_the_wave_until_there_is_room) {
 
     // Make room and the rest comes, not dropped while it waited.
     killMobsLeaving(h, 0);
+    // Check whether the spawner spent its points.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return run.spawner.points() < owed; },
                       static_cast<int>(3000.0 / net::kTickMillis)));
 }
 
+// Check that a super on the disc is stock not a boss.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_super_on_the_disc_is_stock_not_a_boss) {
     Harness h("waves-supers", seedWaves, dataDir(), 0);
@@ -1498,6 +1642,7 @@ TEST(a_super_on_the_disc_is_stock_not_a_boss) {
     const std::uint16_t hornet = content().mobIndex("hornet");
     CHECK(hornet != kInvalidIndex);
     if (hornet == kInvalidIndex) return;
+    // Check which side wins the encounter.
     // Callback time O(bytes^2), space O(1).
     const auto defeats = [&] {
         int lines = 0;
@@ -1525,21 +1670,25 @@ TEST(a_super_on_the_disc_is_stock_not_a_boss) {
     const int before = defeats();
     // Through combat's own death pass, which is where kill lines come from: an
     // overwhelming poison, as chat_command_tests kills a super.
+    // Build the poison.
     // Callback time O(1), space O(1) (amortized).
     const auto poison = [&](Entity e) {
         if (!world.has<Afflictions>(e)) world.add<Afflictions>(e, Afflictions{});
         world.get<Afflictions>(e).poisonStacks.push_back({NULL_ENTITY, 1e12, 1e18});
     };
     poison(onDisc);
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return !world.isAlive(onDisc); }, 120));
     h.step(10, {&boss});
     CHECK_EQ(defeats(), before);
     poison(onMap);
+    // Check whether another mob was defeated.
     // Callback time O(bytes^2), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return defeats() > before; }, 120));
 }
 
+// Check that an eternal or apex on the disc is announced to everyone.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_eternal_or_apex_on_the_disc_is_announced_to_everyone) {
     Harness h("waves-bosses", seedWaves, dataDir(), 0);
@@ -1553,6 +1702,7 @@ TEST(an_eternal_or_apex_on_the_disc_is_announced_to_everyone) {
     const std::uint16_t hornet = content().mobIndex("hornet");
     CHECK(hornet != kInvalidIndex);
     if (hornet == kInvalidIndex) return;
+    // Check for the expected chat message.
     // Callback time O(bytes^2), space O(1).
     const auto heard = [&](const NetClient& client, const std::string& what) {
         int lines = 0;
@@ -1561,6 +1711,7 @@ TEST(an_eternal_or_apex_on_the_disc_is_announced_to_everyone) {
         }
         return lines;
     };
+    // Build the poison.
     // Callback time O(1), space O(1) (amortized).
     const auto poison = [&](Entity e) {
         if (!world.has<Afflictions>(e)) world.add<Afflictions>(e, Afflictions{});
@@ -1581,6 +1732,7 @@ TEST(an_eternal_or_apex_on_the_disc_is_announced_to_everyone) {
         if (mobs.back() == NULL_ENTITY) return;
     }
     // Alice is on a map, nowhere near the disc, and still told.
+    // Check for the expected chat message.
     // Callback time O(bytes^2), space O(bytes).
     CHECK(h.stepUntil({&boss, &alice}, [&] {
         return heard(alice, eternal + "spawned") == 2 && heard(alice, apex + "spawned") == 1;
@@ -1589,12 +1741,14 @@ TEST(an_eternal_or_apex_on_the_disc_is_announced_to_everyone) {
     for (const Entity mob : mobs) CHECK(world.isAlive(mob) && !world.has<Dead>(mob));
 
     for (const Entity mob : mobs) poison(mob);
+    // Check for the expected chat message.
     // Callback time O(bytes^2), space O(bytes).
     CHECK(h.stepUntil({&boss, &alice}, [&] {
         return heard(alice, eternal + "been defeated") == 2 && heard(alice, apex + "been defeated") == 1;
     }, 120));
 }
 
+// Check that an eternal on the disc has ten times its health and an apex fifty.
 // Time O(setup + T), space O(state + S).
 TEST(an_eternal_on_the_disc_has_ten_times_its_health_and_an_apex_fifty) {
     Harness h("waves-boss-health", seedWaves, dataDir(), 0);
@@ -1604,11 +1758,13 @@ TEST(an_eternal_on_the_disc_has_ten_times_its_health_and_an_apex_fifty) {
     CHECK(playing(h, boss, "boss"));
     World& world = h.server.world();
     SpawnSystem& spawner = GameServerPeer::spawning(h.server);
+    // Spawn on disc.
     // Callback time O(T), space O(S) (including spawnMob()).
     const auto spawnOnDisc = [&](std::uint16_t index, Rarity rarity) {
         return spawner.spawnMob(world, h.server.terrain(), content(), index, rarity, kWavesCentre,
                                 kWavesRealm, h.clock, h.probeRng);
     };
+    // Look up the health.
     // Callback time O(1), space O(1).
     const auto healthOf = [&](Entity e) { return world.get<Health>(e); };
 
@@ -1637,6 +1793,7 @@ TEST(an_eternal_on_the_disc_has_ten_times_its_health_and_an_apex_fifty) {
     CHECK(healthOf(head).max == content().mobStats(centipede, Rarity::Eternal).health * 10.0);
     int beads = 0;
     Query<BodySegment, Health> chain{world};
+    // Count matching chain.
     // Callback time O(1), space O(1).
     chain.each([&](Entity e, BodySegment& link, Health& health) {
         if (link.chainHead != head || e == head) return;
@@ -1648,6 +1805,7 @@ TEST(an_eternal_on_the_disc_has_ten_times_its_health_and_an_apex_fifty) {
 
 // -- the screen -------------------------------------------------------------
 
+// Check that a black portal grows cracks and a white one has none.
 // Time O(T), space O(S) (including setTiles()).
 TEST(a_black_portal_grows_cracks_and_a_white_one_has_none) {
     // Only the cracks reach past 1.6 radii, so that is where to look.
@@ -1657,6 +1815,7 @@ TEST(a_black_portal_grows_cracks_and_a_white_one_has_none) {
     Terrain terrain;
     std::vector<std::uint8_t> cells(16 * 16, static_cast<std::uint8_t>(Tile::Open));
     CHECK(terrain.setTiles(cells, 16, 16, kAdminArenaRealm));
+    // Get the cracked.
     // Callback time O(T), space O(S) (including setRealm() and draw()).
     const auto cracked = [&](const WorldRenderer& renderer, double time) {
         WorldView view;
@@ -1694,9 +1853,11 @@ TEST(a_black_portal_grows_cracks_and_a_white_one_has_none) {
     CHECK_EQ(cracked(renderer, 20.0), 0);
 }
 
+// Check that the waves disc is paved in its biome and black outside.
 // Time O(T), space O(S) (including test setup).
 TEST(the_waves_disc_is_paved_in_its_biome_and_black_outside) {
     const int size = 256;
+    // Take a sample.
     // Callback time O(T), space O(S) (including setRealm() and draw()).
     const auto sample = [&](WaveBiome biome, Vec2 at, double radius = kWavesStartRadius) {
         WorldRenderer renderer;
@@ -1726,9 +1887,11 @@ TEST(the_waves_disc_is_paved_in_its_biome_and_black_outside) {
     CHECK_EQ(grown[0], floor[0]);
 }
 
+// Check that the PvP ring has the waves border.
 // Time O(T), space O(S) (including test setup).
 TEST(the_pvp_ring_has_the_waves_border) {
     const int size = 64;
+    // Take a sample.
     // Callback time O(T), space O(S) (including setRealm() and draw()).
     const auto sample = [&](Vec2 at) {
         WorldRenderer renderer;
@@ -1754,10 +1917,12 @@ TEST(the_pvp_ring_has_the_waves_border) {
     CHECK(edge.size() == 4 && std::abs(int(edge[0]) - int(edge[1])) <= 2);
 }
 
+// Check that a dead flower on the disc leaves no corpse.
 // Time O(T), space O(S) (including test setup).
 TEST(a_dead_flower_on_the_disc_leaves_no_corpse) {
     // Its body is out walking after whatever its player is watching.
     const int size = 256;
+    // Look up the flower.
     // Callback time O(T), space O(S) (including setTiles() and setRealm()).
     const auto flower = [&](Realm realm) {
         WorldRenderer renderer;

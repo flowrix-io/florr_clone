@@ -21,6 +21,7 @@ struct Form {
     std::array<Field, 6> options;
     int count = 2;
 } form;
+// Get the style.
 // Time O(1), space O(1).
 TextStyle style(double size = 14, std::uint32_t color = 0xFFFFFFu) {
     TextStyle s;
@@ -29,6 +30,7 @@ TextStyle style(double size = 14, std::uint32_t color = 0xFFFFFFu) {
     s.baseline = Baseline::Middle;
     return s;
 }
+// Get the lines.
 // Time O(items * bytes), space O(bytes + items) (amortized).
 std::vector<std::string> lines(const std::string& value, double width, double size) {
     std::vector<std::string> result;
@@ -49,6 +51,7 @@ std::vector<std::string> lines(const std::string& value, double width, double si
     if (!line.empty()) result.push_back(line);
     return result;
 }
+// Build the field.
 // Time O(bytes + T), space O(bytes + S).
 void field(MenuContext& ctx, Field& f, Rect r, const char* placeholder, std::size_t max) {
     inputField(ctx.canvas, r, f.text, placeholder, f.state.focused, ctx.timeSeconds, &f.state);
@@ -62,11 +65,13 @@ void field(MenuContext& ctx, Field& f, Rect r, const char* placeholder, std::siz
         editText(ctx.window, f.text, f.state, ctx.timeSeconds, options);
     }
 }
+// Click the selected control.
 // Time O(bytes + pixels), space O(bytes + pixels).
 bool click(MenuContext& ctx, Rect r, const std::string& label) {
     chip(ctx.canvas, r, label, ctx.over(r), ChipStyle{0x7473B0u});
     return ctx.clicked(r);
 }
+// Request the poll.
 // Time O(log fields + T), space O(S).
 void request(NetClient& net, const char* action, Json q = Json::object()) {
     q["kind"] = "poll";
@@ -78,6 +83,7 @@ struct Overlay {
     double offset = 0, pendingAt = 0, pendingRevision = 0;
     bool pending = false;
 } overlay;
+// Calculate the content height.
 // Time O(n^3), space O(bytes + items).
 double contentHeight(const Json& poll, double width) {
     double height = lines(poll["question"].asString(), width - 32, 14).size() * 18 + 10;
@@ -86,15 +92,18 @@ double contentHeight(const Json& poll, double width) {
     return height;
 }
 }
+// Reset the poll creator panel.
 // Time O(1), space O(1).
 void PollCreatorPanel::reset() {
     form = Form{};
 }
+// Find the bounds of the poll creator panel.
 // Time O(1), space O(1).
 Rect PollCreatorPanel::bounds(int w, int h) {
     const double width = std::min(600.0, double(w) - 24), height = std::min(540.0, double(h) - 16);
     return {(w - width) / 2, (h - height) / 2, width, height};
 }
+// Render the poll creator panel.
 // Time O(n^2 + T), space O(bytes + nodes + S).
 bool PollCreatorPanel::render(MenuContext& ctx) {
     if (!ctx.net.isSkinAdmin()) return false;
@@ -144,6 +153,7 @@ bool PollCreatorPanel::render(MenuContext& ctx) {
          style(12));
     return !(reply["created"].asBool() && reply["ok"].asBool());
 }
+// Poll the overlay bounds.
 // Time O(n^3), space O(bytes + items).
 Rect pollOverlayBounds(const NetClient& net, int w, int h) {
     if (!net.pollVisible()) return {};
@@ -153,6 +163,7 @@ Rect pollOverlayBounds(const NetClient& net, int w, int h) {
         std::min(contentHeight(net.adminTools("poll"), width) + 78, std::max(100.0, h - top - 8));
     return {(w - width) / 2, top, width, height};
 }
+// Render the poll overlay.
 // Time O(n^2 + T), space O(bytes + nodes + S).
 void renderPollOverlay(MenuContext& ctx) {
     if (!ctx.net.pollVisible()) return;
@@ -217,6 +228,7 @@ void renderPollOverlay(MenuContext& ctx) {
                          : "Vote to dismiss. Otherwise this closes when the timer ends.",
          p.x + 16, p.bottom() - 16, style(12, 0xD6CFECu));
 }
+// Render the poll results.
 // Time O(n^2 + T), space O(bytes + S).
 void renderPollResults(MenuContext& ctx, Rect p) {
     struct HistoryView {
@@ -249,6 +261,7 @@ void renderPollResults(MenuContext& ctx, Rect p) {
         }
     }
     if (state.pending && ctx.timeSeconds - state.pendingAt > 2) state.pending = false;
+    // Build the browse.
     // Callback time O(n + T), space O(bytes + nodes + S) (including request()).
     const auto browse = [&](int offset, bool preserve) {
         Json q = Json::object();
@@ -299,6 +312,7 @@ void renderPollResults(MenuContext& ctx, Rect p) {
     ctx.canvas.rect(view.x, view.y, view.w, view.h);
     ctx.canvas.clip();
     double y = view.y - state.scroll;
+    // Draw a line.
     // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto line = [&](const std::string& value, double step = 22) {
         text(ctx.canvas, value, view.x, y + 10, style(13));

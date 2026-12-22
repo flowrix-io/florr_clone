@@ -77,6 +77,7 @@ inline constexpr double kDailyRewardSecondCap = 0.65;
 inline constexpr double kDailyRewardSecondScale = 500000.0;
 
 /// The streak's multiplier on both of the top two chances.
+/// Get the daily reward luck.
 /// Time O(1), space O(1).
 inline double dailyRewardLuck(int streak) {
     return 1.0 + std::clamp(streak, 0, kDailyRewardLuckStreakCap) * kDailyRewardLuckPerDay;
@@ -85,6 +86,7 @@ inline double dailyRewardLuck(int streak) {
 /// The highest ladder tier held at least once, capped at
 /// kDailyRewardTopRarity -- an account holding only apex rolls at eternal, not
 /// at common; common for an empty bag.
+/// Get the daily reward best.
 /// Time O(1), space O(1).
 inline Rarity dailyRewardBest(const DailyRewardTotals& totals) {
     for (int i = kLadderRarityCount - 1; i > 0; --i) {
@@ -104,6 +106,7 @@ struct DailyRewardOdds {
     std::array<double, 3> chance{};
 };
 
+// Get the daily reward odds.
 // Time O(1), space O(1).
 inline DailyRewardOdds dailyRewardOdds(const DailyRewardTotals& totals, int streak) {
     DailyRewardOdds odds;
@@ -130,6 +133,7 @@ inline DailyRewardOdds dailyRewardOdds(const DailyRewardTotals& totals, int stre
 /// egg of a mob its config forbids eggs of; anything that only exists above the
 /// ladder; and anything whose lowest tier is above the account's best, which
 /// would be a tier it never reached handed over for logging in.
+/// Check the daily reward may give.
 /// Time O(bytes), space O(bytes).
 inline bool dailyRewardMayGive(std::uint16_t petalIndex, Rarity best) {
     if (petalIndex >= content().petalCount()) return false;
@@ -155,6 +159,7 @@ inline bool dailyRewardMayGive(std::uint16_t petalIndex, Rarity best) {
 /// The seed for one account's roll on one UTC day (days since the epoch).
 /// FNV-1a over the id, as the assemblers hash their map: an account id is a
 /// string, and two accounts must not share a day's draw.
+/// Get the daily reward seed.
 /// Time O(bytes), space O(1).
 inline std::uint64_t dailyRewardSeed(const std::string& userId, std::int64_t day) {
     std::uint64_t hash = 1469598103934665603ull;
@@ -167,6 +172,7 @@ inline std::uint64_t dailyRewardSeed(const std::string& userId, std::int64_t day
 struct DailyRewardPetal {
     std::uint16_t petalIndex = kNoPetal;
     Rarity rarity = Rarity::Common;
+    // Check whether the reward has already been granted.
     // Time O(1), space O(1).
     bool given() const { return petalIndex != kNoPetal; }
 };
@@ -174,6 +180,7 @@ struct DailyRewardPetal {
 /// The day's petal for `userId` holding `totals` on day `streak` of a streak,
 /// drawn from the petals `pool` marks common enough to give. A petal that does not come as low as the rolled tier comes at its own
 /// lowest instead, which is never above the best (dailyRewardMayGive).
+/// Roll for the daily reward petal.
 /// Time O(items * bytes), space O(items + bytes) (amortized).
 inline DailyRewardPetal rollDailyRewardPetal(const DailyRewardTotals& totals, int streak,
                                              const std::string& userId, std::int64_t day,

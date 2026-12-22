@@ -37,12 +37,14 @@ class Camera {
     /// Centres the camera on `target`. The only way the camera moves: it is
     /// called every frame with the flower's drawn position, and again on
     /// respawn and teleport.
+    /// Choose the destination for the snap.
     /// Time O(1), space O(1).
     void snapTo(Vec2 target) { centre_ = target; }
 
     /// The visible extent in DESIGN units -- Window::width()/height(), never
     /// a pixel count. Feeding it pixels is what makes a HiDPI display show
     /// twice as much world as everyone else.
+    /// Set the viewport.
     /// Time O(1), space O(1).
     void setViewport(int width, int height) {
         viewportWidth_ = width;
@@ -54,9 +56,11 @@ class Camera {
     /// of the window size and of the display's pixel density, both of which
     /// are absorbed by the frame's base transform long before anything asks
     /// the camera anything.
+    /// Get the zoom.
     /// Time O(1), space O(1).
     double zoom() const { return userZoom * loadoutZoom; }
 
+    // Get the world to screen.
     // Time O(1), space O(1).
     Vec2 worldToScreen(Vec2 world) const {
         const double z = zoom();
@@ -66,6 +70,7 @@ class Camera {
         };
     }
 
+    // Get the screen to world.
     // Time O(1), space O(1).
     Vec2 screenToWorld(Vec2 screen) const {
         const double z = zoom();
@@ -77,6 +82,7 @@ class Camera {
 
     /// The world rectangle currently on screen, grown by `margin` world units.
     /// Used to skip drawing anything outside it.
+    /// Get the visible world.
     /// Time O(1), space O(1).
     Rect visibleWorld(double margin = 0) const {
         const double z = zoom();
@@ -85,10 +91,13 @@ class Camera {
         return {centre_.x - halfW, centre_.y - halfH, halfW * 2, halfH * 2};
     }
 
+    // Get the centre.
     // Time O(1), space O(1).
     Vec2 centre() const { return centre_; }
+    // Calculate the viewport width.
     // Time O(1), space O(1).
     int viewportWidth() const { return viewportWidth_; }
+    // Calculate the viewport height.
     // Time O(1), space O(1).
     int viewportHeight() const { return viewportHeight_; }
 

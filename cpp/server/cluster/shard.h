@@ -25,13 +25,17 @@
 namespace flix {
 
 struct GameServer::Shard : net::TransportHandler {
+    // Initialize the shard.
     // Time O(1), space O(1).
     explicit Shard(GameServer& server) : owner(server) {}
 
+    // Handle a new connection.
     // Time O(bytes + frames), space O(bytes).
     void onConnect(net::Connection& c) override { owner.shLinkOpened(c); }
+    // Process an incoming message.
     // Time O(T), space O(S) (including shLinkMessage()).
     void onMessage(net::Connection&, ByteReader& reader) override { owner.shLinkMessage(reader); }
+    // Clean up after a disconnect.
     // Time O(T), space O(S) (including shLinkLost()).
     void onDisconnect(net::Connection&, const std::string& reason) override {
         owner.shLinkLost(reason);
@@ -44,14 +48,18 @@ struct GameServer::Shard : net::TransportHandler {
 
     /// This server's own port: the clients the gateway sent here.
     struct Door : net::TransportHandler {
+        // Initialize the door.
         // Time O(1), space O(1).
         explicit Door(GameServer& server) : owner(server) {}
+        // Handle a new connection.
         // Time O(bytes), space O(1).
         void onConnect(net::Connection& c) override { owner.shDoorOpened(c); }
+        // Process an incoming message.
         // Time O(T), space O(S) (including shDoorFrame()).
         void onMessage(net::Connection& c, ByteReader& reader) override {
             owner.shDoorFrame(c, reader);
         }
+        // Clean up after a disconnect.
         // Time O(bytes + frames + items), space O(bytes).
         void onDisconnect(net::Connection& c, const std::string&) override { owner.shDoorClosed(c); }
         GameServer& owner;

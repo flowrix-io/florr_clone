@@ -43,6 +43,7 @@ constexpr double kPendingSeconds = 3.0;
 
 /// "2026-12-20 14:03:09 UTC". UTC, as the database editor shows its dates:
 /// admins sit in many time zones, and one log should read the same to all.
+/// Get the UTC time.
 /// Time O(bytes), space O(bytes).
 std::string utcTime(double millis) {
     const std::time_t seconds = static_cast<std::time_t>(std::floor(millis / 1000.0));
@@ -54,6 +55,7 @@ std::string utcTime(double millis) {
 }
 
 /// "boss | tier 1", "aide | tier 3, lent by boss", "root | owner".
+/// Get the standing.
 /// Time O(log fields + bytes), space O(bytes).
 std::string standing(const Json& row) {
     const int tier = row["tier"].asInt();
@@ -67,6 +69,7 @@ std::string standing(const Json& row) {
 /// `value` broken into lines no wider than `width`, at a space where one
 /// falls in the line and mid-word where none does. Never splits a UTF-8
 /// sequence.
+/// Wrap the text to fit the available width.
 /// Time O(items * bytes), space O(bytes + items) (amortized).
 std::vector<std::string> wrap(const std::string& value, double width, double size) {
     std::vector<std::string> lines;
@@ -99,6 +102,7 @@ std::vector<std::string> wrap(const std::string& value, double width, double siz
 
 } // namespace
 
+// Reset the admin history panel.
 // Time O(1), space O(1).
 void AdminHistoryPanel::reset() {
     scroll_ = ui::Scroller{};
@@ -111,6 +115,7 @@ void AdminHistoryPanel::reset() {
     seeded_ = false;
 }
 
+// Find the bounds of the admin history panel.
 // Time O(1), space O(1).
 Rect AdminHistoryPanel::bounds(int w, int h) {
     const double width = std::max(320.0, std::min(780.0, double(w) - 24.0));
@@ -118,6 +123,7 @@ Rect AdminHistoryPanel::bounds(int w, int h) {
     return {(w - width) / 2.0, (h - height) / 2.0, width, height};
 }
 
+// Render the admin history panel.
 // Time O(n^2 + T), space O(bytes + items + S) (amortized).
 bool AdminHistoryPanel::render(MenuContext& ctx) {
     if (!ctx.net.isSkinAdmin()) return false;
@@ -140,6 +146,7 @@ bool AdminHistoryPanel::render(MenuContext& ctx) {
         }
     }
     if (pending_ && ctx.timeSeconds - pendingAt_ > kPendingSeconds) pending_ = false;
+    // Request a page of admin history.
     // Callback time O(log fields + bytes + T), space O(bytes + S) (including requestAdminTools()).
     const auto request = [&](int offset) {
         Json q = Json::object();
@@ -295,6 +302,7 @@ bool AdminHistoryPanel::render(MenuContext& ctx) {
     const Rect newer{older.x - 8.0 - kButtonWidth, footerY, kButtonWidth, kControlHeight};
     const bool hasNewer = offset_ > 0;
     const bool hasOlder = offset_ + pageSize < total;
+    // Get the page button.
     // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto pageButton = [&](Rect r, const char* label, bool enabled) {
         ButtonStyle style;

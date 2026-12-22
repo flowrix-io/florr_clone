@@ -15,18 +15,21 @@
 
 namespace flix {
 namespace {
+// Check the bounded integer.
 // Time O(1), space O(1).
 bool boundedInt(const std::string& text, int& value, int lo, int hi) {
     const auto r = std::from_chars(text.data(), text.data() + text.size(), value);
     return r.ec == std::errc{} && r.ptr == text.data() + text.size() && value >= lo && value <= hi;
 }
 
+// Check the fits arena.
 // Time O(1), space O(1).
 bool fitsArena(const MapData& map) {
     return map.width() >= kAdminArenaMinSize && map.width() <= kAdminArenaMaxSize &&
            map.height() >= kAdminArenaMinSize && map.height() <= kAdminArenaMaxSize;
 }
 
+// Reset the layout.
 // Time O(rows), space O(rows).
 void resetLayout(AdminArenaLayout& layout, int cols, int rows) {
     layout.base.clear();
@@ -35,6 +38,7 @@ void resetLayout(AdminArenaLayout& layout, int cols, int rows) {
     layout.edits.assign(std::size_t(cols) * rows, std::uint8_t(AdminArenaEdit::Keep));
 }
 
+// Use the base map.
 // Time O(bytes + rows), space O(bytes + rows).
 void useBaseMap(AdminArenaLayout& layout, const MapData& map) {
     resetLayout(layout, map.width(), map.height());
@@ -43,6 +47,7 @@ void useBaseMap(AdminArenaLayout& layout, const MapData& map) {
     if (theme >= 0) layout.floor = static_cast<std::uint8_t>(theme);
 }
 
+// Get the default layout.
 // Time O(maps + T), space O(S) (including useBaseMap() and resetLayout()).
 AdminArenaLayout defaultLayout(const WorldMaps& maps) {
     AdminArenaLayout layout;
@@ -67,9 +72,11 @@ AdminArenaLayout defaultLayout(const WorldMaps& maps) {
 
 // Existing pets, ring petals and projectiles carry copies of their owner's
 // Faction. Update those copies when an event changes PvP rules or realms.
+// Synchronize the kit PvP.
 // Time O(sides), space O(1).
 void GameServer::syncKitPvp(Entity player, bool enabled) {
     Query<Faction> sides{world_};
+    // Process each side.
     // Callback time O(1), space O(1).
     sides.each([&](Entity e, Faction& side) {
         Entity owner = e;
@@ -92,6 +99,7 @@ void GameServer::syncKitPvp(Entity player, bool enabled) {
     });
 }
 
+// Install the hosted arena.
 // Time O(n^2 + T), space O(S).
 bool GameServer::installHostedArena(AdminArenaLayout layout, std::string& errorOut) {
     if (!layout.valid()) {
@@ -116,10 +124,12 @@ bool GameServer::installHostedArena(AdminArenaLayout layout, std::string& errorO
     return true;
 }
 
+// Initialize the hosted arena.
 // Time O(n + T), space O(bytes + nodes + S) (amortized).
 void GameServer::initHostedArena() {
     const Json& saved = database_.storedTable("adminArena");
     AdminArenaLayout layout;
+    // Read the saved arena dimensions.
     // Callback time O(log fields + bytes), space O(bytes).
     const auto size = [&](const char* key) {
         const double value = saved[key].asDouble(0);
@@ -165,6 +175,7 @@ void GameServer::initHostedArena() {
     rebuildHostedRules();
 }
 
+// Save the hosted arena.
 // Time O(log fields + bytes + items), space O(bytes).
 void GameServer::saveHostedArena() {
     Json record = Json::object();
@@ -183,12 +194,14 @@ void GameServer::saveHostedArena() {
     database_.markDirty();
 }
 
+// Refresh the hosted arena.
 // Time O(entities + sessions + T), space O(S).
 void GameServer::refreshHostedArena(bool reset) {
     sizeBroadphases();
     if (reset) {
         std::vector<Entity> remove;
         Query<Transform> entities{world_};
+        // Read the edit at this position in the arena layout.
         // Callback time O(1), space O(1) (amortized).
         entities.each([&](Entity e, Transform& at) {
             if (at.realm != kAdminArenaRealm || world_.has<PlayerTag>(e) || world_.has<Pet>(e) ||
@@ -219,6 +232,7 @@ void GameServer::refreshHostedArena(bool reset) {
     saveHostedArena();
 }
 
+// Transfer the hosted arena.
 // Time O(bytes + T), space O(bytes + S).
 bool GameServer::transferHostedArena(Session& player, bool entering) {
     if (!player.playing() || !world_.isAlive(player.entity)) return false;
@@ -282,9 +296,11 @@ bool GameServer::transferHostedArena(Session& player, bool entering) {
     return true;
 }
 
+// Run the hosted arena command.
 // Time O(n^2 + T), space O(items + bytes + S) (amortized).
 void GameServer::runHostedArenaCommand(Session& admin, net::Connection& connection,
                                        const std::string& args) {
+    // Append the next result.
     // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& s) { sendSystem(connection, escapedMarkup(s)); };
     std::istringstream input(args);

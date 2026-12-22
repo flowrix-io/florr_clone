@@ -13,6 +13,7 @@
 namespace flix {
 using namespace command;
 
+// Handle the shards command.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::shards() {
     if (words.size() > 1 && lacks(AdminPower::UpdateServer)) return;
@@ -20,6 +21,7 @@ void GameServer::AdminCommand::shards() {
     if (words.size() > 1) audit("ran " + command);
 }
 
+// Manage the server cluster.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::cluster() {
     if (lacks(AdminPower::UpdateServer)) return;
@@ -27,6 +29,7 @@ void GameServer::AdminCommand::cluster() {
     if (words.size() > 1) audit("ran " + words[0] + " " + words[1]);
 }
 
+// Save the current game state.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::save() {
     if (words.size() >= 2) {
@@ -44,6 +47,7 @@ void GameServer::AdminCommand::save() {
     out("Saved " + std::to_string(saved) + " player(s)");
 }
 
+// List the players.
 // Time O(n^2 + T), space O(n + S) (including out()).
 void GameServer::AdminCommand::listPlayers() {
     std::vector<std::string> rows;
@@ -73,6 +77,7 @@ void GameServer::AdminCommand::listPlayers() {
         out(row);
 }
 
+// List the sockets.
 // Time O(sessions * bytes + T), space O(bytes + S) (including out()).
 void GameServer::AdminCommand::listSockets() {
     if (server.sessions_.empty()) {
@@ -84,6 +89,7 @@ void GameServer::AdminCommand::listSockets() {
         out("Socket ID: " + std::to_string(entry.first));
 }
 
+// Delete the guests.
 // Time O(n^2 + T), space O(strings + bytes + S) (amortized).
 void GameServer::AdminCommand::deleteGuests() {
     // Only guests that never played: a guest who levelled up is a player
@@ -122,6 +128,7 @@ void GameServer::AdminCommand::deleteGuests() {
     out("Deleted " + std::to_string(doomed.size()) + " guest account(s) and their player data.");
 }
 
+// Remove records for the selected IP address.
 // Time O(n^2 + T), space O(n + S) (expected, amortized).
 void GameServer::AdminCommand::wipeIp() {
     // The owner's rank is the database's `"owner": true` and nothing
@@ -139,6 +146,7 @@ void GameServer::AdminCommand::wipeIp() {
     // digits), or an account standing for the hash it was made from, as
     // block_signups reads one: admins see names, not hashes.
     std::string hash = lowerCase(words[1]);
+    // Check whether the entry matches.
     // Callback time O(1), space O(1).
     const bool looksLikeHash = hash.size() == 24 && std::all_of(hash.begin(), hash.end(), [](char c) {
                                    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
@@ -270,6 +278,7 @@ void GameServer::AdminCommand::wipeIp() {
         ".");
 }
 
+// Change the sign-up restrictions.
 // Time O(n + T), space O(bytes + S).
 void GameServer::AdminCommand::changeSignupBlock() {
     if (lacks(AdminPower::BlockGuests)) return;
@@ -279,6 +288,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
         out("Usage: " + verb + " <ip hash|username> [username...] | <search>");
         return;
     }
+    // Apply the requested change to each account.
     // Callback time O(T), space O(S) (including blockSignups() and unblockSignups()).
     const auto act = [&](const std::string& hash) {
         if (everyKind) {
@@ -289,6 +299,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
                         : server.database_.unblockGuestCreation(hash);
     };
     const std::string madeWhat = everyKind ? "accounts" : "guests";
+    // Update the act on one.
     // Callback time O(bytes + T), space O(bytes + S).
     const auto actOnOne = [&](const std::string& hash) {
         const bool changed = act(hash);
@@ -312,6 +323,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
     // digits) ...
     const std::string& first = words[1];
     const bool looksLikeHash =
+        // Check whether the entry matches.
         // Callback time O(1), space O(1).
         words.size() == 2 && first.size() == 24 && std::all_of(first.begin(), first.end(), [](char c) {
             return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
@@ -322,6 +334,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
     }
     // ... or accounts, by name or by a search, each standing for the hash
     // it was made from: admins see names, not hashes.
+    // Look up the hashes.
     // Callback time O(ids * bytes), space O(ids) (expected, amortized).
     const auto hashesOf = [&](const CommandAccounts& f) {
         std::vector<std::string> hashes;
@@ -337,6 +350,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
     };
     CommandAccounts found;
     if (!targets(1, blocking ? "block their ip hashes" : "unblock their ip hashes", found,
+                 // Explain where the account was created.
                  // Callback time O(ids * bytes), space O(bytes + ids).
                  [&](const CommandAccounts& f) {
                      return "They were made from " +
@@ -370,6 +384,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
                               (blocking ? " already were." : " were not blocked.")));
 }
 
+// Show the votes on a skin.
 // Time O(strings + T), space O(S).
 void GameServer::AdminCommand::skinVotes() {
     if (lacks(AdminPower::SkinVotes)) return;
@@ -381,6 +396,7 @@ void GameServer::AdminCommand::skinVotes() {
         out(line);
 }
 
+// Clear the skin votes.
 // Time O(names * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::clearSkinVotes() {
     if (lacks(AdminPower::SkinVotes)) return;
@@ -393,6 +409,7 @@ void GameServer::AdminCommand::clearSkinVotes() {
     // whole school shares one and a VPN changes it, so a createdfromhash:
     // search shows who it would take before it takes anything.
     CommandAccounts found;
+    // Count the votes linked to the account.
     // Callback time O(ids * bytes), space O(bytes).
     if (!targets(1, "clear their skin votes", found, [&](const CommandAccounts& f) {
             int votes = 0;
@@ -414,6 +431,7 @@ void GameServer::AdminCommand::clearSkinVotes() {
         " account(s).");
 }
 
+// List the signup blocks.
 // Time O(blocks * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::listSignupBlocks() {
     if (lacks(AdminPower::BlockGuests)) return;
@@ -434,6 +452,7 @@ void GameServer::AdminCommand::listSignupBlocks() {
     }
 }
 
+// List today's logins.
 // Time O(n^2 + T), space O(n + S) (amortized).
 void GameServer::AdminCommand::listTodayLogins() {
     const std::int64_t now = server.database_.nowMillis();
@@ -450,6 +469,7 @@ void GameServer::AdminCommand::listTodayLogins() {
         return;
     }
     std::sort(active.begin(), active.end(),
+              // Compare entries by value.
               // Callback time O(1), space O(1).
               [](const auto& a, const auto& b) { return a.second > b.second; });
     out("Accounts active in last 24 hours (" + std::to_string(active.size()) + "):");

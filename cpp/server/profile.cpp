@@ -36,12 +36,14 @@ constexpr double kProfileCheckFloorMillis = net::kProfileCheckMillis * 0.5;
 /// checked against is the bag it would be sent. `only` skips every tier that
 /// is not it: the walk a ProfileDelta makes for one group, which has to see
 /// exactly what the Profile's walk sees there.
+/// Visit each profile stack.
 /// Time O(stacks + T), space O(S) (including callbacks).
 template <typename Visit>
 void forEachProfileStack(const PlayerRecord& record, Realm realm, Visit&& visit,
                          std::optional<Rarity> only = std::nullopt) {
     forEachBagStack(
         record.inventory,
+        // Process one inventory stack.
         // Callback time O(T + bytes), space O(S + bytes).
         [&](Rarity rarity, const std::string& key, int stack) {
             const auto count = static_cast<std::uint32_t>(stack);
@@ -57,6 +59,7 @@ void forEachProfileStack(const PlayerRecord& record, Realm realm, Visit&& visit,
 /// `visit(mobIndex, rarity, count)`, in the order it is written: two entries
 /// that land on one cell leave the client holding the later one. sendProfile
 /// writes what this visits and a ProfileDelta's cells are read through it.
+/// Visit each profile kill.
 /// Time O(n^2 log n + T), space O(S).
 template <typename Visit>
 void forEachProfileKill(const PlayerRecord& record, Realm realm, Visit&& visit) {
@@ -77,12 +80,14 @@ using ShadowCell = Session::ProfileShadow::Cell;
 
 /// A bag or ledger cell's key in a ProfileShadow: sorting by it sorts by
 /// petal or mob, then rarity.
+/// Get the profile cell key.
 /// Time O(1), space O(1).
 std::uint32_t profileCellKey(std::uint16_t index, Rarity rarity) {
     return static_cast<std::uint32_t>(index) << 8 | static_cast<std::uint8_t>(rarity);
 }
 
 /// A cell's key back on the wire as profileCellKey took it: u16 index, u8 rarity.
+/// Write the profile cell key.
 /// Time O(1), space O(1).
 void writeProfileCellKey(ByteWriter& w, std::uint32_t key) {
     w.u16(static_cast<std::uint16_t>(key >> 8));
@@ -91,15 +96,18 @@ void writeProfileCellKey(ByteWriter& w, std::uint32_t key) {
 
 /// By key, keeping the walk's order inside one: a legacy record's two names
 /// for one petal are two stacks, in the order the Profile wrote them.
+/// Sort the profile cells.
 /// Time O(cells log cells), space O(cells).
 void sortProfileCells(std::vector<ShadowCell>& cells) {
     std::stable_sort(cells.begin(), cells.end(),
+                     // Compare cells for sorting.
                      // Callback time O(1), space O(1).
                      [](const ShadowCell& a, const ShadowCell& b) { return a.key < b.key; });
 }
 
 /// The ledger as the client keeps it: one count a cell, the later of two
 /// entries that land on one.
+/// Keep last per cell.
 /// Time O(cells log cells), space O(cells).
 void keepLastPerCell(std::vector<ShadowCell>& cells) {
     sortProfileCells(cells);
@@ -114,6 +122,7 @@ void keepLastPerCell(std::vector<ShadowCell>& cells) {
 /// `visit(key, first, last)` for every key whose run of counts in `next`
 /// differs from its run in `prev`, both sorted by sortProfileCells. The run
 /// `[first, last)` is the key's in `next`, empty when it is gone.
+/// Visit each changed run.
 /// Time O(iterations * bytes + T), space O(S).
 template <typename Visit>
 void forEachChangedRun(const std::vector<ShadowCell>& prev, const std::vector<ShadowCell>& next,
@@ -135,6 +144,7 @@ void forEachChangedRun(const std::vector<ShadowCell>& prev, const std::vector<Sh
             std::equal(prev.begin() + static_cast<std::ptrdiff_t>(i),
                        prev.begin() + static_cast<std::ptrdiff_t>(iEnd),
                        next.begin() + static_cast<std::ptrdiff_t>(j),
+                       // Compare the stack counts.
                        // Callback time O(1), space O(1).
                        [](const ShadowCell& a, const ShadowCell& b) { return a.count == b.count; });
         if (!same) visit(key, next.data() + j, next.data() + jEnd);
@@ -145,6 +155,7 @@ void forEachChangedRun(const std::vector<ShadowCell>& prev, const std::vector<Sh
 
 // Merge in key order. A missing run removes all old stacks for that key.
 // Most updates change just one count and can leave the vector in place.
+// Apply the changes.
 // Time O(n^2), space O(n^2) (amortized).
 void applyChanges(std::vector<ShadowCell>& cells, const Session::ProfileChanges& changes) {
     if (changes.order.empty()) return;
@@ -152,6 +163,7 @@ void applyChanges(std::vector<ShadowCell>& cells, const Session::ProfileChanges&
         const auto& [key, counts] = *changes.runs.begin();
         auto first =
             std::lower_bound(cells.begin(), cells.end(), key,
+                             // Compare the profile cell with the requested key.
                              // Callback time O(1), space O(1).
                              [](const ShadowCell& cell, std::uint32_t k) { return cell.key < k; });
         auto last = first;
@@ -179,6 +191,7 @@ void applyChanges(std::vector<ShadowCell>& cells, const Session::ProfileChanges&
     cells.swap(merged);
 }
 
+// Write the changed stacks.
 // Time O(n^2 + T), space O(S).
 void writeChangedStacks(ByteWriter& w, const PlayerRecord& record, Realm realm,
                         Session::ProfileChanges& changes) {
@@ -188,12 +201,14 @@ void writeChangedStacks(ByteWriter& w, const PlayerRecord& record, Realm realm,
     // A single pickup only needs its own tier. When a batch spans several
     // tiers, read the bag once and keep the groups the client needs.
     const auto firstTier = static_cast<Rarity>(changes.order.front() & 0xff);
+    // Check whether the entry matches.
     // Callback time O(1), space O(1).
     const bool oneTier = std::all_of(changes.order.begin(), changes.order.end(), [firstTier](auto key) {
         return static_cast<Rarity>(key & 0xff) == firstTier;
     });
     forEachProfileStack(
         record, realm,
+        // Process one inventory stack.
         // Callback time O(log items), space O(1) (amortized).
         [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
             auto run = changes.runs.find(profileCellKey(index, rarity));
@@ -210,6 +225,7 @@ void writeChangedStacks(ByteWriter& w, const PlayerRecord& record, Realm realm,
     }
 }
 
+// Write the changed kills.
 // Time O(changes * log items + T), space O(S).
 void writeChangedKills(ByteWriter& w, const PlayerRecord& record, Realm realm,
                        Session::ProfileChanges& changes) {
@@ -218,6 +234,7 @@ void writeChangedKills(ByteWriter& w, const PlayerRecord& record, Realm realm,
 
     // Legacy names can resolve to the same cell. The last count wins, just
     // as it does when the client reads a full profile.
+    // Process one kill record.
     // Callback time O(items), space O(items).
     forEachProfileKill(record, realm, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
         auto run = changes.runs.find(profileCellKey(index, rarity));
@@ -232,6 +249,7 @@ void writeChangedKills(ByteWriter& w, const PlayerRecord& record, Realm realm,
 
 /// u16 count, { u16 index, u8 rarity, u32 count }*: the Profile's bag and its
 /// ledger.
+/// Write the profile cells.
 /// Time O(cells), space O(1).
 void writeProfileCells(ByteWriter& w, const std::vector<ShadowCell>& cells) {
     w.u16(static_cast<std::uint16_t>(cells.size()));
@@ -241,6 +259,7 @@ void writeProfileCells(ByteWriter& w, const std::vector<ShadowCell>& cells) {
     }
 }
 
+// Append the bytes.
 // Time O(bytes), space O(bytes).
 void appendBytes(ByteWriter& w, const ByteWriter& part) {
     w.raw(part.data(), part.size());
@@ -256,6 +275,7 @@ struct Standing {
     double killCoins = 0;
 };
 
+// Get the standing.
 // Time O(items), space O(1).
 Standing standingOf(const Session& session, const PlayerRecord& record) {
     Standing standing;
@@ -268,6 +288,7 @@ Standing standingOf(const Session& session, const PlayerRecord& record) {
 
 /// A Profile's or a ProfileDelta's head: the message, the session's next
 /// revision, and the standing.
+/// Open the profile message.
 /// Time O(1), space O(1).
 void openProfileMessage(ByteWriter& w, net::ServerMessage kind, Session& session,
                         const Standing& standing) {
@@ -281,6 +302,7 @@ void openProfileMessage(ByteWriter& w, net::ServerMessage kind, Session& session
 
 } // namespace
 
+// Note the profile changes.
 // Time O(log items), space O(1) (amortized).
 void Session::ProfileChanges::note(std::uint16_t index, Rarity rarity) {
     const auto key = profileCellKey(index, rarity);
@@ -296,6 +318,7 @@ struct GameServer::ProfileParts {
 
     /// Hands the small sections to `shadow` once they are sent: they are what
     /// the client holds now. The waits are not kept -- they go every time.
+    /// Remember the sections.
     /// Time O(1), space O(1).
     void rememberSections(Session::ProfileShadow& shadow) {
         shadow.identity = std::move(identity.buffer());
@@ -305,6 +328,7 @@ struct GameServer::ProfileParts {
     }
 };
 
+// Gather the profile.
 // Time O(slots * parts + bytes + T), space O(bytes + slots + S) (amortized).
 void GameServer::gatherProfile(Session& session, ProfileParts& parts) {
     // The bag and ring the body is playing with (the arena run's, in the
@@ -383,6 +407,7 @@ void GameServer::gatherProfile(Session& session, ProfileParts& parts) {
         }
     }
 
+    // Process one inventory stack.
     // Callback time O(1), space O(1) (amortized).
     forEachProfileStack(record, realm, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
         parts.stacks.push_back({profileCellKey(index, rarity), count});
@@ -390,12 +415,14 @@ void GameServer::gatherProfile(Session& session, ProfileParts& parts) {
     // The mob-kill ledger, for the gallery. Mob ids this build does not know
     // are skipped for the wire and left in the record, exactly as the
     // inventory is: a gallery cell is worth less than an account's history.
+    // Process one kill record.
     // Callback time O(1), space O(1) (amortized).
     forEachProfileKill(record, realm, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
         parts.kills.push_back({profileCellKey(index, rarity), count});
     });
 }
 
+// Send the profile.
 // Time O(items + T), space O(items + S).
 void GameServer::sendProfile(Session& session, net::Connection& connection) {
     // Told by whichever server has its row: here, for a client whose flower
@@ -422,6 +449,7 @@ void GameServer::sendProfile(Session& session, net::Connection& connection) {
     const std::size_t groupCountAt = changes.reserveU16();
     std::size_t groups = 0;
     forEachChangedRun(shadow.stacks, stacks,
+                      // Process the changed range.
                       // Callback time O(items), space O(1).
                       [&](std::uint32_t key, const ShadowCell* first, const ShadowCell* last) {
                           writeProfileCellKey(changes, key);
@@ -436,6 +464,7 @@ void GameServer::sendProfile(Session& session, net::Connection& connection) {
     const std::size_t killCountAt = changes.reserveU16();
     std::size_t cells = 0;
     forEachChangedRun(shadow.kills, kills,
+                      // Process the changed range.
                       // Callback time O(1), space O(1).
                       [&](std::uint32_t key, const ShadowCell* first, const ShadowCell* last) {
                           writeProfileCellKey(changes, key);
@@ -455,6 +484,7 @@ void GameServer::sendProfile(Session& session, net::Connection& connection) {
 
     // The waits are durations, different every time, and nine bytes; every
     // other section goes only when it is not what the client already holds.
+    // Compare the updated profile with the previous one.
     // Callback time O(1), space O(1).
     const auto differs = [](const ByteWriter& now, const std::vector<std::byte>& told) {
         return now.buffer() != told;
@@ -482,6 +512,7 @@ void GameServer::sendProfile(Session& session, net::Connection& connection) {
     clearProfileDue(session);
 }
 
+// Send the profile.
 // Time O(T), space O(S) (including find() and sendProfile()).
 void GameServer::sendProfile(Session& session) {
     if (net::Connection* connection = listener_.find(session.connection)) {
@@ -489,6 +520,7 @@ void GameServer::sendProfile(Session& session) {
     }
 }
 
+// Send the full profile.
 // Time O(T), space O(S) (including gatherProfile() and writeFullProfile()).
 void GameServer::sendFullProfile(Session& session, net::Connection& connection) {
     // Told by whichever server has its row: here, for a client whose flower
@@ -499,6 +531,7 @@ void GameServer::sendFullProfile(Session& session, net::Connection& connection) 
     writeFullProfile(session, connection, parts);
 }
 
+// Write the full profile.
 // Time O(T), space O(S) (including appendBytes() and writeProfileCells()).
 void GameServer::writeFullProfile(Session& session, net::Connection& connection, ProfileParts& parts) {
     ByteWriter w(64 + parts.identity.size() + parts.presets.size() +
@@ -524,6 +557,7 @@ void GameServer::writeFullProfile(Session& session, net::Connection& connection,
     clearProfileDue(session);
 }
 
+// Clear the profile due.
 // Time O(items), space O(1).
 void GameServer::clearProfileDue(Session& session) {
     // Whatever was owed is in what was just sent.
@@ -532,6 +566,7 @@ void GameServer::clearProfileDue(Session& session) {
     session.profileDue = false;
 }
 
+// Send the profile delta.
 // Time O(T), space O(S) (including viewRecord() and standingOf()).
 void GameServer::sendProfileDelta(Session& session, net::Connection& connection) {
     // Read exactly as sendProfile reads them -- the same record, the same
@@ -558,6 +593,7 @@ void GameServer::sendProfileDelta(Session& session, net::Connection& connection)
     clearProfileDue(session);
 }
 
+// Send the due profiles.
 // Time O(sessions + T), space O(S).
 void GameServer::sendDueProfiles() {
     // A Profile is the whole account -- every stack and the whole kill ledger,
@@ -584,6 +620,7 @@ void GameServer::sendDueProfiles() {
     }
 }
 
+// Resynchronize the profile.
 // Time O(T), space O(S) (including sendFullProfile()).
 void GameServer::resyncProfile(Session& session, net::Connection& connection) {
     // Whole: the client is showing something it was never sent, so what it
@@ -591,11 +628,13 @@ void GameServer::resyncProfile(Session& session, net::Connection& connection) {
     sendFullProfile(session, connection);
 }
 
+// Get the profile digest.
 // Time O(T), space O(S) (including viewRecord() and forEachProfileStack()).
 std::uint32_t GameServer::profileDigest(Session& session) {
     const PlayerRecord& record = viewRecord(session);
     const Realm realm = session.accountRealm();
     net::ProfileDigest digest;
+    // Process one inventory stack.
     // Callback time O(1), space O(1).
     forEachProfileStack(record, realm, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
         digest.stack(index, static_cast<std::uint8_t>(rarity), count);
@@ -609,6 +648,7 @@ std::uint32_t GameServer::profileDigest(Session& session) {
     return digest.value();
 }
 
+// Check whether the client needs a profile update.
 // Time O(T), space O(S) (including profileDigest() and sendFullProfile()).
 void GameServer::handleProfileCheck(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint32_t revision = reader.u32();

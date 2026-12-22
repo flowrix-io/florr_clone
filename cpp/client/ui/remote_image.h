@@ -24,10 +24,12 @@ struct RemoteImage {
 
 /// Where `url` stands, starting its fetch the first time it is asked about.
 /// Cheap to call every frame: a URL is fetched once and remembered.
+/// Get the remote image.
 /// Time O(urlBytes + entries), space O(urlBytes) (eviction scans the cache).
 RemoteImage remoteImage(const std::string& url);
 
 /// Draws `url` into the box, if it has loaded. Nothing otherwise.
+/// Render the remote image.
 /// Time O(urlBytes + entries), space O(urlBytes) (eviction scans the cache).
 void drawRemoteImage(Canvas& canvas, const std::string& url, double x, double y, double w, double h);
 

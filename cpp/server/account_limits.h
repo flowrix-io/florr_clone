@@ -180,11 +180,13 @@ struct AddressStanding {
 /// forged and neither is believed: the answer is the peer itself, which puts
 /// the request in loopback's own bucket rather than in one a client chose.
 /// With both set (the usual `proxy_set_header` pair), they always agree.
+/// Get the client address.
 /// Time O(items + bytes + T), space O(bytes + S) (amortized).
 std::string clientAddress(const std::string& peer, const net::ForwardedHeaders& headers);
 
 /// Whether `address` (bare, no port) is in one of Cloudflare's published edge
 /// ranges (https://www.cloudflare.com/ips/).
+/// Check for a cloudflare address.
 /// Time O(n^2), space O(bytes + n).
 bool isCloudflareAddress(const std::string& address);
 
@@ -193,6 +195,7 @@ bool isCloudflareAddress(const std::string& address);
 /// to the port: one that does carries the proxy's forwarding headers. A
 /// client that came that way is never sent to a server's own port, which is
 /// reachable only straight (cluster/gateway.cpp gwRedirectTarget).
+/// Check the came through proxy.
 /// Time O(n^2), space O(bytes + n).
 bool cameThroughProxy(const std::string& peer, const net::ForwardedHeaders& headers);
 
@@ -203,20 +206,24 @@ bool cameThroughProxy(const std::string& peer, const net::ForwardedHeaders& head
 /// gets one key however its address is spelled. IPv6 keys on the /64 prefix:
 /// a residential allocation is 2^64 addresses, so limiting the full address is
 /// no limit.
+/// Get the address key.
 /// Time O(n^2), space O(bytes + n).
 std::string addressKey(const std::string& peer);
 
 class AccountLimiter {
   public:
     /// Says once, on stderr, when this build is not enforcing anything.
+    /// Initialize the account limiter.
     /// Time O(1), space O(1).
     AccountLimiter();
 
     /// Whether a spend costs anything. False in a development build; a test
     /// that exercises the limits themselves turns it back on, which is also
     /// what makes those tests say out loud that they are about enforcement.
+    /// Check whether the rule is enforced.
     /// Time O(1), space O(1).
     bool enforced() const { return enforced_; }
+    // Set the enforced.
     // Time O(1), space O(1).
     void setEnforced(bool on) { enforced_ = on; }
 
@@ -231,17 +238,20 @@ class AccountLimiter {
     /// Nothing is consumed unless every limit agrees. A failed attempt (name
     /// taken, weak password) still costs its token: otherwise probing which
     /// names exist is free.
+    /// Spend the registration.
     /// Time O(n^2 + T), space O(n + S) (including sweepCreators() and denied()).
     LimitVerdict spendRegistration(const std::string& key,
                                    const std::function<AddressStanding()>& standing, double nowMillis);
 
     /// Spend one login attempt's budget. A password guess costs the guesser
     /// nothing and costs this server a bcrypt verify.
+    /// Spend the login attempt.
     /// Time O(n^2), space O(strings + log items + bytes).
     LimitVerdict spendLoginAttempt(const std::string& key, double nowMillis);
 
     /// Hand back a login token after the credentials turned out to be right,
     /// so a busy legitimate player is never held back by this.
+    /// Refund the login attempt.
     /// Time O(bytes), space O(1) (expected).
     void refundLoginAttempt(const std::string& key);
 
@@ -252,10 +262,12 @@ class AccountLimiter {
     /// turns a registration flood into a disk flood. One line per window says
     /// the same thing -- that an attack is happening, and where from -- and
     /// carries how many refusals it stands for.
+    /// Get the refusal log line.
     /// Time O(bytes), space O(bytes).
     std::string refusalLogLine(const std::string& address, LimitScope scope, double nowMillis);
 
     /// Test hook: forget everything.
+    /// Reset the account limiter.
     /// Time O(strings + buckets), space O(1).
     void reset(double nowMillis);
 
@@ -278,16 +290,20 @@ class AccountLimiter {
         double blockedUntilMillis = 0;
     };
 
+    // Find the bucket.
     // Time O(n^2), space O(strings + log items) (expected).
     Bucket& bucketFor(std::unordered_map<std::string, Bucket>& table, const std::string& key,
                       double burst, double refillPerSecond, double nowMillis);
+    // Sweep the account limiter.
     // Time O(n^2), space O(strings + log items) (expected, amortized).
     void sweep(std::unordered_map<std::string, Bucket>& table, double burst, double refillPerSecond,
                double nowMillis);
+    // Sweep the creators.
     // Time O(n^2), space O(strings + log items) (expected, amortized).
     void sweepCreators(double nowMillis);
     /// Records a refusal against `creator`, and blocks it when that is one
     /// too many. Returns true when this strike is the one that blocked it.
+    /// Strike the account limiter.
     /// Time O(1), space O(1).
     bool strike(Creator& creator, double nowMillis);
 

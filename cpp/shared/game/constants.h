@@ -36,6 +36,7 @@ inline constexpr int kSectionCount = kSectionsPerAxis * kSectionsPerAxis;
 inline constexpr double kSectionSize = kWorldSize / kSectionsPerAxis;
 
 /// Which section contains a world position, or -1 when outside the map.
+/// Look up the section at the given position.
 /// Time O(1), space O(1).
 inline int sectionAt(Vec2 p) {
     const int cx = static_cast<int>(std::floor(p.x / kSectionSize));
@@ -78,6 +79,7 @@ enum class Tile : std::uint8_t {
     Solid = 1,
 };
 
+// Check the tile blocks.
 // Time O(1), space O(1).
 inline constexpr bool tileBlocks(Tile t) {
     return t == Tile::Solid;
@@ -182,6 +184,7 @@ inline constexpr double kDamagePerLevel = 1.0;
 /// is an integer, and a fractional threshold means summing the thresholds and
 /// subtracting them back does not land on the same value -- which shows up as
 /// a player sitting on exactly enough XP being told they are a level short.
+/// Get the XP for next level.
 /// Time O(1), space O(1).
 inline double xpForNextLevel(int level) {
     return std::floor(kBaseXpRequirement * std::pow(kXpGrowth, std::max(0, level - 1)));
@@ -199,6 +202,7 @@ struct LevelProgress {
 /// threshold outgrows any finite total -- it overflows to infinity at level
 /// 9,189 -- so the top level a double can buy is in the low 9,100s, well
 /// inside the u16 every level travels in.
+/// Derive the level from the total XP.
 /// Time O(items), space O(1).
 inline LevelProgress levelFromTotalXp(double totalXp) {
     LevelProgress out;
@@ -219,6 +223,7 @@ inline LevelProgress levelFromTotalXp(double totalXp) {
 /// Linear: a level-1 flower keeps its 110, and the line runs through
 /// kHealthAtAnchorLevel at kHealthAnchorLevel, carrying on at the same slope
 /// past it. Rounded so a pool is always a whole number.
+/// Get the maximum health for level.
 /// Time O(1), space O(1).
 inline double maxHealthForLevel(int level) {
     const double l = static_cast<double>(std::max(1, level));
@@ -227,6 +232,7 @@ inline double maxHealthForLevel(int level) {
     return std::round(kLevelOneHealth + (l - 1.0) * perLevel);
 }
 
+// Get the body damage for level.
 // Time O(1), space O(1).
 inline double bodyDamageForLevel(int level) {
     const double l = static_cast<double>(std::max(1, level));
@@ -235,6 +241,7 @@ inline double bodyDamageForLevel(int level) {
 
 /// Level changes health and body damage, not collision size. Only equipped
 /// playerRadius modifiers grow the TypeScript flower.
+/// Get the player radius for level.
 /// Time O(1), space O(1).
 inline double playerRadiusForLevel(int) {
     return kPlayerBaseRadius;
@@ -279,6 +286,7 @@ inline constexpr int kLoadoutPresetCount = kLoadoutPresetBanks * kLoadoutPresets
 /// What a preset is called: the two keys that load it, "K1" to "K0" and "L1"
 /// to "L0". Also the key it is stored under in the account record, so this
 /// spelling is load-bearing -- changing it orphans every saved preset.
+/// Get the loadout preset name.
 /// Time O(bytes), space O(bytes).
 inline std::string loadoutPresetName(int preset) {
     if (preset < 0 || preset >= kLoadoutPresetCount) return std::string();
@@ -290,6 +298,7 @@ inline std::string loadoutPresetName(int preset) {
 }
 
 /// The preset a loadoutPresetName names, or -1 for anything else.
+/// Get the loadout preset index.
 /// Time O(bytes), space O(bytes).
 inline int loadoutPresetIndex(const std::string& name) {
     for (int preset = 0; preset < kLoadoutPresetCount; ++preset) {
@@ -464,6 +473,7 @@ struct TickClock {
     int credit = net::kTicksPerSecond - PerSecond;
     int count = 1;
 
+    // Advance the tick clock.
     // Time O(1), space O(1).
     void advance() {
         credit += PerSecond;
@@ -472,11 +482,13 @@ struct TickClock {
     }
     /// How many events land on this tick: 0, 1, or more where PerSecond is
     /// above the tick rate.
+    /// Get the bites.
     /// Time O(1), space O(1).
     int bites() const { return count; }
     /// How long before this tick's own time its `k`th event (0 first, up to
     /// bites() - 1) fell: what is left of the credit since the last, plus a
     /// whole event for each one after it. Always less than a tick.
+    /// Get the ago time in milliseconds.
     /// Time O(1), space O(1).
     double agoMillis(int k) const {
         const int units = credit + (count - 1 - k) * net::kTicksPerSecond;
@@ -629,6 +641,7 @@ inline constexpr double kMassReferenceRadius = 25.0;
 inline constexpr double kAnchoredMassScale = 10000.0;
 
 /// gardn's mass for a body of this radius. See kMassReferenceRadius.
+/// Get the body mass for radius.
 /// Time O(1), space O(1).
 inline double bodyMassForRadius(double radius) {
     return 1.0 + std::max(0.0, radius) / kMassReferenceRadius;
@@ -644,6 +657,7 @@ inline constexpr double kDefaultVolleyCooldownMillis = 2000.0;
 /// How much bigger than a stock body a shooter is, for sizing its shots: its
 /// body radius over kMobBaseRadius, so it carries both the rarity step and the
 /// mob's own authored `size`.
+/// Get the mob shot owner scale.
 /// Time O(1), space O(1).
 inline double mobShotOwnerScale(double shooterRadius) {
     return std::max(0.05, shooterRadius / kMobBaseRadius);
@@ -655,6 +669,7 @@ inline double mobShotOwnerScale(double shooterRadius) {
 /// Shared because both sides need the SAME number: the server fires the shot
 /// at it, and the client draws a stinger mob's LOADED missile on its tail at
 /// it, so the sting the player watches leave is the missile that arrives.
+/// Get the mob shot radius.
 /// Time O(1), space O(1).
 inline double mobShotRadius(double ammoSize, double ownerScale) {
     return std::max(1.0, ammoSize * kProjectileRadiusPerSize * ownerScale / kProjectileSizeDivisor);
@@ -664,6 +679,7 @@ inline double mobShotRadius(double ammoSize, double ownerScale) {
 /// the shot's body just clear of the shooter's. Shared for the same reason as
 /// mobShotRadius() -- the client draws the LOADED missile exactly here, so the
 /// shot appears where the sting was.
+/// Calculate the stinger muzzle distance.
 /// Time O(1), space O(1).
 inline double stingerMuzzleDistance(double shooterRadius, double shotRadius) {
     return shooterRadius + shotRadius;
@@ -721,6 +737,7 @@ inline constexpr double kLoosePetalContactStiffness = kSeparationShare;
 inline constexpr double kLoosePetalMaxPushPerTick = 2.0 * kMobSeparationMaxPushPerPair;
 
 /// How much of an `overlap` one tick of soft contact takes back.
+/// Get the loose petal contact push.
 /// Time O(1), space O(1).
 inline constexpr double loosePetalContactPush(double overlap) {
     const double push = overlap * kLoosePetalContactStiffness;
@@ -791,12 +808,14 @@ inline constexpr double kProjectileMaxRecoil = 4.0;
 /// Sharing the scale is what lets one momentum figure push a mob and a shot
 /// alike, and it is what makes an inherited-size shot hit harder rather than
 /// merely looking bigger.
+/// Get the projectile mass.
 /// Time O(1), space O(1).
 inline double projectileMass(double radius) {
     return bodyMassForRadius(radius);
 }
 
 /// Momentum shove, already divided by the victim's mass and capped.
+/// Get the projectile push.
 /// Time O(1), space O(1).
 inline double projectilePush(double shotMass, double shotSpeed, double victimMass) {
     if (!(shotMass > 0.0) || !(shotSpeed > 0.0)) return 0.0;
@@ -934,6 +953,7 @@ struct MoveState {
     Vec2 velocity;
 };
 
+// Integrate the velocity.
 // Time O(1), space O(1).
 inline void integrateVelocity(MoveState& state, Vec2 target, double dt) {
     // Frame-rate independent: raising dt must not make the flower converge
@@ -953,6 +973,7 @@ inline void integrateVelocity(MoveState& state, Vec2 target, double dt) {
 /// when it is added between integrateVelocity and the step it feeds. Zero for
 /// a step of no time, which has no friction to invert; callers fall back to a
 /// displacement there.
+/// Shove the speed.
 /// Time O(1), space O(1).
 inline double shoveSpeed(double distance, double dt, bool decaysFirst) {
     if (!(dt > 0.0) || !(distance > 0.0)) return 0.0;
@@ -965,6 +986,7 @@ inline double shoveSpeed(double distance, double dt, bool decaysFirst) {
 /// Converts a cursor offset into the velocity the flower should approach.
 /// Linear in distance up to kFullSpeedCursorDistance, then capped -- a short
 /// throw is already full speed, and small jitters near the flower stay small.
+/// Get the desired velocity.
 /// Time O(1), space O(1).
 inline Vec2 desiredVelocity(Vec2 cursorOffset, double maxSpeed) {
     const double distance = cursorOffset.length();
@@ -975,6 +997,7 @@ inline Vec2 desiredVelocity(Vec2 cursorOffset, double maxSpeed) {
 
 /// The same thing from a quantised input frame, which is what actually crosses
 /// the wire: an angle plus a 0..1 strength.
+/// Get the desired velocity.
 /// Time O(1), space O(1).
 inline Vec2 desiredVelocity(double moveAngle, double moveStrength, double maxSpeed) {
     if (moveStrength <= 0.0) return {0, 0};

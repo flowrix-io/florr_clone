@@ -16,9 +16,11 @@ constexpr const char* kSquadCommands =
     "/squad-accept, /squad-decline, /squad-leave, /squad-info";
 } // namespace
 
+// Run the squad command.
 // Time O(items * bytes + members * bytes + T), space O(bytes + S).
 void GameServer::runSquadCommand(Session& session, net::Connection& connection, const std::string& sub,
                                  const std::string& argument) {
+    // Append the next result.
     // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, text); };
     const SquadMemberId me = squadIdOf(session);
@@ -123,6 +125,7 @@ void GameServer::runSquadCommand(Session& session, net::Connection& connection, 
         // things to type `/squad-join` at, and a squad they would be refused
         // is not one of them.
         open.erase(std::remove_if(open.begin(), open.end(),
+                                  // Choose which open to remove.
                                   // Callback time O(T), space O(S) (including squadAcceptsBiome()).
                                   [&](const Squad* squad) { return !squadAcceptsBiome(*squad, me); }),
                    open.end());

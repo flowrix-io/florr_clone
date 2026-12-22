@@ -64,6 +64,7 @@ struct Profile {
     struct Slot {
         std::uint16_t petalIndex = 0xFFFF;
         Rarity rarity = Rarity::Common;
+        // Check whether the slot is empty.
         // Time O(1), space O(1).
         bool empty() const { return petalIndex == 0xFFFF; }
     };
@@ -71,8 +72,10 @@ struct Profile {
 
     /// Bar slot `slot` as it is actually equipped -- a mimic resolved to the
     /// petal it copies, by the server's own rule (resolveEquippedPetal).
+    /// Get the equipped.
     /// Time O(items * bytes), space O(bytes).
     EquippedPetal equipped(const ContentRegistry& registry, int slot) const {
+        // Look up the petal equipped in this slot.
         // Callback time O(1), space O(1).
         return resolveEquippedPetal(registry, slot, [&](int i) {
             if (i < 0 || static_cast<std::size_t>(i) >= loadout.size()) return EquippedPetal{};
@@ -98,6 +101,7 @@ struct Profile {
     /// `loadout`'s shape. Empty for a preset never saved.
     std::array<std::vector<Slot>, kLoadoutPresetCount> presets;
 
+    // Get the kill count.
     // Time O(1), space O(1).
     std::uint32_t killCount(std::uint16_t mobIndex, Rarity rarity) const {
         const std::size_t at = static_cast<std::size_t>(mobIndex) * kRarityCount + rarityIndex(rarity);
@@ -106,10 +110,12 @@ struct Profile {
 
     /// Unspent talent points. Derived from the level exactly as the server
     /// derives it, so the panel never shows a balance the server would refuse.
+    /// Get the talent points.
     /// Time O(tiers), space O(1).
     int talentPoints() const { return availableTalentPoints(level, skills); }
 
     /// How many of one petal at one tier the account holds.
+    /// Get the stack count.
     /// Time O(1), space O(1).
     std::uint32_t stackCount(std::uint16_t petalIndex, Rarity rarity) const {
         return inventory.count(petalIndex, rarity);
@@ -139,6 +145,7 @@ struct PlayerProfileView {
     /// and tier, flattened as `mobIndex * kRarityCount + tier`.
     std::vector<std::uint32_t> mobKills;
 
+    // Get the kill count.
     // Time O(1), space O(1).
     std::uint32_t killCount(std::uint16_t mobIndex, Rarity rarity) const {
         const std::size_t at = static_cast<std::size_t>(mobIndex) * kRarityCount + rarityIndex(rarity);
@@ -180,6 +187,7 @@ struct MobDamageBoardState {
     double receivedAtMillis = 0.0;
     std::vector<MobDamageShare> shares;
 
+    // Find the matching entry in the mob damage board state.
     // Time O(mobs), space O(1).
     const MobDamageShare* find(std::uint32_t netId) const {
         for (const MobDamageShare& share : shares) {
@@ -230,6 +238,7 @@ struct GuildState {
     std::string leader;
     std::vector<Member> members;
 
+    // Get the number of onlines.
     // Time O(members), space O(1).
     std::size_t onlineCount() const {
         std::size_t count = 0;
@@ -261,6 +270,7 @@ struct SquadState {
 
     /// True when `netId` belongs to a squadmate. Linear over at most four
     /// entries, which is cheaper than the set that would replace it.
+    /// Check whether the squad state contains the requested value.
     /// Time O(members), space O(1).
     bool contains(std::uint32_t netId) const {
         if (!inSquad || netId == 0) return false;
@@ -291,6 +301,7 @@ struct CheckpointState {
     /// Bumped by every answer, so the dropdown can tell a teleport landed.
     std::uint32_t revision = 0;
 
+    // Reset the checkpoint state.
     // Time O(1), space O(1).
     void reset() { *this = CheckpointState{}; }
 };
@@ -309,10 +320,12 @@ struct DiscoveredAreasState {
     /// Bumped by every answer.
     std::uint32_t revision = 0;
 
+    // Check whether the requested range is covered.
     // Time O(1), space O(1).
     bool covers(int zx0, int zy0, int zx1, int zy1) const {
         return known && x1 >= x0 && zx0 >= x0 && zy0 >= y0 && zx1 <= x1 && zy1 <= y1;
     }
+    // Reset the discovered areas state.
     // Time O(1), space O(1).
     void reset() { *this = DiscoveredAreasState{}; }
 };
@@ -624,6 +637,7 @@ struct ChatLine {
 /// been defeated" announcement (GameServer::announceBosses and its defeat
 /// counterpart), which the "Show Super Spawn/Kill Messages" setting hides.
 /// Only the System channel: nobody can type a line onto it.
+/// Check for a super boss line.
 /// Time O(bytes), space O(1).
 inline bool isSuperBossLine(const ChatLine& line) {
     if (line.channel != net::ChatChannel::System) return false;
@@ -669,18 +683,23 @@ class NetClient : public net::TransportHandler {
         Failed,
     };
 
+    // Initialize the network client.
     // Time O(1), space O(1).
     NetClient();
+    // Release resources held by the network client.
     // Time O(1), space O(1).
     ~NetClient() override;
 
+    // Connect to the game server.
     // Time O(n), space O(bytes).
     bool connect(const std::string& host, std::uint16_t port);
+    // Disconnect from the game server.
     // Time O(n), space O(1).
     void disconnect();
     /// Dials the server connect() was last pointed at, again. The handshake
     /// that follows counts as a reconnection, so the app resumes the session
     /// token this client is still holding.
+    /// Build the redial.
     /// Time O(n), space O(bytes).
     void redial();
 
@@ -691,6 +710,7 @@ class NetClient : public net::TransportHandler {
     /// dead connection until somebody refreshed the page. The redial is the
     /// browser socket's own -- one second, times 1.5 per failure, capped at
     /// ten, reset the moment a handshake lands.
+    /// Check whether the client is reconnecting.
     /// Time O(1), space O(1).
     bool reconnecting() const {
         // Both halves of the wait: the pause between attempts, and an attempt
@@ -716,54 +736,67 @@ class NetClient : public net::TransportHandler {
     /// After a refused handshake: this build is NEWER than the server's, which
     /// has installed an update and not yet restarted onto it. Redials every
     /// few seconds until it has, instead of leaving the refusal up for good.
+    /// Wait for the for server restart.
     /// Time O(1), space O(1).
     void waitForServerRestart();
 
     /// Services the socket. Call once per frame with a small timeout so the
     /// render loop keeps its cadence even when nothing arrives.
+    /// Process pending network events.
     /// Time O(bytes + T), space O(bytes + S).
     void poll(int timeoutMillis = 0);
 
     /// Hands everything sent since the last poll to the socket now. poll()
     /// does this too, but only after reading, at the top of a frame -- so a
     /// request made while the frame updates waits for the NEXT one.
+    /// Flush the pending data.
     /// Time O(bytes + frames), space O(bytes).
     void flush() { dialer_.flush(); }
 
     /// The transport underneath, for reading: its state and its socket's byte
     /// counts. The test harness pairs these with the server's end to tell
     /// whether anything is on its way to either side.
+    /// Get the dialer.
     /// Time O(1), space O(1).
     const net::Dialer& dialer() const { return dialer_; }
 
+    // Get the status.
     // Time O(1), space O(1).
     Status status() const { return status_; }
     /// Whether this client is holding an account: logged in, or in a game.
     /// Everything the server says about an account or a world is only
     /// meaningful while this holds.
+    /// Check the have session.
     /// Time O(1), space O(1).
     bool haveSession() const { return status_ == Status::LoggedIn || status_ == Status::Playing; }
+    // Get last error.
     // Time O(1), space O(1).
     const std::string& lastError() const { return lastError_; }
 
     // -- requests ----------------------------------------------------------
+    // Request account registration.
     // Time O(bytes + frames), space O(bytes).
     void requestRegister(const std::string& username, const std::string& password);
     /// Asks the server for a new guest account, which it names and gives a
     /// password nobody is told. Answered like a registration: an AuthResult
     /// carrying the session token that is the account's only credential.
+    /// Request guest access.
     /// Time O(bytes + frames), space O(bytes).
     void requestGuest();
     /// Picks this guest account's username, once. The answer lands in
     /// usernameOutcome(), and a success also renames profile().
+    /// Request a username change.
     /// Time O(bytes + frames), space O(bytes).
     void requestSetUsername(const std::string& username);
     /// Keeps this account's card from other players' `/profile`, or shows it
     /// again. Answered with a Profile whose profileHidden is what was stored.
+    /// Request a profile visibility change.
     /// Time O(bytes + frames), space O(bytes).
     void requestSetProfileHidden(bool hidden);
+    // Request sign-in.
     // Time O(bytes + frames), space O(bytes).
     void requestLogin(const std::string& username, const std::string& password);
+    // Resume the session.
     // Time O(bytes + frames), space O(bytes).
     void resumeSession(const std::string& token);
     /// Ends the session: tells the server to log the account out -- which
@@ -771,6 +804,7 @@ class NetClient : public net::TransportHandler {
     /// then drops every scrap of the account this client was holding. The socket stays
     /// up -- the connection is not the session -- so the status falls back to
     /// Ready and the login form can be used again without a reconnect.
+    /// Sign out of the game.
     /// Time O(n), space O(bytes).
     void logout();
     /// `spawnChoice` is one of the server's spawn-picker ids -- a door on some
@@ -783,6 +817,7 @@ class NetClient : public net::TransportHandler {
     /// `prestige` asks for the chosen door's prestige twin
     /// (shared/game/prestige.h); the server ignores it for a tree without
     /// the Prestige talent, and for the arena and the maze.
+    /// Ask to enter the game.
     /// Time O(bytes + frames), space O(bytes).
     void joinGame(int viewportWidth, int viewportHeight, const std::string& spawnChoice = {},
                   const std::string& playerName = {}, bool prestige = false);
@@ -790,79 +825,102 @@ class NetClient : public net::TransportHandler {
     /// or with the Bad notice that is its only way of saying no. Only ever
     /// true while logged in -- a dropped socket takes the join with it, and a
     /// login that follows starts with none.
+    /// Check whether the player is waiting to join.
     /// Time O(1), space O(1).
     bool joinPending() const { return joinPending_ && status_ == Status::LoggedIn; }
     /// Stops waiting for a join answer that is not coming. A JoinAccepted that
     /// arrives afterwards still puts the client in the game: the server has
     /// placed the body by then, and that is the truth either way.
+    /// Cancel the join.
     /// Time O(1), space O(1).
     void cancelJoin() { joinPending_ = false; }
+    // Leave the game.
     // Time O(n), space O(bytes).
     void leaveGame();
+    // Claim the trial reward.
     // Time O(bytes + frames), space O(bytes).
     void claimTrialReward(int floor);
+    // Start the trial chamber.
     // Time O(bytes + frames), space O(bytes).
     void startTrialChamber();
     /// One of the Infinite's checkpoint requests (shared/game/checkpoints.h).
     /// `slot` is read for Teleport and Remove only.
+    /// Request a checkpoint change.
     /// Time O(bytes + frames), space O(bytes).
     void requestCheckpoint(CheckpointOp op, int slot = 0);
     /// The discovered areas whose zones lie in the inclusive rectangle
     /// (shared/game/discovery.h); answered into discoveredAreas().
+    /// Request the discovered areas.
     /// Time O(bytes + frames), space O(bytes).
     void requestDiscoveredAreas(int zoneX0, int zoneY0, int zoneX1, int zoneY1);
     /// The fullscreen map's Explore setting (net::SetExploring): sent when it
     /// changes, after every join and on entering another realm. Cheap to call
     /// every frame.
+    /// Set the exploring.
     /// Time O(bytes + frames), space O(bytes).
     void setExploring(bool on);
     /// The title screen picker's selection (net::SetTitlePick): sent when it
     /// changes, and again on every new connection. Cheap to call every frame.
+    /// Set the title pick.
     /// Time O(bytes + frames), space O(bytes).
     void setTitlePick(const std::string& spawnChoice);
     /// The areas this player's flower has discovered since the last call
     /// (AreaDiscovered), oldest first, for the minimap and the map to
     /// celebrate; each is handed out once.
+    /// Take the fresh discoveries.
     /// Time O(1), space O(1).
     std::vector<std::uint64_t> takeFreshDiscoveries() { return std::exchange(freshDiscoveries_, {}); }
     /// Asks for every achievement's progress (net::RequestAchievements),
     /// answered into achievements().
+    /// Request the list of achievements.
     /// Time O(bytes + frames), space O(bytes).
     void requestAchievements();
     /// Claims kAchievements[index]. The server checks it is complete.
+    /// Claim the achievement.
     /// Time O(bytes + frames), space O(bytes).
     void claimAchievement(int index);
     /// Wears kAchievements[index]'s name style (net::SetNameStyle), or takes
     /// the worn one off for a negative index. The server checks the claim.
+    /// Set the name style.
     /// Time O(bytes + frames), space O(bytes).
     void setNameStyle(int index);
     /// One entry per row of kAchievements, once the server has answered;
     /// empty before that.
+    /// Get the achievements.
     /// Time O(1), space O(1).
     const std::vector<AchievementState>& achievements() const { return achievements_; }
     /// Complete and not yet claimed: what the strip button's badge counts.
+    /// Get the claimable achievements.
     /// Time O(rows), space O(1).
     int claimableAchievements() const;
+    // Send the player's controls.
     // Time O(bytes + frames), space O(bytes).
     void sendInput(const net::InputFrame&);
+    // Send a chat message.
     // Time O(bytes + frames), space O(bytes).
     void sendChat(const std::string& text);
+    // Delete the chat.
     // Time O(bytes + frames), space O(bytes).
     void deleteChat(std::uint64_t messageId);
+    // Set the loadout slot.
     // Time O(bytes + frames), space O(bytes).
     void setLoadoutSlot(int slot, std::uint16_t petalIndex, Rarity rarity);
+    // Swap the loadout slots.
     // Time O(bytes + frames), space O(bytes).
     void swapLoadoutSlots(int a, int b);
     /// Every slot of the top row trades places with the one below it.
+    /// Swap the loadout rows.
     /// Time O(bytes + frames), space O(bytes).
     void swapLoadoutRows();
     /// Saved loadouts, numbered as loadoutPresetName numbers them. Saving
     /// stores the whole loadout on the account; loading re-equips it, and the
     /// server answers both with a Notice.
+    /// Save the loadout preset.
     /// Time O(bytes + frames), space O(bytes).
     void saveLoadoutPreset(int preset);
     /// With `autoSave`, the server first saves the loadout into the preset it
     /// was last loaded from or saved to, when that is another one.
+    /// Load the loadout preset.
     /// Time O(bytes + frames), space O(bytes).
     void loadLoadoutPreset(int preset, bool autoSave = false);
     /// Clicks the petal in an active loadout slot.
@@ -872,28 +930,35 @@ class NetClient : public net::TransportHandler {
     /// (petalIsClickToUse in shared/game/config.h) and the server re-checks
     /// both that and the slot's reload, so this is a request, not a command --
     /// the bar sends it and waits to see what the snapshot says.
+    /// Use the petal.
     /// Time O(bytes + frames), space O(bytes).
     void usePetal(int slot);
+    // Request a crafting attempt.
     // Time O(bytes + frames), space O(bytes).
     void requestCraft(std::uint16_t petalIndex, Rarity rarity, int count);
     /// Buys one guaranteed upgrade of this petal from the oracle the body is
     /// standing at, for oracleCraftCost(rarity) of it.
+    /// Request an oracle crafting attempt.
     /// Time O(bytes + frames), space O(bytes).
     void requestOracleCraft(std::uint16_t petalIndex, Rarity rarity);
     /// How long until the account may craft at an oracle again, counted down
     /// on this client's clock from the last profile; 0 when it may now.
+    /// Get the oracle cooldown remaining time in milliseconds.
     /// Time O(1), space O(1).
     double oracleCooldownRemainingMillis() const;
     /// Hands one petal of this tier to the trader the body is standing at, for
     /// one coin of the same tier.
+    /// Request a trade.
     /// Time O(bytes + frames), space O(bytes).
     void requestTrade(std::uint16_t petalIndex, Rarity rarity);
     /// How long until the account may trade again, counted down on this
     /// client's clock from the last profile; 0 when it may now.
+    /// Get the trader cooldown remaining time in milliseconds.
     /// Time O(1), space O(1).
     double traderCooldownRemainingMillis() const;
     /// Runs recipe `recipe` of the assembler of tier `rarity` the body is
     /// standing at, `count` times.
+    /// Request petal assembly.
     /// Time O(bytes + frames), space O(bytes).
     void requestAssemble(Rarity rarity, std::uint8_t recipe, std::uint16_t count);
     /// One stack of an Absorb request.
@@ -904,78 +969,98 @@ class NetClient : public net::TransportHandler {
     };
     /// Destroys every one of `stacks` for XP, in one request (shared/game/
     /// absorb.h prices it). The answer lands in absorbOutcome().
+    /// Request petal absorption.
     /// Time O(stacks + bytes + frames), space O(bytes).
     void requestAbsorb(const std::vector<AbsorbStack>& stacks);
     /// Forges kTitanForgeCost apex of this petal into one universal at the
     /// titan the body is standing at.
+    /// Request a Titan forge attempt.
     /// Time O(bytes + frames), space O(bytes).
     void requestTitanForge(std::uint16_t petalIndex);
     /// Asks the titan the body is standing at who holds this petal at
     /// universal. The answer lands in titanHolder(); the server drops a query
     /// that comes too soon after the last, so a caller asks again until one
     /// does.
+    /// Request the Titan holder.
     /// Time O(bytes + frames), space O(bytes).
     void requestTitanHolder(std::uint16_t petalIndex);
     /// The last answer for this petal -- a username, or empty for nobody --
     /// or null when none has come back since it was last forgotten.
+    /// Get the titan holder.
     /// Time O(1), space O(1) (expected).
     const std::string* titanHolder(std::uint16_t petalIndex) const;
     /// Forgets the answer for this petal, so the next look asks again.
+    /// Forget the titan holder.
     /// Time O(1), space O(1) (expected).
     void forgetTitanHolder(std::uint16_t petalIndex) { titanHolders_.erase(petalIndex); }
+    // Request a respawn.
     // Time O(bytes + frames), space O(bytes).
     void requestRespawn();
+    // Ping the server.
     // Time O(bytes + frames), space O(bytes).
     void sendPing();
     /// Tells the server what the held Profile's bag and bar fold to
     /// (net::ProfileDigest), so it can send the real one back when they have
     /// drifted apart. Nothing while signed out.
+    /// Send the profile check.
     /// Time O(n), space O(bytes).
     void sendProfileCheck();
     /// Buys the NEXT tier of a branch. The server refuses anything else, so
     /// the panel never has to guess whether a jump would be allowed.
+    /// Request a skill upgrade.
     /// Time O(bytes + frames), space O(bytes).
     void requestUpgradeSkill(SkillId skill, int tier);
+    // Request a skill reset.
     // Time O(bytes + frames), space O(bytes).
     void requestResetSkills();
     /// Buys a petal. `offerSlot` is which card of the rotating store was
     /// clicked; the default buys at the full ladder price. Either way the
     /// price is the server's to decide -- the slot says which card, not what
     /// it costs.
+    /// Request a petal purchase.
     /// Time O(bytes + frames), space O(bytes).
     void requestBuyPetal(std::uint16_t petalIndex, Rarity rarity, int offerSlot = -1);
     /// One kill-coin roll (net::ClientMessage::RollKillCoins).
+    /// Request a kill coin roll.
     /// Time O(bytes + frames), space O(bytes).
     void requestRollKillCoins();
     /// Redeems a star code. The answer lands in shopOutcome().
+    /// Request code redemption.
     /// Time O(bytes + frames), space O(bytes).
     void requestRedeemCode(const std::string& code);
     /// Changes this session's account password. The answer lands in
     /// passwordOutcome(); on success the server also hands back a replacement
     /// session token, because the change revokes the one this client holds.
     /// Which account it is is the session's to say, so no name goes with it.
+    /// Request a password change.
     /// Time O(bytes + frames), space O(bytes).
     void requestChangePassword(const std::string& current, const std::string& next);
     /// Offers an authored skin to the shared catalog. The server re-sanitizes
     /// and assigns the id, so nothing here is authoritative -- the studio runs
     /// the same check first only so a rejection is instant.
+    /// Request the admin tools.
     /// Time O(bytes + nodes * log fields + frames), space O(bytes + depth).
     void requestAdminTools(const Json&);
+    // Poll the remaining seconds.
     // Time O(1), space O(1).
     double pollRemainingSeconds() const;
+    // Check whether the poll is visible.
     // Time O(log fields), space O(1).
     bool pollVisible() const {
         return adminTools("poll")["active"].asBool() && !adminTools("poll")["voted"].asBool() &&
                pollRemainingSeconds() > 0;
     }
+    // Take the market request.
     // Time O(1), space O(1).
     bool takeMarketRequest() {
         bool r = marketRequested_;
         marketRequested_ = false;
         return r;
     }
+    // Check the market orders requested.
     // Time O(1), space O(1).
     bool marketOrdersRequested() const { return marketOrders_; }
+    // Take the poll creator request.
     // Time O(1), space O(1).
     bool takePollCreatorRequest() {
         const bool result = pollCreatorRequested_;
@@ -984,6 +1069,7 @@ class NetClient : public net::TransportHandler {
     }
     /// Whether `/admin history` was answered since the last call: what opens
     /// the admin log menu. Its pages are adminTools("admin_history").
+    /// Take the admin history request.
     /// Time O(1), space O(1).
     bool takeAdminHistoryRequest() {
         const bool result = adminHistoryRequested_;
@@ -992,19 +1078,23 @@ class NetClient : public net::TransportHandler {
     }
     /// The card `/profile` last answered. Kept until the next answer replaces
     /// it, so a panel that is closed and reopened shows the same one.
+    /// Get the player profile view.
     /// Time O(1), space O(1).
     const PlayerProfileView& playerProfileView() const { return playerProfileView_; }
     /// True once for each answer that arrived: the menus open the card on it.
+    /// Take the player profile request.
     /// Time O(1), space O(1).
     bool takePlayerProfileRequest() {
         const bool result = playerProfileRequested_;
         playerProfileRequested_ = false;
         return result;
     }
+    // Get the admin tools.
     // Time O(log fields), space O(1).
     const Json& adminTools(const std::string& kind) const { return adminTools_[kind]; }
     /// A Petal or a Mob design (SkinKind) goes with its `stats`; a Skin's are
     /// not sent.
+    /// Publish the skin.
     /// Time O(bytes + T), space O(bytes + S).
     void publishSkin(const std::string& name, const std::vector<SkinShape>& shapes,
                      SkinKind kind = SkinKind::Skin, const CreationStats& stats = {});
@@ -1012,57 +1102,75 @@ class NetClient : public net::TransportHandler {
     /// same terms: the catalog's copy changes when the server's SkinPublished
     /// for that id comes back, and not before. `stats` is kept only for a
     /// Petal or a Mob design: the server keeps the kind the skin has.
+    /// Edit the skin.
     /// Time O(bytes + T), space O(bytes + S).
     void editSkin(const std::string& id, const std::string& name, const std::vector<SkinShape>& shapes,
                   const CreationStats& stats = {});
     /// Wears a published skin, or takes the current one off when `id` is empty.
     /// The local field moves immediately: the reference equips optimistically
     /// and the server's answer is the persistence, not the confirmation.
+    /// Equip the skin.
     /// Time O(bytes + frames), space O(bytes).
     void equipSkin(const std::string& id);
+    // Delete the skin.
     // Time O(bytes + frames), space O(bytes).
     void deleteSkin(const std::string& id);
     /// Likes, dislikes or (None) un-votes a published skin. Nothing moves here:
     /// the counts and this account's vote change when the server answers, so a
     /// refused vote -- a guest's, an author's own -- never shows as cast.
+    /// Vote the skin.
     /// Time O(bytes + frames), space O(bytes).
     void voteSkin(const std::string& id, SkinVote vote);
     /// Stars or unstars a published skin, on the same terms as voteSkin.
+    /// Update the favorite skin.
     /// Time O(bytes + frames), space O(bytes).
     void favoriteSkin(const std::string& id, bool favorite);
     /// `includeAdmins` is the "Show Admins on Leaderboard" switch: without it
     /// the server leaves admin accounts off the board.
+    /// Request the leaderboard.
     /// Time O(bytes + frames), space O(bytes).
     void requestLeaderboard(bool includeAdmins = false);
     /// Tells the server whether to send the mob damage board, and whether it
     /// should cover Super mobs. Sends only when something changes; a fresh
     /// connection starts at "both" on both sides.
+    /// Set the mob damage board prefs.
     /// Time O(bytes + frames), space O(bytes).
     void setMobDamageBoardPrefs(bool wanted, bool includeSuper);
     /// Asks for one page of the global notification feed, newest first.
     /// `beforeMillis` of 0 asks for the newest page; anything else pages back
     /// past the oldest entry already held, as the browser's `?before=` does.
+    /// Request the notifications.
     /// Time O(bytes + frames), space O(bytes).
     void requestNotifications(int limit, double beforeMillis);
 
+    // Request creation of a guild.
     // Time O(bytes + frames), space O(bytes).
     void requestGuildCreate(const std::string& tag, const std::string& displayName = {});
+    // Request a guild update.
     // Time O(bytes + frames), space O(bytes).
     void requestGuildEdit(const std::string& displayName, const std::string& description);
+    // Request a guild invitation.
     // Time O(bytes + frames), space O(bytes).
     void requestGuildInvite(const std::string& username);
+    // Request acceptance of a guild invitation.
     // Time O(bytes + frames), space O(bytes).
     void requestGuildAccept();
+    // Request a declined guild invitation.
     // Time O(bytes + frames), space O(bytes).
     void requestGuildDecline();
+    // Request removal of a guild member.
     // Time O(bytes + frames), space O(bytes).
     void requestGuildKick(const std::string& username);
+    // Request departure from a guild.
     // Time O(bytes + frames), space O(bytes).
     void requestGuildLeave();
+    // Request squad invitations for the guild.
     // Time O(bytes + frames), space O(bytes).
     void requestGuildSquadAll();
+    // Request a squad invitation for a guild member.
     // Time O(bytes + frames), space O(bytes).
     void requestGuildInviteToSquad(const std::string& username);
+    // Request a guild officer change.
     // Time O(bytes + frames), space O(bytes).
     void requestGuildSetOfficer(const std::string& username, bool officer);
 
@@ -1074,37 +1182,49 @@ class NetClient : public net::TransportHandler {
 
     /// One page of accounts whose names contain `search`. Offset 0 starts a
     /// new list; any other offset asks for the page after the rows held.
+    /// Update the admin database list.
     /// Time O(bytes + accounts + frames), space O(bytes).
     void adminDbList(const std::string& search, std::uint32_t offset);
+    // Update the admin database tables.
     // Time O(bytes + frames), space O(bytes).
     void adminDbTables();
     /// Makes this the open document and asks for it. Whatever was open is
     /// dropped at once, so a slow answer cannot paint the old one under the
     /// new name.
+    /// Update the admin database open.
     /// Time O(items + steps * bytes + frames), space O(bytes).
     void adminDbOpen(net::AdminDbScope, const std::string& key);
+    // Update the admin database close.
     // Time O(items), space O(1).
     void adminDbClose();
     /// One node of the open document: what opening an unloaded row asks for.
+    /// Update the admin database fetch.
     /// Time O(steps * bytes + frames), space O(bytes) (amortized).
     void adminDbFetch(const net::AdminDbPath&);
     /// `json` is the new value as JSON text, which the server parses.
+    /// Update the admin database set.
     /// Time O(steps * bytes + frames), space O(bytes).
     void adminDbSet(const net::AdminDbPath&, const std::string& json);
     /// The text view's save: the value at `path` as it was opened and as it
     /// was edited, both JSON (see AdminDbOp::Patch). False, and nothing sent,
     /// when either is longer than one message may carry.
+    /// Check the admin database patch.
     /// Time O(steps * bytes + frames), space O(bytes).
     bool adminDbPatch(const net::AdminDbPath&, const std::string& baseJson,
                       const std::string& editedJson);
+    // Update the admin database remove.
     // Time O(steps * bytes + frames), space O(bytes).
     void adminDbRemove(const net::AdminDbPath&);
+    // Update the admin database set password.
     // Time O(bytes + frames), space O(bytes).
     void adminDbSetPassword(const std::string& username, const std::string& password);
+    // Update the admin database sign out.
     // Time O(bytes + frames), space O(bytes).
     void adminDbSignOut(const std::string& username);
+    // Get the admin database.
     // Time O(1), space O(1).
     AdminDbState& adminDb() { return adminDb_; }
+    // Get the admin database.
     // Time O(1), space O(1).
     const AdminDbState& adminDb() const { return adminDb_; }
 
@@ -1119,43 +1239,54 @@ class NetClient : public net::TransportHandler {
     /// One page of the flowers in the world whose account or nameplate holds
     /// `search`. Offset 0 starts a new list; any other asks for the page after
     /// the rows held.
+    /// Update the admin dashboard players.
     /// Time O(bytes + players + frames), space O(bytes).
     void adminDashboardPlayers(const std::string& search, std::uint32_t offset);
     /// One page of a player's bag: the row's connection, and its account
     /// name. A different player, or offset 0, starts over; any other offset
     /// asks for the page after the stacks held.
+    /// Update the admin dashboard inventory.
     /// Time O(stacks + bytes + frames), space O(bytes).
     void adminDashboardInventory(net::ConnectionId player, const std::string& username,
                                  std::uint32_t offset);
     /// Asks to steer that player's flower, named as the bag is. The answer
     /// lands in the result fields; the control state itself arrives when -- if
     /// -- it starts.
+    /// Update the admin control.
     /// Time O(bytes + frames), space O(bytes).
     void adminControl(net::ConnectionId player, const std::string& username);
     /// Asks to give the steered flower back.
+    /// Update the admin release.
     /// Time O(bytes + frames), space O(bytes).
     void adminRelease();
+    // Get the admin dashboard.
     // Time O(1), space O(1).
     const AdminDashboardState& adminDashboard() const { return adminDashboard_; }
     /// Whether this client is steering another player's flower right now --
     /// which is when the snapshot's self block describes THAT flower and not
     /// this account's own.
+    /// Check the controlling flower.
     /// Time O(1), space O(1).
     bool controllingFlower() const { return adminDashboard_.control.active; }
+    // Get the admin announcement.
     // Time O(1), space O(1).
     const AdminAnnouncement& adminAnnouncement() const { return adminAnnouncement_; }
 
     // -- state -------------------------------------------------------------
+    // Get the view.
     // Time O(1), space O(1).
     WorldView& view() { return view_; }
+    // Get the view.
     // Time O(1), space O(1).
     const WorldView& view() const { return view_; }
     /// The map grid the server sent, plus the collision SHAPES this client
     /// read out of its own copy of the map. See setWorldMaps().
+    /// Get the terrain.
     /// Time O(1), space O(1).
     const Terrain& terrain() const { return terrain_; }
     /// Lets this client's endless-realm collision chunks go once they are
     /// `keepChunks` from `around` (the minimap is all that reads them here).
+    /// Trim the endless terrain.
     /// Time O(T), space O(S) (including streamChunks()).
     void trimEndlessTerrain(Vec2 around, int keepChunks) {
         const Realm realm = view().realm();
@@ -1178,8 +1309,10 @@ class NetClient : public net::TransportHandler {
     /// map for the realm it is dropped into) collides against whole cells
     /// instead -- see installLocalCollision(). The pointer is borrowed and
     /// must outlive the connection; App owns the one this client uses.
+    /// Set the world maps.
     /// Time O(1), space O(1).
     void setWorldMaps(const WorldMaps* maps) { worldMaps_ = maps; }
+    // Get the world maps.
     // Time O(1), space O(1).
     const WorldMaps* worldMaps() const { return worldMaps_; }
 
@@ -1187,9 +1320,11 @@ class NetClient : public net::TransportHandler {
     /// sent with its grid (shared/game/admin_arena.h) -- the same build the
     /// server collides with. An object at a fixed address, so the renderer can
     /// hold it; it has no layers until an arena grid has arrived and built.
+    /// Get the admin arena map.
     /// Time O(1), space O(1).
     const MapData& adminArenaMap() const { return *adminArenaMap_; }
     /// Moves every time adminArenaMap() is rebuilt.
+    /// Get the admin arena revision.
     /// Time O(1), space O(1).
     const std::uint32_t& adminArenaRevision() const { return adminArenaRevision_; }
 
@@ -1198,6 +1333,7 @@ class NetClient : public net::TransportHandler {
     /// snaps the camera onto the arrival this hands back (the same point
     /// arrival() reports): easing across two coordinate spaces sweeps the view
     /// over a world the flower is not in.
+    /// Take the realm change.
     /// Time O(1), space O(1).
     bool takeRealmChange(Vec2& arrivalOut) {
         if (!realmChanged_) return false;
@@ -1210,6 +1346,7 @@ class NetClient : public net::TransportHandler {
     /// Consumed by the App, which plays the iris over the jump. Arrives before
     /// the RealmChange of a jump to another map, so the frame on screen when
     /// this is taken is still the one from before it.
+    /// Take the teleported.
     /// Time O(1), space O(1).
     bool takeTeleported() {
         const bool was = teleported_;
@@ -1221,38 +1358,50 @@ class NetClient : public net::TransportHandler {
     /// first snapshot of the new body. The view's own self position is zero
     /// until a snapshot places it, and a camera pinned to zero draws the
     /// map's corner. See selfPlaced().
+    /// Get the arrival.
     /// Time O(1), space O(1).
     Vec2 arrival() const { return realmArrival_; }
     /// True once a snapshot has placed the body the view is drawing; until
     /// then arrival() is the only honest position for it.
+    /// Check the self placed.
     /// Time O(1), space O(1).
     bool selfPlaced() const { return view_.self().netId != 0; }
+    // Get the profile.
     // Time O(1), space O(1).
     const Profile& profile() const { return profile_; }
+    // Get the boost.
     // Time O(1), space O(1).
     BoostView& boost() { return boost_; }
+    // Get the boost.
     // Time O(1), space O(1).
     const BoostView& boost() const { return boost_; }
+    // Get the session token.
     // Time O(1), space O(1).
     const std::string& sessionToken() const { return sessionToken_; }
+    // Get the chat.
     // Time O(1), space O(1).
     const std::vector<ChatLine>& chat() const { return chat_; }
     /// How many lines this transcript has ever taken, trimmed ones included.
     /// chat().size() stops answering that at the cap, and a reader scrolled
     /// back through the box needs to know a line ARRIVED, not that the vector
     /// grew.
+    /// Get the chat sequence.
     /// Time O(1), space O(1).
     std::uint64_t chatSequence() const { return chatSeq_; }
     /// Who the latest whisper was from or to, which is who the chat box's
     /// Whisper channel answers. Empty until one has passed either way.
+    /// Get the whisper partner.
     /// Time O(1), space O(1).
     const std::string& whisperPartner() const { return whisperPartner_; }
     /// The same lines, as the world-anchored bubbles over the flowers that
     /// said them. Aged by ageChatBubbles(), drawn by the world renderer.
+    /// Get the chat bubbles.
     /// Time O(1), space O(1).
     const ChatBubbles& chatBubbles() const { return chatBubbles_; }
+    // Advance the chat bubbles.
     // Time O(items), space O(1).
     void ageChatBubbles(double dtSeconds) { chatBubbles_.update(dtSeconds); }
+    // Get the daily streak.
     // Time O(1), space O(1).
     const DailyStreak& dailyStreak() const { return dailyStreak_; }
 
@@ -1264,6 +1413,7 @@ class NetClient : public net::TransportHandler {
     /// nobody has been sent cannot be drawn), every page the Browse tab
     /// loaded, and every skin published since. The world renderer resolves a
     /// wearer's id through it; the Browse tab lists skinBrowse() instead.
+    /// Get the skin catalog.
     /// Time O(1), space O(1).
     const std::vector<CustomSkin>& skinCatalog() const { return skinCatalog_; }
     /// A skin-studio design put, edited or retired: a petal or a mob index.
@@ -1273,32 +1423,40 @@ class NetClient : public net::TransportHandler {
     };
     /// The designs changed since the last call: what the sprite cache has to
     /// compile again.
+    /// Take the changed creation designs.
     /// Time O(1), space O(1).
     std::vector<ChangedDesign> takeChangedCreationDesigns() {
         std::vector<ChangedDesign> out;
         out.swap(creationDesignsChanged_);
         return out;
     }
+    // Find the skin.
     // Time O(items * bytes), space O(1).
     const CustomSkin* findSkin(const std::string& id) const;
     /// Whether the skin `id` exists, for a caller that needs it and may be
     /// without it: Unknown asks the server (FetchSkins), so call it every
     /// frame until it says one of the others. Gone is the server's word.
     enum class SkinPresence : std::uint8_t { Unknown, Held, Gone };
+    // Require the skin.
     // Time O(n^2), space O(bytes) (expected).
     SkinPresence requireSkin(const std::string& id);
+    // Get the equipped skin ID.
     // Time O(1), space O(1).
     const std::string& equippedSkinId() const { return equippedSkinId_; }
+    // Check whether the player is a skin admin.
     // Time O(1), space O(1).
     bool isSkinAdmin() const { return skinAdmin_; }
     /// Whether the server says this account is a chat moderator, from the same
     /// SkinCatalog byte: what offers the /mod rows (admins see them as well).
+    /// Check whether the player is a chat moderator.
     /// Time O(1), space O(1).
     bool isChatModerator() const { return chatModerator_; }
     /// This account's vote on skin `id`, and whether it starred it: the
     /// server's word, from the SkinCatalog and every SkinOpinion since.
+    /// Get the skin vote.
     /// Time O(bytes), space O(1) (expected).
     SkinVote skinVote(const std::string& id) const;
+    // Check for a favorite skin.
     // Time O(bytes), space O(1) (expected).
     bool isFavoriteSkin(const std::string& id) const;
 
@@ -1323,9 +1481,11 @@ class NetClient : public net::TransportHandler {
     /// skins when `more` is set and some are left. Meant to be called every
     /// frame the tab is shown: it sends only what is missing, one page at a
     /// time.
+    /// Update the browse skins.
     /// Time O(bytes + frames), space O(bytes).
     void browseSkins(SkinSort sort, const std::string& search, bool more,
                      SkinKind kind = SkinKind::Skin);
+    // Get the skin browse.
     // Time O(1), space O(1).
     const SkinBrowse& skinBrowse() const { return skinBrowse_; }
 
@@ -1333,11 +1493,13 @@ class NetClient : public net::TransportHandler {
     /// the reference makes, its own included, is a chat line and nothing more.
     /// The one banner this client raises is an admin's announcement -- see
     /// adminAnnouncement() -- and that arrives as a chat line as well.
+    /// Add the system message.
     /// Time O(bytes + T), space O(bytes + S) (including pushChat()).
     void addSystemMessage(const std::string& text);
     /// The same, under a chosen sender. The studio reports its own failures as
     /// lines from "Skins", exactly as the reference does, so the author is not
     /// always "System". A screenshot run seeds other channels through it.
+    /// Add the local chat.
     /// Time O(bytes + T), space O(bytes + S) (including pushChat()).
     void addLocalChat(const std::string& author, const std::string& text,
                       net::ChatChannel channel = net::ChatChannel::System);
@@ -1345,15 +1507,18 @@ class NetClient : public net::TransportHandler {
     /// The mean of the last ten round trips, which is what the readout shows:
     /// a single sample jitters too much to read, and the quality band below is
     /// derived from the same average so the two never disagree.
+    /// Get the average ping time in milliseconds.
     /// Time O(1), space O(1).
     double averagePingMillis() const { return averagePingMillis_; }
     /// Moves every time this client dials a server: a connect, a redial, and
     /// a Redirect to another server of a sharded game. Whatever is averaged
     /// over one server's figures -- the debug panel's server graphs -- starts
     /// over when it moves rather than splicing two servers into one line.
+    /// Get the server epoch.
     /// Time O(1), space O(1).
     std::uint32_t serverEpoch() const { return serverEpoch_; }
     /// "good", "medium" or "slow", at the reference's 100 ms / 200 ms bands.
+    /// Get the connection quality.
     /// Time O(1), space O(1).
     const char* connectionQuality() const;
 
@@ -1369,6 +1534,7 @@ class NetClient : public net::TransportHandler {
     ///
     /// Bytes are real framed sizes, not an estimate: both the send path and
     /// the dispatch have the encoded buffer in hand when they count it.
+    /// Take the wire stats.
     /// Time O(bytes + items log items), space O(items) (amortized).
     void takeWireStats(std::uint32_t& inBytes, std::uint32_t& outBytes, std::vector<WireEvent>& top,
                        std::size_t topCount = 5);
@@ -1395,54 +1561,70 @@ class NetClient : public net::TransportHandler {
     };
     /// True exactly once per DebugStats, so the panel appends one graph sample
     /// per packet rather than resampling whatever it last saw.
+    /// Take the server debug stats.
     /// Time O(1), space O(1).
     bool takeServerDebugStats(ServerDebugStats& out);
 
+    // Get the leaderboard.
     // Time O(1), space O(1).
     const std::vector<LeaderboardRow>& leaderboard() const { return leaderboard_; }
+    // Get the mob damage board.
     // Time O(1), space O(1).
     const MobDamageBoardState& mobDamageBoard() const { return mobDamageBoard_; }
+    // Get the checkpoints.
     // Time O(1), space O(1).
     CheckpointState& checkpoints() { return checkpoints_; }
+    // Get the checkpoints.
     // Time O(1), space O(1).
     const CheckpointState& checkpoints() const { return checkpoints_; }
+    // Get the discovered areas.
     // Time O(1), space O(1).
     const DiscoveredAreasState& discoveredAreas() const { return discoveredAreas_; }
     /// True between asking for the board and the answer arriving.
+    /// Check whether the leaderboard is pending.
     /// Time O(1), space O(1).
     bool leaderboardPending() const { return leaderboardPending_; }
     /// How many accounts the server holds, and how many of them authenticated
     /// in the last day. The second is 0 for a non-admin, which is how the
     /// browser's payload leaves the field out.
+    /// Get the total accounts.
     /// Time O(1), space O(1).
     std::uint32_t totalAccounts() const { return totalAccounts_; }
+    // Get the daily active users.
     // Time O(1), space O(1).
     std::uint32_t dailyActiveUsers() const { return dailyActiveUsers_; }
 
+    // Get the notifications.
     // Time O(1), space O(1).
     const std::vector<NotificationEntry>& notifications() const { return notifications_; }
     /// True between asking for a page and the answer arriving.
+    /// Check whether the notifications are pending.
     /// Time O(1), space O(1).
     bool notificationsPending() const { return notificationsPending_; }
     /// True while there may be an older page to ask for. Starts true and is
     /// only ever answered by a reply, exactly as the reference's `hasMore` is:
     /// a panel opening for the first time draws its loading footer on the
     /// strength of it.
+    /// Check the notifications have more.
     /// Time O(1), space O(1).
     bool notificationsHaveMore() const { return notificationsMore_; }
     /// Bumped whenever the feed is replaced or grown. What it is for is the
     /// unread badge on the notifications button: recounting the feed against
     /// the read marks every frame is work with an answer that only changes
     /// when a page lands, and this is how a reader knows one did.
+    /// Get the notifications revision.
     /// Time O(1), space O(1).
     std::uint32_t notificationsRevision() const { return notificationsRevision_; }
 
+    // Get the squad.
     // Time O(1), space O(1).
     const SquadState& squad() const { return squad_; }
 
+    // Get the guild.
     // Time O(1), space O(1).
     const GuildState& guild() const { return guild_; }
     /// True when `netId` is the body of one of this player's online guildmates.
+    /// Check whether the player is a guildmate.
     /// Time O(ids), space O(1).
     bool isGuildmate(std::uint32_t netId) const {
         if (netId == 0) return false;
@@ -1453,50 +1635,64 @@ class NetClient : public net::TransportHandler {
     }
     /// Mutable because the panel answers an invite locally the moment it sends
     /// the reply, exactly as the reference clears `pendingInvite` on click.
+    /// Get the guild invite.
     /// Time O(1), space O(1).
     GuildInvite& guildInvite() { return guildInvite_; }
+    // Get the guild invite.
     // Time O(1), space O(1).
     const GuildInvite& guildInvite() const { return guildInvite_; }
     /// Mutable for the same reason: the card is taken down the moment it is
     /// answered, without waiting for the server to say so.
+    /// Get the squad invite.
     /// Time O(1), space O(1).
     SquadInvite& squadInvite() { return squadInvite_; }
+    // Get the squad invite.
     // Time O(1), space O(1).
     const SquadInvite& squadInvite() const { return squadInvite_; }
 
     /// The last craft result. The panel clears `pending` once it has started
     /// the animation for it.
+    /// Get the craft outcome.
     /// Time O(1), space O(1).
     CraftOutcome& craftOutcome() { return craftOutcome_; }
     /// The last oracle result, read and cleared the same way.
+    /// Get the oracle outcome.
     /// Time O(1), space O(1).
     OracleOutcome& oracleOutcome() { return oracleOutcome_; }
     /// The last trade result, read and cleared the same way.
+    /// Get the trade outcome.
     /// Time O(1), space O(1).
     TradeOutcome& tradeOutcome() { return tradeOutcome_; }
     /// The last titan forge result, read and cleared the same way.
+    /// Get the titan forge outcome.
     /// Time O(1), space O(1).
     TitanForgeOutcome& titanForgeOutcome() { return titanForgeOutcome_; }
     /// The last Assemble result, read and cleared the same way.
+    /// Assemble the outcome.
     /// Time O(1), space O(1).
     AssembleOutcome& assembleOutcome() { return assembleOutcome_; }
     /// The last Absorb result, read and cleared the same way.
+    /// Get the absorb outcome.
     /// Time O(1), space O(1).
     AbsorbOutcome& absorbOutcome() { return absorbOutcome_; }
 
     /// The last purchase or code redemption. The shop panel clears `pending`
     /// once it has raised the modal for it.
+    /// Get the shop outcome.
     /// Time O(1), space O(1).
     ShopOutcome& shopOutcome() { return shopOutcome_; }
 
     /// The last change-password answer. The Account panel clears `pending`
     /// once it has put the line under its form.
+    /// Get the password outcome.
     /// Time O(1), space O(1).
     PasswordOutcome& passwordOutcome() { return passwordOutcome_; }
     /// The last set-username answer, read and cleared the same way.
+    /// Get the username outcome.
     /// Time O(1), space O(1).
     UsernameOutcome& usernameOutcome() { return usernameOutcome_; }
     /// The last sign-in refused while this client was signed in already.
+    /// Switch the outcome.
     /// Time O(1), space O(1).
     SwitchOutcome& switchOutcome() { return switchOutcome_; }
 
@@ -1528,6 +1724,7 @@ class NetClient : public net::TransportHandler {
 
     /// Set when the server reports the player died; cleared by respawning, or
     /// by a yggdrasil raising this body back up.
+    /// Check whether the player is dead.
     /// Time O(1), space O(1).
     bool dead() const { return dead_; }
 
@@ -1538,6 +1735,7 @@ class NetClient : public net::TransportHandler {
         Vec2 position;
         double radius = 0.0;
     };
+    // Get the rift.
     // Time O(1), space O(1).
     const RiftView& rift() const { return rift_; }
 
@@ -1557,6 +1755,7 @@ class NetClient : public net::TransportHandler {
         double radius = kWavesStartRadius;
         std::vector<Group> groups;
     };
+    // Get the wave.
     // Time O(1), space O(1).
     const WaveView& wave() const { return wave_; }
 
@@ -1574,6 +1773,7 @@ class NetClient : public net::TransportHandler {
         int parkedFloor = 0;
         int parkedChamber = 0;
     };
+    // Get the trial progress.
     // Time O(1), space O(1).
     const TrialProgressView& trialProgress() const { return trialProgress_; }
 
@@ -1588,6 +1788,7 @@ class NetClient : public net::TransportHandler {
         bool fullBonus = false;
         std::string reason;
     };
+    // Get the trial reward.
     // Time O(1), space O(1).
     const TrialRewardReceipt& trialReward() const { return trialReward_; }
 
@@ -1610,8 +1811,10 @@ class NetClient : public net::TransportHandler {
         int killed = 0; ///< The chamber's mobs down so far, every wave counted.
         int total = 0;  ///< The chamber's mobs in all.
     };
+    // Get the trial.
     // Time O(1), space O(1).
     const TrialView& trial() const { return trial_; }
+    // Get the killer name.
     // Time O(1), space O(1).
     const std::string& killerName() const { return killerName_; }
 
@@ -1632,54 +1835,71 @@ class NetClient : public net::TransportHandler {
     std::uint32_t contentHash = 0;
 
     // net::TransportHandler
+    // Handle a new connection.
     // Time O(bytes + strings + frames), space O(bytes).
     void onConnect(net::Connection&) override;
+    // Process an incoming message.
     // Time O(bytes + log fields + T), space O(bytes + S).
     void onMessage(net::Connection&, ByteReader&) override;
+    // Clean up after a disconnect.
     // Time O(entries + bytes + T), space O(bytes + S).
     void onDisconnect(net::Connection&, const std::string& reason) override;
 
   private:
+    // Send a packet to the server.
     // Time O(bytes + frames), space O(bytes) (amortized).
     void send(ByteWriter&);
+    // Start the message.
     // Time O(bytes), space O(1).
     void beginMessage(ByteWriter&, net::ClientMessage);
     /// The client half of a logout: drops every scrap of the account without
     /// telling the server anything. logout() sends first; a sign-out the
     /// server announced has nothing to send.
+    /// Forget the account.
     /// Time O(n), space O(1).
     void forgetAccount();
 
+    // Finish the server handshake.
     // Time O(bytes), space O(bytes).
     void handleWelcome(ByteReader&);
     /// A sharded game's server is done with this socket: the session goes on
     /// at another server's port (net::ServerMessage::Redirect).
+    /// Follow the server redirect.
     /// Time O(bytes), space O(bytes).
     void handleRedirect(ByteReader&);
+    // Handle the attached message.
     // Time O(entries + T), space O(S) (including raw() and send()).
     void handleAttached(ByteReader&);
     /// Dials where the last Redirect said, as the same session.
+    /// Follow the redirect.
     /// Time O(n), space O(bytes).
     void followRedirect();
     /// Gives up on a redirect: dials the server connect() was pointed at, and
     /// signs in again there.
     /// A Redirect that did not land: the player is told where it was sent and
     /// why it is back.
+    /// Note the redirect failed.
     /// Time O(bytes + T), space O(bytes + S) (including addSystemMessage()).
     void noteRedirectFailed(const std::string& reason);
+    // Return the home.
     // Time O(n), space O(bytes).
     void returnHome();
     /// A new socket is about to be dialled: bumps serverEpoch() and drops what
     /// was measured against the last one -- its round trips and any stats
     /// packet the panel has not taken yet.
+    /// Start the server session.
     /// Time O(1), space O(1).
     void beginServerSession();
+    // Handle the authentication result message.
     // Time O(n), space O(bytes).
     void handleAuthResult(ByteReader&);
+    // Update the player's profile.
     // Time O(n + T), space O(kills + S).
     void handleProfile(ByteReader&);
+    // Handle the profile delta message.
     // Time O(n^2 + T), space O(counts + bytes + S) (including readProfileSection() and apply()).
     void handleProfileDelta(ByteReader&);
+    // Handle a request to join an accepted.
     // Time O(T), space O(S) (including readMapGrid() and installLocalCollision()).
     void handleJoinAccepted(ByteReader&);
     RiftView rift_;
@@ -1687,152 +1907,215 @@ class NetClient : public net::TransportHandler {
     TrialProgressView trialProgress_;
     TrialView trial_;
     TrialRewardReceipt trialReward_;
+    // Handle the realm change message.
     // Time O(T), space O(S) (including readMapGrid() and clientLog()).
     void handleRealmChange(ByteReader&, bool preserveView = false);
+    // Handle the rift state message.
     // Time O(1), space O(1).
     void handleRiftState(ByteReader&);
+    // Handle the wave state message.
     // Time O(groups), space O(groups) (amortized).
     void handleWaveState(ByteReader&);
+    // Handle the trial progress message.
     // Time O(1), space O(1).
     void handleTrialProgress(ByteReader&);
+    // Handle the trial state message.
     // Time O(1), space O(1).
     void handleTrialState(ByteReader&);
+    // Handle the trial reward claimed message.
     // Time O(bytes), space O(bytes).
     void handleTrialRewardClaimed(ByteReader&);
+    // Handle the maze info message.
     // Time O(cells), space O(cells).
     void handleMazeInfo(ByteReader&);
+    // Add the incoming message to chat.
     // Time O(bytes + T), space O(bytes + S) (including pushChat() and markupPlainText()).
     void handleChat(ByteReader&);
+    // Handle the chat deleted message.
     // Time O(items), space O(1).
     void handleChatDeleted(ByteReader&);
     /// The conversation already in progress when this account signed in, put
     /// ABOVE whatever the transcript holds: it is older than all of it.
+    /// Handle the chat history message.
     /// Time O(items * bytes), space O(items + bytes) (amortized).
     void handleChatHistory(ByteReader&);
+    // Handle the notice message.
     // Time O(T), space O(S) (including consume() and addSystemMessage()).
     void handleNotice(ByteReader&);
     /// Appends one line and trims the transcript to its cap. A non-zero
     /// `speakerNetId` also raises a bubble over that flower.
+    /// Push the chat.
     /// Time O(bytes + items + T), space O(bytes + S) (amortized).
     void pushChat(net::ChatChannel, std::string author, std::string text,
                   std::uint32_t speakerNetId = 0, std::uint64_t messageId = 0);
+    // Show the result of the player's death.
     // Time O(bytes), space O(bytes).
     void handleDied(ByteReader&);
+    // Restore the player's state after revival.
     // Time O(bytes + T), space O(bytes + S) (including addSystemMessage()).
     void handleRevived(ByteReader&);
+    // Handle the craft result message.
     // Time O(bytes), space O(bytes).
     void handleCraftResult(ByteReader&);
+    // Handle the oracle result message.
     // Time O(bytes), space O(bytes).
     void handleOracleResult(ByteReader&);
+    // Handle the trade result message.
     // Time O(bytes), space O(bytes).
     void handleTradeResult(ByteReader&);
+    // Handle the titan forge result message.
     // Time O(bytes), space O(bytes).
     void handleTitanForgeResult(ByteReader&);
+    // Handle the assemble result message.
     // Time O(bytes), space O(bytes).
     void handleAssembleResult(ByteReader&);
+    // Handle the absorb result message.
     // Time O(bytes), space O(bytes).
     void handleAbsorbResult(ByteReader&);
+    // Handle the request for the Titan holder.
     // Time O(bytes), space O(bytes) (expected).
     void handleTitanHolder(ByteReader&);
+    // Handle the shop result message.
     // Time O(bytes), space O(bytes).
     void handleShopResult(ByteReader&);
+    // Handle a request to change a password result.
     // Time O(bytes), space O(bytes).
     void handleChangePasswordResult(ByteReader&);
+    // Handle a request to set a username result.
     // Time O(bytes), space O(bytes).
     void handleSetUsernameResult(ByteReader&);
+    // Handle the request for the leaderboard.
     // Time O(rows + items * bytes), space O(rows + bytes + items) (amortized).
     void handleLeaderboard(ByteReader&);
+    // Handle the player profile view message.
     // Time O(n), space O(n) (amortized).
     void handlePlayerProfileView(ByteReader&);
+    // Handle the mob damage board message.
     // Time O(items + mobs), space O(mobs) (amortized).
     void handleMobDamageBoard(ByteReader&);
+    // Handle the checkpoints message.
     // Time O(entries + items * bytes), space O(entries + bytes + items) (amortized).
     void handleCheckpoints(ByteReader&);
+    // Handle the request for the discovered areas.
     // Time O(items + keys), space O(keys + items) (expected, amortized).
     void handleDiscoveredAreas(ByteReader&);
+    // Handle the area discovered message.
     // Time O(1), space O(1) (expected, amortized).
     void handleAreaDiscovered(ByteReader&);
+    // Handle the request for the list of achievements.
     // Time O(items), space O(1).
     void handleAchievements(ByteReader&);
+    // Handle the request for the notifications.
     // Time O(items * bytes), space O(items + bytes) (amortized).
     void handleNotifications(ByteReader&);
     /// Schedules the next redial, lengthening the wait each time it is
     /// called without a handshake in between.
+    /// Arm the reconnect.
     /// Time O(1), space O(1).
     void armReconnect();
 
+    // Handle the squad update message.
     // Time O(members + items * bytes), space O(bytes + members) (amortized).
     void handleSquadUpdate(ByteReader&);
+    // Handle the guild update message.
     // Time O(members + items * bytes), space O(bytes + members) (amortized).
     void handleGuildUpdate(ByteReader&);
+    // Handle the guild invite received message.
     // Time O(bytes), space O(bytes).
     void handleGuildInviteReceived(ByteReader&);
     /// `arrivedMillis` is when the pong's bytes reached the page, on
     /// renderClockMillis() -- see onMessage.
+    /// Update the round-trip time.
     /// Time O(entries), space O(1) (amortized).
     void handlePong(ByteReader&, double arrivedMillis);
+    // Handle the debug stats message.
     // Time O(items * bytes), space O(bytes) (amortized).
     void handleDebugStats(ByteReader&);
+    // Handle a server-initiated disconnect.
     // Time O(bytes), space O(bytes).
     void handleKick(ByteReader&);
+    // Handle the session replaced message.
     // Time O(n), space O(bytes).
     void handleSessionReplaced(ByteReader&);
+    // Handle confirmation that the player left the world.
     // Time O(n), space O(1).
     void handleLeftWorld();
     /// What leaving the world clears on this end, whichever side ended it.
+    /// Forget the world.
     /// Time O(n), space O(1).
     void forgetWorld();
+    // Handle the daily streak message.
     // Time O(bytes), space O(bytes).
     void handleDailyStreak(ByteReader&);
+    // Handle the skin catalog message.
     // Time O(skins + items * bytes + T), space O(n + S) (including readCustomSkin() and rememberSkins()).
     void handleSkinCatalog(ByteReader&);
+    // Handle the skin page message.
     // Time O(skins * bytes + T), space O(skins + S) (including readSkins() and rememberSkins()).
     void handleSkinPage(ByteReader&);
+    // Handle the skins fetched message.
     // Time O(items + strings * bytes + T), space O(items + S) (including readSkins() and rememberSkins()).
     void handleSkinsFetched(ByteReader&);
+    // Handle the guild map update message.
     // Time O(items + ids), space O(ids + items) (amortized).
     void handleGuildMapUpdate(ByteReader&);
+    // Handle the squad invite received message.
     // Time O(bytes), space O(bytes).
     void handleSquadInviteReceived(ByteReader&);
     /// Puts each skin in skinCatalog_, over any copy of it there.
+    /// Remember the skins.
     /// Time O(n^2), space O(strings + items + skins) (expected, amortized).
     void rememberSkins(std::vector<CustomSkin> skins);
     /// Asks for the skins on flowers in view that skinCatalog_ lacks. Run
     /// after every snapshot; an id is asked again only after
     /// kSkinRetryMillis, and never once the server said it is gone.
+    /// Request the missing skins.
     /// Time O(n^3), space O(entities + bytes) (amortized).
     void requestMissingSkins();
     /// Whether `id` may be asked for at `now`, on those terms.
+    /// Check whether the skin fetch is due.
     /// Time O(bytes), space O(1) (expected).
     bool skinFetchDue(const std::string& id, double now) const;
+    // Send the skin fetch.
     // Time O(ids * bytes + frames), space O(bytes) (expected).
     void sendSkinFetch(const std::vector<std::string>& ids, double now);
     /// Drops the Browse listing and every skin asked for: a new connection
     /// answers none of the old one's requests.
+    /// Forget the skin requests.
     /// Time O(strings), space O(1).
     void forgetSkinRequests();
+    // Handle the skin published message.
     // Time O(skins * bytes + T), space O(S) (amortized).
     void handleSkinPublished(ByteReader&);
+    // Handle the creation designs message.
     // Time O(items^2 + T), space O(items + S) (amortized).
     void handleCreationDesigns(ByteReader&);
+    // Handle the skin deleted message.
     // Time O(skins * bytes), space O(1) (expected).
     void handleSkinDeleted(ByteReader&);
+    // Handle the skin votes message.
     // Time O(items * bytes), space O(1).
     void handleSkinVotes(ByteReader&);
+    // Handle the skin opinion message.
     // Time O(skins * bytes), space O(1) (expected).
     void handleSkinOpinion(ByteReader&);
+    // Handle the admin database message.
     // Time O(n^2 + T), space O(n + S) (amortized).
     void handleAdminDb(ByteReader&);
     /// Starts an AdminDb request with its op and, for the document ops, the
     /// open document's scope and key.
+    /// Start the admin database.
     /// Time O(bytes), space O(1).
     void beginAdminDb(ByteWriter&, net::AdminDbOp);
+    // Handle the admin dashboard message.
     // Time O(stacks + players + rows * bytes), space O(bytes) (amortized).
     void handleAdminDashboard(ByteReader&);
+    // Start the admin dashboard.
     // Time O(bytes), space O(1).
     void beginAdminDashboard(ByteWriter&, net::AdminDashboardOp);
     /// Wipes the dashboard's state and moves its generation (see
     /// AdminDashboardState::generation).
+    /// Reset the admin dashboard.
     /// Time O(1), space O(1).
     void resetAdminDashboard();
 
@@ -1840,6 +2123,7 @@ class NetClient : public net::TransportHandler {
     /// its map, right after the wire's grid for that realm was installed.
     /// Called on the join and on every realm change, which are the only two
     /// messages that carry a map.
+    /// Install the local collision.
     /// Time O(bytes + T), space O(bytes + S).
     void installLocalCollision(Realm realm);
 
@@ -2011,6 +2295,7 @@ class NetClient : public net::TransportHandler {
     /// they CAN see, the rest pushed out by ones they cannot.
     static constexpr std::size_t kMaxChatLines = net::kChatLines;
     /// Drops the oldest lines past each cap, keeping the rest in order.
+    /// Trim the chat.
     /// Time O(items + bytes), space O(items).
     void trimChat();
 };

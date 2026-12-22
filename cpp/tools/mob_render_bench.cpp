@@ -35,6 +35,7 @@
 
 using namespace flix;
 
+// Run the mob render bench tool.
 // Time O(n^2 + T), space O(bytes + S) (expected).
 int main(int argc, char** argv) {
     const std::string which = argc > 1 ? argv[1] : "glitch_flower";

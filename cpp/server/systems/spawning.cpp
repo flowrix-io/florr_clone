@@ -21,6 +21,7 @@
 namespace flix {
 namespace {
 
+// Get the spawn radius.
 // Time O(1), space O(1).
 double spawnRadius(double radius, double visualScale, double sizeScale, double realmSize) {
     if (sizeScale == 1.0) return radius;
@@ -49,12 +50,14 @@ double spawnRadius(double radius, double visualScale, double sizeScale, double r
 /// boss but the band's ordinary stock -- a difficulty-100 band there is nearly
 /// all super (shared/game/prestige.h) -- so it sleeps when nobody is near
 /// like any other band mob. Nothing above super ever stands in a twin.
+/// Check the always awake.
 /// Time O(1), space O(1).
 bool alwaysAwake(const ContentRegistry& content, std::uint16_t mobIndex, Rarity rarity, bool prestige) {
     if (isBossRarity(rarity) && !prestige) return true;
     return mobIndex < content.mobCount() && content.mob(mobIndex).neverAmbient;
 }
 
+// Check the always awake.
 // Time O(1), space O(1).
 bool alwaysAwake(const ContentRegistry& content, const MobType& type, bool prestige) {
     return alwaysAwake(content, type.configIndex, type.rarity, prestige);
@@ -68,6 +71,7 @@ bool alwaysAwake(const ContentRegistry& content, const MobType& type, bool prest
 ///
 /// A permanent fixture is never replaced: the DPS row is furniture, and a
 /// square standing in a dummy's plot would be one for good.
+/// Find the roll stand in the selected area.
 /// Time O(items + T), space O(1) (including replacesIn()).
 std::uint16_t rollStandIn(const ContentRegistry& content, std::uint16_t type, Rarity rarity,
                           const std::string& biome, Rng& rng) {
@@ -91,6 +95,7 @@ std::uint16_t rollStandIn(const ContentRegistry& content, std::uint16_t type, Ra
 /// loot, and a squad that pays nothing and is replaced for free is not one.
 /// Damage is 3x a tier on both ladders, and mass stays the tier's, as a pet's
 /// does. `head` is where its chain's head stands; the beads close up on it.
+/// Tame the wand summon.
 /// Time O(1), space O(1).
 void tameWandSummon(World& world, const ContentRegistry& content, Entity body, Entity caster,
                     Vec2 head) {
@@ -117,6 +122,7 @@ void tameWandSummon(World& world, const ContentRegistry& content, Entity body, E
 /// ride in the one number because the reference resolves them in the one
 /// function (getEnemySizeScale), and everything that turns a mob's stat size
 /// into world units multiplies by exactly that.
+/// Roll for the size jitter.
 /// Time O(1), space O(1).
 double rollSizeJitter(const MobConfig& config, Rarity rarity, Rng& rng) {
     return config.rollRandomSize(rng) * config.fixtureSizeScale(rarity);
@@ -128,6 +134,7 @@ double rollSizeJitter(const MobConfig& config, Rarity rarity, Rng& rng) {
 /// JSON field for it, only `enemy.type !== 'item_spawner'` guarding the
 /// contact-damage branch (src/server/playerState.ts:1695). An intangible mob is
 /// the other kind: nothing touches it, so it has no touch to hurt with.
+/// Check the harmless on contact.
 /// Time O(1), space O(1).
 bool harmlessOnContact(const MobConfig& config) {
     return config.id == "item_spawner" || config.intangible;
@@ -137,6 +144,7 @@ bool harmlessOnContact(const MobConfig& config) {
 /// bearing of its own. A hole's ants climb out of its mouth, a server's
 /// glitches out of its middle and a queen's soldiers out of her body, rather
 /// than materialising in a ring around the parent.
+/// Get the escort spawn point.
 /// Time O(1), space O(1).
 Vec2 escortSpawnPoint(Vec2 anchor, Rng& rng) {
     return anchor + Vec2::fromAngle(rng.angle(), kEscortSpawnScatter);
@@ -144,6 +152,7 @@ Vec2 escortSpawnPoint(Vec2 anchor, Rng& rng) {
 
 /// A NEUTRAL child comes out already on `attacker`. Hostile ones find their
 /// own target and passive ones never take one, so only neutral is handed it.
+/// Provoke if neutral.
 /// Time O(1), space O(1).
 void provokeIfNeutral(World& world, Entity child, Entity attacker) {
     if (attacker == NULL_ENTITY) return;
@@ -152,6 +161,7 @@ void provokeIfNeutral(World& world, Entity child, Entity attacker) {
 }
 
 /// Whether `e` is still somebody a mob can be sent after, in `realm`.
+/// Check the attacker usable.
 /// Time O(1), space O(1).
 bool attackerUsable(World& world, Entity e, Realm realm) {
     if (!isStanding(world, e)) return false;
@@ -166,6 +176,7 @@ bool attackerUsable(World& world, Entity e, Realm realm) {
 /// The ledger rather than the health bar, because the ledger is the only place
 /// combat says WHO a hit came from -- petal, pet and projectile all credit the
 /// flower behind them there.
+/// Get the freshest attacker.
 /// Time O(items + contributors + entities), space O(entities + items + contributors) (expected).
 Entity freshestAttacker(World& world, const Bounty* bounty, Realm realm,
                         std::vector<Bounty::Share>& seen) {
@@ -204,6 +215,7 @@ constexpr double kViewerMatchRadius = 24.0;
 
 /// Whether a spawn in `realm` has to keep its distance from this flower: one
 /// standing in it that has not gone AFK (kAfkMillis).
+/// Check for a lap.
 /// Time O(1), space O(1).
 bool hasALap(const SpawnSystem::Viewer& viewer, Realm realm) {
     return viewer.realm == realm && !viewer.afk;
@@ -213,6 +225,7 @@ bool hasALap(const SpawnSystem::Viewer& viewer, Realm realm) {
 /// nobody is in it. Its squared distance goes to `distSqOut` when one is given.
 /// `lapsOnly` passes over the AFK flowers, for a caller placing something
 /// clear of somebody's lap.
+/// Find the nearest viewer.
 /// Time O(viewers), space O(1).
 const SpawnSystem::Viewer* nearestViewer(const std::vector<SpawnSystem::Viewer>& viewers, Realm realm,
                                          Vec2 at, double* distSqOut = nullptr, bool lapsOnly = false) {
@@ -234,6 +247,7 @@ const SpawnSystem::Viewer* nearestViewer(const std::vector<SpawnSystem::Viewer>&
 /// nobody's viewport (src/server/enemySpawner.ts:855-869). Distances are only
 /// meaningful inside one coordinate space, so a flower standing at the same
 /// numbers on another map is not "near" anything here.
+/// Find the nearest viewer luck.
 /// Time O(viewers), space O(1).
 double nearestViewerLuck(const std::vector<SpawnSystem::Viewer>& viewers, Realm realm, Vec2 at) {
     const SpawnSystem::Viewer* nearest = nearestViewer(viewers, realm, at);
@@ -249,6 +263,7 @@ double nearestViewerLuck(const std::vector<SpawnSystem::Viewer>& viewers, Realm 
 /// own coordinate space with its own size -- the shipped maps run from 32 to
 /// 128 tiles square -- so a single world constant is the wrong number for all
 /// but one of them.
+/// Check whether the point lies in the border band.
 /// Time O(1), space O(1).
 bool inBorderBand(Vec2 position, const Rect& realm) {
     return position.x < realm.left() + kWorldBoundaryThreshold ||
@@ -267,6 +282,7 @@ bool inBorderBand(Vec2 position, const Rect& realm) {
 /// the real one once the type is rolled.
 ///
 /// An AFK flower has no lap (kAfkMillis): a spawn may land right on top of it.
+/// Check the near any player.
 /// Time O(viewers), space O(1).
 bool nearAnyPlayer(const std::vector<SpawnSystem::Viewer>& viewers, Realm realm, Vec2 position,
                    double gap, double bodyRadius) {
@@ -290,6 +306,7 @@ struct SpawnFootprint {
     double tailRadius = 0.0;                 ///< one body segment, at its largest
 };
 
+// Spawn the footprint.
 // Time O(1), space O(1).
 SpawnFootprint spawnFootprint(const ContentRegistry& content, std::uint16_t mobIndex, Rarity rarity,
                               double sizeScale = 1.0) {
@@ -306,6 +323,7 @@ SpawnFootprint spawnFootprint(const ContentRegistry& content, std::uint16_t mobI
     return footprint;
 }
 
+// Get the distance to segment squared.
 // Time O(1), space O(1).
 double distanceToSegmentSq(Vec2 p, Vec2 a, Vec2 b) {
     const Vec2 ab = b - a;
@@ -318,6 +336,7 @@ double distanceToSegmentSq(Vec2 p, Vec2 a, Vec2 b) {
 
 /// The bearing from `at` TOWARDS the nearest flower with a lap, which lays a
 /// chain head's body directly away from it. Unset when nobody is in the realm.
+/// Get the facing nearest flower.
 /// Time O(viewers), space O(1).
 std::optional<double> facingNearestFlower(const std::vector<SpawnSystem::Viewer>& viewers, Realm realm,
                                           Vec2 at) {
@@ -331,6 +350,7 @@ std::optional<double> facingNearestFlower(const std::vector<SpawnSystem::Viewer>
 /// flower's hitbox and every part of the animal, its largest head and, for a
 /// chain, the body trailing behind `facing`. With no facing to lay a body
 /// along, the body is allowed for in every direction.
+/// Check that the proposed spawn is clear of all players.
 /// Time O(viewers), space O(1).
 bool clearOfEveryLap(const std::vector<SpawnSystem::Viewer>& viewers, Realm realm, Vec2 at,
                      const SpawnFootprint& footprint, std::optional<double> facing, double gap) {
@@ -353,6 +373,7 @@ bool clearOfEveryLap(const std::vector<SpawnSystem::Viewer>& viewers, Realm real
 /// flower, so its body trails straight away from it. Then only the head has to
 /// keep that flower's distance, rather than the record staying asleep for as
 /// long as anyone stands within a body's length of it.
+/// Get the waking facing.
 /// Time O(viewers), space O(1).
 std::optional<double> wakingFacing(const std::vector<SpawnSystem::Viewer>& viewers, Realm realm,
                                    Vec2 at, const SpawnFootprint& footprint, double gap, Rng& rng) {
@@ -368,6 +389,7 @@ std::optional<double> wakingFacing(const std::vector<SpawnSystem::Viewer>& viewe
 ///
 /// The cheap half of waking the world: a band nobody is anywhere near is one
 /// rectangle test per viewer, and its records are never walked at all.
+/// Check the zone in view.
 /// Time O(viewers), space O(1).
 bool zoneInView(const Rect& bounds, Realm realm, const std::vector<SpawnSystem::Viewer>& viewers,
                 double margin) {
@@ -390,6 +412,7 @@ bool zoneInView(const Rect& bounds, Realm realm, const std::vector<SpawnSystem::
 /// without a body chain, or the head a chain was built from. A centipede's
 /// segments carry its tier, and counting them as more of it would make one
 /// eternal centipede a crowd of them.
+/// Check for a whole animal.
 /// Time O(1), space O(1).
 bool isWholeAnimal(World& world, Entity e) {
     const BodySegment* link = world.tryGet<BodySegment>(e);
@@ -403,6 +426,7 @@ constexpr std::size_t kMaxPendingBossSpawns = 16;
 /// A uniform point in `bounds`, clamped into the realm's own rectangle
 /// (`extent`). The map's rectangles are allowed to hang over the edge and
 /// several do.
+/// Get the sample point in rectangle.
 /// Time O(1), space O(1).
 Vec2 samplePointInRect(const Rect& bounds, const Rect& realm, Rng& rng) {
     return {clamp(bounds.x + rng.unit() * bounds.w, realm.left(), realm.right()),
@@ -410,6 +434,7 @@ Vec2 samplePointInRect(const Rect& bounds, const Rect& realm, Rng& rng) {
 }
 
 /// A uniform point within `radius` of `around`, in the same rectangle.
+/// Get the sample point.
 /// Time O(1), space O(1).
 Vec2 samplePointNear(Vec2 around, double radius, const Rect& realm, Rng& rng) {
     const Vec2 at = around + rng.insideCircle(radius);
@@ -422,6 +447,7 @@ Vec2 samplePointNear(Vec2 around, double radius, const Rect& realm, Rng& rng) {
 // Binding
 // ---------------------------------------------------------------------------
 
+// Bind the spawn system to the world.
 // Time O(1), space O(1).
 void SpawnSystem::bind(World& world) {
     if (boundWorld_ == &world) return;
@@ -460,6 +486,7 @@ void SpawnSystem::bind(World& world) {
 // Type and tier selection
 // ---------------------------------------------------------------------------
 
+// Choose the group mob.
 // Time O(members), space O(1).
 std::uint16_t SpawnSystem::chooseGroupMob(const ContentRegistry& content, std::uint16_t group,
                                           Rarity rarity, Rng& rng, bool noRare) const {
@@ -476,6 +503,7 @@ std::uint16_t SpawnSystem::chooseGroupMob(const ContentRegistry& content, std::u
     // A zero weight is how the data says "in this group, but never rolled":
     // centipede body segments belong to the garden and are only ever placed by
     // the head that owns them.
+    // Check whether the spawning is eligible.
     // Callback time O(1), space O(1).
     const auto eligible = [&](const MobGroupMember& member) {
         if (!(member.weight > 0.0)) return false;
@@ -499,6 +527,7 @@ std::uint16_t SpawnSystem::chooseGroupMob(const ContentRegistry& content, std::u
     return last;
 }
 
+// Look up the choose region mob at the given position.
 // Time O(regions + T), space O(1).
 std::uint16_t SpawnSystem::chooseRegionMobAt(const ContentRegistry& content, Realm realm, Vec2 at,
                                              Rarity rarity, Rng& rng) {
@@ -525,11 +554,13 @@ std::uint16_t SpawnSystem::chooseRegionMobAt(const ContentRegistry& content, Rea
     return chooseGroupMob(content, content.mobGroupIndex(map->defaultMobGroup()), rarity, rng);
 }
 
+// Check the permanent fixture exists.
 // Time O(mobs), space O(1).
 bool SpawnSystem::permanentFixtureExists(World& world, std::uint16_t mobIndex, Rarity rarity,
                                          Realm realm, int section) {
     bind(world);
     bool found = false;
+    // Find the matching mob.
     // Callback time O(1), space O(1).
     allMobs_->each([&](Entity, MobTag&, Transform& transform, MobType& type) {
         if (found) return;
@@ -544,12 +575,14 @@ bool SpawnSystem::permanentFixtureExists(World& world, std::uint16_t mobIndex, R
     return found;
 }
 
+// Get the roll rarity.
 // Time O(1), space O(1).
 Rarity SpawnSystem::rollRarity(const MobConfig& config, double difficulty, double luck, Rng& rng) {
     const Rarity rolled = rollSpawnRarity(difficulty, luck, rng);
     return clampLadderRarity(std::max(rarityIndex(rolled), rarityIndex(config.minRarity)));
 }
 
+// Look up the difficulty at the given position.
 // Time O(zones * vertices), space O(1).
 double SpawnSystem::difficultyAt(Realm realm, Vec2 at) const {
     // A band, or nothing. The author drawing danger onto a shape is the only
@@ -568,14 +601,17 @@ double SpawnSystem::difficultyAt(Realm realm, Vec2 at) const {
 // Placing a mob
 // ---------------------------------------------------------------------------
 
+// Spawn the ring petals.
 // Time O(T), space O(S) (including spawnMobRingSeeds()).
 void SpawnSystem::spawnRingPetals(World& world, const ContentRegistry& content, Entity mob,
                                   const PetalRingSpec& spec, const MobStats& stats, Rarity rarity) {
     spawnMobRingSeeds(world, content, mob, spec, stats.damage, stats.mass, rarity,
+                      // Assign a network ID when an allocator is available.
                       // Callback time O(1), space O(1).
                       [this]() -> std::uint32_t { return netIds != nullptr ? netIds->next() : 0; });
 }
 
+// Spawn the mob ring seeds.
 // Time O(items + T), space O(items + S).
 void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
                        const PetalRingSpec& spec, double contactDamage, double mass, Rarity rarity,
@@ -653,6 +689,7 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
     }
 }
 
+// Spawn the mob.
 // Time O(T), space O(S) (including spawnMobAt()).
 Entity SpawnSystem::spawnMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                              std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
@@ -666,10 +703,12 @@ Entity SpawnSystem::spawnMob(World& world, const Terrain& terrain, const Content
                       kInvalidIndex, facing, clockGated, options);
 }
 
+// Get the universal mob types.
 // Time O(regions + mobs + T), space O(S).
 std::vector<std::uint16_t> SpawnSystem::universalMobTypes(const ContentRegistry& content,
                                                           const SpawnZone& zone, const Vec2* position) {
     std::vector<std::uint16_t> result;
+    // Add the next entry.
     // Callback time O(items), space O(1) (amortized).
     const auto add = [&](std::uint16_t index) {
         if (index >= content.mobCount()) return;
@@ -681,6 +720,7 @@ std::vector<std::uint16_t> SpawnSystem::universalMobTypes(const ContentRegistry&
             return;
         if (std::find(result.begin(), result.end(), index) == result.end()) result.push_back(index);
     };
+    // Add the rows.
     // Callback time O(rows * members + items^2), space O(items).
     const auto addRows = [&](const std::vector<SpawnZone::ResolvedRow>& rows) {
         flattenResolvedRows(content, rows, Rarity::Apex, false);
@@ -723,6 +763,7 @@ std::vector<std::uint16_t> SpawnSystem::universalMobTypes(const ContentRegistry&
     return result;
 }
 
+// Get the universal candidates.
 // Time O(n^3 + T), space O(zones * types + S) (amortized).
 std::vector<SpawnSystem::UniversalCandidate>
 SpawnSystem::universalCandidates(const ContentRegistry& content) {
@@ -743,6 +784,7 @@ SpawnSystem::universalCandidates(const ContentRegistry& content) {
         // A native mob keeps its place in the event pool even when its
         // ordinary habitat is a lower band in this biome.
         for (const std::uint16_t index : universalMobTypes(content, zone)) {
+            // Check whether both entries match.
             // Callback time O(1), space O(1).
             const auto same = [&](const UniversalCandidate& candidate) {
                 return candidate.mobIndex == index && candidate.realm == zone.realm;
@@ -753,6 +795,7 @@ SpawnSystem::universalCandidates(const ContentRegistry& content) {
     return result;
 }
 
+// Spawn the universal mob.
 // Time O(zones^2 + zones * types + T), space O(zones + S) (amortized).
 Entity SpawnSystem::spawnUniversalMob(World& world, const Terrain& terrain,
                                       const ContentRegistry& content, std::uint16_t mobIndex,
@@ -782,6 +825,7 @@ Entity SpawnSystem::spawnUniversalMob(World& world, const Terrain& terrain,
     }
     if (nativeZones.empty() || ultraZones.empty()) return NULL_ENTITY;
     if (bands.empty()) {
+        // Find the center of the spawn zone.
         // Callback time O(1), space O(1).
         const auto centre = [&](std::size_t i) {
             const Rect& r = zones_[i].bounds;
@@ -824,6 +868,7 @@ Entity SpawnSystem::spawnUniversalMob(World& world, const Terrain& terrain,
     return NULL_ENTITY;
 }
 
+// Spawn the universal mob here.
 // Time O(T), space O(S) (including rebuildZones() and spawnMobAt()).
 Entity SpawnSystem::spawnUniversalMobHere(World& world, const Terrain& terrain,
                                           const ContentRegistry& content, std::uint16_t mobIndex,
@@ -837,6 +882,7 @@ Entity SpawnSystem::spawnUniversalMobHere(World& world, const Terrain& terrain,
                       rng, 0, kInvalidIndex, std::nullopt, false, {}, true, NULL_ENTITY, false, true);
 }
 
+// Spawn the universal helper.
 // Time O(T), space O(S) (including spawnMobAt()).
 Entity SpawnSystem::spawnUniversalHelper(World& world, const Terrain& terrain,
                                          const ContentRegistry& content, Entity root, Vec2 at,
@@ -856,6 +902,7 @@ Entity SpawnSystem::spawnUniversalHelper(World& world, const Terrain& terrain,
                       kInvalidIndex, std::nullopt, false, {}, false, root, true);
 }
 
+// Convert the mob.
 // Time O(items + spawns + T), space O(items + spawns + S).
 Entity SpawnSystem::convertMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                                Entity mob, std::uint16_t into, double nowMillis, Rng& rng) {
@@ -944,6 +991,7 @@ Entity SpawnSystem::convertMob(World& world, const Terrain& terrain, const Conte
     return turned;
 }
 
+// Divide the mob.
 // Time O(n^2 + T), space O(items + pieces + S) (amortized).
 bool SpawnSystem::divideMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                             Entity mob, int pieces, double nowMillis, Rng& rng) {
@@ -1078,6 +1126,7 @@ bool SpawnSystem::divideMob(World& world, const Terrain& terrain, const ContentR
     return true;
 }
 
+// Plan the sacrifice.
 // Time O(zones + types + T), space O(S).
 SpawnSystem::Sacrifice SpawnSystem::planSacrifice(World& world, const ContentRegistry& content,
                                                   Rarity rarity, Vec2 at, Realm realm, Rng& rng) {
@@ -1106,6 +1155,7 @@ SpawnSystem::Sacrifice SpawnSystem::planSacrifice(World& world, const ContentReg
         }
         std::vector<std::uint16_t> types = universalMobTypes(content, *zone, &at);
         types.erase(std::remove_if(types.begin(), types.end(),
+                                   // Choose which types to remove.
                                    // Callback time O(1), space O(1).
                                    [&](std::uint16_t type) {
                                        return type >= content.mobCount() ||
@@ -1150,6 +1200,7 @@ SpawnSystem::Sacrifice SpawnSystem::planSacrifice(World& world, const ContentReg
     return plan;
 }
 
+// Get the endless apex mob.
 // Time O(mobs + T), space O(1) (including replacesIn()).
 std::uint16_t SpawnSystem::endlessApexMob(const ContentRegistry& content, const std::string& biome) {
     if (biome.empty()) return kInvalidIndex;
@@ -1163,6 +1214,7 @@ std::uint16_t SpawnSystem::endlessApexMob(const ContentRegistry& content, const 
     return kInvalidIndex;
 }
 
+// Roll for the disguise.
 // Time O(zones + T), space O(1).
 SpawnSystem::Disguise SpawnSystem::rollDisguise(const ContentRegistry& content, Vec2 at, Realm realm,
                                                 Rng& rng) {
@@ -1202,6 +1254,7 @@ SpawnSystem::Disguise SpawnSystem::rollDisguise(const ContentRegistry& content, 
     return Disguise{};
 }
 
+// Spawn the sacrifice.
 // Time O(T), space O(S) (including spawnMobAt()).
 Entity SpawnSystem::spawnSacrifice(World& world, const Terrain& terrain, const ContentRegistry& content,
                                    const Sacrifice& plan, Vec2 at, Realm realm, double nowMillis,
@@ -1223,6 +1276,7 @@ Entity SpawnSystem::spawnSacrifice(World& world, const Terrain& terrain, const C
     return mob;
 }
 
+// Summon the sacrifice.
 // Time O(T), space O(S) (including planSacrifice() and spawnSacrifice()).
 SpawnSystem::Sacrifice SpawnSystem::summonSacrifice(World& world, const Terrain& terrain,
                                                     const ContentRegistry& content, Rarity rarity,
@@ -1234,6 +1288,7 @@ SpawnSystem::Sacrifice SpawnSystem::summonSacrifice(World& world, const Terrain&
     return plan;
 }
 
+// Choose a random band point.
 // Time O(zones + T), space O(S) (including zoneContains() and blocked()).
 bool SpawnSystem::randomBandPoint(const Terrain& terrain, Realm realm, Rng& rng, Vec2& out) const {
     // Weighted by population, which is area: a point uniform over the realm's
@@ -1264,6 +1319,7 @@ bool SpawnSystem::randomBandPoint(const Terrain& terrain, Realm realm, Rng& rng,
     return false;
 }
 
+// Trigger the spawn.
 // Time O(zones + bands + T), space O(zones + S) (amortized).
 SpawnSystem::TriggeredSpawn SpawnSystem::triggerSpawn(World& world, const Terrain& terrain,
                                                       const ContentRegistry& content,
@@ -1278,6 +1334,7 @@ SpawnSystem::TriggeredSpawn SpawnSystem::triggerSpawn(World& world, const Terrai
     // rolls past super, and an eternal or apex is the super it upgraded.
     const Rarity bandTier = rarityIndex(rarity) > rarityIndex(Rarity::Super) ? Rarity::Super : rarity;
 
+    // Check whether the spawning is eligible.
     // Callback time O(items), space O(1).
     const auto eligible = [&](const SpawnZone& zone) {
         if (zone.retired) return false;
@@ -1379,6 +1436,7 @@ SpawnSystem::TriggeredSpawn SpawnSystem::triggerSpawn(World& world, const Terrai
     return result;
 }
 
+// Find the custom room.
 // Time O(mobs), space O(1).
 bool SpawnSystem::customRoomFor(World& world, double nowMillis) {
     // Counted once a tick and kept up by every spawn after it: deaths in the
@@ -1387,6 +1445,7 @@ bool SpawnSystem::customRoomFor(World& world, double nowMillis) {
         customCountedAt_ = nowMillis;
         customAlive_ = 0;
         Query<MobTag, Transform> mobs{world};
+        // Count matching mobs.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& t) {
             if (t.realm == kCustomRealm) ++customAlive_;
@@ -1395,6 +1454,7 @@ bool SpawnSystem::customRoomFor(World& world, double nowMillis) {
     return customAlive_ < kCustomRealmMobCeiling;
 }
 
+// Look up the spawn mob at the given position.
 // Time O(n + T), space O(slots + squads + S).
 Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const ContentRegistry& content,
                                std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
@@ -1654,6 +1714,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     return e;
 }
 
+// Spawn the body chain.
 // Time O(items + T), space O(S) (including spawnMobAt()).
 void SpawnSystem::spawnBodyChain(World& world, const Terrain& terrain, const ContentRegistry& content,
                                  Entity head, const MobConfig& config, Rarity rarity, Vec2 headPosition,
@@ -1714,6 +1775,7 @@ void SpawnSystem::spawnBodyChain(World& world, const Terrain& terrain, const Con
     }
 }
 
+// Update the answer deaths.
 // Time O(entities * items + mobs + T), space O(S).
 void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const ContentRegistry& content,
                                const std::vector<Entity>& dead, Rng& rng, double nowMillis, double dt,
@@ -1721,6 +1783,7 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
     // The remains already lying about grow older first, so what is laid
     // below keeps every second of its own time.
     Query<MobRemains, Lifetime> remains{world};
+    // Remove the matching remain.
     // Callback time O(1), space O(1).
     remains.each([&](Entity e, MobRemains&, Lifetime& lifetime) {
         lifetime.remainingSeconds -= dt;
@@ -1771,6 +1834,7 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
     // segments that would ordinarily become new heads. Removing them is not
     // another death and cannot produce more loot or death-spawned children.
     Query<UniversalEvent> encounters{world};
+    // Find the matching encounter.
     // Callback time O(pending), space O(1).
     encounters.each([&](Entity entity, UniversalEvent& event) {
         if (entity == event.root) return;
@@ -1787,6 +1851,7 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
 // no band covers soon after -- which is legal, and deliberately ungated: the
 // band chose the nest, and the nest chose these. The same is true of a
 // centipede's body segments (spawnBodyChain).
+// Spawn the escort.
 // Time O(T), space O(S) (including spawnMobAt()).
 Entity SpawnSystem::spawnEscort(World& world, const Terrain& terrain, const ContentRegistry& content,
                                 std::uint16_t childIndex, Rarity nestRarity, Vec2 at, Realm realm,
@@ -1838,6 +1903,7 @@ Entity SpawnSystem::spawnEscort(World& world, const Terrain& terrain, const Cont
 // The tick
 // ---------------------------------------------------------------------------
 
+// Update spawn zones and populate visible areas.
 // Time O(zones + mobs * viewers + T), space O(mobs + zones + S) (on census ticks, including spawning).
 void SpawnSystem::run(World& world, const Terrain& terrain, const ContentRegistry& content,
                       const std::vector<RealmPoint>& players, Rng& rng, double nowMillis, double dt,
@@ -1897,12 +1963,14 @@ void SpawnSystem::run(World& world, const Terrain& terrain, const ContentRegistr
     // rather than by any band, and none of them is ever latent.
 }
 
+// Gather the viewers.
 // Time O(players * viewers + bodies), space O(players) (amortized).
 void SpawnSystem::gatherViewers(World& world, const std::vector<RealmPoint>& players) {
     // Every flower on an authored map, with the two facts a coordinate cannot
     // carry. A client that reported nothing keeps the default box, exactly as
     // the reference's `player.viewportWidth || VIEWPORT_WIDTH` does.
     worldViewers_.clear();
+    // Collect matching players.
     // Callback time O(1), space O(1) (amortized).
     playerBodies_->each([&](Entity e, PlayerTag&, Transform& transform) {
         // Every flower on an authored MAP, not only the overworld's: spawn
@@ -1963,11 +2031,13 @@ void SpawnSystem::gatherViewers(World& world, const std::vector<RealmPoint>& pla
     }
 }
 
+// Count the glitch compasses.
 // Time O(clocks + bodies + bytes), space O(clocks + bytes).
 void SpawnSystem::countGlitchCompasses(World& world, const ContentRegistry& content) {
     glitchCompassCut_.assign(bossClocks_.size(), 0.0);
     const std::uint16_t glitch = content.petalIndex("glitch_compass");
     if (glitch == kInvalidIndex) return;
+    // Process each player.
     // Callback time O(1), space O(1).
     playerBodies_->each([&](Entity e, PlayerTag&, Transform& transform) {
         if (world.has<Dead>(e)) return;
@@ -1985,6 +2055,7 @@ void SpawnSystem::countGlitchCompasses(World& world, const ContentRegistry& cont
     });
 }
 
+// Get the luckiest band centre.
 // Time O(zones * viewers), space O(1).
 bool SpawnSystem::luckiestBandCentre(Realm realm, Vec2 from, Vec2& out) const {
     bool found = false;
@@ -2009,15 +2080,18 @@ bool SpawnSystem::luckiestBandCentre(Realm realm, Vec2 from, Vec2& out) const {
     return found;
 }
 
+// Get the apex cooldown maximum time in milliseconds.
 // Time O(1), space O(1).
 double SpawnSystem::apexCooldownMaxMillis(std::uint16_t slot) const {
     return std::max(kApexSpawnCooldownMinMillis,
                     kApexSpawnCooldownMaxMillis - glitchCompassCutMillis(slot));
 }
 
+// Expire the escorts.
 // Time O(entities), space O(1).
 void SpawnSystem::expireEscorts(double dt, CommandBuffer& commands) {
     doomed_.clear();
+    // Collect matching entities.
     // Callback time O(1), space O(1) (amortized).
     escorts_->each([&](Entity e, AmbientMob&, Lifetime& lifetime) {
         // A zero remainder means "no timer": only nest escorts are given one,
@@ -2032,6 +2106,7 @@ void SpawnSystem::expireEscorts(double dt, CommandBuffer& commands) {
         commands.destroy(e);
 }
 
+// Count the mobs in each spawn band.
 // Time O(mobs * viewers + cellRefs + T), space O(mobs + cellRefs + S) (including placement checks).
 void SpawnSystem::takeCensus(World& world, const ContentRegistry& content,
                              const std::vector<Viewer>& viewers, double nowMillis,
@@ -2064,6 +2139,7 @@ void SpawnSystem::takeCensus(World& world, const ContentRegistry& content,
     const bool unattended = viewers.empty();
 
     ambient_->each(
+        // Count matching mobs.
         // Callback time O(viewers + cells + newSlots), space O(S) (including seenBy() and add()).
         [&](Entity e, MobTag&, Transform& transform, Body& body, MobType& type, AmbientMob& ambient) {
             // An arena or maze mob is kept for as long as anyone is in its realm:
@@ -2149,15 +2225,18 @@ void SpawnSystem::takeCensus(World& world, const ContentRegistry& content,
         // Already going, on its own clock or as a sleeper, and so not counted.
         std::sort(doomed_.begin(), doomed_.end());
         const std::size_t goneAlready = doomed_.size();
+        // Get the slept.
         // Callback time O(log items), space O(1).
         const auto slept = [&](Entity parent) {
             return std::binary_search(sleepers_.begin(), sleepers_.end(), parent);
         };
+        // Mark the follower for removal and update the mob count.
         // Callback time O(1), space O(1) (amortized).
         const auto follow = [&](Entity e) {
             doomed_.push_back(e);
             --census_.mobs; // it was counted on the walk above
         };
+        // Process each mob.
         // Callback time O(log items), space O(1).
         dependents_->each([&](Entity e, MobTag&, AmbientMob&) {
             if (std::binary_search(doomed_.begin(),
@@ -2182,6 +2261,7 @@ void SpawnSystem::takeCensus(World& world, const ContentRegistry& content,
     census_.latent = latentCount();
 }
 
+// Check for nearby mobs at the proposed spawn point.
 // Time O(cells + entries + latent), space O(candidates).
 bool SpawnSystem::crowdedAt(Realm realm, Vec2 position, double halfSize, double extraGap,
                             const SpawnZone& zone) const {
@@ -2198,6 +2278,7 @@ bool SpawnSystem::crowdedAt(Realm realm, Vec2 position, double halfSize, double 
     return false;
 }
 
+// Note the live band mob.
 // Time O(cells + newSlots), space O(S) (including add()).
 void SpawnSystem::noteLiveBandMob(World& world, Entity e, std::uint16_t zone) {
     const Transform* transform = world.tryGet<Transform>(e);
@@ -2211,6 +2292,7 @@ void SpawnSystem::noteLiveBandMob(World& world, Entity e, std::uint16_t zone) {
     }
 }
 
+// Check whether a viewer can see the position.
 // Time O(viewers), space O(1).
 bool SpawnSystem::seenBy(const std::vector<Viewer>& viewers, Realm realm, Vec2 position,
                          double margin) const {
@@ -2225,8 +2307,10 @@ bool SpawnSystem::seenBy(const std::vector<Viewer>& viewers, Realm realm, Vec2 p
     return false;
 }
 
+// Forget the realm.
 // Time O(items + zones * mobs + T), space O(S) (including removeIf()).
 void SpawnSystem::forgetRealm(Realm realm) {
+    // Check the in realm.
     // Callback time O(1), space O(1).
     const auto inRealm = [&](const CensusMob& tracked) {
         return tracked.zone < zones_.size() && zones_[tracked.zone].realm == realm;
@@ -2240,6 +2324,7 @@ void SpawnSystem::forgetRealm(Realm realm) {
     }
 }
 
+// Run the wand rings.
 // Time O(n^3 + T), space O(n^2 + S) (amortized).
 void SpawnSystem::runWandRings(World& world, const Terrain& terrain, const ContentRegistry& content,
                                Rng& rng, double nowMillis, CommandBuffer& commands) {
@@ -2327,6 +2412,7 @@ void SpawnSystem::runWandRings(World& world, const Terrain& terrain, const Conte
     }
 }
 
+// Run the nests.
 // Time O(n^3 + T), space O(entities + S) (amortized).
 void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRegistry& content,
                            Rng& rng, double nowMillis) {
@@ -2507,6 +2593,7 @@ void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRe
         // isn't sprung only by a flower already standing on its rim.
         Entity intruder = NULL_ENTITY;
         livingFlowers_->each(
+            // Inspect the health of the player.
             // Callback time O(1), space O(1).
             [&](Entity flower, PlayerTag&, Transform& at, Body& flowerBody, Health& health) {
                 if (intruder != NULL_ENTITY || at.realm != nestRealm || !health.alive()) return;
@@ -2540,6 +2627,7 @@ void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRe
 // Spawn rectangles
 // ---------------------------------------------------------------------------
 
+// Resolve the zone rows.
 // Time O(n^2 log n), space O(rows + bytes) (amortized).
 void SpawnSystem::resolveZoneRows(SpawnZone& zone, const std::vector<ZoneMobEntry>& rows,
                                   const std::string& mapId, const ContentRegistry& content) {
@@ -2572,6 +2660,7 @@ constexpr double kEndlessBandKeep = 80.0 * kTileSize;
 
 } // namespace
 
+// Open the ground area.
 // Time O(rows * columns + T), space O(S) (including zoneContains() and blocked()).
 double openGroundArea(const Terrain& terrain, Realm realm, const Rect& bounds,
                       const std::vector<Vec2>& polygon) {
@@ -2594,6 +2683,7 @@ double openGroundArea(const Terrain& terrain, Realm realm, const Rect& bounds,
     return static_cast<double>(open) * kTileSize * kTileSize;
 }
 
+// Get the endless biome crowding.
 // Time O(1), space O(1).
 double endlessBiomeCrowding(const std::string& sectionBiome) {
     // A fifth more: thicker, not a wall of ants.
@@ -2601,6 +2691,7 @@ double endlessBiomeCrowding(const std::string& sectionBiome) {
     return 1.0;
 }
 
+// Get the endless band target.
 // Time O(T), space O(S) (including openGroundArea()).
 int endlessBandTarget(const Terrain& terrain, Realm realm, const Rect& bounds,
                       const std::vector<Vec2>& polygon, double density) {
@@ -2608,6 +2699,7 @@ int endlessBandTarget(const Terrain& terrain, Realm realm, const Rect& bounds,
         std::ceil(kTargetMobDensity * density * openGroundArea(terrain, realm, bounds, polygon)));
 }
 
+// Refresh the endless zones.
 // Time O(maps * viewers + sections + T), space O(sections + S) (including nearby zone queries).
 void SpawnSystem::refreshEndlessZones(const ContentRegistry& content, const Terrain& terrain) {
     if (worldMaps == nullptr) return;
@@ -2692,6 +2784,7 @@ void SpawnSystem::refreshEndlessZones(const ContentRegistry& content, const Terr
     }
 }
 
+// Rebuild the zones.
 // Time O(zones + maps + elements + T), space O(zones + S) (including map element conversion).
 void SpawnSystem::rebuildZones(const ContentRegistry& content) {
     if (zoneMaps_ == worldMaps && zoneContentHash_ == content.contentHash()) return;
@@ -2779,6 +2872,7 @@ void SpawnSystem::rebuildZones(const ContentRegistry& content) {
         // never reaches it. What an author staging a map sees in the boot log
         // is the map's own `[map] ... NO SPAWN BANDS` line (map_elements.cpp);
         // this one adds what to DO about it, the first time anyone joins.
+        // Check the entry against the requested realm.
         // Callback time O(1), space O(1).
         const bool hasBand = std::any_of(zones_.begin(), zones_.end(), [&](const SpawnZone& band) {
             return band.realm == map.realm();
@@ -2801,8 +2895,10 @@ void SpawnSystem::rebuildZones(const ContentRegistry& content) {
         const bool saysSomething =
             !map.defaultMobGroup().empty() ||
             std::any_of(regions_.begin(), regions_.end(),
+                        // Check the entry against the requested realm.
                         // Callback time O(1), space O(1).
                         [&](const SpawnZone& region) { return region.realm == map.realm(); }) ||
+            // Check the entry against the requested realm and resolved.
             // Callback time O(1), space O(1).
             std::any_of(zones_.begin(), zones_.end(), [&](const SpawnZone& band) {
                 return band.realm == map.realm() && !band.resolved.empty();
@@ -2820,6 +2916,7 @@ void SpawnSystem::rebuildZones(const ContentRegistry& content) {
 // Boss clocks
 // ---------------------------------------------------------------------------
 
+// Find the boss clock.
 // Time O(clocks * bytes + clocks^2), space O(bytes) (amortized).
 std::uint16_t SpawnSystem::bossClockFor(const std::string& biome) {
     for (std::size_t i = 0; i < bossClocks_.size(); ++i) {
@@ -2837,6 +2934,7 @@ std::uint16_t SpawnSystem::bossClockFor(const std::string& biome) {
     return static_cast<std::uint16_t>(bossClocks_.size() - 1);
 }
 
+// Restore the boss clock.
 // Time O(clocks * bytes), space O(bytes) (amortized).
 void SpawnSystem::restoreBossClock(const std::string& biome, double eternalReadyMillis,
                                    double apexReadyMillis, double apexDueMillis) {
@@ -2861,6 +2959,7 @@ void SpawnSystem::restoreBossClock(const std::string& biome, double eternalReady
     restoredBossClocks_.push_back(std::move(restored));
 }
 
+// Scatter the boss clocks.
 // Time O(clocks + items), space O(clocks) (amortized).
 void SpawnSystem::scatterBossClocks(double nowMillis) {
     std::vector<std::size_t> fresh;
@@ -2876,6 +2975,7 @@ void SpawnSystem::scatterBossClocks(double nowMillis) {
     // first slot off zero -- nothing is ready the moment the server starts,
     // when every band is stocking cold and supers are being placed by the
     // dozen.
+    // Build the deal.
     // Callback time O(items), space O(1).
     const auto deal = [&](double cooldownMillis, bool apex) {
         for (std::size_t i = fresh.size(); i > 1; --i) {
@@ -2898,6 +2998,7 @@ void SpawnSystem::scatterBossClocks(double nowMillis) {
         bossClocks_[i].scattered = true;
 }
 
+// Roll for the boss upgrade.
 // Time O(entities), space O(1).
 Rarity SpawnSystem::rollBossUpgrade(World& world, const SpawnZone& zone, double nowMillis) {
     if (zone.biome >= bossClocks_.size()) return Rarity::Super;
@@ -2906,6 +3007,7 @@ Rarity SpawnSystem::rollBossUpgrade(World& world, const SpawnZone& zone, double 
     // super spawned while both are cooling down. A ready clock whose tier is
     // already standing in the biome does not draw either: it stays ready, and
     // the first super after that one dies gets the roll.
+    // Get the rolls.
     // Callback time O(entities), space O(1).
     const auto rolls = [&](double readyMillis, Rarity tier) {
         return nowMillis >= readyMillis && !topBossTaken(world, tier, zone.realm) &&
@@ -2916,17 +3018,20 @@ Rarity SpawnSystem::rollBossUpgrade(World& world, const SpawnZone& zone, double 
     return Rarity::Super;
 }
 
+// Check the prestige realm.
 // Time O(1), space O(1).
 bool SpawnSystem::prestigeRealm(Realm realm) const {
     return worldMaps != nullptr && worldMaps->isPrestige(realm);
 }
 
+// Check the endless realm.
 // Time O(1), space O(1).
 bool SpawnSystem::endlessRealm(Realm realm) const {
     const MapData* map = worldMaps != nullptr ? worldMaps->forRealm(realm) : nullptr;
     return map != nullptr && map->endless() != nullptr;
 }
 
+// Get the boss cooldown left.
 // Time O(1), space O(1).
 double SpawnSystem::bossCooldownLeft(Rarity rarity, Realm realm, double nowMillis) const {
     if (rarity != Rarity::Eternal && rarity != Rarity::Apex) return 0.0;
@@ -2937,11 +3042,13 @@ double SpawnSystem::bossCooldownLeft(Rarity rarity, Realm realm, double nowMilli
     return std::max(0.0, ready - nowMillis);
 }
 
+// Charge the boss clock.
 // Time O(1), space O(1).
 void SpawnSystem::chargeBossClock(Rarity rarity, Realm realm, double nowMillis) {
     restartBossClock(realmBiome_[realmIndex(realm)], rarity, nowMillis);
 }
 
+// Restart the boss clock.
 // Time O(1), space O(1).
 void SpawnSystem::restartBossClock(std::uint16_t slot, Rarity rarity, double nowMillis) {
     if (slot >= bossClocks_.size()) return;
@@ -2955,6 +3062,7 @@ void SpawnSystem::restartBossClock(std::uint16_t slot, Rarity rarity, double now
     }
 }
 
+// Spawn the overdue apexes.
 // Time O(clocks + T), space O(S) (including overdueApexBand() and stockZone()).
 void SpawnSystem::spawnOverdueApexes(World& world, const Terrain& terrain,
                                      const ContentRegistry& content, const std::vector<Viewer>& viewers,
@@ -2986,9 +3094,11 @@ void SpawnSystem::spawnOverdueApexes(World& world, const Terrain& terrain,
     }
 }
 
+// Get the overdue apex band.
 // Time O(zones), space O(1).
 std::uint16_t SpawnSystem::overdueApexBand(std::uint16_t slot) {
     for (int tier = rarityIndex(Rarity::Super); tier >= 0; --tier) {
+        // Get the weight.
         // Callback time O(1), space O(1).
         const auto weight = [&](const SpawnZone& zone) {
             if (zone.biome != slot) return 0.0;
@@ -3016,6 +3126,7 @@ std::uint16_t SpawnSystem::overdueApexBand(std::uint16_t slot) {
     return kInvalidIndex;
 }
 
+// Get the biome key.
 // Time O(1), space O(1).
 std::uint32_t SpawnSystem::biomeKey(Realm realm) const {
     const std::uint16_t slot = realmBiome_[realmIndex(realm)];
@@ -3023,10 +3134,12 @@ std::uint32_t SpawnSystem::biomeKey(Realm realm) const {
     return slot != kInvalidIndex ? slot : 0x10000u + static_cast<std::uint32_t>(realmIndex(realm));
 }
 
+// Check the top boss taken.
 // Time O(entities), space O(1).
 bool SpawnSystem::topBossTaken(World& world, Rarity rarity, Realm realm) {
     const std::uint32_t key = biomeKey(realm);
     bool taken = false;
+    // Process each mob.
     // Callback time O(1), space O(1).
     ambient_->each([&](Entity e, MobTag&, Transform& transform, Body&, MobType& type, AmbientMob&) {
         if (taken || type.rarity != rarity || !isWholeAnimal(world, e)) return;
@@ -3036,6 +3149,7 @@ bool SpawnSystem::topBossTaken(World& world, Rarity rarity, Realm realm) {
     return taken;
 }
 
+// Note the standing bosses.
 // Time O(n^2), space O(1).
 void SpawnSystem::noteStandingBosses(World& world, const CommandBuffer& commands) {
     // The final save can come before the spawner has ever run -- a server
@@ -3045,6 +3159,7 @@ void SpawnSystem::noteStandingBosses(World& world, const CommandBuffer& commands
     // spawner's own population. Nor do the arena and the maze, which are not
     // biomes and never field an eternal anyway.
     topBosses_.clear();
+    // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     ambient_->each([&](Entity e, MobTag&, Transform& transform, Body&, MobType& type,
                        AmbientMob& ambient) {
@@ -3064,6 +3179,7 @@ void SpawnSystem::noteStandingBosses(World& world, const CommandBuffer& commands
     }
     // A pentagram still being drawn has spent its clock on a boss that is not
     // out yet, and a restart loses that boss just the same.
+    // Queue changes for the entity.
     // Callback time O(pending), space O(1).
     rituals_->each([&](Entity e, SacrificeRitual& ritual, Transform& transform) {
         if (ritual.mob != NULL_ENTITY || commands.destroying(e)) return;
@@ -3071,6 +3187,7 @@ void SpawnSystem::noteStandingBosses(World& world, const CommandBuffer& commands
     });
 }
 
+// Mark the standing.
 // Time O(1), space O(1).
 void SpawnSystem::markStanding(std::uint32_t biome, Rarity rarity) {
     if (biome >= bossClocks_.size()) return;
@@ -3079,6 +3196,7 @@ void SpawnSystem::markStanding(std::uint32_t biome, Rarity rarity) {
     if (rarity == Rarity::Eternal) clock.eternalStanding = true;
 }
 
+// Update the cull extra top bosses.
 // Time O(n^2), space O(log bosses) (amortized).
 void SpawnSystem::cullExtraTopBosses(World& world, CommandBuffer& commands) {
     // The extras culled below leave the first of each tier standing, so the
@@ -3086,6 +3204,7 @@ void SpawnSystem::cullExtraTopBosses(World& world, CommandBuffer& commands) {
     noteStandingBosses(world, commands);
     if (topBosses_.size() < 2) return;
 
+    // Compare top bosses by biome and rarity.
     // Callback time O(1), space O(1).
     std::sort(topBosses_.begin(), topBosses_.end(), [](const TopBoss& a, const TopBoss& b) {
         if (a.biome != b.biome) return a.biome < b.biome;
@@ -3108,6 +3227,7 @@ void SpawnSystem::cullExtraTopBosses(World& world, CommandBuffer& commands) {
     Query<BodySegment> segments{world};
     segments.without<Dead>();
     const std::unordered_set<Entity> heads(culled_.begin(), culled_.end());
+    // Collect matching segments.
     // Callback time O(1), space O(1) (expected, amortized).
     segments.each([&](Entity e, BodySegment& link) {
         if (link.chainHead != e && heads.count(link.chainHead)) culled_.push_back(e);
@@ -3117,6 +3237,7 @@ void SpawnSystem::cullExtraTopBosses(World& world, CommandBuffer& commands) {
     census_.despawnedTotal += static_cast<int>(heads.size());
 }
 
+// Roll for the resolved rows.
 // Time O(rows + members), space O(1).
 std::uint16_t SpawnSystem::rollResolvedRows(const ContentRegistry& content,
                                             const std::vector<SpawnZone::ResolvedRow>& rows,
@@ -3154,6 +3275,7 @@ std::uint16_t SpawnSystem::rollResolvedRows(const ContentRegistry& content,
     return chosen->mob;
 }
 
+// Choose the zone mob type.
 // Time O(T), space O(1) (including chooseRegionMobAt() and rollResolvedRows()).
 std::uint16_t SpawnSystem::chooseZoneMobType(const ContentRegistry& content, const SpawnZone& zone,
                                              Vec2 at, Rarity rarity, Rng& rng) {
@@ -3164,6 +3286,7 @@ std::uint16_t SpawnSystem::chooseZoneMobType(const ContentRegistry& content, con
     return rollResolvedRows(content, zone.resolved, rarity, rng, zone.noRareMobs);
 }
 
+// Flatten the resolved rows.
 // Time O(items + rows * members), space O(items).
 void SpawnSystem::flattenResolvedRows(const ContentRegistry& content,
                                       const std::vector<SpawnZone::ResolvedRow>& rows, Rarity rarity,
@@ -3175,6 +3298,7 @@ void SpawnSystem::flattenResolvedRows(const ContentRegistry& content,
     double total = 0.0;
     for (const SpawnZone::ResolvedRow& row : rows)
         total += std::max(0.0, row.weight);
+    // Add the next entry.
     // Callback time O(1), space O(1) (amortized).
     const auto add = [&](std::uint16_t mob, double share) {
         if (mob == kInvalidIndex || mob >= content.mobCount() || !(share > 0.0)) return;
@@ -3199,6 +3323,7 @@ void SpawnSystem::flattenResolvedRows(const ContentRegistry& content,
         if (row.group >= content.mobGroupCount()) continue;
         // chooseGroupMob's eligibility, member for member.
         const MobGroup& members = content.mobGroup(row.group);
+        // Check whether the spawning is eligible.
         // Callback time O(1), space O(1).
         const auto eligible = [&](const MobGroupMember& member) {
             if (!(member.weight > 0.0)) return false;
@@ -3217,6 +3342,7 @@ void SpawnSystem::flattenResolvedRows(const ContentRegistry& content,
     }
 }
 
+// Choose the band mob type.
 // Time O(items + mobs + T), space O(S).
 std::uint16_t SpawnSystem::chooseBandMobType(const ContentRegistry& content, const SpawnZone& zone,
                                              std::uint16_t zoneIndex, Vec2 at, Rarity rarity,
@@ -3274,6 +3400,7 @@ std::uint16_t SpawnSystem::chooseBandMobType(const ContentRegistry& content, con
 // Stocking the map
 // ---------------------------------------------------------------------------
 
+// Stock the spawn zones.
 // Time O(zones * items + T), space O(S) (including stockZone()).
 void SpawnSystem::stockSpawnZones(World& world, const Terrain& terrain, const ContentRegistry& content,
                                   const std::vector<Viewer>& viewers, Rng& rng, double nowMillis) {
@@ -3307,6 +3434,7 @@ void SpawnSystem::stockSpawnZones(World& world, const Terrain& terrain, const Co
     }
 }
 
+// Stock the zone.
 // Time O(T), space O(S) (including zoneContains() and blocked()).
 bool SpawnSystem::stockZone(World& world, const Terrain& terrain, const ContentRegistry& content,
                             SpawnZone& zone, std::uint16_t zoneIndex,
@@ -3493,12 +3621,14 @@ bool SpawnSystem::stockZone(World& world, const Terrain& terrain, const ContentR
     return true;
 }
 
+// Bank the casualties.
 // Time O(items + entities + T), space O(S) (including stockZone()).
 void SpawnSystem::bankCasualties(World& world, const Terrain& terrain, const ContentRegistry& content,
                                  const std::vector<Viewer>& viewers, Rng& rng, double nowMillis) {
     if (zones_.empty()) return;
 
     casualtyList_.clear();
+    // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     casualties_->each([&](Entity e, MobTag&, Transform& transform, AmbientMob& ambient, Dead&) {
         if (ambient.zone >= zones_.size()) return;
@@ -3515,6 +3645,7 @@ void SpawnSystem::bankCasualties(World& world, const Terrain& terrain, const Con
     }
 }
 
+// Return the vanished.
 // Time O(mobs + T), space O(S) (including stockZone()).
 void SpawnSystem::returnVanished(World& world, const Terrain& terrain, const ContentRegistry& content,
                                  const std::vector<Viewer>& viewers, Rng& rng, double nowMillis) {
@@ -3539,6 +3670,7 @@ void SpawnSystem::returnVanished(World& world, const Terrain& terrain, const Con
 // Waking it up
 // ---------------------------------------------------------------------------
 
+// Wake the ahead.
 // Time O(viewers * items + T), space O(S) (including promoteLatent()).
 void SpawnSystem::wakeAhead(World& world, const Terrain& terrain, const ContentRegistry& content,
                             Rng& rng, double nowMillis) {
@@ -3567,6 +3699,7 @@ void SpawnSystem::wakeAhead(World& world, const Terrain& terrain, const ContentR
     wokenFrom_.insert(wokenFrom_.end(), wakeSeers_.begin(), wakeSeers_.end());
 }
 
+// Promote the latent.
 // Time O(records * viewers + candidates log candidates + T), space O(candidates + S).
 // Including spawn attempts.
 void SpawnSystem::promoteLatent(World& world, const Terrain& terrain, const ContentRegistry& content,
@@ -3632,6 +3765,7 @@ void SpawnSystem::promoteLatent(World& world, const Terrain& terrain, const Cont
         }
     }
     if (wakeList_.empty()) return;
+    // Compare wake list by distance squared.
     // Callback time O(1), space O(1).
     std::sort(wakeList_.begin(), wakeList_.end(), [](const WakeCandidate& a, const WakeCandidate& b) {
         return a.distanceSq < b.distanceSq;
@@ -3660,6 +3794,7 @@ void SpawnSystem::promoteLatent(World& world, const Terrain& terrain, const Cont
     // replacement it can actually place. Removed highest index first within
     // each band, so a swap with the back never moves a record still to go.
     wakeList_.resize(attempted);
+    // Compare wake list by zone.
     // Callback time O(1), space O(1).
     std::sort(wakeList_.begin(), wakeList_.end(), [](const WakeCandidate& a, const WakeCandidate& b) {
         return a.zone != b.zone ? a.zone < b.zone : a.index > b.index;
@@ -3675,6 +3810,7 @@ void SpawnSystem::promoteLatent(World& world, const Terrain& terrain, const Cont
 // Reading the latent population back
 // ---------------------------------------------------------------------------
 
+// Get the number of latents.
 // Time O(zones), space O(1).
 int SpawnSystem::latentCount() const {
     std::size_t total = 0;
@@ -3683,6 +3819,7 @@ int SpawnSystem::latentCount() const {
     return static_cast<int>(total);
 }
 
+// Update the latent sites.
 // Time O(zones * mobs), space O(zones * mobs) (amortized).
 void SpawnSystem::latentSites(Realm realm, std::vector<LatentSite>& out) const {
     for (const SpawnZone& zone : zones_) {
@@ -3697,12 +3834,14 @@ void SpawnSystem::latentSites(Realm realm, std::vector<LatentSite>& out) const {
 // Announcements
 // ---------------------------------------------------------------------------
 
+// Look up the boss chance at the given position.
 // Time O(zones * vertices), space O(1).
 double SpawnSystem::bossChanceAt(Realm realm, Vec2 at, std::uint16_t zone) const {
     const double difficulty = zone < zones_.size() ? zones_[zone].difficulty : difficultyAt(realm, at);
     return spawnChanceAtLeast(difficulty, kAnnouncedRarity);
 }
 
+// Announce if notable.
 // Time O(spawns + zones * vertices), space O(1) (amortized).
 void SpawnSystem::announceIfNotable(World& world, const ContentRegistry& content, Entity entity,
                                     std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
@@ -3744,6 +3883,7 @@ void SpawnSystem::announceIfNotable(World& world, const ContentRegistry& content
     // rest.
     if (bossSpawns.size() >= kMaxPendingBossSpawns) {
         const auto victim = std::min_element(bossSpawns.begin(), bossSpawns.end(),
+                                             // Compare boss spawns by rarity.
                                              // Callback time O(1), space O(1).
                                              [](const BossSpawn& a, const BossSpawn& b) {
                                                  return rarityIndex(a.rarity) < rarityIndex(b.rarity);

@@ -13,6 +13,7 @@ namespace {
 
 /// The byte length of the UTF-8 sequence `lead` starts; a stray continuation
 /// byte counts as one, so a malformed name still advances.
+/// Get the sequence length.
 /// Time O(1), space O(1).
 std::size_t sequenceLength(unsigned char lead) {
     if (lead >= 0xF0) return 4;
@@ -23,6 +24,7 @@ std::size_t sequenceLength(unsigned char lead) {
 
 } // namespace
 
+// Get the styled name.
 // Time O(bytes + T), space O(bytes + S) (including styled text rendering).
 void styledName(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& base,
                 const NameStyle* style, double timeSeconds) {

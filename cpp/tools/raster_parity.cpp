@@ -34,6 +34,7 @@ constexpr int kHeight = 960;
 // its distributions are not.
 struct Rng {
     std::uint32_t state = 0x9e3779b9u;
+    // Advance the random number generator.
     // Time O(1), space O(1).
     std::uint32_t next() {
         state ^= state << 13;
@@ -41,12 +42,15 @@ struct Rng {
         state ^= state << 5;
         return state;
     }
+    // Generate a random fraction between zero and one.
     // Time O(1), space O(1).
     float unit() { return static_cast<float>(next() & 0xffffff) / 16777216.0f; }
+    // Pick a random value in the interval.
     // Time O(1), space O(1).
     float range(float lo, float hi) { return lo + unit() * (hi - lo); }
 };
 
+// Pack the color and opacity.
 // Time O(1), space O(1).
 Color rgba(Rng& rng) {
     return Color{static_cast<std::uint8_t>(rng.next() & 0xff),
@@ -58,6 +62,7 @@ Color rgba(Rng& rng) {
 // Big translucent shapes stacked over each other: this is what a band split
 // has to get right, and overlapping them means every pixel is blended more
 // than once, so an ordering mistake shows up as colour rather than shape.
+// Render the big fills.
 // Time O(points + bytes), space O(bytes).
 void bigFills(Canvas& canvas, Rng& rng) {
     for (int i = 0; i < 12; ++i) {
@@ -89,6 +94,7 @@ void bigFills(Canvas& canvas, Rng& rng) {
 // Hundreds of small shapes -- below the threshold that threads them. They are
 // most of the CALLS in a real frame, so a split that mishandled the small case
 // would show up here rather than in the big fills.
+// Render the small fills.
 // Time O(1), space O(1).
 void smallFills(Canvas& canvas, Rng& rng) {
     for (int i = 0; i < 400; ++i) {
@@ -109,6 +115,7 @@ void smallFills(Canvas& canvas, Rng& rng) {
 // Every join, cap and dash pattern, at widths from hairline to fat. A stroke
 // is expanded to an outline with thousands of edges, so this is also the
 // densest active-edge list the scanline walk ever holds.
+// Build the strokes.
 // Time O(bytes), space O(bytes).
 void strokes(Canvas& canvas, Rng& rng) {
     const char* joins[3] = {"miter", "round", "bevel"};
@@ -139,6 +146,7 @@ void strokes(Canvas& canvas, Rng& rng) {
 // Clips are built by the same scanline walk, into a coverage mask rather than
 // onto pixels -- a second emit callback with its own indexing, so it is worth
 // exercising nested.
+// Build the clipped.
 // Time O(1), space O(1).
 void clipped(Canvas& canvas, Rng& rng) {
     for (int i = 0; i < 10; ++i) {
@@ -164,6 +172,7 @@ void clipped(Canvas& canvas, Rng& rng) {
 // Filled and stroked text. Glyph coverage goes up a gamma ramp that shape
 // coverage does not, and the ramp is applied inside the emit callback, so it
 // has to survive being called from a band.
+// Get the text.
 // Time O(bytes), space O(bytes).
 void text(Canvas& canvas, Rng& rng) {
     const char* words[6] = {"Rasterizer", "parity",          "AVWjgq",
@@ -184,6 +193,7 @@ void text(Canvas& canvas, Rng& rng) {
 
 } // namespace
 
+// Build the scene.
 // Time O(points + bytes), space O(bytes).
 static void scene(Canvas& canvas) {
     canvas.clear(Color{12, 14, 18});
@@ -211,6 +221,7 @@ static void scene(Canvas& canvas) {
     canvas.restore();
 }
 
+// Run the raster parity tool.
 // Time O(items + bytes + T), space O(bytes + S) (including scene()).
 int main(int argc, char** argv) {
     // raster_parity [out.ppm] [repeats]

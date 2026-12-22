@@ -34,9 +34,11 @@ struct Fixture {
     /// The viewer's squadmates (Replicator::Frame::alwaysVisible), if any.
     std::vector<Entity> squad;
 
+    // Initialize the test fixture.
     // Time O(bytes), space O(bytes).
     Fixture() { viewer = addPlayer("bob", {1000, 1000}); }
 
+    // Add the player.
     // Time O(bytes), space O(bytes).
     Entity addPlayer(const std::string& name, Vec2 at) {
         const Entity e = world.create();
@@ -56,6 +58,7 @@ struct Fixture {
         return e;
     }
 
+    // Add the mob.
     // Time O(1), space O(1).
     Entity addMob(Vec2 at, Rarity rarity = Rarity::Rare, double radius = 30) {
         const Entity e = world.create();
@@ -73,6 +76,7 @@ struct Fixture {
     }
 
     /// Builds one snapshot and feeds it to `into`, returning the payload size.
+    /// Advance the test fixture by one tick.
     /// Time O(T), space O(S) (including build() and applySnapshot()).
     std::size_t tick(WorldView& into, std::uint32_t tickNumber, double nowMillis) {
         ByteWriter out;
@@ -92,6 +96,7 @@ struct Fixture {
     }
 };
 
+// Look up the network ID of an entity.
 // Time O(1), space O(1).
 std::uint32_t netIdOf(World& w, Entity e) { return w.get<NetId>(e).value; }
 
@@ -99,6 +104,7 @@ std::uint32_t netIdOf(World& w, Entity e) { return w.get<NetId>(e).value; }
 
 // ---------------------------------------------------------------------------
 
+// Check that snapshot round trips a spawn.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(snapshot_round_trips_a_spawn) {
     Fixture f;
@@ -125,6 +131,7 @@ TEST(snapshot_round_trips_a_spawn) {
     CHECK_EQ(client.self().stars, 3);
 }
 
+// Check that spawn is sent once and not repeated.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(spawn_is_sent_once_and_not_repeated) {
     Fixture f;
@@ -138,6 +145,7 @@ TEST(spawn_is_sent_once_and_not_repeated) {
     CHECK_EQ(client.entities().size(), std::size_t(2));
 }
 
+// Check that only changed fields are sent.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(only_changed_fields_are_sent) {
     Fixture f;
@@ -157,6 +165,7 @@ TEST(only_changed_fields_are_sent) {
     CHECK_EQ(nudged, idle);
 }
 
+// Check that health and state changes replicate.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(health_and_state_changes_replicate) {
     Fixture f;
@@ -179,6 +188,7 @@ TEST(health_and_state_changes_replicate) {
     CHECK((client.entities().at(netIdOf(f.world, mob)).state & net::StateHurt) == 0);
 }
 
+// Check that a small bite out of a huge pool still reaches the client.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_small_bite_out_of_a_huge_pool_still_reaches_the_client) {
     // The tier ladder multiplies mob health by 2e8 between common and apex, so
@@ -229,6 +239,7 @@ TEST(a_small_bite_out_of_a_huge_pool_still_reaches_the_client) {
     CHECK_NEAR(client.entities().at(id).healthFraction * health.max, health.current, 1e-3);
 }
 
+// Check that the health field widens with the pool and not before.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(the_health_field_widens_with_the_pool_and_not_before) {
     // A pool of 65535 or fewer points is exact to the POINT through a u16, so
@@ -276,6 +287,7 @@ TEST(the_health_field_widens_with_the_pool_and_not_before) {
     }
 }
 
+// Check that unchanged health is not resent.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(unchanged_health_is_not_resent) {
     // The flip side: precision at the wire's own step, not below it. A pool
@@ -288,6 +300,7 @@ TEST(unchanged_health_is_not_resent) {
     CHECK_EQ(f.tick(client, 3, 1080), idle);
 }
 
+// Check that attack and defend reach the client.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(attack_and_defend_reach_the_client) {
     Fixture f;
@@ -305,6 +318,7 @@ TEST(attack_and_defend_reach_the_client) {
     CHECK((state & net::StateAttacking) == 0);
 }
 
+// Check that a harmless corruption reaches the client and ends there.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_harmless_corruption_reaches_the_client_and_ends_there) {
     Fixture f;
@@ -314,6 +328,7 @@ TEST(a_harmless_corruption_reaches_the_client_and_ends_there) {
     f.world.add<PlayerVisuals>(f.viewer, visuals);
     WorldView client;
     f.tick(client, 1, 1000);
+    // Find the player's body.
     // Callback time O(1), space O(1) (expected).
     const auto body = [&]() -> const RemoteEntity& {
         return client.entities().at(client.self().netId);
@@ -325,6 +340,7 @@ TEST(a_harmless_corruption_reaches_the_client_and_ends_there) {
     CHECK((body().faceFlags & FaceHasCorruption) != 0);
 }
 
+// Check that player visual flags round trip and update independently.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(player_visual_flags_round_trip_and_update_independently) {
     Fixture f;
@@ -377,6 +393,7 @@ TEST(player_visual_flags_round_trip_and_update_independently) {
     CHECK_EQ(second.renderFlags, std::uint32_t(PlayerRenderNone));
 }
 
+// Check that equipped custom skin ID reaches the client.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(equipped_custom_skin_id_reaches_the_client) {
     Fixture f;
@@ -401,6 +418,7 @@ TEST(equipped_custom_skin_id_reaches_the_client) {
     CHECK(client.entities().at(client.self().netId).equippedSkinId.empty());
 }
 
+// Check that guild tag reaches the client.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(guild_tag_reaches_the_client) {
     Fixture f;
@@ -421,6 +439,7 @@ TEST(guild_tag_reaches_the_client) {
     CHECK(client.entities().at(client.self().netId).guildName.empty());
 }
 
+// Check that name style reaches the client.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(name_style_reaches_the_client) {
     Fixture f;
@@ -441,6 +460,7 @@ TEST(name_style_reaches_the_client) {
     CHECK_EQ(client.entities().at(client.self().netId).nameStyle, std::uint8_t{0});
 }
 
+// Check that entities leaving view are removed.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(entities_leaving_view_are_removed) {
     Fixture f;
@@ -462,6 +482,7 @@ TEST(entities_leaving_view_are_removed) {
     CHECK_EQ(client.entities().at(netIdOf(f.world, mob)).typeIndex, std::uint16_t(7));
 }
 
+// Check that a camera petal's view is streamed edge to edge and only a screen past it.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_camera_petals_view_is_streamed_edge_to_edge_and_only_a_screen_past_it) {
     // Eternal antennae draws ten default screens of world. Everything on that
@@ -492,6 +513,7 @@ TEST(a_camera_petals_view_is_streamed_edge_to_edge_and_only_a_screen_past_it) {
     }
 }
 
+// Check that a big mob half on screen is current every snapshot.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_big_mob_half_on_screen_is_current_every_snapshot) {
     // The near box is a quarter screen past the drawn edge, 270 units top and
@@ -523,6 +545,7 @@ TEST(a_big_mob_half_on_screen_is_current_every_snapshot) {
     }
 }
 
+// Check that destroyed entities are removed.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(destroyed_entities_are_removed) {
     Fixture f;
@@ -539,6 +562,7 @@ TEST(destroyed_entities_are_removed) {
 /// A petal the server destroys is set aside as it was last drawn, beside the
 /// Killed cue that names it, so the renderer can play its death from it. A
 /// mob is not: its death replays the renderer's own shadow of it.
+/// Check that a destroyed petal is set aside beside its death cue.
 /// Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_destroyed_petal_is_set_aside_beside_its_death_cue) {
     Fixture f;
@@ -572,6 +596,7 @@ TEST(a_destroyed_petal_is_set_aside_beside_its_death_cue) {
     CHECK(cued);
 }
 
+// Check that net IDs are never reused.
 // Time O(bytes), space O(bytes).
 TEST(net_ids_are_never_reused) {
     Fixture f;
@@ -584,6 +609,7 @@ TEST(net_ids_are_never_reused) {
     CHECK(netIdOf(f.world, second) != firstId);
 }
 
+// Check that chained position deltas land where the server thinks they did.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(chained_position_deltas_land_where_the_server_thinks_they_did) {
     Fixture f;
@@ -610,6 +636,7 @@ TEST(chained_position_deltas_land_where_the_server_thinks_they_did) {
     }
 }
 
+// Check that a move too long for a delta goes out absolute.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_move_too_long_for_a_delta_goes_out_absolute) {
     Fixture f;
@@ -632,6 +659,7 @@ TEST(a_move_too_long_for_a_delta_goes_out_absolute) {
     CHECK_NEAR(client.entities().at(netIdOf(f.world, mob)).targetPosition.x, 1702.25, 1e-3);
 }
 
+// Check that net IDs in the millions cost a gap not four bytes.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(net_ids_in_the_millions_cost_a_gap_not_four_bytes) {
     Fixture f;
@@ -666,6 +694,7 @@ TEST(net_ids_in_the_millions_cost_a_gap_not_four_bytes) {
     CHECK(client.entities().count(9000001) == 1);
 }
 
+// Check that the viewers own figures ride only when they change.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(the_viewers_own_figures_ride_only_when_they_change) {
     Fixture f;
@@ -704,6 +733,7 @@ TEST(the_viewers_own_figures_ride_only_when_they_change) {
     CHECK_EQ(fresh.self().stars, 9);
 }
 
+// Check that snapshot is capped and keeps the nearest.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(snapshot_is_capped_and_keeps_the_nearest) {
     Fixture f;
@@ -725,6 +755,7 @@ TEST(snapshot_is_capped_and_keeps_the_nearest) {
     CHECK(sawNear);
 }
 
+// Check that events are scoped to what the client can see.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(events_are_scoped_to_what_the_client_can_see) {
     Fixture f;
@@ -742,6 +773,7 @@ TEST(events_are_scoped_to_what_the_client_can_see) {
     CHECK_NEAR(client.events()[0].amount, 37.0, 0.01);
 }
 
+// Check that a squadmates hit reaches the viewer however far away it lands.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_squadmates_hit_reaches_the_viewer_however_far_away_it_lands) {
     Fixture f;
@@ -772,6 +804,7 @@ TEST(a_squadmates_hit_reaches_the_viewer_however_far_away_it_lands) {
     CHECK((client.events()[1].flag & net::DamageOffView) == 0);
 }
 
+// Check that a hit on your own worn petal names its slot and reaches you wherever it is.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_hit_on_your_own_worn_petal_names_its_slot_and_reaches_you_wherever_it_is) {
     Fixture f;
@@ -780,6 +813,7 @@ TEST(a_hit_on_your_own_worn_petal_names_its_slot_and_reaches_you_wherever_it_is)
     f.tick(client, 1, 1000);
     client.events().clear();
 
+    // Set up the petal hit.
     // Callback time O(1), space O(1).
     const auto petalHit = [&](std::uint32_t netId, Vec2 at, Entity wearer, bool fatal) {
         WireEvent& hit = f.events.damage(netId, 3, at, Realm::Overworld, net::DamageFlashOnly,
@@ -808,6 +842,7 @@ TEST(a_hit_on_your_own_worn_petal_names_its_slot_and_reaches_you_wherever_it_is)
     CHECK_EQ(client.events()[3].otherNetId, std::uint32_t(5));
 }
 
+// Check that a lightning strike carries its bolts and the next event still decodes.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_lightning_strike_carries_its_bolts_and_the_next_event_still_decodes) {
     Fixture f;
@@ -837,6 +872,7 @@ TEST(a_lightning_strike_carries_its_bolts_and_the_next_event_still_decodes) {
     CHECK(client.events()[1].points.empty());
 }
 
+// Check that a strike reports no more bolts than the wire cap.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_strike_reports_no_more_bolts_than_the_wire_cap) {
     Fixture f;
@@ -855,6 +891,7 @@ TEST(a_strike_reports_no_more_bolts_than_the_wire_cap) {
     CHECK_EQ(client.events()[0].points.size(), net::kMaxLightningTargets);
 }
 
+// Check that truncated snapshot is rejected wholesale.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(truncated_snapshot_is_rejected_wholesale) {
     Fixture f;
@@ -874,6 +911,7 @@ TEST(truncated_snapshot_is_rejected_wholesale) {
     CHECK_EQ(client.entities().size(), std::size_t(0));
 }
 
+// Check that stale snapshots are ignored.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(stale_snapshots_are_ignored) {
     Fixture f;
@@ -907,6 +945,7 @@ namespace {
 /// A view holding one flower at the origin whose server position is `target`.
 /// Built by hand rather than through the replicator: these tests are about the
 /// ease law, and seeding it directly is what lets them assert exact numbers.
+/// Get the eased flower.
 /// Time O(1), space O(1).
 RemoteEntity easedFlower(Vec2 drawn, Vec2 target) {
     RemoteEntity e;
@@ -920,6 +959,7 @@ RemoteEntity easedFlower(Vec2 drawn, Vec2 target) {
 
 } // namespace
 
+// Check that the ease rate is frame rate independent.
 // Time O(1), space O(1).
 TEST(the_ease_rate_is_frame_rate_independent) {
     // Two frames of half the step must land where one whole one does, or the
@@ -934,6 +974,7 @@ TEST(the_ease_rate_is_frame_rate_independent) {
     CHECK_NEAR(easeFraction(easeTimeConstant(0.3), 1.0 / 60.0), 0.3, 1e-12);
 }
 
+// Check that a stalled frame does not become a snap.
 // Time O(1), space O(1).
 TEST(a_stalled_frame_does_not_become_a_snap) {
     // A resize or a breakpoint hands back a dt of seconds. Easing the whole
@@ -943,6 +984,7 @@ TEST(a_stalled_frame_does_not_become_a_snap) {
     CHECK_NEAR(easeFraction(tau, 30.0), easeFraction(tau, kMaxEaseStepSeconds), 1e-12);
 }
 
+// Check that the ease step ignores frame timing noise.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_ease_step_ignores_frame_timing_noise) {
     // A 60 Hz display measured a few ms either side of each vblank. The step
@@ -961,6 +1003,7 @@ TEST(the_ease_step_ignores_frame_timing_noise) {
     CHECK(high - low < 0.0005);
 }
 
+// Check that the ease step follows a new refresh rate but not a hitch.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_ease_step_follows_a_new_refresh_rate_but_not_a_hitch) {
     FramePeriod period;
@@ -989,6 +1032,7 @@ TEST(the_ease_step_follows_a_new_refresh_rate_but_not_a_hitch) {
     CHECK_NEAR(seeded.seconds(), 1.0 / 60.0, 0.0002);
 }
 
+// Check that a flower eases toward the server and never past it.
 // Time O(n^2), space O(1) (expected).
 TEST(a_flower_eases_toward_the_server_and_never_past_it) {
     WorldView view;
@@ -1006,6 +1050,7 @@ TEST(a_flower_eases_toward_the_server_and_never_past_it) {
     CHECK_NEAR(view.entities().at(1).position.x, 100.0, 0.01);
 }
 
+// Check that a flower walking at a constant speed is drawn at one.
 // Time O(n^2), space O(1) (expected, amortized).
 TEST(a_flower_walking_at_a_constant_speed_is_drawn_at_one) {
     // Easing straight at the newest snapshot draws a steady walk as a pulse at
@@ -1043,6 +1088,7 @@ TEST(a_flower_walking_at_a_constant_speed_is_drawn_at_one) {
     CHECK_NEAR(fastest, 0.3 * frame, 0.05);
 }
 
+// Check that a petal grown on a walking flower starts in its place on the ring.
 // Time O(n^2), space O(1) (expected).
 TEST(a_petal_grown_on_a_walking_flower_starts_in_its_place_on_the_ring) {
     // The flower has a history and the petal only its newest sample. Read at
@@ -1064,6 +1110,7 @@ TEST(a_petal_grown_on_a_walking_flower_starts_in_its_place_on_the_ring) {
     CHECK_NEAR(view.entities().at(2).position.x - view.entities().at(1).position.x, 60.0, 1e-9);
 }
 
+// Check that a flower that stops is never drawn past where it stopped.
 // Time O(n^2), space O(1) (expected, amortized).
 TEST(a_flower_that_stops_is_never_drawn_past_where_it_stopped) {
     WorldView view;
@@ -1078,6 +1125,7 @@ TEST(a_flower_that_stops_is_never_drawn_past_where_it_stopped) {
     CHECK_NEAR(view.entities().at(1).position.x, 100.0, 1e-9);
 }
 
+// Check that a flower cuts rather than glides across a teleport.
 // Time O(n^2), space O(1) (expected).
 TEST(a_flower_cuts_rather_than_glides_across_a_teleport) {
     WorldView view;
@@ -1088,6 +1136,7 @@ TEST(a_flower_cuts_rather_than_glides_across_a_teleport) {
     CHECK_NEAR(view.entities().at(1).position.y, kTeleportSnapDistance + 1, 1e-9);
 }
 
+// Check that a flower settles exactly instead of asymptoting.
 // Time O(n^2), space O(1) (expected).
 TEST(a_flower_settles_exactly_instead_of_asymptoting) {
     WorldView view;
@@ -1096,6 +1145,7 @@ TEST(a_flower_settles_exactly_instead_of_asymptoting) {
     CHECK_NEAR(view.entities().at(1).position.x, kSettleEpsilon / 2, 1e-12);
 }
 
+// Check that a flower's facing comes straight off the wire.
 // Time O(n^2), space O(1) (expected).
 TEST(a_flowers_facing_comes_straight_off_the_wire) {
     // It drives the eyes. Easing it makes the pupils swim behind the cursor.
@@ -1108,6 +1158,7 @@ TEST(a_flowers_facing_comes_straight_off_the_wire) {
     CHECK_NEAR(view.entities().at(1).angle, kPi / 2, 1e-12);
 }
 
+// Check that a mob's facing eases instead of snapping.
 // Time O(n^2), space O(1) (expected).
 TEST(a_mobs_facing_eases_instead_of_snapping) {
     // Passive AI turns up to 180 degrees in one server step.
@@ -1125,6 +1176,7 @@ TEST(a_mobs_facing_eases_instead_of_snapping) {
     CHECK(after < kPi / 2);
 }
 
+// Check that mob playback runs behind the render clock.
 // Time O(n^2), space O(1) (expected, amortized).
 TEST(mob_playback_runs_behind_the_render_clock) {
     WorldView view;
@@ -1143,6 +1195,7 @@ TEST(mob_playback_runs_behind_the_render_clock) {
     CHECK_NEAR(view.entities().at(3).position.x, 50.0, 1e-9);
 }
 
+// Check that mob playback extrapolates at most one sample when starved.
 // Time O(n^2), space O(1) (expected, amortized).
 TEST(mob_playback_extrapolates_at_most_one_sample_when_starved) {
     WorldView view;
@@ -1160,6 +1213,7 @@ TEST(mob_playback_extrapolates_at_most_one_sample_when_starved) {
     CHECK_NEAR(view.entities().at(4).position.x, 200.0, 1e-9);
 }
 
+// Check that a mob that stops is drawn where it stopped.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_mob_that_stops_is_drawn_where_it_stopped) {
     // A mob that stops moving drops out of the snapshot: nothing about it
@@ -1185,6 +1239,7 @@ TEST(a_mob_that_stops_is_drawn_where_it_stopped) {
     CHECK_NEAR(client.entities().at(netIdOf(f.world, mob)).position.x, 1160.0, 1e-9);
 }
 
+// Check that a mob with no history eases rather than freezing.
 // Time O(n^2), space O(1) (expected, amortized).
 TEST(a_mob_with_no_history_eases_rather_than_freezing) {
     // One sample cannot bracket anything. Freezing on it would stall every mob
@@ -1201,6 +1256,7 @@ TEST(a_mob_with_no_history_eases_rather_than_freezing) {
     CHECK(view.entities().at(5).position.x > 0.0);
 }
 
+// Check that a freshly spawned entity does not slide in.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_freshly_spawned_entity_does_not_slide_in) {
     Fixture f;
@@ -1213,6 +1269,7 @@ TEST(a_freshly_spawned_entity_does_not_slide_in) {
     CHECK_NEAR(client.entities().at(netIdOf(f.world, mob)).position.x, 1200, 0.05);
 }
 
+// Check that the viewers flower eases and the camera gets one answer.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(the_viewers_flower_eases_and_the_camera_gets_one_answer) {
     Fixture f;
@@ -1238,6 +1295,7 @@ TEST(the_viewers_flower_eases_and_the_camera_gets_one_answer) {
     CHECK_NEAR(client.entities().at(client.self().netId).position.x, drawn.x, 1e-12);
 }
 
+// Check that snapAll cuts every entity onto the server position.
 // Time O(n^2), space O(1) (expected).
 TEST(snapAll_cuts_every_entity_onto_the_server_position) {
     WorldView view;
@@ -1247,6 +1305,7 @@ TEST(snapAll_cuts_every_entity_onto_the_server_position) {
     CHECK_NEAR(view.entities().at(1).position.x, 100.0, 1e-12);
 }
 
+// Check that a rigid ring stays rigid while its flower walks.
 // Time O(n^2), space O(1) (expected).
 TEST(a_rigid_ring_stays_rigid_while_its_flower_walks) {
     // THE petal-jitter regression. A petal's drawn place in its flower's ring
@@ -1299,6 +1358,7 @@ TEST(a_rigid_ring_stays_rigid_while_its_flower_walks) {
     CHECK_NEAR(worstDrift, 0.0, 1e-9);
 }
 
+// Check that a petal ring is smoothed in its flowers frame not in the world.
 // Time O(n^2), space O(1) (expected).
 TEST(a_petal_ring_is_smoothed_in_its_flowers_frame_not_in_the_world) {
     // The ring's own motion still has to be interpolated -- it arrives at the
@@ -1338,8 +1398,10 @@ namespace {
 
 /// A registry holding a moon, a basic and a worn eye, for the smoothing tests
 /// below: WorldView asks the configs whether a ring orbits a petal.
+/// Get the moon content.
 /// Time O(T), space O(S).
 const ContentRegistry& moonContent() {
+    // Load the shared content registry.
     // Callback time O(bytes + T), space O(bytes + S) (including loadFixtureContent() and tempDir()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
@@ -1362,6 +1424,7 @@ const ContentRegistry& moonContent() {
 
 /// A flower at `at`, its moon at `moonAt` and a petal on the moon's ring
 /// `ring` off it, already settled -- seeded into `view`.
+/// Set up the moon ring.
 /// Time O(bytes + T), space O(bytes + S) (including moonContent() and petalIndex()).
 void seedMoonRing(WorldView& view, Vec2 at, Vec2 moonAt, Vec2 ring, const char* petalId = "basic") {
     view.setContent(&moonContent());
@@ -1395,6 +1458,7 @@ void seedMoonRing(WorldView& view, Vec2 at, Vec2 moonAt, Vec2 ring, const char* 
 
 } // namespace
 
+// Check that a ring laid out around a moon is smoothed in the moons frame.
 // Time O(T), space O(S) (including seedMoonRing() and interpolate()).
 TEST(a_ring_laid_out_around_a_moon_is_smoothed_in_the_moons_frame) {
     // The server lays the ring out around the moon, which stands still while
@@ -1433,6 +1497,7 @@ TEST(a_ring_laid_out_around_a_moon_is_smoothed_in_the_moons_frame) {
     CHECK_NEAR(worstDrift, 0.0, 1e-9);
 }
 
+// Check that a worn petal stays in its flowers frame while the ring orbits a moon.
 // Time O(T), space O(S) (including seedMoonRing() and interpolate()).
 TEST(a_worn_petal_stays_in_its_flowers_frame_while_the_ring_orbits_a_moon) {
     WorldView view;
@@ -1454,6 +1519,7 @@ TEST(a_worn_petal_stays_in_its_flowers_frame_while_the_ring_orbits_a_moon) {
     }
 }
 
+// Check that a ring changing hands flies across instead of jumping.
 // Time O(T), space O(S) (including seedMoonRing() and interpolate()).
 TEST(a_ring_changing_hands_flies_across_instead_of_jumping) {
     // The moon breaks and the server hands the ring back to the flower. The
@@ -1478,6 +1544,7 @@ TEST(a_ring_changing_hands_flies_across_instead_of_jumping) {
     CHECK(after.x - before.x < 0.5 * (1060.0 - before.x));
 }
 
+// Check that a petal with no owner on screen still interpolates.
 // Time O(n^2), space O(1) (expected).
 TEST(a_petal_with_no_owner_on_screen_still_interpolates) {
     // The frame or two before an owner's spawn record lands. Anchoring is not
@@ -1496,6 +1563,7 @@ TEST(a_petal_with_no_owner_on_screen_still_interpolates) {
     CHECK(view.entities().at(7).position.x < 100.0);
 }
 
+// Check that snapshot reports the viewers reloading slots.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(snapshot_reports_the_viewers_reloading_slots) {
     Fixture f;
@@ -1519,6 +1587,7 @@ TEST(snapshot_reports_the_viewers_reloading_slots) {
     CHECK_NEAR(client.self().slotReloadRemainingMillis[2], 1000.0, 1.0);
 }
 
+// Check that an underground flowers held reloads do not sweep between snapshots.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(an_underground_flowers_held_reloads_do_not_sweep_between_snapshots) {
     // A popped shovel holds every reload on the bar, its own included. The server
@@ -1555,6 +1624,7 @@ TEST(an_underground_flowers_held_reloads_do_not_sweep_between_snapshots) {
     CHECK_NEAR(client.self().slotReloadRemainingMillis[2], 950.0, 1.0);
 }
 
+// Check that a slot that finished reloading drops off the wire.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_slot_that_finished_reloading_drops_off_the_wire) {
     // Streamed state, not a one-shot event: the wedge clears because the slot
@@ -1576,6 +1646,7 @@ TEST(a_slot_that_finished_reloading_drops_off_the_wire) {
     CHECK_EQ(client.self().slotReloadRemainingMillis[2], 0.0);
 }
 
+// Check that an untouched loadout costs the snapshot one byte.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(an_untouched_loadout_costs_the_snapshot_one_byte) {
     // The list leads with a count so the overwhelmingly common case -- nothing
@@ -1595,6 +1666,7 @@ TEST(an_untouched_loadout_costs_the_snapshot_one_byte) {
     CHECK_EQ(withOne - bare, std::size_t(8));
 }
 
+// Check that a sponge reports the damage it is still holding.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_sponge_reports_the_damage_it_is_still_holding) {
     // The number the bar prints inside the slot's top border. The petal system
@@ -1618,6 +1690,7 @@ TEST(a_sponge_reports_the_damage_it_is_still_holding) {
     CHECK_EQ(client.self().slotCounter[0], -1);
 }
 
+// Check that an emptied sponge prints a standing zero.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(an_emptied_sponge_prints_a_standing_zero) {
     // An idle gauge still reports. The slot stays in the list holding 0 rather
@@ -1646,6 +1719,7 @@ TEST(an_emptied_sponge_prints_a_standing_zero) {
     CHECK_EQ(client.self().slotCounter[1], -1);
 }
 
+// Check that a clump reports a reload while any grain is missing.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_clump_reports_a_reload_while_any_grain_is_missing) {
     // Sand, light and dahlia break one grain at a time, so `LoadoutSlot::broken`
@@ -1672,6 +1746,7 @@ TEST(a_clump_reports_a_reload_while_any_grain_is_missing) {
     CHECK_NEAR(client.self().slotReloadRemainingMillis[3], 600.0, 1.0);
 }
 
+// Check that a whole clump back on the field clears the wedge.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_whole_clump_back_on_the_field_clears_the_wedge) {
     Fixture f;
@@ -1698,6 +1773,7 @@ TEST(a_whole_clump_back_on_the_field_clears_the_wedge) {
     CHECK_EQ(client.self().slotReloadRemainingMillis[3], 0.0);
 }
 
+// Check that a hurt slot reaches the client without being broken.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_hurt_slot_reaches_the_client_without_being_broken) {
     // Damage and reload travel in one entry, so a petal that is merely hurt is
@@ -1721,6 +1797,7 @@ TEST(a_hurt_slot_reaches_the_client_without_being_broken) {
     CHECK_EQ(client.self().slotHealthFraction[0], 1.0);
 }
 
+// Check that a healed slot stops being reported and reads full again.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_healed_slot_stops_being_reported_and_reads_full_again) {
     Fixture f;
@@ -1741,6 +1818,7 @@ TEST(a_healed_slot_stops_being_reported_and_reads_full_again) {
     CHECK_EQ(client.self().slotHealthFraction[1], 1.0);
 }
 
+// Check that a mob's ring seed is replicated as a petal anchored to it.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_mobs_ring_seed_is_replicated_as_a_petal_anchored_to_it) {
     Fixture f;
@@ -1781,6 +1859,7 @@ TEST(a_mobs_ring_seed_is_replicated_as_a_petal_anchored_to_it) {
     CHECK(client.entities().count(netIdOf(f.world, mob)) == 1);
 }
 
+// Check that a clump grain is replicated at its own facing not the clump bearing.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_clump_grain_is_replicated_at_its_own_facing_not_the_clump_bearing) {
     // Every grain of a clump holds the clump's one ring bearing in its
@@ -1818,6 +1897,7 @@ namespace {
 
 /// Something a flower or a pet owns, replicated the way the petal and pet
 /// systems replicate theirs. Only what ownershipFlags reads is filled in.
+/// Add the owned petal.
 /// Time O(1), space O(1).
 Entity addOwnedPetal(Fixture& f, Entity owner, Vec2 at) {
     const Entity petal = f.world.create();
@@ -1833,6 +1913,7 @@ Entity addOwnedPetal(Fixture& f, Entity owner, Vec2 at) {
     return petal;
 }
 
+// Add the pet.
 // Time O(1), space O(1).
 Entity addPet(Fixture& f, Entity owner, Vec2 at) {
     const Entity pet = f.addMob(at);
@@ -1842,6 +1923,7 @@ Entity addPet(Fixture& f, Entity owner, Vec2 at) {
     return pet;
 }
 
+// Add the shot.
 // Time O(1), space O(1).
 Entity addShot(Fixture& f, Entity shooter, Entity creditTo, Team team, Vec2 at) {
     const Entity shot = f.world.create();
@@ -1860,16 +1942,19 @@ Entity addShot(Fixture& f, Entity shooter, Entity creditTo, Team team, Vec2 at) 
     return shot;
 }
 
+// Get the flags.
 // Time O(1), space O(1) (expected).
 std::uint8_t flagsOf(const WorldView& client, World& world, Entity e) {
     return client.entities().at(netIdOf(world, e)).spawnFlags;
 }
 
+// Check whether the record belongs to a different server.
 // Time O(1), space O(1).
 bool foreign(const WorldView& client, World& world, Entity e) {
     return (flagsOf(client, world, e) & net::SpawnForeign) != 0;
 }
 
+// Check the pet flagged.
 // Time O(1), space O(1).
 bool petFlagged(const WorldView& client, World& world, Entity e) {
     return (flagsOf(client, world, e) & net::SpawnIsPet) != 0;
@@ -1877,6 +1962,7 @@ bool petFlagged(const WorldView& client, World& world, Entity e) {
 
 } // namespace
 
+// Check that another players petals pets and shots are marked as theirs.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(another_players_petals_pets_and_shots_are_marked_as_theirs) {
     Fixture f;
@@ -1917,6 +2003,7 @@ TEST(another_players_petals_pets_and_shots_are_marked_as_theirs) {
 
     // And the renderer reads the flags the way the two switches say.
     WorldRenderer renderer;
+    // Get the hidden.
     // Callback time O(1), space O(1) (expected).
     const auto hidden = [&](Entity e) {
         return renderer.hiddenInWorld(client.entities().at(netIdOf(f.world, e)));
@@ -1941,6 +2028,7 @@ TEST(another_players_petals_pets_and_shots_are_marked_as_theirs) {
     CHECK(!hidden(wild));
 }
 
+// Check that a splitter halfs petals and pets are the viewers own.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_splitter_halfs_petals_and_pets_are_the_viewers_own) {
     // The parked half is a second body on the viewer's connection. It is not
@@ -1961,6 +2049,7 @@ TEST(a_splitter_halfs_petals_and_pets_are_the_viewers_own) {
     CHECK(!foreign(client, f.world, shot));
 }
 
+// Check that a pets shot still files with the pets after the pet is gone.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_pets_shot_still_files_with_the_pets_after_the_pet_is_gone) {
     // A volley outlives the body that fired it. The player it credits is what
@@ -1979,6 +2068,7 @@ TEST(a_pets_shot_still_files_with_the_pets_after_the_pet_is_gone) {
     CHECK(petFlagged(client, f.world, shot));
 }
 
+// Check that huge damage events do not overflow float32 on the wire.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(huge_damage_events_do_not_overflow_float32_on_the_wire) {
     Fixture f;
@@ -1995,6 +2085,7 @@ TEST(huge_damage_events_do_not_overflow_float32_on_the_wire) {
     }
 }
 
+// Check that a pass builds every viewer the bytes it would build alone.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_pass_builds_every_viewer_the_bytes_it_would_build_alone) {
     // A pass works out what an entity looks like once for every viewer, and
@@ -2062,6 +2153,7 @@ TEST(a_pass_builds_every_viewer_the_bytes_it_would_build_alone) {
     }
 }
 
+// Check that universal encounters emit no phase state or captions.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(universal_encounters_emit_no_phase_state_or_captions) {
     Fixture f;
@@ -2075,6 +2167,7 @@ TEST(universal_encounters_emit_no_phase_state_or_captions) {
     CHECK(client.events().empty());
 }
 
+// Check that universal phase events reach the whole realm but not another realm.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(universal_phase_events_reach_the_whole_realm_but_not_another_realm) {
     Fixture f;
@@ -2110,6 +2203,7 @@ TEST(universal_phase_events_reach_the_whole_realm_but_not_another_realm) {
     CHECK(client.events().empty());
 }
 
+// Check that universal visual tail truncation rejects entities events and captions together.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(universal_visual_tail_truncation_rejects_entities_events_and_captions_together) {
     Fixture f;
@@ -2139,6 +2233,7 @@ TEST(universal_visual_tail_truncation_rejects_entities_events_and_captions_toget
     }
 }
 
+// Check that universal reentry never restores removed phase state.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(universal_reentry_never_restores_removed_phase_state) {
     Fixture f;
@@ -2164,6 +2259,7 @@ TEST(universal_reentry_never_restores_removed_phase_state) {
     CHECK_EQ(client.entities().at(id).universalPhase, std::uint8_t(0));
 }
 
+// Check that universal snapshots keep server time without a laser start time.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(universal_snapshots_keep_server_time_without_a_laser_start_time) {
     Fixture f;
@@ -2189,6 +2285,7 @@ TEST(universal_snapshots_keep_server_time_without_a_laser_start_time) {
     CHECK_NEAR(client.serverRenderMillis(), 0, .001);
 }
 
+// Check that snapshot keeps appearance only for players still in view.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(snapshot_keeps_appearance_only_for_players_still_in_view) {
     Fixture f;

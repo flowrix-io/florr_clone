@@ -55,6 +55,7 @@ struct Key {
     std::uint8_t bucketX = 0, bucketY = 0;
     bool roundJoin = false, fillFirst = false;
 
+    // Check two key values for equality.
     // Time O(bytes), space O(1).
     bool operator==(const Key& other) const {
         return text == other.text && sizeQ == other.sizeQ && userSizeQ == other.userSizeQ &&
@@ -67,9 +68,11 @@ struct Key {
 };
 
 struct KeyHash {
+    // Hash the lookup key.
     // Time O(1), space O(1).
     std::size_t operator()(const Key& k) const {
         std::size_t h = std::hash<std::string>{}(k.text);
+        // Mix the next value into the result.
         // Callback time O(1), space O(1).
         const auto mix = [&h](std::uint64_t v) {
             h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
@@ -90,11 +93,13 @@ struct KeyHash {
     }
 };
 
+// Round to the nearest sixteenth.
 // Time O(1), space O(1).
 inline std::int32_t quantise16(double v) {
     return static_cast<std::int32_t>(std::lround(v * 16.0));
 }
 
+// Quantize the alpha.
 // Time O(1), space O(1).
 inline std::int16_t quantiseAlpha(double a) {
     return static_cast<std::int16_t>(std::lround(std::clamp(a, 0.0, 1.0) * 255.0));
@@ -113,6 +118,7 @@ struct Placement {
 
 /// False for a transform a bake cannot stand in for, or a size outside the
 /// range worth baking.
+/// Place the text run key.
 /// Time O(1), space O(1).
 inline bool place(const std::array<float, 6>& m, double penX, double baseline, double size,
                   Placement& out) {
@@ -153,6 +159,7 @@ inline bool place(const std::array<float, 6>& m, double penX, double baseline, d
 // an over-estimate and never a crop. Returns false for any command the glyph
 // decoder does not emit, so an unexpected path falls back to direct drawing
 // rather than being baked against bounds this does not actually know.
+// Get the glyph bounds.
 // Time O(segments * points), space O(1).
 inline bool glyphBounds(const Path2D& path, double& minX, double& minY, double& maxX, double& maxY) {
     minX = minY = 1e30;
@@ -193,6 +200,7 @@ inline bool glyphBounds(const Path2D& path, double& minX, double& minY, double& 
 /// The box `glyphBounds` found, turned by `angle` about the pen. Rotating the
 /// four corners of an over-estimate is still an over-estimate, so this crops
 /// nothing.
+/// Rotate the bounds.
 /// Time O(1), space O(1).
 inline void rotateBounds(double angle, double& minX, double& minY, double& maxX, double& maxY) {
     const double cs = std::cos(angle), sn = std::sin(angle);

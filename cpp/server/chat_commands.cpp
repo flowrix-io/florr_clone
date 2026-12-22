@@ -28,16 +28,19 @@ constexpr const char* kUnknownCommand =
     "Unknown command. Available commands: /biome, /level-from-string, /loadout-from-string";
 } // namespace
 
+// Send the system.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::sendSystem(net::Connection& connection, const std::string& text) {
     sendChatTo(connection, net::ChatChannel::System, "System", text);
 }
 
+// Check the effective admin.
 // Time O(1), space O(1) (expected).
 bool GameServer::effectiveAdmin(const Session& session) const {
     return session.admin || tempAdmins_.count(session.connection) != 0;
 }
 
+// Get the admin tier.
 // Time O(1), space O(1) (expected).
 int GameServer::adminTier(const Session& session) const {
     // Permanent permissions take priority over temporary grants.
@@ -46,11 +49,13 @@ int GameServer::adminTier(const Session& session) const {
     return grant != tempAdmins_.end() ? grant->second.tier : kNotAnAdmin;
 }
 
+// Check the admin may.
 // Time O(1), space O(1).
 bool GameServer::adminMay(const Session& session, AdminPower power) const {
     return adminTierAllows(adminTier(session), power);
 }
 
+// Check the speaker muted.
 // Time O(bytes + frames), space O(bytes).
 bool GameServer::speakerMuted(const Session& session, net::Connection& connection) {
     // The mutable lookup would invalidate the cached account on every message.
@@ -60,6 +65,7 @@ bool GameServer::speakerMuted(const Session& session, net::Connection& connectio
     return true;
 }
 
+// Check the chat moderator.
 // Time O(bytes), space O(1).
 bool GameServer::chatModerator(const Session& session) const {
     // Look up permissions for each command so revocations take effect immediately.
@@ -67,11 +73,13 @@ bool GameServer::chatModerator(const Session& session) const {
     return account != nullptr && account->chatModerator;
 }
 
+// Check the chat moderates.
 // Time O(bytes), space O(1).
 bool GameServer::chatModerates(const Session& session) const {
     return effectiveAdmin(session) || chatModerator(session);
 }
 
+// Get the mute standing.
 // Time O(bytes), space O(bytes) (expected).
 std::string GameServer::muteStanding(const Session& session) const {
     if (!effectiveAdmin(session)) return "chat moderator";
@@ -83,6 +91,7 @@ std::string GameServer::muteStanding(const Session& session) const {
     return standing;
 }
 
+// Note the mute.
 // Time O(bytes + entries), space O(bytes).
 void GameServer::noteMute(Account& account, const Session& session, bool muted, bool all) const {
     Account::MuteEvent event;
@@ -95,6 +104,7 @@ void GameServer::noteMute(Account& account, const Session& session, bool muted, 
     account.noteMute(std::move(event));
 }
 
+// Set the muted.
 // Time O(bytes + T), space O(bytes + S).
 bool GameServer::setMuted(const Session& session, const std::string& username, bool muting,
                           std::string& said) {
@@ -160,6 +170,7 @@ bool GameServer::setMuted(const Session& session, const std::string& username, b
     return true;
 }
 
+// Check the command accounts.
 // Time O(n^2 + T), space O(bytes + words + S) (amortized).
 bool GameServer::commandAccounts(const std::vector<std::string>& words, std::size_t from,
                                  CommandAccounts& out, std::string& error) {
@@ -176,11 +187,13 @@ bool GameServer::commandAccounts(const std::vector<std::string>& words, std::siz
     // these can only be a search's: the whole line is one, as the database
     // editor's box would read it. Plain words stay exact names -- a typo in
     // one must not become "every name holding it".
+    // Check whether the entry contains a search operator.
     // Callback time O(bytes), space O(1).
     const bool search = std::any_of(given.begin(), given.end(), [](const std::string& word) {
         return word.find_first_of(":<>=") != std::string::npos;
     });
     std::unordered_set<std::string> seen;
+    // Add the next entry.
     // Callback time O(bytes), space O(1) (expected, amortized).
     const auto add = [&](const Account& account) {
         if (!seen.insert(account.id).second) return;
@@ -211,6 +224,7 @@ bool GameServer::commandAccounts(const std::vector<std::string>& words, std::siz
     return true;
 }
 
+// Grant the admin.
 // Time O(bytes + T), space O(bytes + S).
 bool GameServer::grantAdmin(const std::string& sessionToken, const std::string& requiredUsername) {
     // Which account this is, the database says, from a credential the server
@@ -229,6 +243,7 @@ bool GameServer::grantAdmin(const std::string& sessionToken, const std::string& 
     return setLocalAdmin(sessionToken, true);
 }
 
+// Set the local admin.
 // Time O(sessions * bytes + T), space O(bytes + S).
 bool GameServer::setLocalAdmin(const std::string& sessionToken, bool enabled) {
     // This is an in-process hook for the single-file offline build, not a wire
@@ -297,6 +312,7 @@ bool GameServer::setLocalAdmin(const std::string& sessionToken, bool enabled) {
     return true;
 }
 
+// Grant the local petal.
 // Time O(bytes + T), space O(bytes + S).
 bool GameServer::grantLocalPetal(const std::string& sessionToken, const std::string& petalId,
                                  Rarity rarity, int count) {
@@ -317,6 +333,7 @@ bool GameServer::grantLocalPetal(const std::string& sessionToken, const std::str
     return true;
 }
 
+// Revoke the temporary admin.
 // Time O(T), space O(S) (including shTempAdminEnded() and endControl()).
 void GameServer::revokeTempAdmin(net::ConnectionId id) {
     if (tempAdmins_.erase(id) == 0) return;
@@ -344,6 +361,7 @@ void GameServer::revokeTempAdmin(net::ConnectionId id) {
     if (net::Connection* connection = listener_.find(id)) sendSkinCatalog(*session, *connection);
 }
 
+// Restate the admin standing.
 // Time O(sessions * bytes + T), space O(S).
 void GameServer::restateAdminStanding(const Account& account, const std::string& notice) {
     // Every connection signed into the account, by its id, as grantAdmin
@@ -370,6 +388,7 @@ void GameServer::restateAdminStanding(const Account& account, const std::string&
     }
 }
 
+// Resolve the command target.
 // Time O(sessions * bytes + bots * bytes), space O(bytes).
 bool GameServer::resolveCommandTarget(const std::string& identifier, CommandTarget& out) {
     const std::string key = lowerCase(trimmed(identifier));
@@ -409,6 +428,7 @@ bool GameServer::resolveCommandTarget(const std::string& identifier, CommandTarg
     return false;
 }
 
+// Teleport the entity.
 // Time O(n), space O(bytes).
 void GameServer::teleportEntity(Entity entity, Vec2 position, bool playTransition) {
     if (!world_.isAlive(entity)) return;
@@ -420,6 +440,7 @@ void GameServer::teleportEntity(Entity entity, Vec2 position, bool playTransitio
     if (playTransition) sendTeleported(entity);
 }
 
+// Run a command entered in chat.
 // Time O(messageBytes + T), space O(messageBytes + S) (including the selected handler).
 bool GameServer::handleChatCommand(Session& session, net::Connection& connection,
                                    const std::string& message) {
@@ -428,6 +449,7 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
 
     const std::string verb = verbOf(message);
     const std::string argument = argumentOf(message);
+    // Append the next result.
     // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, text); };
 

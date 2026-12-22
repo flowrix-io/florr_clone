@@ -189,6 +189,7 @@ constexpr double kPublishRepeatSeconds = 1.5;
 /// The page going away writes it as well; this is for a tab that is killed.
 constexpr double kDraftSaveSeconds = 1.0;
 
+// Round to one decimal place.
 // Time O(1), space O(1).
 double round1(double v) {
     return std::round(v * 10.0) / 10.0;
@@ -196,6 +197,7 @@ double round1(double v) {
 
 /// `String(round1(v))`: an integral value prints without a decimal point, and
 /// a negative zero prints as "0", both of which JS does and printf does not.
+/// Format the number text.
 /// Time O(bytes), space O(bytes).
 std::string numberText(double v) {
     const double r = round1(v);
@@ -209,12 +211,14 @@ std::string numberText(double v) {
     return buf;
 }
 
+// Get the hex color.
 // Time O(bytes), space O(1).
 std::uint32_t hexColor(const std::string& s, std::uint32_t fallback = kInk) {
     return skinHexColor(s, fallback);
 }
 
 /// "#rrggbb", lower case: the one spelling the skin format accepts.
+/// Format the hex text.
 /// Time O(bytes), space O(bytes).
 std::string hexText(std::uint32_t rgb) {
     char buf[8];
@@ -224,6 +228,7 @@ std::string hexText(std::uint32_t rgb) {
 
 /// What the picker's hex box will take: "#3A86FF", "3a86ff", or the "#abc"
 /// shorthand, as "#3a86ff" / "#aabbcc". Anything else is "".
+/// Get the normal hex.
 /// Time O(bytes), space O(bytes).
 std::string normalHex(const std::string& typed) {
     std::string digits = typed;
@@ -238,6 +243,7 @@ std::string normalHex(const std::string& typed) {
 }
 
 /// Hue in degrees [0, 360), saturation and value in [0, 1].
+/// Convert HSV to RGB.
 /// Time O(1), space O(1).
 std::uint32_t hsvToRgb(double h, double s, double v) {
     h = std::fmod(h, 360.0);
@@ -272,6 +278,7 @@ std::uint32_t hsvToRgb(double h, double s, double v) {
             b = x;
             break;
     }
+    // Process the next byte.
     // Callback time O(1), space O(1).
     const auto byte = [m](double channel) {
         return static_cast<std::uint32_t>(std::lround(clamp(channel + m, 0.0, 1.0) * 255.0));
@@ -282,6 +289,7 @@ std::uint32_t hsvToRgb(double h, double s, double v) {
 /// The inverse. A grey has no hue and a black no saturation either, so those
 /// keep the ones given: a picker dragged into a corner and back out must not
 /// lose the colour it was on.
+/// Convert RGB to HSV.
 /// Time O(1), space O(1).
 void rgbToHsv(std::uint32_t rgb, double& h, double& s, double& v) {
     const double r = ((rgb >> 16) & 0xFF) / 255.0;
@@ -326,11 +334,14 @@ struct PickerRamps {
     std::vector<std::uint8_t> hue;        ///< 1 x kHueTexels, 0 -> 360 degrees
 };
 
+// Get the picker ramps.
 // Time O(1), space O(1) (amortized).
 const PickerRamps& pickerRamps() {
+    // Get the ramps.
     // Callback time O(1), space O(1) (amortized).
     static const PickerRamps ramps = [] {
         PickerRamps out;
+        // Store the next value.
         // Callback time O(1), space O(1) (amortized).
         const auto put = [](std::vector<std::uint8_t>& px, std::uint32_t rgb, double alpha) {
             px.push_back(static_cast<std::uint8_t>((rgb >> 16) & 0xFF));
@@ -352,6 +363,7 @@ const PickerRamps& pickerRamps() {
 }
 
 /// A colour that is one of the fourteen swatches.
+/// Check for a palette colour.
 /// Time O(bytes), space O(1).
 bool isPaletteColour(const std::string& colour) {
     for (const char* swatch : kPalette) {
@@ -360,6 +372,7 @@ bool isPaletteColour(const std::string& colour) {
     return false;
 }
 
+// Get the UTF-8 length.
 // Time O(bytes), space O(1).
 std::size_t utf8Length(const std::string& s) {
     std::size_t n = 0;
@@ -370,6 +383,7 @@ std::size_t utf8Length(const std::string& s) {
 }
 
 /// Catalog names and authors are cut to a character count, not a width.
+/// Clip the chars.
 /// Time O(items * bytes), space O(bytes).
 std::string clipChars(const std::string& s, std::size_t n) {
     if (utf8Length(s) <= n) return s;
@@ -379,6 +393,7 @@ std::string clipChars(const std::string& s, std::size_t n) {
     return s.substr(0, at) + "\xe2\x80\xa6";
 }
 
+// Clip the rectangle.
 // Time O(1), space O(1).
 void clipRect(Canvas& canvas, Rect r) {
     canvas.beginPath();
@@ -387,6 +402,7 @@ void clipRect(Canvas& canvas, Rect r) {
     canvas.clip();
 }
 
+// Clip the round.
 // Time O(1), space O(1).
 void clipRound(Canvas& canvas, Rect r, double radius) {
     roundPath(canvas, r, radius);
@@ -397,10 +413,12 @@ void clipRound(Canvas& canvas, Rect r, double radius) {
 /// standard input's band, the field padding in, the first line's middle a
 /// half-line below a 6px top margin.
 constexpr double kEditorLineHeight = kInputTextSize * 1.5;
+// Get the editor text x.
 // Time O(1), space O(1).
 double editorTextX(Rect editor) {
     return inputFieldBand(editor).x + kInputPadding;
 }
+// Get the editor first line.
 // Time O(1), space O(1).
 double editorFirstLine(Rect editor) {
     return inputFieldBand(editor).y + 6.0 + kEditorLineHeight * 0.5;
@@ -409,6 +427,7 @@ double editorFirstLine(Rect editor) {
 /// Panel text: white, outlined so it reads over the card and over the board,
 /// and vertically centred on the y it is given -- which is what lets a row's
 /// contents be laid out against the row's own middle.
+/// Get the display label.
 /// Time O(1), space O(1).
 TextStyle label(double size, Align align = Align::Left, std::uint32_t fill = kPaper) {
     TextStyle style;
@@ -422,6 +441,7 @@ TextStyle label(double size, Align align = Align::Left, std::uint32_t fill = kPa
 }
 
 /// The overlay family's button, at whatever size the caller's box is.
+/// Get the button style.
 /// Time O(1), space O(1).
 ButtonStyle buttonStyle(std::uint32_t fill, double textSize = kBodySize) {
     ButtonStyle style;
@@ -449,10 +469,12 @@ struct FooterLayout {
 
 /// `design` for a petal or a mob; `install` when this build can add one to
 /// its own game. An absent button is an empty rect.
+/// Lay out the footer.
 /// Time O(1), space O(1).
 FooterLayout footerLayout(Rect footer, bool design, bool install) {
     FooterLayout out;
     double right = footer.right();
+    // Take the next entry.
     // Callback time O(1), space O(1).
     const auto take = [&](double width) {
         const Rect r{right - width, footer.y, width, footer.h};
@@ -476,6 +498,7 @@ constexpr double kViewChipW = 84.0;
 constexpr double kViewChipH = 24.0;
 constexpr double kViewRowH = kViewChipH + 10.0;
 
+// Format the kind label.
 // Time O(1), space O(1).
 const char* kindLabel(SkinKind kind) {
     switch (kind) {
@@ -492,6 +515,7 @@ const char* kindLabel(SkinKind kind) {
 /// A kind's starter board. A skin starts as the plain flower; a petal as a
 /// basic petal, its outline inside the body circle; a mob as a beetle-ish
 /// bug facing right, the way the game turns a mob to face where it goes.
+/// Get the starter shapes.
 /// Time O(1), space O(1) (amortized).
 std::vector<SkinShape> starterShapes(SkinKind kind) {
     if (kind == SkinKind::Skin) return starterSkinShapes();
@@ -539,6 +563,7 @@ std::vector<SkinShape> starterShapes(SkinKind kind) {
 using ShapeType = SkinShapeType;
 using Shape = SkinShape;
 
+// Get the short type.
 // Time O(1), space O(1).
 const char* shortType(ShapeType t) {
     switch (t) {
@@ -557,6 +582,7 @@ const char* shortType(ShapeType t) {
     }
 }
 
+// Get the default shape.
 // Time O(1), space O(1).
 Shape defaultShape(ShapeType t) {
     Shape s;
@@ -603,6 +629,7 @@ Shape defaultShape(ShapeType t) {
 }
 
 /// One shape as one editable command line; round-trips through parseShapes.
+/// Serialize the shape.
 /// Time O(points * bytes), space O(bytes).
 std::string serializeShape(const Shape& s) {
     std::string out = skinShapeTypeName(s.t);
@@ -647,6 +674,7 @@ std::string serializeShape(const Shape& s) {
 }
 
 /// A whole skin as the Text editor's code: one command line per shape.
+/// Get the skin code.
 /// Time O(n^3), space O(bytes).
 std::string skinCode(const std::vector<Shape>& shapes) {
     std::string out;
@@ -748,6 +776,7 @@ struct Action {
 
     /// Identity for hover: two regions hover as one only when every field that
     /// distinguishes them agrees.
+    /// Check two action values for equality.
     /// Time O(bytes), space O(1).
     bool operator==(const Action& o) const {
         return k == o.k && i == o.i && dir == o.dir && field == o.field && delta == o.delta &&
@@ -783,6 +812,7 @@ struct Layout {
     Rect right;   ///< the selected shape's properties, or the text editor
 };
 
+// Get the layout.
 // Time O(1), space O(1).
 Layout layoutOf(Rect panel) {
     Layout out;
@@ -802,6 +832,7 @@ Layout layoutOf(Rect panel) {
 
 /// The Browse tab has no footer: under its sort row, its cards run to the
 /// card's own bottom pad.
+/// Get the browse body.
 /// Time O(1), space O(1).
 Rect browseBody(const Layout& l) {
     const double top = l.tabs.bottom() + 12.0 + kSortHeight + 10.0;
@@ -811,6 +842,7 @@ Rect browseBody(const Layout& l) {
 /// The Browse tab's search box: the rest of the sort row after its three
 /// chips, a little taller than they are so its type is not cramped, and
 /// centred on them.
+/// Get the browse search field.
 /// Time O(1), space O(1).
 Rect browseSearchField(const Layout& l) {
     constexpr double kSearchHeight = 28.0;
@@ -934,8 +966,10 @@ struct Studio {
     /// drag off it while they lay themselves out. Null before the first render.
     const Window* window = nullptr;
 
+    // Check whether the account has admin access.
     // Time O(1), space O(1).
     bool isAdmin() const { return net && net->isSkinAdmin(); }
+    // Get the equipped ID.
     // Time O(1), space O(1).
     const std::string& equippedId() const {
         static const std::string none;
@@ -995,24 +1029,29 @@ struct Studio {
     /// next paint. Empty while the picker is not on screen.
     Rect pickerSquare, pickerHue, pickerHex;
 
+    // Get the selected shape.
     // Time O(1), space O(1).
     Shape* selectedShape() {
         if (selected < 0 || static_cast<std::size_t>(selected) >= shapes.size()) return nullptr;
         return &shapes[static_cast<std::size_t>(selected)];
     }
 
+    // Serialize the shapes.
     // Time O(n^3), space O(bytes).
     std::string serializeShapes() const { return skinCode(shapes); }
 
     /// The board shows +-40 local units.
+    /// Preview the scale.
     /// Time O(1), space O(1).
     double previewScale() const { return (layout.preview.w / 2) / 40.0; }
+    // Convert the value to pixels.
     // Time O(1), space O(1).
     Vec2 toPx(double lx, double ly) const {
         const Rect pr = layout.preview;
         const double s = previewScale();
         return {pr.x + pr.w / 2 + lx * s, pr.y + pr.h / 2 + ly * s};
     }
+    // Convert to local coordinates.
     // Time O(1), space O(1).
     Vec2 toLocal(Vec2 p) const {
         const Rect pr = layout.preview;
@@ -1020,64 +1059,85 @@ struct Studio {
         return {(p.x - (pr.x + pr.w / 2)) / s, (p.y - (pr.y + pr.h / 2)) / s};
     }
 
+    // Get the handles.
     // Time O(points), space O(points) (amortized).
     std::vector<Handle> handles();
 
+    // Add the region.
     // Time O(1), space O(1) (amortized).
     void addRegion(Rect, const Action&);
 
     // draw
+    // Render the skin editor.
     // Time O(regions + bytes + T), space O(bytes + S).
     void draw(MenuContext&);
+    // Render the tabs.
     // Time O(bytes + pixels), space O(bytes + pixels).
     void drawTabs(Canvas&, Vec2 mouse);
+    // Render the preview.
     // Time O(handles + bytes + T), space O(bytes + S).
     void drawPreview(Canvas&);
+    // Render the shape list.
     // Time O(shapes * bytes + T), space O(bytes + S).
     void drawShapeList(Canvas&, Rect);
+    // Render the props.
     // Time O(rows + T), space O(S) (amortized).
     void drawProps(Canvas&, Rect, double timeSeconds);
     /// A design's numbers, its behaviour and its description.
+    /// Render the stats.
     /// Time O(rows + bytes + T), space O(bytes + S) (amortized).
     void drawStats(Canvas&, Rect, double timeSeconds);
     /// A mob design's drop table: petal and chance per row.
+    /// Render the drops.
     /// Time O(drops * bytes + T), space O(bytes + S).
     void drawDrops(Canvas&, Rect, double timeSeconds);
     /// Turns drop row `row`'s petal `steps` along the petals the search
     /// matches, or sets it to the first match (steps 0).
+    /// Turn the drop petal.
     /// Time O(bytes + candidates + T), space O(bytes + S).
     void turnDropPetal(int row, int steps);
     /// The Shape / Stats switch over a design's right column. Returns the
     /// column under it.
+    /// Render the view switch.
     /// Time O(views * bytes + T), space O(bytes + S) (including actionChip()).
     Rect drawViewSwitch(Canvas&, Rect);
+    // Render the palette.
     // Time O(bytes + pixels), space O(bytes + pixels).
     double drawPalette(Canvas&, Rect, const char* caption, const std::string& current,
                        PickerTarget target);
     /// The selected shape's gradient: Off / Linear / Radial, then -- when on
     /// -- the colour it runs into and, for Linear, its angle. Returns the y
     /// the next block may start at.
+    /// Render the gradient.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     double drawGradient(Canvas& canvas, Rect r, const Shape& s);
+    // Render the picker.
     // Time O(bytes + pixels), space O(bytes + pixels).
     void drawPicker(Canvas&, Rect, const std::string& current, double timeSeconds);
+    // Render the sort row.
     // Time O(bytes + pixels), space O(bytes + pixels).
     void drawSortRow(Canvas&, double timeSeconds);
+    // Render the vote row.
     // Time O(bytes + pixels), space O(bytes + pixels).
     void drawVoteRow(Canvas&, Rect, const CustomSkin&);
+    // Build the stepper.
     // Time O(bytes + pixels), space O(bytes + pixels).
     void stepper(Canvas&, Rect, const char* caption, Field, double value, double step);
+    // Render the text editor.
     // Time O(T), space O(S) (including drawCodeEditor()).
     void drawTextEditor(Canvas&, Rect, double timeSeconds);
+    // Render the command help.
     // Time O(n^3 + T), space O(bytes + S) (including text() and measure()).
     void drawCommandHelp(Canvas&, Rect);
     /// A multi-line code box: `buffer` from line `scroll` on, with the caret
     /// and selection of `field`.
+    /// Render the code editor.
     /// Time O(items * bytes + T), space O(bytes + S).
     void drawCodeEditor(Canvas&, Rect, const std::string& buffer, const TextFieldState& field,
                         int scroll, double timeSeconds);
     /// Whether the JSON editor is the right column: a design's Stats or Drops
     /// view with the JSON chip on.
+    /// Check whether the JSON is open.
     /// Time O(1), space O(1).
     bool jsonOpen() const {
         return tab == Tab::Create && !textMode && kind != SkinKind::Skin && jsonView &&
@@ -1085,95 +1145,128 @@ struct Studio {
     }
     /// Writes the buffer from `stats` when anything else moved them (or
     /// `force`), and puts the caret at its start.
+    /// Synchronize the JSON.
     /// Time O(bytes + notes + T), space O(bytes + S).
     void syncJson(bool force);
     /// Reads the buffer back into `stats`.
+    /// Apply the JSON.
     /// Time O(bytes + T), space O(bytes + S).
     void applyJson();
     /// The first visible line moved so the caret's line is on screen.
+    /// Scroll the JSON to caret.
     /// Time O(items + bytes), space O(bytes).
     void scrollJsonToCaret();
+    // Render the JSON editor.
     // Time O(T), space O(S) (including syncJson() and drawCodeEditor()).
     void drawJsonEditor(Canvas&, Rect, double timeSeconds);
+    // Render the JSON help.
     // Time O(notes * bytes + T), space O(bytes + S) (including text() and wrappedCaption()).
     void drawJsonHelp(Canvas&, Rect);
+    // Render the footer.
     // Time O(bytes + pixels), space O(bytes + pixels).
     void drawFooter(Canvas&, double timeSeconds);
+    // Render the browse.
     // Time O(skins * bytes + T), space O(bytes + S).
     void drawBrowse(Canvas&, const std::string& me, double timeSeconds);
+    // Render the confirmation prompt.
     // Time O(regions + pixels + items * bytes), space O(bytes + pixels).
     void drawConfirm(Canvas&, Vec2 mouse);
     /// A button that registers its own hit region, so the input pass that runs
     /// before the next paint knows what was under the cursor.
+    /// Render the action button.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     void actionButton(Canvas&, Rect, const std::string& label, const Action&, std::uint32_t fill,
                       double textSize = kBodySize);
+    // Render the action chip.
     // Time O(bytes + pixels), space O(bytes + pixels).
     void actionChip(Canvas&, Rect, const std::string& label, const Action&,
                     std::uint32_t fill = kRowFill, double textSize = kCaptionSize);
+    // Render the icon button.
     // Time O(bytes), space O(1).
     void iconBtn(Canvas&, Rect, int kind, const Action&);
     /// A pill on a card's vote row: `glyph` 0 like, 1 dislike, 2 star.
+    /// Vote the pill.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     void votePill(Canvas&, Rect, int glyph, const std::string& count, bool active, const Action&);
 
     // input
+    // Handle the input.
     // Time O(n + T), space O(bytes + S).
     bool handleInput(MenuContext&);
+    // Dispatch the skin editor.
     // Time O(n^2 + T), space O(bytes + points + S) (amortized).
     bool dispatch(MenuContext&, const Action&);
+    // Advance the skin editor by one step.
     // Time O(iterations + T), space O(S) (including sanitizeCreationStats()).
     void step(Field, double delta);
+    // Apply the drag.
     // Time O(1), space O(1).
     void applyDrag(Vec2 mouse);
     /// The selected shape's colour that the picker edits, or null.
+    /// Get the picker colour.
     /// Time O(bytes), space O(bytes).
     std::string* pickerColour();
     /// Re-seeds the picker from the shape's colour when that moved under it.
+    /// Synchronize the picker.
     /// Time O(bytes), space O(bytes).
     void syncPicker();
     /// Writes `hex` into the shape as the picker's colour; `seed` takes the
     /// HSV from it too, which a typed code does and a drag must not.
+    /// Apply the picked.
     /// Time O(bytes), space O(bytes).
     void applyPicked(const std::string& hex, bool seed);
+    // Drag the picker.
     // Time O(bytes), space O(bytes).
     void dragPicker(Vec2 mouse);
+    // Close the picker.
     // Time O(1), space O(1).
     void closePicker();
+    // Enter the text mode.
     // Time O(n^3), space O(bytes).
     void enterTextMode();
+    // Apply the text buffer.
     // Time O(bytes + T), space O(bytes + S) (including parseShapes()).
     void applyTextBuffer();
     /// Loads one of the player's published skins into the Create tab.
+    /// Start the edit.
     /// Time O(bytes + T), space O(bytes + S) (including switchKind() and boardLoaded()).
     void beginEdit(const CustomSkin&);
     /// Back to making a new skin, with the draft beginEdit set aside.
+    /// Stop the edit.
     /// Time O(n^3), space O(bytes).
     void stopEdit();
     /// The skin being edited has no place to be saved to any more: what is on
     /// the board becomes a new skin.
+    /// Update the lose edit.
     /// Time O(shapes + bytes + T), space O(bytes + S) (including addLocalChat()).
     void loseEdit(MenuContext&, const char* notice);
     /// Parks the open board and opens `to`'s, as it was left or fresh.
+    /// Switch the kind.
     /// Time O(bytes + T), space O(bytes + S) (including applyTextBuffer() and boardLoaded()).
     void switchKind(SkinKind to);
     /// The board as a design (the open one), checked as publishing checks it:
     /// false, with the reason in the chat, when it has no name or no shapes.
+    /// Check whether the design is ready.
     /// Time O(bytes + T), space O(bytes + S).
     bool designReady(MenuContext&, SkinCheck& out);
     /// Asks the app to add a design to this build's own game.
+    /// Request the add to game.
     /// Time O(bytes + log fields + T), space O(bytes + S).
     void requestAddToGame(MenuContext&, SkinKind, const std::string& name, const std::vector<Shape>&,
                           const CreationStats&);
     /// The part of all this that outlives the page, and putting it back.
+    /// Build a draft poll.
     /// Time O(bytes), space O(bytes).
     SkinDraft draft() const;
+    // Restore the skin editor.
     // Time O(bytes + T), space O(bytes + S) (including boardLoaded() and applyTextBuffer()).
     void restore(const SkinDraft&);
     /// Puts a freshly loaded board in front of the player: first shape
     /// selected, no picker, the list and the Text editor showing it.
+    /// Update the board loaded.
     /// Time O(n^3), space O(bytes).
     void boardLoaded();
+    // Parse the shapes.
     // Time O(n^3 + T), space O(bytes * items + bytes * points).
     std::string parseShapes(const std::string& text, std::vector<Shape>& out) const;
 };
@@ -1181,12 +1274,14 @@ struct Studio {
 /// The studio's state belongs on SkinsPanel, but that class is declared in
 /// menus.h, which this file does not own. Exactly one panel instance exists,
 /// so a file-local singleton is that same object with a longer reach.
+/// Get the studio.
 /// Time O(1), space O(1).
 Studio& studio() {
     static Studio state;
     return state;
 }
 
+// Get the handles.
 // Time O(points), space O(points) (amortized).
 std::vector<Handle> Studio::handles() {
     std::vector<Handle> out;
@@ -1210,6 +1305,7 @@ std::vector<Handle> Studio::handles() {
 
 // --- widgets ---------------------------------------------------------------
 
+// Add the region.
 // Time O(1), space O(1) (amortized).
 void Studio::addRegion(Rect r, const Action& action) {
     const double x0 = std::max(r.x, regionClip.x);
@@ -1220,6 +1316,7 @@ void Studio::addRegion(Rect r, const Action& action) {
     regions.push_back({{x0, y0, x1 - x0, y1 - y0}, action});
 }
 
+// Render the action button.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void Studio::actionButton(Canvas& canvas, Rect r, const std::string& caption, const Action& action,
                           std::uint32_t fill, double textSize) {
@@ -1227,6 +1324,7 @@ void Studio::actionButton(Canvas& canvas, Rect r, const std::string& caption, co
     addRegion(r, action);
 }
 
+// Render the action chip.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void Studio::actionChip(Canvas& canvas, Rect r, const std::string& caption, const Action& action,
                         std::uint32_t fill, double textSize) {
@@ -1239,6 +1337,7 @@ void Studio::actionChip(Canvas& canvas, Rect r, const std::string& caption, cons
 
 /// The three glyph buttons on a shape row: raise, lower, delete. Drawn rather
 /// than typed -- the bundled face has no coverage for the arrows or the cross.
+/// Render the icon button.
 /// Time O(bytes), space O(1).
 void Studio::iconBtn(Canvas& canvas, Rect r, int kind, const Action& action) {
     const bool hovered = hovering && hover == action;
@@ -1270,6 +1369,7 @@ void Studio::iconBtn(Canvas& canvas, Rect r, int kind, const Action& action) {
     addRegion(r, action);
 }
 
+// Vote the pill.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void Studio::votePill(Canvas& canvas, Rect r, int glyph, const std::string& count, bool active,
                       const Action& action) {
@@ -1324,6 +1424,7 @@ void Studio::votePill(Canvas& canvas, Rect r, int glyph, const std::string& coun
 }
 
 /// A captioned number: the caption over a [-][value][+] row.
+/// Build the stepper.
 /// Time O(bytes + pixels), space O(bytes + pixels).
 void Studio::stepper(Canvas& canvas, Rect r, const char* caption, Field field, double value,
                      double stepBy) {
@@ -1351,6 +1452,7 @@ void Studio::stepper(Canvas& canvas, Rect r, const char* caption, Field field, d
 }
 
 /// The swatch grid. Returns the y the next block may start at.
+/// Render the palette.
 /// Time O(bytes + pixels), space O(bytes + pixels).
 double Studio::drawPalette(Canvas& canvas, Rect r, const char* caption, const std::string& current,
                            PickerTarget target) {
@@ -1424,6 +1526,7 @@ double Studio::drawPalette(Canvas& canvas, Rect r, const char* caption, const st
     return sy + size + 14.0;
 }
 
+// Render the gradient.
 // Time O(bytes + pixels), space O(bytes + pixels).
 double Studio::drawGradient(Canvas& canvas, Rect r, const Shape& s) {
     ui::text(canvas, "Gradient", r.x, r.y + 7.0, label(kCaptionSize));
@@ -1450,6 +1553,7 @@ double Studio::drawGradient(Canvas& canvas, Rect r, const Shape& s) {
 
 // --- the panel -------------------------------------------------------------
 
+// Render the tabs.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void Studio::drawTabs(Canvas& canvas, Vec2 mouse) {
     const Rect row = layout.tabs;
@@ -1495,6 +1599,7 @@ void Studio::drawTabs(Canvas& canvas, Vec2 mouse) {
     }
 }
 
+// Render the preview.
 // Time O(handles + bytes + T), space O(bytes + S).
 void Studio::drawPreview(Canvas& canvas) {
     const Rect pr = layout.preview;
@@ -1565,6 +1670,7 @@ void Studio::drawPreview(Canvas& canvas) {
              pr.bottom() + 12.0, label(kCaptionSize, Align::Centre));
 }
 
+// Render the shape list.
 // Time O(shapes * bytes + T), space O(bytes + S).
 void Studio::drawShapeList(Canvas& canvas, Rect view) {
     if (view.h <= 0) return;
@@ -1634,6 +1740,7 @@ void Studio::drawShapeList(Canvas& canvas, Rect view) {
               shapeScroll.offset, kAccentPurple, kScrollbarWidth);
 }
 
+// Render the props.
 // Time O(rows + T), space O(S) (amortized).
 void Studio::drawProps(Canvas& canvas, Rect r, double timeSeconds) {
     ui::text(canvas, "Selected shape", r.x, r.y + 7.0, label(kSectionSize));
@@ -1706,6 +1813,7 @@ void Studio::drawProps(Canvas& canvas, Rect r, double timeSeconds) {
     }
 }
 
+// Render the view switch.
 // Time O(views * bytes + T), space O(bytes + S) (including actionChip()).
 Rect Studio::drawViewSwitch(Canvas& canvas, Rect r) {
     static const char* const kLabels[] = {"Shape", "Stats", "Drops"};
@@ -1730,6 +1838,7 @@ Rect Studio::drawViewSwitch(Canvas& canvas, Rect r) {
     return {r.x, r.y + kViewRowH, r.w, std::max(0.0, r.h - kViewRowH)};
 }
 
+// Render the stats.
 // Time O(rows + bytes + T), space O(bytes + S) (amortized).
 void Studio::drawStats(Canvas& canvas, Rect r, double timeSeconds) {
     const bool mob = kind == SkinKind::Mob;
@@ -1826,6 +1935,7 @@ namespace {
 /// designs first, newest last, then every catalogue petal a mob may drop --
 /// petalIsDesignDrop, what the server honours. With `search`, only those whose
 /// name or id holds it, case-blind.
+/// Drop the candidates.
 /// Time O(n^3), space O(bytes).
 std::vector<std::uint16_t> dropCandidates(const std::string& search) {
     std::string needle = lowerCase(search);
@@ -1835,6 +1945,7 @@ std::vector<std::uint16_t> dropCandidates(const std::string& search) {
         needle.pop_back();
     const ContentRegistry& registry = content();
     std::vector<std::uint16_t> out;
+    // Evaluate this candidate.
     // Callback time O(bytes * pattern), space O(bytes) (amortized).
     const auto consider = [&](std::uint16_t index) {
         if (!petalIsDesignDrop(registry, index)) return;
@@ -1855,6 +1966,7 @@ std::vector<std::uint16_t> dropCandidates(const std::string& search) {
 
 } // namespace
 
+// Turn the drop petal.
 // Time O(bytes + candidates + T), space O(bytes + S).
 void Studio::turnDropPetal(int row, int steps) {
     if (row < 0 || row >= static_cast<int>(stats.drops.size())) return;
@@ -1877,6 +1989,7 @@ void Studio::turnDropPetal(int row, int steps) {
     stats = sanitizeCreationStats(kind, stats);
 }
 
+// Render the drops.
 // Time O(drops * bytes + T), space O(bytes + S).
 void Studio::drawDrops(Canvas& canvas, Rect r, double timeSeconds) {
     ui::text(canvas, "Drops", r.x, r.y + 7.0, label(kSectionSize));
@@ -1990,6 +2103,7 @@ void Studio::drawDrops(Canvas& canvas, Rect r, double timeSeconds) {
              label(kCaptionSize));
 }
 
+// Render the picker.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current, double timeSeconds) {
     const double squareH = std::min(kPickerSquareMaxH, r.h - kPickerCaption - 4.0);
@@ -2012,6 +2126,7 @@ void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current, doub
     pickerHue = hue;
 
     const PickerRamps& ramps = pickerRamps();
+    // Check for an image.
     // Callback time O(1), space O(1).
     const auto image = [&](const std::vector<std::uint8_t>& px, int w, int h, Rect box,
                            std::uint32_t key) {
@@ -2079,11 +2194,13 @@ void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current, doub
     }
 }
 
+// Render the text editor.
 // Time O(T), space O(S) (including drawCodeEditor()).
 void Studio::drawTextEditor(Canvas& canvas, Rect r, double timeSeconds) {
     drawCodeEditor(canvas, r, textBuffer, textField, 0, timeSeconds);
 }
 
+// Render the code editor.
 // Time O(items * bytes + T), space O(bytes + S).
 void Studio::drawCodeEditor(Canvas& canvas, Rect r, const std::string& buffer,
                             const TextFieldState& field, int scroll, double timeSeconds) {
@@ -2138,6 +2255,7 @@ void Studio::drawCodeEditor(Canvas& canvas, Rect r, const std::string& buffer,
     canvas.restore();
 }
 
+// Render the command help.
 // Time O(n^3 + T), space O(bytes + S) (including text() and measure()).
 void Studio::drawCommandHelp(Canvas& canvas, Rect r) {
     double hy = r.y + 8.0;
@@ -2186,6 +2304,7 @@ namespace {
 
 /// `text` wrapped by hand at `width` from (x, y), a line every 15px, while
 /// above `bottom`. Returns the y under the last line drawn.
+/// Get the wrapped caption.
 /// Time O(bytes^3 + T), space O(bytes + S) (including measure() and text()).
 double wrappedCaption(Canvas& canvas, std::string text, double x, double y, double width, double bottom,
                       const TextStyle& style) {
@@ -2213,6 +2332,7 @@ constexpr std::size_t kMaxJsonEditorBytes = 16384;
 
 } // namespace
 
+// Synchronize the JSON.
 // Time O(bytes + notes + T), space O(bytes + S).
 void Studio::syncJson(bool force) {
     if (!force && jsonKind == kind && jsonDrops == dropsView && jsonSynced == stats) return;
@@ -2229,6 +2349,7 @@ void Studio::syncJson(bool force) {
     jsonField.selection.caret = jsonField.selection.anchor = 0;
 }
 
+// Apply the JSON.
 // Time O(bytes + T), space O(bytes + S).
 void Studio::applyJson() {
     CreationStats next = stats;
@@ -2248,6 +2369,7 @@ void Studio::applyJson() {
     jsonSynced = stats;
 }
 
+// Scroll the JSON to caret.
 // Time O(items + bytes), space O(bytes).
 void Studio::scrollJsonToCaret() {
     if (jsonRect.w <= 0) return;
@@ -2261,6 +2383,7 @@ void Studio::scrollJsonToCaret() {
     jsonScroll = std::clamp(jsonScroll, 0, std::max(0, lines - visible));
 }
 
+// Render the JSON editor.
 // Time O(T), space O(S) (including syncJson() and drawCodeEditor()).
 void Studio::drawJsonEditor(Canvas& canvas, Rect r, double timeSeconds) {
     syncJson(false);
@@ -2268,6 +2391,7 @@ void Studio::drawJsonEditor(Canvas& canvas, Rect r, double timeSeconds) {
     drawCodeEditor(canvas, r, jsonBuffer, jsonField, jsonScroll, timeSeconds);
 }
 
+// Render the JSON help.
 // Time O(notes * bytes + T), space O(bytes + S) (including text() and wrappedCaption()).
 void Studio::drawJsonHelp(Canvas& canvas, Rect r) {
     double hy = r.y + 8.0;
@@ -2311,6 +2435,7 @@ void Studio::drawJsonHelp(Canvas& canvas, Rect r) {
     }
 }
 
+// Render the footer.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void Studio::drawFooter(Canvas& canvas, double timeSeconds) {
     const bool design = kind != SkinKind::Skin;
@@ -2342,6 +2467,7 @@ void Studio::drawFooter(Canvas& canvas, double timeSeconds) {
     actionButton(canvas, f.publish, editing ? "Save changes" : "Publish", publish, kAccent);
 }
 
+// Render the sort row.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void Studio::drawSortRow(Canvas& canvas, double timeSeconds) {
     static const char* const kLabels[] = {"Newest", "Top rated", "Favorites"};
@@ -2358,6 +2484,7 @@ void Studio::drawSortRow(Canvas& canvas, double timeSeconds) {
                searchField.focused, timeSeconds, &searchField);
 }
 
+// Render the vote row.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void Studio::drawVoteRow(Canvas& canvas, Rect r, const CustomSkin& skin) {
     const SkinVote mine = net ? net->skinVote(skin.id) : SkinVote::None;
@@ -2376,6 +2503,7 @@ void Studio::drawVoteRow(Canvas& canvas, Rect r, const CustomSkin& skin) {
     votePill(canvas, {r.right() - kStarW, r.y, kStarW, r.h}, 2, {}, starred, star);
 }
 
+// Render the browse.
 // Time O(skins * bytes + T), space O(bytes + S).
 void Studio::drawBrowse(Canvas& canvas, const std::string& me, double timeSeconds) {
     drawSortRow(canvas, timeSeconds);
@@ -2533,6 +2661,7 @@ void Studio::drawBrowse(Canvas& canvas, const std::string& me, double timeSecond
               browseScroll.offset, kAccentPurple, kScrollbarWidth);
 }
 
+// Render the confirmation prompt.
 // Time O(regions + pixels + items * bytes), space O(bytes + pixels).
 void Studio::drawConfirm(Canvas& canvas, Vec2 mouse) {
     // A confirm is modal: nothing behind it can be clicked, so the regions
@@ -2561,6 +2690,7 @@ void Studio::drawConfirm(Canvas& canvas, Vec2 mouse) {
     addRegion(accept, yes);
 }
 
+// Render the skin editor.
 // Time O(regions + bytes + T), space O(bytes + S).
 void Studio::draw(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
@@ -2655,12 +2785,14 @@ void Studio::draw(MenuContext& ctx) {
 
 // --- input -----------------------------------------------------------------
 
+// Advance the skin editor by one step.
 // Time O(iterations + T), space O(S) (including sanitizeCreationStats()).
 void Studio::step(Field field, double delta) {
     if (field >= Field::Damage) {
         // A design's numbers, kept in range by the same sanitiser the server
         // runs, and rounded so a run of 0.1 steps reads 0.3 rather than
         // 0.30000000000000004.
+        // Get the stepped.
         // Callback time O(1), space O(1).
         const auto stepped = [delta](double v) { return std::round((v + delta) * 100.0) / 100.0; };
         switch (field) {
@@ -2693,6 +2825,7 @@ void Studio::step(Field field, double delta) {
     }
     Shape* s = selectedShape();
     if (!s) return;
+    // Adjust the value within its allowed range.
     // Callback time O(1), space O(1).
     const auto set = [delta](double v, double lo, double hi) {
         return round1(clamp(v + delta, lo, hi));
@@ -2734,6 +2867,7 @@ void Studio::step(Field field, double delta) {
     }
 }
 
+// Apply the drag.
 // Time O(1), space O(1).
 void Studio::applyDrag(Vec2 mouse) {
     Shape* s = selectedShape();
@@ -2769,6 +2903,7 @@ void Studio::applyDrag(Vec2 mouse) {
     }
 }
 
+// Get the picker colour.
 // Time O(bytes), space O(bytes).
 std::string* Studio::pickerColour() {
     Shape* s = selectedShape();
@@ -2786,6 +2921,7 @@ std::string* Studio::pickerColour() {
     return nullptr;
 }
 
+// Synchronize the picker.
 // Time O(bytes), space O(bytes).
 void Studio::syncPicker() {
     const std::string* colour = pickerColour();
@@ -2795,6 +2931,7 @@ void Studio::syncPicker() {
     if (!hexField.focused) hexDraft = *colour;
 }
 
+// Apply the picked.
 // Time O(bytes), space O(bytes).
 void Studio::applyPicked(const std::string& hex, bool seed) {
     std::string* colour = pickerColour();
@@ -2809,6 +2946,7 @@ void Studio::applyPicked(const std::string& hex, bool seed) {
     if (!hexField.focused) hexDraft = hex;
 }
 
+// Drag the picker.
 // Time O(bytes), space O(bytes).
 void Studio::dragPicker(Vec2 mouse) {
     // Clamped rather than dropped: a drag that runs off the square keeps
@@ -2824,6 +2962,7 @@ void Studio::dragPicker(Vec2 mouse) {
     applyPicked(hexText(hsvToRgb(pickH, pickS, pickV)), false);
 }
 
+// Close the picker.
 // Time O(1), space O(1).
 void Studio::closePicker() {
     picker = PickerTarget::None;
@@ -2832,6 +2971,7 @@ void Studio::closePicker() {
     pickerSeen.clear();
 }
 
+// Enter the text mode.
 // Time O(n^3), space O(bytes).
 void Studio::enterTextMode() {
     textBuffer = serializeShapes();
@@ -2839,6 +2979,7 @@ void Studio::enterTextMode() {
     textError.clear();
 }
 
+// Apply the text buffer.
 // Time O(bytes + T), space O(bytes + S) (including parseShapes()).
 void Studio::applyTextBuffer() {
     std::vector<Shape> parsed;
@@ -2853,6 +2994,7 @@ void Studio::applyTextBuffer() {
     if (selected < 0) selected = 0;
 }
 
+// Update the board loaded.
 // Time O(n^3), space O(bytes).
 void Studio::boardLoaded() {
     selected = 0;
@@ -2863,6 +3005,7 @@ void Studio::boardLoaded() {
     if (textMode) enterTextMode();
 }
 
+// Start the edit.
 // Time O(bytes + T), space O(bytes + S) (including switchKind() and boardLoaded()).
 void Studio::beginEdit(const CustomSkin& skin) {
     tab = Tab::Create;
@@ -2887,6 +3030,7 @@ void Studio::beginEdit(const CustomSkin& skin) {
     boardLoaded();
 }
 
+// Stop the edit.
 // Time O(n^3), space O(bytes).
 void Studio::stopEdit() {
     editingId.clear();
@@ -2898,6 +3042,7 @@ void Studio::stopEdit() {
     boardLoaded();
 }
 
+// Update the lose edit.
 // Time O(shapes + bytes + T), space O(bytes + S) (including addLocalChat()).
 void Studio::loseEdit(MenuContext& ctx, const char* notice) {
     editingId.clear();
@@ -2906,6 +3051,7 @@ void Studio::loseEdit(MenuContext& ctx, const char* notice) {
     ctx.net.addLocalChat("Skins", notice);
 }
 
+// Switch the kind.
 // Time O(bytes + T), space O(bytes + S) (including applyTextBuffer() and boardLoaded()).
 void Studio::switchKind(SkinKind to) {
     if (to == kind) return;
@@ -2948,6 +3094,7 @@ void Studio::switchKind(SkinKind to) {
     selected = shapes.empty() ? -1 : std::clamp(in.selected, 0, static_cast<int>(shapes.size()) - 1);
 }
 
+// Check whether the design is ready.
 // Time O(bytes + T), space O(bytes + S).
 bool Studio::designReady(MenuContext& ctx, SkinCheck& out) {
     skinName = sanitizeSkinName(skinName);
@@ -2958,6 +3105,7 @@ bool Studio::designReady(MenuContext& ctx, SkinCheck& out) {
     return false;
 }
 
+// Request the add to game.
 // Time O(bytes + log fields + T), space O(bytes + S).
 void Studio::requestAddToGame(MenuContext& ctx, SkinKind designKind, const std::string& name,
                               const std::vector<Shape>& designShapes,
@@ -2981,6 +3129,7 @@ void Studio::requestAddToGame(MenuContext& ctx, SkinKind designKind, const std::
     ctx.creationRequest = std::move(request);
 }
 
+// Build a draft poll.
 // Time O(bytes), space O(bytes).
 SkinDraft Studio::draft() const {
     SkinDraft out;
@@ -2999,6 +3148,7 @@ SkinDraft Studio::draft() const {
     return out;
 }
 
+// Restore the skin editor.
 // Time O(bytes + T), space O(bytes + S) (including boardLoaded() and applyTextBuffer()).
 void Studio::restore(const SkinDraft& saved) {
     kind = saved.kind;
@@ -3023,6 +3173,7 @@ void Studio::restore(const SkinDraft& saved) {
     }
 }
 
+// Parse the shapes.
 // Time O(n^3 + T), space O(bytes * items + bytes * points).
 std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& out) const {
     out.clear();
@@ -3067,6 +3218,7 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
             }
             kv.emplace_back(toks[i].substr(0, eq), toks[i].substr(eq + 1));
         }
+        // Look up the setting by name.
         // Callback time O(strings * bytes), space O(1).
         const auto find = [&kv](const char* key) -> const std::string* {
             for (const auto& pair : kv) {
@@ -3076,6 +3228,7 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
         };
         // parseFloat takes the leading numeric prefix, so "12px" is 12 and only
         // a value with no numeric prefix at all is an error.
+        // Check whether the input is a number.
         // Callback time O(bytes), space O(1).
         const auto numeric = [](const std::string& v, double& value) {
             char* stop = nullptr;
@@ -3098,6 +3251,7 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
                 return where + "\"" + key + "\" must be a #rrggbb color";
             }
         }
+        // Get the number.
         // Callback time O(strings * bytes), space O(1).
         const auto num = [&](const char* key, double fallback) {
             const std::string* v = find(key);
@@ -3187,6 +3341,7 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
     return {};
 }
 
+// Dispatch the skin editor.
 // Time O(n^2 + T), space O(bytes + points + S) (amortized).
 bool Studio::dispatch(MenuContext& ctx, const Action& a) {
     // Every control takes the caret away from the name box, which is what
@@ -3532,6 +3687,7 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
     return true;
 }
 
+// Handle the input.
 // Time O(n + T), space O(bytes + S).
 bool Studio::handleInput(MenuContext& ctx) {
     const Vec2 mouse = ctx.mouse();
@@ -3753,15 +3909,18 @@ bool Studio::handleInput(MenuContext& ctx) {
 
 } // namespace
 
+// Get the preferred width.
 // Time O(1), space O(1).
 double SkinsPanel::preferredWidth() {
     return 600.0;
 }
+// Get the preferred height.
 // Time O(1), space O(1).
 double SkinsPanel::preferredHeight() {
     return 580.0;
 }
 
+// Reset the skins panel.
 // Time O(regions), space O(1).
 void SkinsPanel::reset() {
     // Deliberately NOT a fresh studio: hiding the panel drops the two overlays
@@ -3783,6 +3942,7 @@ void SkinsPanel::reset() {
     if (state.textMode) state.textField.focusAtEnd(state.textBuffer, 0.0);
 }
 
+// Load the draft.
 // Time O(bytes + T), space O(bytes + S).
 void SkinsPanel::loadDraft(const std::string& path) {
     Studio& state = studio();
@@ -3795,6 +3955,7 @@ void SkinsPanel::loadDraft(const std::string& path) {
     state.draftSaved = skinDraftText(state.draft());
 }
 
+// Save the draft.
 // Time O(bytes + T), space O(bytes + S).
 void SkinsPanel::saveDraft() {
     Studio& state = studio();
@@ -3804,6 +3965,7 @@ void SkinsPanel::saveDraft() {
     if (writeSkinDraftFile(state.draftPath, text)) state.draftSaved = std::move(text);
 }
 
+// Render the skins panel.
 // Time O(bytes + T), space O(bytes + S).
 bool SkinsPanel::render(MenuContext& ctx) {
     Studio& state = studio();

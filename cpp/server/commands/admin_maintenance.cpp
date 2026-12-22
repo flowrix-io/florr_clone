@@ -12,6 +12,7 @@
 namespace flix {
 using namespace command;
 
+// Repair an NPC.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::fixNpc() {
     if (lacks(AdminPower::SpawnMobs)) return;
@@ -26,6 +27,7 @@ void GameServer::AdminCommand::fixNpc() {
     audit("reset and respawned map NPCs");
 }
 
+// Schedule a server restart.
 // Time O(n^3 + T), space O(bytes + strings * maps + S) (amortized).
 void GameServer::AdminCommand::restart() {
     const std::string arg = lowerCase(rest);
@@ -33,6 +35,7 @@ void GameServer::AdminCommand::restart() {
     if (!arg.empty() && arg != "status" && arg != "cancel" && arg != "abort" &&
         !parseDurationMillis(arg, duration)) {
         if (lacks(AdminPower::SpawnMobs)) return;
+        // Get the normalized.
         // Callback time O(bytes + items), space O(bytes).
         const auto normalized = [](std::string name) {
             name = lowerCase(name);
@@ -81,6 +84,7 @@ void GameServer::AdminCommand::restart() {
             selectedRealms[static_cast<std::size_t>(realm)] = true;
         std::vector<Entity> removed;
         Query<Transform> entities{server.world_};
+        // Collect matching entities.
         // Callback time O(1), space O(1) (amortized).
         entities.each([&](Entity e, Transform& transform) {
             const auto realm = static_cast<std::size_t>(transform.realm);
@@ -143,6 +147,7 @@ void GameServer::AdminCommand::restart() {
         "s. Use \"restart cancel\" to abort.");
 }
 
+// Back up the database.
 // Time O(items * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::backupDb() {
     const std::string arg = lowerCase(rest);
@@ -180,6 +185,7 @@ void GameServer::AdminCommand::backupDb() {
     out("Database backed up to " + backup.file + " (" + kilobytes(backup.bytes) + " KB)");
 }
 
+// Start a server update.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::update() {
     // Every form of it, status included: the tier is "does not touch the
@@ -266,11 +272,13 @@ void GameServer::AdminCommand::update() {
     }
 }
 
+// Change the maze.
 // Time O(T), space O(S) (including out() and adminChangeMaze()).
 void GameServer::AdminCommand::changeMaze() {
     out(server.adminChangeMaze(rest));
 }
 
+// Handle the sacrifice command.
 // Time O(T), space O(S) (including lacks() and out()).
 void GameServer::AdminCommand::sacrifice() {
     // An Apex petal on the ground is an Apex petal in whichever bag walks

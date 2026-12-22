@@ -19,6 +19,7 @@
 /// How many simulation ticks `seconds` is at this build's tick rate, rounded
 /// to the nearest. A test that steps the world for a stretch of time says it
 /// in seconds through this, so it means the same at any net::kTicksPerSecond.
+/// Convert the time interval to simulation ticks.
 /// Time O(1), space O(1).
 inline int ticksFor(double seconds) {
     return static_cast<int>(std::lround(seconds * flix::net::kTicksPerSecond));
@@ -31,24 +32,28 @@ struct Case {
     std::function<void()> fn;
 };
 
+// Access the registered tests.
 // Time O(1), space O(1).
 inline std::vector<Case>& cases() {
     static std::vector<Case> c;
     return c;
 }
 
+// Count test failures.
 // Time O(1), space O(1).
 inline int& failures() {
     static int f = 0;
     return f;
 }
 
+// Get the test currently running.
 // Time O(1), space O(1).
 inline std::string& currentCase() {
     static std::string s;
     return s;
 }
 
+// Report a failed assertion.
 // Time O(bytes), space O(1).
 inline void reportFailure(const char* file, int line, const std::string& what) {
     ++failures();
@@ -57,10 +62,12 @@ inline void reportFailure(const char* file, int line, const std::string& what) {
 }
 
 struct Registrar {
+    // Register the test case.
     // Time O(1), space O(1) (amortized).
     Registrar(const char* name, std::function<void()> fn) { cases().push_back({name, std::move(fn)}); }
 };
 
+// Run all registered tests.
 // Time O(tests + T), space O(S) (including test bodies).
 inline int runAll() {
     int ran = 0;
@@ -126,12 +133,16 @@ inline int runAll() {
     } while (0)
 
 namespace testing {
+// Format the value for an assertion message.
 // Time O(bytes), space O(bytes).
 inline std::string show(const std::string& v) { return "\"" + v + "\""; }
+// Format the value for an assertion message.
 // Time O(bytes), space O(bytes).
 inline std::string show(const char* v) { return std::string("\"") + v + "\""; }
+// Format the value for an assertion message.
 // Time O(bytes), space O(bytes).
 inline std::string show(bool v) { return v ? "true" : "false"; }
+// Format the value for an assertion message.
 // Time O(1), space O(1).
 template <class T>
 inline std::string show(T v) {

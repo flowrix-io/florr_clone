@@ -46,6 +46,7 @@ struct Key {
     std::uint64_t variant = 0;
     int width = 0, height = 0;
     int phaseX = 0, phaseY = 0;
+    // Check two art cache values for equality.
     // Time O(1), space O(1).
     bool operator==(const Key& o) const {
         return owner == o.owner && variant == o.variant && width == o.width && height == o.height &&
@@ -54,6 +55,7 @@ struct Key {
 };
 
 struct KeyHash {
+    // Hash the lookup key.
     // Time O(1), space O(1).
     std::size_t operator()(const Key& k) const {
         std::size_t h = std::hash<const void*>{}(k.owner);
@@ -84,17 +86,20 @@ std::size_t bakeCount = 0;
 
 /// `scale` rounded up to the next quarter octave: four bakes per doubling of
 /// the zoom, each drawn at most 19% smaller than it was baked.
+/// Quantize the scale up.
 /// Time O(1), space O(1).
 double quantiseScaleUp(double scale) {
     return std::exp2(std::ceil(std::log2(scale) * 4.0 - 1e-9) / 4.0);
 }
 
+// Access the shared artwork cache.
 // Time O(1), space O(1).
 Cache& cache() {
     static Cache instance;
     return instance;
 }
 
+// Free old entries until the cache fits.
 // Time O(evictions * entries), space O(1) (one scan per eviction).
 void evictIfNeeded() {
     Cache& c = cache();
@@ -130,6 +135,7 @@ namespace {
 /// its top-left w x h is blitted: a crop, for a cell of a grid whose cells are
 /// a pixel apart in size (drawCachedArtCell). Never together with
 /// `snapToDevice`, whose blit is the whole padded bitmap.
+/// Render artwork through the bitmap cache.
 /// Time O(pixels + evictions * entries + T), space O(pixels + S) (including painting on cache misses).
 bool drawCached(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y, double w,
                 double h, double bakeBoxW, double bakeBoxH, bool snapToDevice, bool quarterTurns,
@@ -268,12 +274,14 @@ bool drawCached(Canvas& canvas, const void* owner, std::uint64_t variant, double
 
 } // namespace
 
+// Render cached vector artwork.
 // Time O(pixels + evictions * entries + T), space O(pixels + S) (including painting on cache misses).
 bool drawCachedArt(Canvas& canvas, const SvgDocument& art, double x, double y, double w, double h) {
     // Time-dependent ink cannot be baked.
     if (art.animated()) return false;
     bool rendered = true;
     const bool drawn = drawCached(canvas, &art, 0, x, y, w, h, w, h, /*snapToDevice=*/false,
+                                  // Render the artwork into the cache.
                                   // Callback time O(1), space O(1).
                                   /*quarterTurns=*/true, [&](Canvas& bitmap, int bw, int bh) {
                                       rendered =
@@ -283,6 +291,7 @@ bool drawCachedArt(Canvas& canvas, const SvgDocument& art, double x, double y, d
     return drawn && rendered;
 }
 
+// Render a cached cell of artwork.
 // Time O(pixels + evictions * entries + T), space O(pixels + S) (including painting on cache misses).
 bool drawCachedArtCell(Canvas& canvas, const SvgDocument& art, double x, double y, double w, double h,
                        double side) {
@@ -290,6 +299,7 @@ bool drawCachedArtCell(Canvas& canvas, const SvgDocument& art, double x, double 
     bool rendered = true;
     const bool drawn =
         drawCached(canvas, &art, 0, x, y, w, h, side, side,
+                   // Render the artwork into the cache.
                    // Callback time O(1), space O(1).
                    /*snapToDevice=*/false, /*quarterTurns=*/true, [&](Canvas& bitmap, int bw, int bh) {
                        rendered = art.renderFitted(bitmap, 0.0f, 0.0f, static_cast<float>(bw),
@@ -298,10 +308,12 @@ bool drawCachedArtCell(Canvas& canvas, const SvgDocument& art, double x, double 
     return drawn && rendered;
 }
 
+// Render a cached picture.
 // Time O(pixels + evictions * entries + T), space O(pixels + S) (including painting on cache misses).
 bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y,
                        double w, double h, const std::function<void(Canvas&)>& paint) {
     return drawCached(canvas, owner, variant, x, y, w, h, w, h, /*snapToDevice=*/true,
+                      // Render the artwork into the cache.
                       // Callback time O(1), space O(1).
                       /*quarterTurns=*/false, [&](Canvas& bitmap, int bw, int bh) {
                           // The callback draws in the BOX's user space, so the device scale the
@@ -313,6 +325,7 @@ bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant,
                       });
 }
 
+// Render a cached sprite.
 // Time O(pixels + evictions * entries + T), space O(pixels + S) (including painting on cache misses).
 bool drawCachedSprite(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y,
                       double w, double h, const std::function<void(Canvas&)>& paint) {
@@ -351,23 +364,27 @@ bool drawCachedSprite(Canvas& canvas, const void* owner, std::uint64_t variant, 
     return true;
 }
 
+// Get the art cache stats.
 // Time O(1), space O(1).
 void artCacheStats(std::size_t& entries, std::size_t& bytes) {
     entries = cache().entries.size();
     bytes = cache().bytes;
 }
 
+// Empty the artwork cache.
 // Time O(entries), space O(1).
 void resetArtCache() {
     cache().entries.clear();
     cache().bytes = 0;
 }
 
+// Set the art cache zoom easing.
 // Time O(1), space O(1).
 void setArtCacheZoomEasing(bool easing) {
     zoomEasing = easing;
 }
 
+// Get the art cache bake count.
 // Time O(1), space O(1).
 std::size_t artCacheBakeCount() {
     return bakeCount;
@@ -375,42 +392,50 @@ std::size_t artCacheBakeCount() {
 
 #else
 
+// Render cached vector artwork.
 // Time O(1), space O(1) (native stub).
 bool drawCachedArt(Canvas&, const SvgDocument&, double, double, double, double) {
     return false;
 }
 
+// Render a cached cell of artwork.
 // Time O(1), space O(1) (native stub).
 bool drawCachedArtCell(Canvas&, const SvgDocument&, double, double, double, double, double) {
     return false;
 }
 
+// Render a cached picture.
 // Time O(1), space O(1) (native stub).
 bool drawCachedPicture(Canvas&, const void*, std::uint64_t, double, double, double, double,
                        const std::function<void(Canvas&)>&) {
     return false;
 }
 
+// Render a cached sprite.
 // Time O(1), space O(1) (native stub).
 bool drawCachedSprite(Canvas&, const void*, std::uint64_t, double, double, double, double,
                       const std::function<void(Canvas&)>&) {
     return false;
 }
 
+// Update the art cache stats.
 // Time O(1), space O(1).
 void artCacheStats(std::size_t& entries, std::size_t& bytes) {
     entries = 0;
     bytes = 0;
 }
 
+// Empty the artwork cache.
 // Time O(1), space O(1).
 void resetArtCache() {
 }
 
+// Set the art cache zoom easing.
 // Time O(1), space O(1).
 void setArtCacheZoomEasing(bool) {
 }
 
+// Get the art cache bake count.
 // Time O(1), space O(1).
 std::size_t artCacheBakeCount() {
     return 0;

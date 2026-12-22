@@ -11,6 +11,7 @@
 namespace flix {
 namespace {
 
+// Read the number.
 // Time O(1), space O(1).
 bool readNumber(std::string_view& input, char separator, int& value) {
     const char* end = input.data() + input.size();
@@ -22,6 +23,7 @@ bool readNumber(std::string_view& input, char separator, int& value) {
 
 } // namespace
 
+// Consume the boost view.
 // Time O(bytes + entries * log items), space O(1).
 bool BoostView::consume(const std::string& text) {
     if (text.rfind(net::kFarmBoostTag, 0) == 0) {

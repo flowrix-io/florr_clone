@@ -20,10 +20,12 @@ constexpr const char* kTermCommands =
     "/mod terms unallow <word>, /mod terms check <text> (what the filter says of a line)";
 } // namespace
 
+// Run the mod command.
 // Time O(strings * bytes + rows * bytes + T), space O(bytes + strings + S) (amortized).
 void GameServer::runModCommand(Session& session, net::Connection& connection,
                                const std::string& command) {
     // Escaped, as the admin console's answers are: they quote what was typed.
+    // Append the next result.
     // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, escapedMarkup(text)); };
     const std::vector<std::string> words = splitWords(command);
@@ -76,13 +78,16 @@ void GameServer::runModCommand(Session& session, net::Connection& connection,
     out(kModCommands);
 }
 
+// Run the chat terms command.
 // Time O(items * bytes + T), space O(bytes + items + S) (amortized).
 void GameServer::runChatTermsCommand(Session& session, net::Connection& connection,
                                      const std::vector<std::string>& words, const std::string& rest) {
+    // Append the next result.
     // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, escapedMarkup(text)); };
     const std::string sub = words.size() >= 2 ? lowerCase(words[1]) : std::string();
     const ChatTerms& terms = database_.chatTerms();
+    // Get the listed.
     // Callback time O(names * bytes), space O(bytes).
     const auto listed = [](const std::vector<std::string>& names) {
         std::string line;

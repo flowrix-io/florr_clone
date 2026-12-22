@@ -58,6 +58,7 @@ constexpr std::uint32_t kGidMask = 0x1FFFFFFFu;
 /// exists so the cast cannot silently wrap.
 constexpr std::size_t kMaxArtFiles = 32767;
 
+// Get the directory.
 // Time O(bytes), space O(bytes).
 std::string directoryOf(const std::string& path) {
     const std::size_t slash = path.find_last_of("/\\");
@@ -66,12 +67,14 @@ std::string directoryOf(const std::string& path) {
 
 /// Resolves a tileset reference the way Tiled does: relative to the file that
 /// names it, and absolute paths left alone.
+/// Resolve the relative.
 /// Time O(bytes), space O(bytes).
 std::string resolveRelative(const std::string& base, const std::string& reference) {
     if (!reference.empty() && (reference[0] == '/' || reference[0] == '\\')) return reference;
     return directoryOf(base) + "/" + reference;
 }
 
+// Parse the JSON file.
 // Time O(bytes * log fields), space O(bytes + depth).
 bool parseJsonFile(const std::string& path, Json& out, std::string& errorOut) {
     std::string text;
@@ -87,8 +90,10 @@ bool parseJsonFile(const std::string& path, Json& out, std::string& errorOut) {
     return true;
 }
 
+// Decode the base64.
 // Time O(bytes), space O(bytes) (amortized).
 bool decodeBase64(const std::string& encoded, std::vector<std::uint8_t>& out) {
+    // Read the stored value.
     // Callback time O(1), space O(1).
     auto value = [](char c) -> int {
         if (c >= 'A' && c <= 'Z') return c - 'A';
@@ -117,6 +122,7 @@ bool decodeBase64(const std::string& encoded, std::vector<std::uint8_t>& out) {
 /// Tiled's typed property list, flattened to the name -> value map the rest of
 /// this file wants. Absent properties are simply absent, so a caller reads them
 /// through Json's null-returning lookup and gets its own default.
+/// Get the properties.
 /// Time O(n^2), space O(bytes + nodes).
 Json propertiesOf(const Json& node) {
     Json out = Json::object();
@@ -136,6 +142,7 @@ Json propertiesOf(const Json& node) {
 /// base64 is deliberately refused rather than supported: adding zlib to the
 /// shared library for a map file would put a decompressor in the wasm build
 /// too, and Tiled's layer format is a per-map setting the author can change.
+/// Decode the layer.
 /// Time O(items + bytes + log fields), space O(bytes + items) (amortized).
 bool decodeLayer(const Json& layer, const std::string& path, std::vector<std::uint32_t>& out,
                  std::string& errorOut) {
@@ -190,6 +197,7 @@ struct TilesetRange {
 /// that does not say, one past the highest tile id it defines. Never less than
 /// one past the highest id either way, so a stale `tilecount` cannot leave a
 /// painted tile unresolvable.
+/// Get the tile count.
 /// Time O(items * log fields), space O(1).
 int tileCountOf(const Json& tileset) {
     int highest = -1;
@@ -200,6 +208,7 @@ int tileCountOf(const Json& tileset) {
 }
 
 /// Tiled 1.9 renamed an object's `type` to `class` and still reads both.
+/// Get the class.
 /// Time O(bytes + log fields), space O(bytes).
 std::string classOf(const Json& node) {
     const std::string name = node["class"].asString();
@@ -212,6 +221,7 @@ std::string classOf(const Json& node) {
 /// format: its children draw in its place, bottom to top, exactly as if they
 /// had been written where it stands. Recursing here is what lets an author
 /// tidy the layer panel without changing what the game reads.
+/// Collect the layers.
 /// Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 void collectLayers(const Json& list, std::vector<const Json*>& out) {
     for (const Json& layer : list.items()) {
@@ -236,6 +246,7 @@ constexpr int kMinEllipseSegments = 8;
 constexpr int kMaxEllipseSegments = 64;
 
 /// Signed area of a ring, doubled. Positive means the winding TiledShape wants.
+/// Get the double signed area.
 /// Time O(points), space O(1).
 double doubleSignedArea(const std::vector<Vec2>& points) {
     double total = 0.0;
@@ -254,6 +265,7 @@ double doubleSignedArea(const std::vector<Vec2>& points) {
 /// zero-sized rectangle or a shape whose points are all in a line comes to --
 /// are dropped: they cannot contain a point and cannot push a circle, so
 /// carrying them would only cost every query a few edges.
+/// Add the ring.
 /// Time O(points), space O(1) (amortized).
 void addRing(std::vector<Vec2> points, double scaleX, double scaleY, std::vector<TiledShape>& out) {
     if (points.size() < 3) return;
@@ -288,6 +300,7 @@ void addRing(std::vector<Vec2> points, double scaleX, double scaleY, std::vector
 /// size is stretched onto the cell, and a map with non-square cells would
 /// stretch differently on each. No number here is written down: they all come
 /// out of the files.
+/// Read the tile shapes.
 /// Time O(n^2 log n), space O(points + items^2 + items * segments) (amortized).
 void readTileShapes(const Json& tile, const Json& tileset, const std::string& tileName,
                     const std::string& path, std::vector<TiledShape>& out) {
@@ -314,6 +327,7 @@ void readTileShapes(const Json& tile, const Json& tileset, const std::string& ti
     // are relative to -- and writes the angle in degrees. ONE turn for every
     // shape kind, so a kind cannot be added that quietly ignores `rotation`:
     // an ellipse that did exactly that collided along the wrong axis.
+    // Turn the about.
     // Callback time O(points), space O(1).
     const auto turnAbout = [](std::vector<Vec2>& points, double x, double y, double degrees) {
         if (degrees == 0.0) return;
@@ -397,6 +411,7 @@ void readTileShapes(const Json& tile, const Json& tileset, const std::string& ti
 
 } // namespace
 
+// Get the tile orientation.
 // Time O(1), space O(1).
 TileOrientation tileOrientation(std::uint8_t flags) {
     // Derived from Tiled's own definition -- the anti-diagonal flip first, then
@@ -423,6 +438,7 @@ TileOrientation tileOrientation(std::uint8_t flags) {
     return kOrientations[flags & 7u];
 }
 
+// Orient the tile shapes.
 // Time O(shapes * points), space O(shapes + points) (amortized).
 std::vector<TiledShape> orientTileShapes(const std::vector<TiledShape>& shapes, std::uint8_t flags) {
     std::vector<TiledShape> out;
@@ -445,6 +461,7 @@ std::vector<TiledShape> orientTileShapes(const std::vector<TiledShape>& shapes, 
     return out;
 }
 
+// Get the oriented shape bounds.
 // Time O(flags * points + shapes * points), space O(shapes + points).
 Rect orientedShapeBounds(const std::vector<TiledShape>& shapes, std::uint8_t flags) {
     bool first = true;
@@ -467,6 +484,7 @@ Rect orientedShapeBounds(const std::vector<TiledShape>& shapes, std::uint8_t fla
     return Rect{minX, minY, maxX - minX, maxY - minY};
 }
 
+// Check the tile decks whole cell.
 // Time O(flags * points + shapes * points), space O(shapes + points).
 bool tileDecksWholeCell(const std::vector<TiledShape>& shapes, std::uint8_t flags) {
     // No shapes IS a whole-cell deck; see the declaration for why that is the
@@ -513,14 +531,17 @@ bool tileDecksWholeCell(const std::vector<TiledShape>& shapes, std::uint8_t flag
     return false;
 }
 
+// Get the shape reach.
 // Time O(1), space O(1).
 ShapeReach shapeReach(const Rect& bounds) {
     ShapeReach reach;
     if (bounds.w < 0.0 || bounds.h < 0.0) return reach;
+    // Get the first cell.
     // Callback time O(1), space O(1).
     const auto firstCell = [](double v) { return static_cast<int>(std::floor(v / kTileSize)); };
     // The cell the far edge is IN, not the one it merely reaches: a box ending
     // exactly on a boundary belongs to the cell before it. See ShapeReach.
+    // Get last cell.
     // Callback time O(1), space O(1).
     const auto lastCell = [](double v) {
         const double cells = v / kTileSize;
@@ -534,6 +555,7 @@ ShapeReach shapeReach(const Rect& bounds) {
     return reach;
 }
 
+// Orient in tile.
 // Time O(1), space O(1).
 Vec2 orientInTile(Vec2 local, std::uint8_t flags, double side) {
     const TileOrientation orientation = tileOrientation(flags);
@@ -552,6 +574,7 @@ Vec2 orientInTile(Vec2 local, std::uint8_t flags, double side) {
     return {half + x * c - y * sn, half + x * sn + y * c};
 }
 
+// Load the Tiled map.
 // Time O(bytes + layers + cells + T), space O(bytes + cells + S) (including decoding and indexing).
 bool TiledMap::load(const std::string& path, std::string& errorOut) {
     Json map;
@@ -559,6 +582,7 @@ bool TiledMap::load(const std::string& path, std::string& errorOut) {
     return load(map, path, errorOut);
 }
 
+// Load the Tiled map.
 // Time O(bytes + layers + cells + T), space O(bytes + cells + S) (including decoding and indexing).
 bool TiledMap::load(const Json& map, const std::string& path, std::string& errorOut) {
     artFiles_.clear();
@@ -657,6 +681,7 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
     // than one that does not load. Checked over every pair by sorting on
     // firstgid: each tileset must end before the next begins.
     std::sort(ranges.begin(), ranges.end(),
+              // Compare ranges by key.
               // Callback time O(1), space O(1).
               [](const TilesetRange& a, const TilesetRange& b) { return a.firstGid < b.firstGid; });
     for (std::size_t i = 1; i < ranges.size(); ++i) {
@@ -755,6 +780,7 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
     // Reach is a property of a (tile, orientation) pair, not of a cell, and
     // computing it means turning the tile's rings; done once per pair.
     std::unordered_map<std::uint64_t, ShapeReach> reachOfPair;
+    // Calculate the attack range.
     // Callback time O(T), space O(S) (including orientedShapeBounds()).
     const auto reachFor = [&](std::size_t typeIndex, std::uint8_t flags) -> const ShapeReach& {
         const std::uint64_t key = (static_cast<std::uint64_t>(typeIndex) << 3) | (flags & 7u);
@@ -982,6 +1008,7 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
     return true;
 }
 
+// Get the unshaped blocking tiles.
 // Time O(tiles), space O(tiles) (amortized).
 std::vector<std::string> TiledMap::unshapedBlockingTiles() const {
     std::vector<std::string> out;
@@ -993,6 +1020,7 @@ std::vector<std::string> TiledMap::unshapedBlockingTiles() const {
     return out;
 }
 
+// Get the stranded water tiles.
 // Time O(tiles), space O(tiles) (amortized).
 std::vector<std::string> TiledMap::strandedWaterTiles() const {
     std::vector<std::string> out;
@@ -1013,6 +1041,7 @@ std::vector<std::string> TiledMap::strandedWaterTiles() const {
 
 namespace flix {
 
+// Decode the Tiled layer data.
 // Time O(items + bytes + log fields), space O(bytes + items).
 bool decodeTiledLayerData(const Json& layer, const std::string& path, std::vector<std::uint32_t>& out,
                           std::string& errorOut) {
@@ -1020,6 +1049,7 @@ bool decodeTiledLayerData(const Json& layer, const std::string& path, std::vecto
     return decodeLayer(layer, path, out, errorOut);
 }
 
+// Get the Tiled properties.
 // Time O(n^2), space O(bytes + nodes).
 Json tiledPropertiesOf(const Json& node) {
     return propertiesOf(node);

@@ -38,16 +38,19 @@
 namespace flix::autoupdate {
 
 /// Whether this build can install anything at all.
+/// Check whether the host supports this feature.
 /// Time O(1), space O(1).
 bool supported();
 
 /// True while a download or install is in flight. Nothing may be scheduled on
 /// top of one: it takes seconds, and two overlays into one directory is how a
 /// half of each build ends up installed.
+/// Check whether the operation is still running.
 /// Time O(1), space O(1).
 bool inProgress();
 
 /// What the last update did, for `update status`.
+/// Get last status.
 /// Time O(bytes), space O(bytes).
 std::string lastStatus();
 
@@ -55,11 +58,13 @@ std::string lastStatus();
 /// FLORR_UPDATE_BRANCH override it, or FLORR_UPDATE_URL replaces it outright --
 /// the variables the TypeScript server read -- so a fork updates from its own
 /// repo without a rebuild. A native build honours FLORR_UPDATE_URL only.
+/// Get the default URL.
 /// Time O(bytes), space O(bytes).
 std::string defaultUrl();
 
 /// Starts an install. False when one is already running, or when this build
 /// cannot install.
+/// Start the auto update.
 /// Time O(urlBytes), space O(urlBytes) (scheduling only).
 bool start(const std::string& url);
 
@@ -68,17 +73,20 @@ bool start(const std::string& url);
 /// the listener opens. Returns the number of files moved, 0 when there was
 /// nothing to do and -1 when a pending client belonged to another build and
 /// was discarded.
+/// Install the pending client.
 /// Time O(files + bytes), space O(bytes) (when an update is pending).
 int installPendingClient();
 
 /// Progress lines produced since the last call, oldest first. Drained by the
 /// server once a tick and forwarded to whoever asked for the update.
+/// Drain the log.
 /// Time O(bytes), space O(bytes).
 std::vector<std::string> drainLog();
 
 /// How a finished install ended. `None` until it does; the finished states are
 /// reported exactly once, on the first call after the fact.
 enum class Outcome { None, Installed, Failed };
+// Take the outcome.
 // Time O(1), space O(1).
 Outcome takeOutcome();
 

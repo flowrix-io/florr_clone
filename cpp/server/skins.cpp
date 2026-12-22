@@ -34,6 +34,7 @@ namespace {
 
 /// The studio's own reply channel. Every outcome the reference reports --
 /// success included -- is a chat line from "Skins", not a notice or a toast.
+/// Send the skin chat.
 /// Time O(bytes + frames), space O(bytes).
 void sendSkinChat(net::Connection& connection, const std::string& text) {
     // The studio, not a flower: no bubble over anybody.
@@ -46,6 +47,7 @@ void sendSkinChat(net::Connection& connection, const std::string& text) {
 /// zero-pad (client/app_login.cpp), so the digit run is matched at any length rather
 /// than at exactly eight -- otherwise the rule would miss the very accounts it
 /// exists to stop.
+/// Check for a guest name.
 /// Time O(items), space O(1).
 bool isGuestName(const std::string& name) {
     if (name.size() <= 4 || name.compare(0, 4, "User") != 0) return false;
@@ -57,6 +59,7 @@ bool isGuestName(const std::string& name) {
 
 /// The studio's starter flower, sampled once. It is the skin everybody starts
 /// from, so a publish that looks like it adds nothing to the catalog.
+/// Get the starter look.
 /// Time O(T), space O(S) (including sampleSkinLook()).
 const SkinLook& starterLook() {
     static const SkinLook look = sampleSkinLook(starterSkinShapes());
@@ -68,6 +71,7 @@ const SkinLook& starterLook() {
 /// the id, so the answer never depends on the file's key order. Rows the parse
 /// leaves without shapes (the browser build's old `data` payloads) are never
 /// sent and draw nothing, so they are not anybody's original either.
+/// Get the catalog by age.
 /// Time O(n log n + T), space O(keys + log skins + S) (amortized).
 std::vector<CustomSkin> catalogByAge(const Json& table) {
     std::vector<CustomSkin> skins;
@@ -77,6 +81,7 @@ std::vector<CustomSkin> catalogByAge(const Json& table) {
         if (skin.id.empty() || skin.shapes.empty()) continue;
         skins.push_back(std::move(skin));
     }
+    // Compare skins by created at and ID.
     // Callback time O(bytes), space O(1).
     std::sort(skins.begin(), skins.end(), [](const CustomSkin& a, const CustomSkin& b) {
         if (a.createdAt != b.createdAt) return a.createdAt < b.createdAt;
@@ -87,6 +92,7 @@ std::vector<CustomSkin> catalogByAge(const Json& table) {
 
 /// PublishSkin's and EditSkin's `u16 shapeCount, { SkinShape }*`. Every shape
 /// is read, so the reader stays in step, and at most kMaxSkinShapes are kept.
+/// Read the skin shapes.
 /// Time O(items + shapes + T), space O(shapes + items + S) (including readSkinShape()).
 std::vector<SkinShape> readSkinShapes(ByteReader& reader) {
     const std::uint16_t shapeCount = reader.u16();
@@ -101,6 +107,7 @@ std::vector<SkinShape> readSkinShapes(ByteReader& reader) {
     return shapes;
 }
 
+// Format the number in base 36.
 // Time O(iterations * bytes + items), space O(bytes).
 std::string base36(std::uint64_t value) {
     static const char* digits = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -116,6 +123,7 @@ std::string base36(std::uint64_t value) {
 
 /// Whether a skin's sanitised name may go in the catalogue, where every player
 /// reads it. If not, the author is told and the log says why, as for a chat line.
+/// Check whether the skin name is allowed.
 /// Time O(bytes + T), space O(S).
 bool skinNameAllowed(const Session& session, net::Connection& connection, const std::string& name,
                      const ChatTerms& terms) {
@@ -130,6 +138,7 @@ bool skinNameAllowed(const Session& session, net::Connection& connection, const 
 /// A skin as a publish or an edit posts it, sanitised (sanitizeSkin) and its
 /// name allowed -- or false, with the author told why not. A Petal or a Mob's
 /// description is read by every player too, so it is held to the name's rule.
+/// Check the postable skin.
 /// Time O(bytes + T), space O(S).
 bool postableSkin(const Session& session, net::Connection& connection, const std::string& name,
                   const std::vector<SkinShape>& shapes, SkinKind kind, const CreationStats& stats,
@@ -153,6 +162,7 @@ bool postableSkin(const Session& session, net::Connection& connection, const std
 /// every row from before designs could be petals and mobs does. A kind this
 /// build does not know is none of the three, so no listing shows it and
 /// nobody can wear it (skinFromJson leaves such a row without shapes).
+/// Get the row kind.
 /// Time O(bytes + log fields), space O(bytes).
 SkinKind rowKind(const Json& row) {
     SkinKind kind = SkinKind::Skin;
@@ -163,6 +173,7 @@ SkinKind rowKind(const Json& row) {
 }
 
 /// Whether the account has starred skin `id`.
+/// Check for a favorite.
 /// Time O(bytes + skins), space O(1).
 bool isFavorite(const PlayerRecord& record, const std::string& id) {
     return std::find(record.favoriteSkins.begin(), record.favoriteSkins.end(), id) !=
@@ -173,6 +184,7 @@ constexpr const char* kSkinGone = "That skin no longer exists.";
 
 } // namespace
 
+// Send the skin catalog.
 // Time O(n^2 + T), space O(bytes + S).
 void GameServer::sendSkinCatalog(Session& session, net::Connection& connection) {
     sendPollState(session, connection);
@@ -250,6 +262,7 @@ constexpr std::size_t kSkinFrameBudget = net::kMaxFrameBytes - 64 * 1024;
 
 } // namespace
 
+// Handle the browse skins message.
 // Time O(n^2 + T), space O(n + S) (expected, amortized).
 void GameServer::handleBrowseSkins(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint32_t token = reader.u32();
@@ -312,6 +325,7 @@ void GameServer::handleBrowseSkins(Session& session, net::Connection& connection
     }
     // A total order, ties broken by id, so the pages of one listing never
     // overlap or skip whatever request they arrive in.
+    // Compare rows by score and likes.
     // Callback time O(bytes), space O(1).
     std::sort(rows.begin(), rows.end(), [sort](const BrowseRow& a, const BrowseRow& b) {
         if (sort == SkinSort::Top) {
@@ -343,6 +357,7 @@ void GameServer::handleBrowseSkins(Session& session, net::Connection& connection
     connection.send(w);
 }
 
+// Handle a request to fetch skins.
 // Time O(n^2 + T), space O(n + S) (amortized).
 void GameServer::handleFetchSkins(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t asked = reader.u8();
@@ -386,6 +401,7 @@ void GameServer::handleFetchSkins(Session& session, net::Connection& connection,
     connection.send(w);
 }
 
+// Handle a request to publish a skin.
 // Time O(n^2 + T), space O(bytes + S) (expected).
 void GameServer::handlePublishSkin(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string name = reader.str();
@@ -483,6 +499,7 @@ void GameServer::handlePublishSkin(Session& session, net::Connection& connection
     sendSkinChat(connection, "Published \"" + skin.name + "\". It's now in the Browse tab.");
 }
 
+// Handle a request to edit a skin.
 // Time O(log fields + bytes + T), space O(bytes + S) (expected).
 void GameServer::handleEditSkin(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string id = reader.str();
@@ -569,6 +586,7 @@ void GameServer::handleEditSkin(Session& session, net::Connection& connection, B
     if (!problem.empty()) sendSkinChat(connection, "Its JSON, though: " + problem);
 }
 
+// Fill the tally.
 // Time O(n^3), space O(1).
 void GameServer::fillTally(CustomSkin& skin) {
     const SkinTally tally = skinTally(skin.id);
@@ -576,6 +594,7 @@ void GameServer::fillTally(CustomSkin& skin) {
     skin.dislikes = tally.dislikes;
 }
 
+// Broadcast the skin.
 // Time O(T), space O(S) (including writeCustomSkin() and broadcastToAuthenticated()).
 void GameServer::broadcastSkin(const CustomSkin& skin) {
     ByteWriter w;
@@ -586,6 +605,7 @@ void GameServer::broadcastSkin(const CustomSkin& skin) {
     broadcastToAuthenticated(w);
 }
 
+// Get the skin look refusal.
 // Time O(bytes + T), space O(bytes + S).
 std::string GameServer::skinLookRefusal(const SkinLook& look, SkinKind kind, const std::string& me,
                                         const std::string& exceptId, const char* verb) {
@@ -604,6 +624,7 @@ std::string GameServer::skinLookRefusal(const SkinLook& look, SkinKind kind, con
            ". Change it a bit more before " + verb + ".";
 }
 
+// Handle a request to equip a skin.
 // Time O(log fields + bytes + frames), space O(bytes).
 void GameServer::handleEquipSkin(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string id = reader.str();
@@ -633,6 +654,7 @@ void GameServer::handleEquipSkin(Session& session, net::Connection& connection, 
     }
 }
 
+// Handle a request to delete a skin.
 // Time O(log fields + bytes + T), space O(bytes + S) (expected).
 void GameServer::handleDeleteSkin(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string id = reader.str();
@@ -667,6 +689,7 @@ void GameServer::handleDeleteSkin(Session& session, net::Connection& connection,
                  owner ? "Deleted \"" + name + "\"." : "Took down \"" + name + "\" by " + author + ".");
 }
 
+// Get the catalog skin look.
 // Time O(bytes + T), space O(S) (expected).
 const SkinLook& GameServer::catalogSkinLook(const CustomSkin& skin) {
     const std::uint64_t hash = skinShapesHash(skin.shapes);
@@ -678,6 +701,7 @@ const SkinLook& GameServer::catalogSkinLook(const CustomSkin& skin) {
     return found->second.look;
 }
 
+// Find the similar skin.
 // Time O(n^2 + T), space O(S) (expected).
 std::optional<CustomSkin> GameServer::findSimilarSkin(const SkinLook& look, SkinKind kind,
                                                       const std::string& exceptId) {
@@ -694,6 +718,7 @@ std::optional<CustomSkin> GameServer::findSimilarSkin(const SkinLook& look, Skin
     return std::nullopt;
 }
 
+// Combine the look alike skins.
 // Time O(n^2 + T), space O(n + S) (expected, amortized).
 void GameServer::foldLookAlikeSkins() {
     const std::vector<CustomSkin> skins = catalogByAge(database_.storedTable("customSkins"));
@@ -760,6 +785,7 @@ void GameServer::foldLookAlikeSkins() {
                 foldedInto.size(), rehomed);
 }
 
+// Get the skin tally.
 // Time O(n^3), space O(1) (expected).
 GameServer::SkinTally GameServer::skinTally(const std::string& id) {
     if (skinTalliesStale_) {
@@ -784,6 +810,7 @@ GameServer::SkinTally GameServer::skinTally(const std::string& id) {
     return found == skinTallies_.end() ? SkinTally{} : found->second;
 }
 
+// Move the skin vote.
 // Time O(bytes), space O(1) (expected).
 void GameServer::moveSkinVote(const std::string& id, SkinVote before, SkinVote after) {
     if (before == after) return;
@@ -794,6 +821,7 @@ void GameServer::moveSkinVote(const std::string& id, SkinVote before, SkinVote a
     if (after == SkinVote::Dislike) ++tally.dislikes;
 }
 
+// Broadcast the skin tally.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::broadcastSkinTally(const std::string& id) {
     const SkinTally tally = skinTally(id);
@@ -806,6 +834,7 @@ void GameServer::broadcastSkinTally(const std::string& id) {
     broadcastToAuthenticated(w);
 }
 
+// Get the skin vote refusal.
 // Time O(bytes + items), space O(bytes).
 std::string GameServer::skinVoteRefusal(const std::string& userId) const {
     const PlayerRecord* record = database_.findProgress(userId);
@@ -826,6 +855,7 @@ std::string GameServer::skinVoteRefusal(const std::string& userId) const {
     return {};
 }
 
+// Describe the skin votes.
 // Time O(n^2 log n + T), space O(n + S) (amortized).
 std::vector<std::string> GameServer::describeSkinVotes(const std::string& query) {
     std::vector<std::string> lines;
@@ -894,6 +924,7 @@ std::vector<std::string> GameServer::describeSkinVotes(const std::string& query)
                     " like(s), " + std::to_string(tally.dislikes) + " dislike(s); " +
                     std::to_string(youngDislikers) +
                     " of the dislikes are from accounts under a week old.");
+    // Describe how long the account has existed.
     // Callback time O(bytes), space O(bytes).
     const auto age = [&](std::int64_t createdAt) -> std::string {
         if (createdAt == 0) return "an old account";
@@ -907,6 +938,7 @@ std::vector<std::string> GameServer::describeSkinVotes(const std::string& query)
         if (voters.empty()) continue;
         // Newest accounts first: a batch of throwaways, made together, lands
         // together at the top, with the same level and the same dislikes.
+        // Compare voters by created at time in milliseconds.
         // Callback time O(1), space O(1).
         std::stable_sort(voters.begin(), voters.end(), [](const Voter& a, const Voter& b) {
             return a.createdAtMillis > b.createdAtMillis;
@@ -926,6 +958,7 @@ std::vector<std::string> GameServer::describeSkinVotes(const std::string& query)
     return lines;
 }
 
+// Clear the skin votes.
 // Time O(n^3 + T), space O(strings + ids + S) (expected).
 int GameServer::clearSkinVotes(const std::vector<std::string>& userIds) {
     skinTally({}); // fresh counts, which the steps below move
@@ -963,6 +996,7 @@ int GameServer::clearSkinVotes(const std::vector<std::string>& userIds) {
     return cleared;
 }
 
+// Forget the skin opinions.
 // Time O(n^3 log n + T), space O(1) (expected).
 void GameServer::forgetSkinOpinions(const std::unordered_set<std::string>& ids) {
     if (ids.empty()) return;
@@ -988,6 +1022,7 @@ void GameServer::forgetSkinOpinions(const std::unordered_set<std::string>& ids) 
             record.skinVotes.erase(id);
         record.favoriteSkins.erase(
             std::remove_if(record.favoriteSkins.begin(), record.favoriteSkins.end(),
+                           // Choose which favorite skins to remove.
                            // Callback time O(bytes), space O(1) (expected).
                            [&](const std::string& id) { return ids.count(id) != 0; }),
             record.favoriteSkins.end());
@@ -996,6 +1031,7 @@ void GameServer::forgetSkinOpinions(const std::unordered_set<std::string>& ids) 
     if (changed) database_.markDirty();
 }
 
+// Send the skin opinion.
 // Time O(n log n), space O(bytes).
 void GameServer::sendSkinOpinion(const Session& session, net::Connection& connection,
                                  const std::string& id) {
@@ -1016,6 +1052,7 @@ void GameServer::sendSkinOpinion(const Session& session, net::Connection& connec
     connection.send(w);
 }
 
+// Handle a request to vote a skin.
 // Time O(n log n + T), space O(bytes + S).
 void GameServer::handleVoteSkin(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string id = reader.str();
@@ -1082,6 +1119,7 @@ void GameServer::handleVoteSkin(Session& session, net::Connection& connection, B
     broadcastSkinTally(id);
 }
 
+// Handle a request to favorite a skin.
 // Time O(n + T), space O(bytes + S) (amortized).
 void GameServer::handleFavoriteSkin(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string id = reader.str();

@@ -24,8 +24,10 @@ namespace flix::testsupport {
 /// without it every label, number and plate line paints nothing at all, and a
 /// check that one is absent passes for the wrong reason. A failure is printed
 /// once; ui::Fonts::init is a no-op once it has succeeded.
+/// Check whether the fonts are ready.
 /// Time O(bytes + items), space O(bytes).
 inline bool fontsReady() {
+    // Check whether the operation succeeded.
     // Callback time O(bytes + items), space O(bytes).
     static const bool ok = [] {
         std::string error;
@@ -38,6 +40,7 @@ inline bool fontsReady() {
 
 /// A camera on `at` over a `size`-pixel square frame, at the player's own
 /// zoom of one, already settled there rather than easing in.
+/// Get the frame camera.
 /// Time O(1), space O(1).
 inline Camera frameCamera(int size, Vec2 at) {
     Camera camera;
@@ -50,6 +53,7 @@ inline Camera frameCamera(int size, Vec2 at) {
 /// The pixels of two same-sized RGBA frames that differ by more than
 /// `tolerance` in any colour channel (alpha is not compared), or -1 when the
 /// frames are not the same size.
+/// Get the differing pixels.
 /// Time O(items), space O(1).
 inline int differingPixels(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b,
                            int tolerance = 0) {

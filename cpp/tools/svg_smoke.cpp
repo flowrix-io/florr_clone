@@ -54,6 +54,7 @@ struct Sprite {
     Kind kind = Kind::Drawn;
 };
 
+// Get the marker.
 // Time O(1), space O(1).
 const char* marker(Kind kind) {
     switch (kind) {
@@ -70,11 +71,13 @@ const char* marker(Kind kind) {
     }
 }
 
+// Count the rows needed for the entries.
 // Time O(1), space O(1).
 int rowsFor(std::size_t count) {
     return static_cast<int>((count + kColumns - 1) / kColumns);
 }
 
+// Check the mentions raster.
 // Time O(strings * bytes), space O(1).
 bool mentionsRaster(const SvgDocument& doc) {
     for (const std::string& warning : doc.warnings())
@@ -82,6 +85,7 @@ bool mentionsRaster(const SvgDocument& doc) {
     return false;
 }
 
+// Load the SVG smoke.
 // Time O(n^3 log n), space O(bytes + keys) (amortized).
 void load(const flix::Json& table, std::vector<Sprite>& out, std::map<std::string, int>& warnings) {
     for (const std::string& key : table.keys()) {
@@ -110,6 +114,7 @@ void load(const flix::Json& table, std::vector<Sprite>& out, std::map<std::strin
     }
 }
 
+// Build the section.
 // Time O(bytes), space O(bytes).
 void section(Canvas& canvas, const char* title, float y) {
     canvas.setFillStyle(Color{236, 240, 245});
@@ -119,6 +124,7 @@ void section(Canvas& canvas, const char* title, float y) {
     canvas.fillText(title, kMargin, y + kHeader / 2);
 }
 
+// Render the grid.
 // Time O(sprites * bytes), space O(bytes).
 void drawGrid(Canvas& canvas, std::vector<Sprite>& sprites, float top, float time) {
     for (std::size_t i = 0; i < sprites.size(); ++i) {
@@ -153,6 +159,7 @@ void drawGrid(Canvas& canvas, std::vector<Sprite>& sprites, float top, float tim
     }
 }
 
+// Count the matching entries.
 // Time O(items), space O(1).
 int countOf(const std::vector<Sprite>& a, const std::vector<Sprite>& b, Kind kind) {
     int n = 0;
@@ -165,6 +172,7 @@ int countOf(const std::vector<Sprite>& a, const std::vector<Sprite>& b, Kind kin
 
 } // namespace
 
+// Run the SVG smoke tool.
 // Time O(strings * bytes + T), space O(bytes + S).
 int main(int argc, char** argv) {
     // The build's staged copy, by the absolute path CMake bakes in

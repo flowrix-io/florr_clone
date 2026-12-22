@@ -11,6 +11,7 @@ namespace {
 /// `'squad_' + Math.random().toString(36).substr(2, 9)`, which is what the
 /// reference mints. The alphabet and the length matter because the id is typed
 /// back in as `/squad-join <id>`.
+/// Get the mint squad ID.
 /// Time O(bytes), space O(bytes) (amortized).
 std::string mintSquadId(Rng& rng) {
     static const char kAlphabet[] = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -23,17 +24,20 @@ std::string mintSquadId(Rng& rng) {
 
 } // namespace
 
+// Check whether the squad contains the requested value.
 // Time O(members), space O(1).
 bool Squad::contains(SquadMemberId who) const {
     return std::find(members.begin(), members.end(), who) != members.end();
 }
 
+// Find the matching entry in the squad roster.
 // Time O(bytes), space O(1) (expected).
 Squad* SquadRoster::find(const std::string& id) {
     const auto it = squads_.find(id);
     return it == squads_.end() ? nullptr : &it->second;
 }
 
+// Look up the entry for the member.
 // Time O(squads * members), space O(1).
 Squad* SquadRoster::forMember(SquadMemberId who) {
     if (!who.valid()) return nullptr;
@@ -43,6 +47,7 @@ Squad* SquadRoster::forMember(SquadMemberId who) {
     return nullptr;
 }
 
+// Create a squad for the new leader.
 // Time O(squads * bytes + squads * members), space O(bytes) (expected, amortized).
 Squad* SquadRoster::create(SquadMemberId leader, bool isPublic, Rng& rng) {
     if (!leader.valid()) return nullptr;
@@ -64,6 +69,7 @@ Squad* SquadRoster::create(SquadMemberId leader, bool isPublic, Rng& rng) {
     return &squads_[id];
 }
 
+// Restore an existing squad.
 // Time O(n^3), space O(bytes) (expected).
 Squad* SquadRoster::adopt(Squad squad) {
     if (squad.id.empty() || squad.members.empty() || squads_.count(squad.id) != 0) return nullptr;
@@ -74,6 +80,7 @@ Squad* SquadRoster::adopt(Squad squad) {
     return &(squads_[id] = std::move(squad));
 }
 
+// Build the disband.
 // Time O(invites * bytes), space O(1) (expected).
 void SquadRoster::disband(const std::string& id) {
     squads_.erase(id);
@@ -82,6 +89,7 @@ void SquadRoster::disband(const std::string& id) {
     }
 }
 
+// Join the public.
 // Time O(bytes + squads * members), space O(1) (expected, amortized).
 std::string SquadRoster::joinPublic(const std::string& squadId, SquadMemberId who) {
     Squad* squad = find(squadId);
@@ -94,6 +102,7 @@ std::string SquadRoster::joinPublic(const std::string& squadId, SquadMemberId wh
     return {};
 }
 
+// Add the bot.
 // Time O(bytes + squads * members), space O(1) (amortized).
 std::string SquadRoster::addBot(const std::string& squadId, SquadMemberId bot) {
     Squad* squad = find(squadId);
@@ -104,6 +113,7 @@ std::string SquadRoster::addBot(const std::string& squadId, SquadMemberId bot) {
     return {};
 }
 
+// Set the visibility.
 // Time O(squads * members), space O(1).
 std::string SquadRoster::setVisibility(SquadMemberId leader, bool isPublic, Squad** out) {
     Squad* squad = forMember(leader);
@@ -114,6 +124,7 @@ std::string SquadRoster::setVisibility(SquadMemberId leader, bool isPublic, Squa
     return {};
 }
 
+// Get the public squads.
 // Time O(squads + items log items * bytes), space O(squads + log items) (amortized).
 std::vector<const Squad*> SquadRoster::publicSquads() const {
     std::vector<const Squad*> out;
@@ -122,11 +133,13 @@ std::vector<const Squad*> SquadRoster::publicSquads() const {
     }
     // The map's own order is an implementation detail and the listing is read
     // by a person, so it is sorted into something stable.
+    // Compare entries by ID.
     // Callback time O(bytes), space O(1).
     std::sort(out.begin(), out.end(), [](const Squad* a, const Squad* b) { return a->id < b->id; });
     return out;
 }
 
+// Get the invite.
 // Time O(bytes + squads * members), space O(bytes) (expected).
 std::string SquadRoster::invite(SquadMemberId from, SquadMemberId to, std::int64_t nowMillis) {
     Squad* squad = forMember(from);
@@ -144,6 +157,7 @@ std::string SquadRoster::invite(SquadMemberId from, SquadMemberId to, std::int64
     return {};
 }
 
+// Get the pending invite squad.
 // Time O(bytes), space O(1) (expected).
 const Squad* SquadRoster::pendingInviteSquad(SquadMemberId target, std::int64_t nowMillis) const {
     const auto it = invites_.find(target.connection);
@@ -152,6 +166,7 @@ const Squad* SquadRoster::pendingInviteSquad(SquadMemberId target, std::int64_t 
     return squad == squads_.end() ? nullptr : &squad->second;
 }
 
+// Accept the squad invitation.
 // Time O(bytes + squads * members), space O(bytes) (expected, amortized).
 std::string SquadRoster::accept(SquadMemberId target, std::int64_t nowMillis, std::string& squadIdOut) {
     const auto it = invites_.find(target.connection);
@@ -174,11 +189,13 @@ std::string SquadRoster::accept(SquadMemberId target, std::int64_t nowMillis, st
     return {};
 }
 
+// Decline the invitation.
 // Time O(1), space O(1) (expected).
 bool SquadRoster::decline(SquadMemberId target) {
     return invites_.erase(target.connection) != 0;
 }
 
+// Get the leave.
 // Time O(bytes + squads * members), space O(bytes) (expected).
 SquadRoster::Departure SquadRoster::leave(SquadMemberId who) {
     Departure out;
@@ -209,6 +226,7 @@ SquadRoster::Departure SquadRoster::leave(SquadMemberId who) {
     return out;
 }
 
+// Expire the squad roster.
 // Time O(invites), space O(1) (expected).
 void SquadRoster::expire(std::int64_t nowMillis) {
     for (auto it = invites_.begin(); it != invites_.end();) {

@@ -56,6 +56,7 @@ constexpr std::uint8_t kBackground = 7;
 
 /// `art` drawn at radius 30 in the middle of a 96 px canvas cleared to near
 /// black, as RGBA.
+/// Render a test frame.
 /// Time O(n^2), space O(bytes).
 std::vector<std::uint8_t> paint(MobArt art, const MobArtAttributes& base) {
     Canvas canvas = Canvas::createVirtual(kSide, kSide);
@@ -67,12 +68,15 @@ std::vector<std::uint8_t> paint(MobArt art, const MobArtAttributes& base) {
     return canvas.getImageData(0, 0, kSide, kSide);
 }
 
+// Load the shipped game data.
 // Time O(T), space O(S) (including shippedContent()).
 const ContentRegistry& shipped() { return testsupport::shippedContent(); }
 
 /// The sprites over the shipped content, built once for every frame in here.
+/// Load the shipped sprites.
 /// Time O(T), space O(S).
 const SpriteCache& shippedSprites() {
+    // Prepare the test sprites.
     // Callback time O(T), space O(S) (including build() and shipped()).
     static const SpriteCache sprites = [] {
         SpriteCache cache;
@@ -88,6 +92,7 @@ using testsupport::differingPixels;
 /// walking along +x at `unitsPerSecond` with the camera on it, then the
 /// frame it is drawn in at the end -- and the very first frame, in `first`,
 /// and the same view with no scorpion in it, in `empty`.
+/// Get the scorpion.
 /// Time O(frames + T), space O(S).
 std::vector<std::uint8_t> scorpionAfter(double seconds, double unitsPerSecond,
                                         std::vector<std::uint8_t>& first,
@@ -134,6 +139,7 @@ std::vector<std::uint8_t> scorpionAfter(double seconds, double unitsPerSecond,
     return canvas.getImageData(0, 0, kSize, kSize);
 }
 
+// Get the inked pixels.
 // Time O(items), space O(1).
 int inkedPixels(const std::vector<std::uint8_t>& rgba) {
     int count = 0;
@@ -147,6 +153,7 @@ int inkedPixels(const std::vector<std::uint8_t>& rgba) {
 
 } // namespace
 
+// Check that every florr marker names a painter that draws.
 // Time O(n^2), space O(bytes).
 TEST(every_florr_marker_names_a_painter_that_draws) {
     // A marker that resolves to nothing falls back to a flat disc in the
@@ -162,6 +169,7 @@ TEST(every_florr_marker_names_a_painter_that_draws) {
     }
 }
 
+// Check that a standing scorpion keeps its legs still while its claws keep time.
 // Time O(n^2), space O(bytes).
 TEST(a_standing_scorpion_keeps_its_legs_still_while_its_claws_keep_time) {
     const MobArt scorpion = mobArtFor("$scorpion");
@@ -192,6 +200,7 @@ TEST(a_standing_scorpion_keeps_its_legs_still_while_its_claws_keep_time) {
     CHECK(paint(scorpion, frantic) == paint(scorpion, rest));
 }
 
+// Check that in the world a mob steps its legs only as far as it walks.
 // Time O(T), space O(S) (including scorpionAfter() and differingPixels()).
 TEST(in_the_world_a_mob_steps_its_legs_only_as_far_as_it_walks) {
     // The renderer keeps each mob's clock and the ground it has covered from
@@ -213,6 +222,7 @@ TEST(in_the_world_a_mob_steps_its_legs_only_as_far_as_it_walks) {
     CHECK(moved >= 100);
 }
 
+// Check that the spider and the crab step on the ground they cover.
 // Time O(n^2), space O(bytes).
 TEST(the_spider_and_the_crab_step_on_the_ground_they_cover) {
     // gardn's two walkers, given florr's gait: their legs turn
@@ -243,6 +253,7 @@ namespace {
 /// through the world renderer at zoom 1 with the camera on it, plus any ring
 /// seeds in `seeds`, as RGBA. The mob sits at the canvas centre.
 constexpr int kRingSize = 200;
+// Get the mob frame.
 // Time O(seeds + bytes + T), space O(bytes + S).
 std::vector<std::uint8_t> mobFrame(const char* id, double angle, std::uint8_t state,
                                    const std::vector<RemoteEntity>& seeds,
@@ -279,6 +290,7 @@ std::vector<std::uint8_t> mobFrame(const char* id, double angle, std::uint8_t st
 }
 
 /// The brightest channel of the pixel `offset` world units from the middle.
+/// Look up the brightness at the given position.
 /// Time O(1), space O(1).
 int brightnessAt(const std::vector<std::uint8_t>& rgba, Vec2 offset) {
     const int x = static_cast<int>(std::lround(kRingSize * 0.5 + offset.x));
@@ -289,6 +301,7 @@ int brightnessAt(const std::vector<std::uint8_t>& rgba, Vec2 offset) {
 
 } // namespace
 
+// Check that a dandelions stalks point at its seats whichever way it faces.
 // Time O(items + T), space O(S).
 TEST(a_dandelions_stalks_point_at_its_seats_whichever_way_it_faces) {
     // Its seeds sit on FIXED world bearings (MobPetalRing::bearing ignores the
@@ -312,6 +325,7 @@ TEST(a_dandelions_stalks_point_at_its_seats_whichever_way_it_faces) {
     // edge, so most rather than all of them are looked for. A stalk is
     // #333333; the bare world is drawn black and the head white.
     const double unit = shipped().mobStats(type, Rarity::Common).radius / 25.0;
+    // Check the stalk along.
     // Callback time O(1), space O(1).
     const auto stalkAlong = [&](double bearing) {
         for (double d = 28.0; d <= 36.0; d += 0.25) {
@@ -334,6 +348,7 @@ TEST(a_dandelions_stalks_point_at_its_seats_whichever_way_it_faces) {
     CHECK_EQ(between, 0);
 }
 
+// Check that a dandelions seeds go down under its head.
 // Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_dandelions_seeds_go_down_under_its_head) {
     // A seed grows out of the head, so the head is drawn over it. One parked
@@ -356,6 +371,7 @@ TEST(a_dandelions_seeds_go_down_under_its_head) {
     CHECK(stem >= 200);
 }
 
+// Check that a hornet wears its missile until it fires it.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_hornet_wears_its_missile_until_it_fires_it) {
     // The sting IS the loaded missile: drawn on the tail, at the size and
@@ -380,6 +396,7 @@ TEST(a_hornet_wears_its_missile_until_it_fires_it) {
         const std::vector<std::uint8_t> art = alone.getImageData(0, 0, 64, 64);
         const std::size_t middle = (32u * 64u + 32u) * 4u;
         const int sting = std::max({art[middle], art[middle + 1], art[middle + 2]});
+        // Look up the sting.
         // Callback time O(1), space O(1).
         const auto stingAt = [&muzzle, sting](const std::vector<std::uint8_t>& frame) {
             return std::abs(brightnessAt(frame, muzzle) - sting) <= 8;
@@ -392,6 +409,7 @@ TEST(a_hornet_wears_its_missile_until_it_fires_it) {
     }
 }
 
+// Check that a Hel wasp wears its whole volley fanned on its tail.
 // Time O(items + T), space O(S).
 TEST(a_hel_wasp_wears_its_whole_volley_fanned_on_its_tail) {
     // Five stings, one out along each bearing the volley leaves on, at the
@@ -424,6 +442,7 @@ namespace {
 
 /// Pixels within a step of every channel of `rgb`: how much of a frame is
 /// painted in exactly that colour.
+/// Get the pixels.
 /// Time O(items), space O(1).
 int pixelsOf(const std::vector<std::uint8_t>& rgba, std::uint32_t rgb) {
     const int want[3] = {static_cast<int>((rgb >> 16) & 0xFF), static_cast<int>((rgb >> 8) & 0xFF),
@@ -439,6 +458,7 @@ int pixelsOf(const std::vector<std::uint8_t>& rgba, std::uint32_t rgb) {
 
 } // namespace
 
+// Check that a broken tomb is drawn open and empty.
 // Time O(n^2), space O(bytes).
 TEST(a_broken_tomb_is_drawn_open_and_empty) {
     // florr's second tomb document: the lid gone, the inside dark.
@@ -452,6 +472,7 @@ TEST(a_broken_tomb_is_drawn_open_and_empty) {
     CHECK(pixelsOf(open, kInside) > 200);
 }
 
+// Check that a summon wears the flower yellow on its body.
 // Time O(strings * bytes + T), space O(bytes + S) (amortized).
 TEST(a_summon_wears_the_flower_yellow_on_its_body) {
     // gardn's SET_BASE_COLOR: a summon's body is its owner's flower colour.
@@ -488,6 +509,7 @@ TEST(a_summon_wears_the_flower_yellow_on_its_body) {
     CHECK(pixelsOf(paint(ant, pet), 0x292929u) > 0);
 }
 
+// Check that a pet in the world is drawn yellow and a wild one is not.
 // Time O(T), space O(S) (including pixelsOf() and mobFrame()).
 TEST(a_pet_in_the_world_is_drawn_yellow_and_a_wild_one_is_not) {
     // The flag rides the spawn record (net::SpawnIsPet) into the painter.
@@ -506,6 +528,7 @@ TEST(a_pet_in_the_world_is_drawn_yellow_and_a_wild_one_is_not) {
     CHECK(pixelsOf(petSponge, kPetBodyColor) >= 200);
 }
 
+// Check that a sponge wears one of three colours picked by its ID.
 // Time O(T), space O(S) (including mobFrame() and pixelsOf()).
 TEST(a_sponge_wears_one_of_three_colours_picked_by_its_id) {
     // flooooio's `id % 3`: tan, mauve, purple. The netId picks, so one
@@ -541,6 +564,7 @@ namespace {
 /// The mob gallery's numbers: a 60-unit plate less its inset, and the body
 /// it would draw before any fitting -- the gallery's own galleryMobDiameter.
 constexpr double kPlateBox = 52.0;
+// Get the gallery body.
 // Time O(T), space O(S) (including galleryMobDiameter() and shipped()).
 double galleryBody(std::uint16_t type) {
     return galleryMobDiameter(shipped(), shippedSprites(), type);
@@ -550,6 +574,7 @@ double galleryBody(std::uint16_t type) {
 /// over a few moments of its idle animation. Drawn at 3x, so a pixel is a
 /// third of a unit. False when it paints nothing at all.
 struct Reach { double left = 0, right = 0, top = 0, bottom = 0; };
+// Check the picture reach.
 // Time O(T), space O(S) (including shipped() and drawMobPicture()).
 bool pictureReach(std::uint16_t type, Reach& out, bool fitted = true) {
     constexpr int kScale = 3;
@@ -590,6 +615,7 @@ bool pictureReach(std::uint16_t type, Reach& out, bool fitted = true) {
 
 } // namespace
 
+// Check that every mob stays inside its gallery plate.
 // Time O(items * bytes + T), space O(S) (including shipped() and pictureReach()).
 TEST(every_mob_stays_inside_its_gallery_plate) {
     // The gallery sizes a mob by its BODY, and a spider's legs, a bee's sting
@@ -613,6 +639,7 @@ TEST(every_mob_stays_inside_its_gallery_plate) {
     }
 }
 
+// Check that a lopsided gallery picture is centred on what it paints.
 // Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_lopsided_gallery_picture_is_centred_on_what_it_paints) {
     // A baby ant's mandibles stick out in front and nothing behind -- off
@@ -632,6 +659,7 @@ TEST(a_lopsided_gallery_picture_is_centred_on_what_it_paints) {
     CHECK(std::abs((after.top + after.bottom) - (before.top + before.bottom)) <= 1.0);
 }
 
+// Check that the gallery draws a mob the size gardns gallery does.
 // Time O(T), space O(S) (including tempDir() and loadFixtureContent()).
 TEST(the_gallery_draws_a_mob_the_size_gardns_gallery_does) {
     // A PAINTED mob is gardn's drawing and drawn as gardn's GalleryMob draws
@@ -668,12 +696,15 @@ TEST(the_gallery_draws_a_mob_the_size_gardns_gallery_does) {
                                    error));
     SpriteCache sprites;
     sprites.build(content, dir);
+    // Look up the index.
     // Callback time O(bytes), space O(bytes).
     const auto index = [&](const char* id) { return content.mobIndex(id); };
+    // Get the drawn.
     // Callback time O(T), space O(S) (including galleryMobDiameter()).
     const auto drawn = [&](const char* id) {
         return galleryMobDiameter(content, sprites, index(id));
     };
+    // Get the radius.
     // Callback time O(bytes), space O(bytes).
     const auto radius = [&](const char* id) {
         return content.mobStats(index(id), Rarity::Common).radius;
@@ -718,6 +749,7 @@ TEST(the_gallery_draws_a_mob_the_size_gardns_gallery_does) {
     CHECK(std::abs(drawn("digger") - 30.0) < 1e-9);
 }
 
+// Check that a gallery picture that already fits keeps its size.
 // Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_gallery_picture_that_already_fits_keeps_its_size) {
     // Fitting only ever shrinks: a mob drawn small because it IS small -- the
@@ -730,6 +762,7 @@ TEST(a_gallery_picture_that_already_fits_keeps_its_size) {
     CHECK(std::abs((after.top + after.bottom) - (before.top + before.bottom)) <= 0.7);
 }
 
+// Check that a moon is one picture magnified to its radius.
 // Time O(n^2), space O(bytes).
 TEST(a_moon_is_one_picture_magnified_to_its_radius) {
     // The moon petal grows 30 units a tier, and its craters grow with it: the
@@ -739,6 +772,7 @@ TEST(a_moon_is_one_picture_magnified_to_its_radius) {
     CHECK(mobArtFor("$moon") == MobArt::Moon);
     MobArtAttributes attr;
     attr.baseColor = 0x878787u;
+    // Look up the moon.
     // Callback time O(n^2), space O(bytes).
     const auto moonAt = [&](double radius, float shrink) {
         Canvas canvas = Canvas::createVirtual(kSide, kSide);
@@ -766,6 +800,7 @@ TEST(a_moon_is_one_picture_magnified_to_its_radius) {
     CHECK(differingPixels(common, apex) < 60);
 }
 
+// Check that a dice picture rests on five and a world dice rolls.
 // Time O(n^2), space O(items + bytes) (amortized).
 TEST(a_dice_picture_rests_on_five_and_a_world_dice_rolls) {
     // florr's dice: a picture always shows its icon face (five pips) and holds
@@ -773,6 +808,7 @@ TEST(a_dice_picture_rests_on_five_and_a_world_dice_rolls) {
     // it shows more than one face, and two dice with different ids do not
     // show the same sequence.
     CHECK(mobArtFor("$dice") == MobArt::Dice);
+    // Look up the dice.
     // Callback time O(n^2), space O(bytes).
     const auto diceAt = [](double clockMs, std::uint32_t seed, bool inWorld) {
         Canvas canvas = Canvas::createVirtual(kSide, kSide);
@@ -786,6 +822,7 @@ TEST(a_dice_picture_rests_on_five_and_a_world_dice_rolls) {
         paintMobArt(canvas, MobArt::Dice, at);
         return canvas.getImageData(0, 0, kSide, kSide);
     };
+    // Get the pip pixels.
     // Callback time O(items), space O(1).
     const auto pipPixels = [](const std::vector<std::uint8_t>& rgba) {
         int pips = 0;
@@ -817,11 +854,13 @@ TEST(a_dice_picture_rests_on_five_and_a_world_dice_rolls) {
     CHECK(seenA != seenB);
 }
 
+// Check that a bean picture holds still and a world bean turns.
 // Time O(n^2), space O(bytes).
 TEST(a_bean_picture_holds_still_and_a_world_bean_turns) {
     // florr's bean: beige body, dark hilum, pale spot, shaded outline. Its
     // picture never moves; in the world it spins slowly from a per-petal start.
     CHECK(mobArtFor("$bean") == MobArt::Bean);
+    // Look up the bean.
     // Callback time O(n^2), space O(bytes).
     const auto beanAt = [](double clockMs, std::uint32_t seed, bool inWorld) {
         Canvas canvas = Canvas::createVirtual(kSide, kSide);
@@ -835,6 +874,7 @@ TEST(a_bean_picture_holds_still_and_a_world_bean_turns) {
         paintMobArt(canvas, MobArt::Bean, at);
         return canvas.getImageData(0, 0, kSide, kSide);
     };
+    // Count the matches.
     // Callback time O(items), space O(1).
     const auto count = [](const std::vector<std::uint8_t>& rgba, std::uint32_t rgb) {
         int n = 0;
@@ -855,6 +895,7 @@ TEST(a_bean_picture_holds_still_and_a_world_bean_turns) {
     CHECK(differingPixels(beanAt(0.0, 3, true), beanAt(0.0, 4, true)) > 50);
 }
 
+// Check that a ring mobs face and petals are the ones its config names.
 // Time O(T), space O(S) (including fontsReady() and loadFixtureContent()).
 TEST(a_ring_mobs_face_and_petals_are_the_ones_its_config_names) {
     // Through WorldRenderer, on a fixture of the test's own: a face named by the
@@ -882,6 +923,7 @@ TEST(a_ring_mobs_face_and_petals_are_the_ones_its_config_names) {
     constexpr double kRadius = 50.0;
     const Vec2 at{1000.0, 1000.0};
     // Art space is radius 25 about the middle of the frame, doubled here.
+    // Get the pixel.
     // Callback time O(1), space O(1).
     const auto pixel = [&](const std::vector<std::uint8_t>& rgba, double artX, double artY) {
         const int x = kSize / 2 + static_cast<int>(artX * kRadius / 25.0);
@@ -890,6 +932,7 @@ TEST(a_ring_mobs_face_and_petals_are_the_ones_its_config_names) {
         return (static_cast<std::uint32_t>(rgba[i]) << 16) |
                (static_cast<std::uint32_t>(rgba[i + 1]) << 8) | rgba[i + 2];
     };
+    // Render the selected item.
     // Callback time O(bytes + T), space O(bytes + S).
     const auto draw = [&](const char* id) {
         RemoteEntity mob;

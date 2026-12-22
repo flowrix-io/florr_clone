@@ -12,6 +12,7 @@ using namespace flix;
 // The account rules live on the Database, which is the one copy registration
 // and createUser both ask (server/db.h).
 
+// Check that usernames accept reasonable names and reject the rest.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(usernames_accept_reasonable_names_and_reject_the_rest) {
     std::string reason;
@@ -47,6 +48,7 @@ TEST(usernames_accept_reasonable_names_and_reject_the_rest) {
     CHECK(!reason.empty());
 }
 
+// Check that passwords have a floor and a ceiling.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(passwords_have_a_floor_and_a_ceiling) {
     std::string reason;
@@ -62,6 +64,7 @@ TEST(passwords_have_a_floor_and_a_ceiling) {
     CHECK(!Database::validPassword("pass\tword1", reason));
 }
 
+// Check that chat is stripped of anything that could forge a line.
 // Time O(bytes), space O(bytes).
 TEST(chat_is_stripped_of_anything_that_could_forge_a_line) {
     CHECK_EQ(sanitizeChat("hello there"), std::string("hello there"));
@@ -83,6 +86,7 @@ TEST(chat_is_stripped_of_anything_that_could_forge_a_line) {
     CHECK_EQ(sanitizeChat("caf\xC3\xA9"), std::string("caf\xC3\xA9"));
 }
 
+// Check that allowances are spent and refill over time.
 // Time O(1), space O(1).
 TEST(allowances_are_spent_and_refill_over_time) {
     double allowance = 2.0;
@@ -109,6 +113,7 @@ TEST(allowances_are_spent_and_refill_over_time) {
     CHECK(session.inputAllowance > 0.0);
 }
 
+// Check that allowances are capped so idling does not bank a flood.
 // Time O(1), space O(1).
 TEST(allowances_are_capped_so_idling_does_not_bank_a_flood) {
     Session session;
@@ -121,6 +126,7 @@ TEST(allowances_are_capped_so_idling_does_not_bank_a_flood) {
     CHECK(session.loginAttemptsAllowed <= 5.0 + 1e-9);
 }
 
+// Check that session stages gate what is allowed.
 // Time O(1), space O(1).
 TEST(session_stages_gate_what_is_allowed) {
     Session session;
@@ -142,6 +148,7 @@ TEST(session_stages_gate_what_is_allowed) {
     CHECK(session.playing());
 }
 
+// Check that inventory allowance refills without banking or spending movement.
 // Time O(1), space O(1).
 TEST(inventory_allowance_refills_without_banking_or_spending_movement) {
     Session session;
@@ -160,6 +167,7 @@ TEST(inventory_allowance_refills_without_banking_or_spending_movement) {
     CHECK_NEAR(session.inventoryAllowance, 20.0, 1e-9);
 }
 
+// Check that chat cooldown requires half a second without extending on rejected attempts.
 // Time O(1), space O(1).
 TEST(chat_cooldown_requires_half_a_second_without_extending_on_rejected_attempts) {
     Session session;

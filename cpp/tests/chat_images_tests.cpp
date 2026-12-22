@@ -13,6 +13,7 @@ using flix::filterChatImages;
 // below are the ways a URL can name one host to this check and another to
 // the browser that fetches it.
 
+// Check that chat images listed hosts and their subdomains pass.
 // Time O(bytes + items), space O(bytes).
 TEST(chat_images_listed_hosts_and_their_subdomains_pass) {
     CHECK(chatImageUrlAllowed("https://media.tenor.com/abc/cat.gif"));
@@ -24,6 +25,7 @@ TEST(chat_images_listed_hosts_and_their_subdomains_pass) {
     CHECK(chatImageUrlAllowed("https://i.giphy.com"));
 }
 
+// Check that chat images other hosts are refused.
 // Time O(bytes + items), space O(bytes).
 TEST(chat_images_other_hosts_are_refused) {
     CHECK(!chatImageUrlAllowed("https://example.com/a.png"));
@@ -35,6 +37,7 @@ TEST(chat_images_other_hosts_are_refused) {
     CHECK(!chatImageUrlAllowed("https://media.discordapp.net/attachments/1/2/a.png"));
 }
 
+// Check that chat images only https.
 // Time O(bytes + items), space O(bytes).
 TEST(chat_images_only_https) {
     CHECK(!chatImageUrlAllowed("http://media.tenor.com/a.gif"));
@@ -45,6 +48,7 @@ TEST(chat_images_only_https) {
     CHECK(!chatImageUrlAllowed(""));
 }
 
+// Check that chat images urls a browser reads differently are refused.
 // Time O(bytes + items), space O(bytes).
 TEST(chat_images_urls_a_browser_reads_differently_are_refused) {
     // Credentials: the host is what follows the '@'.
@@ -63,6 +67,7 @@ TEST(chat_images_urls_a_browser_reads_differently_are_refused) {
     CHECK(!chatImageUrlAllowed("https://media.tenor.com:99999/a.gif"));
 }
 
+// Check that chat images filter keeps listed pictures and text.
 // Time O(bytes + T), space O(bytes + S) (including filterChatImages()).
 TEST(chat_images_filter_keeps_listed_pictures_and_text) {
     const std::string line = "hi <img src=\"https://media.tenor.com/a.gif\"> there";
@@ -73,6 +78,7 @@ TEST(chat_images_filter_keeps_listed_pictures_and_text) {
     CHECK_EQ(filterChatImages("2 < 3 <b>x</b> <imgur>").text, std::string("2 < 3 <b>x</b> <imgur>"));
 }
 
+// Check that chat images filter cuts unlisted pictures.
 // Time O(bytes + T), space O(bytes + S) (including filterChatImages()).
 TEST(chat_images_filter_cuts_unlisted_pictures) {
     const auto filtered = filterChatImages(
@@ -82,6 +88,7 @@ TEST(chat_images_filter_cuts_unlisted_pictures) {
     CHECK_EQ(filtered.text, std::string("ab<IMG SRC='https://i.giphy.com/y.png'>cde"));
 }
 
+// Check that chat images filter reads entities in src.
 // Time O(bytes + T), space O(bytes + S) (including filterChatImages()).
 TEST(chat_images_filter_reads_entities_in_src) {
     // "&#58;" is ':' -- the decoded URL is what the client would fetch.

@@ -33,6 +33,7 @@ namespace {
 
 // Leaving stashes the Custom record immediately, but the old body can still
 // collect a drop or earn a kill until the end-of-tick destroy runs.
+// Check whether the reward can be saved for later.
 // Time O(1), space O(1).
 bool canBankReward(const Session& session, Realm source) {
     if (source != kCustomRealm) return !session.customRun;
@@ -43,6 +44,7 @@ bool canBankReward(const Session& session, Realm source) {
 /// handle in green, then the flower's name -- not the account's -- in yellow
 /// brackets. One rendering, so a boss kill and an apex pickup name the same
 /// player the same way.
+/// Get the credited player markup.
 /// Time O(bytes), space O(bytes).
 std::string creditedPlayerMarkup(const Session& session) {
     // Escaped: a nameplate is whatever printable text its player typed, and
@@ -54,6 +56,7 @@ std::string creditedPlayerMarkup(const Session& session) {
 
 } // namespace
 
+// Announce the boss spawns.
 // Time O(spawns * bytes + T), space O(bytes + S).
 void GameServer::announceBossSpawns() {
     for (const SpawnSystem::BossSpawn& boss : spawning_->bossSpawns) {
@@ -97,6 +100,7 @@ void GameServer::announceBossSpawns() {
 
         // Everyone signed in, flower or not: the title screen draws the same
         // chat box the game does, and a boss's defeat already reaches it.
+        // Check for a here.
         // Callback time O(1), space O(1).
         const auto isHere = [&](const Session& session) {
             // Personalised: a player standing in the boss's own section is told
@@ -135,6 +139,7 @@ void GameServer::announceBossSpawns() {
     spawning_->bossSpawns.clear();
 }
 
+// Bank the pickups.
 // Time O(loot * items + loot * bytes + T), space O(S) (expected).
 void GameServer::bankPickups() {
     for (const LootSystem::Pickup& pickup : loot_->pickups()) {
@@ -211,6 +216,7 @@ void GameServer::bankPickups() {
     }
 }
 
+// Pay the kill coins.
 // Time O(1), space O(1).
 void GameServer::payKillCoins(Session& session, Rarity mobRarity) {
     const int coins = killCoinsForKill(mobRarity);
@@ -224,6 +230,7 @@ void GameServer::payKillCoins(Session& session, Rarity mobRarity) {
     record.killCoins += coins;
 }
 
+// Bank the kills.
 // Time O(kills + T), space O(S) (including account updates).
 void GameServer::bankKills() {
     std::vector<Bounty::Share> ranked;
@@ -369,6 +376,7 @@ namespace {
 /// 950, 12.3k, 450k, 55m, 1.2b: whole units from ten up, one decimal below
 /// that, in thousands, millions, billions or trillions. Rounded down, so a
 /// figure never reads as more than was dealt.
+/// Get the compact damage.
 /// Time O(bytes), space O(bytes).
 std::string compactDamage(double value) {
     static constexpr struct {
@@ -395,6 +403,7 @@ std::string compactDamage(double value) {
 
 } // namespace
 
+// Check the died as boss.
 // Time O(1), space O(1).
 bool GameServer::diedAsBoss(Entity mob, const MobType& type) const {
     if (const UniversalEvent* event = world_.tryGet<UniversalEvent>(mob)) {
@@ -427,6 +436,7 @@ bool GameServer::diedAsBoss(Entity mob, const MobType& type) const {
     return true;
 }
 
+// Report the boss damage.
 // Time O(contributors + items * bytes + T), space O(contributors + bytes + S) (expected, amortized).
 void GameServer::reportBossDamage(Entity mob, const MobType& type) {
     if (type.rarity != Rarity::Super && type.rarity != Rarity::Apex) return;
@@ -467,6 +477,7 @@ void GameServer::reportBossDamage(Entity mob, const MobType& type) {
     }
 }
 
+// Announce the boss defeat.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::announceBossDefeat(Entity mob, const MobType& type,
                                     const std::vector<Bounty::Share>& ranked) {
@@ -479,6 +490,7 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
     const std::string& name = content().mob(type.configIndex).name;
     const std::string opening = rarityBoldTag(type.rarity) + "A " + rarityLabel(type.rarity) + " " +
                                 name + " has been defeated";
+    // Broadcast the reward announcement.
     // Callback time O(T), space O(S) (including broadcastChat()).
     const auto announce = [&](const std::string& line) {
         broadcastChat(net::ChatChannel::System, "", line);
@@ -499,6 +511,7 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
     announce(opening + " by " + creditedPlayerMarkup(*session) + "</b>");
 }
 
+// Announce the rare pickup.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::announceRarePickup(const Session& session, std::uint16_t petalIndex, Rarity rarity) {
     if (petalIndex >= content().petalCount()) return;

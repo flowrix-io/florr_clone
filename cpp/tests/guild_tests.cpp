@@ -25,6 +25,7 @@ namespace {
 /// Notifications are stored as a JSON ARRAY, which is the one shape rawTable()
 /// would destroy -- so the seed writes the table by hand, exactly as the
 /// TypeScript build's database files carry it.
+/// Set up the notifications.
 /// Time O(n^2), space O(bytes + depth).
 void seedNotifications(const std::string& path, int count) {
     Json feed = Json::array();
@@ -47,8 +48,10 @@ void seedNotifications(const std::string& path, int count) {
 
 } // namespace
 
+// Check that the leaderboard carries the account count beside its rows.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_leaderboard_carries_the_account_count_beside_its_rows) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("board-count", [](const std::string& path) {
         seedUser(path, "one", "password7");
@@ -60,6 +63,7 @@ TEST(the_leaderboard_carries_the_account_count_beside_its_rows) {
     NetClient client;
     CHECK(loginAs(h, client, "one", "password7"));
     client.requestLeaderboard();
+    // Check whether the leaderboard has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.leaderboard().empty(); }, 200));
 
@@ -69,8 +73,10 @@ TEST(the_leaderboard_carries_the_account_count_beside_its_rows) {
     CHECK_EQ(client.dailyActiveUsers(), 0u);
 }
 
+// Check that the notification feed arrives newest first and pages backwards.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_notification_feed_arrives_newest_first_and_pages_backwards) {
+    // Create the test account.
     // Callback time O(n^2), space O(bytes + depth).
     Harness h("notices", [](const std::string& path) {
         seedUser(path, "reader", "password7");
@@ -82,6 +88,7 @@ TEST(the_notification_feed_arrives_newest_first_and_pages_backwards) {
     CHECK(loginAs(h, client, "reader", "password7"));
 
     client.requestNotifications(3, 0);
+    // Check the notification request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.notificationsPending(); }, 200));
     CHECK_EQ(client.notifications().size(), static_cast<std::size_t>(3));
@@ -97,6 +104,7 @@ TEST(the_notification_feed_arrives_newest_first_and_pages_backwards) {
     // Paging APPENDS behind the oldest entry held rather than replacing.
     const double oldest = client.notifications().back().timestampMillis;
     client.requestNotifications(3, oldest);
+    // Check the notification request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.notificationsPending(); }, 200));
     CHECK_EQ(client.notifications().size(), static_cast<std::size_t>(6));
@@ -104,14 +112,17 @@ TEST(the_notification_feed_arrives_newest_first_and_pages_backwards) {
 
     // The tail page is short, which is how the panel learns to stop asking.
     client.requestNotifications(3, client.notifications().back().timestampMillis);
+    // Check the notification request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.notificationsPending(); }, 200));
     CHECK_EQ(client.notifications().size(), static_cast<std::size_t>(7));
     CHECK(!client.notificationsHaveMore());
 }
 
+// Check that reading the notification feed leaves the stored array intact.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(reading_the_notification_feed_leaves_the_stored_array_intact) {
+    // Create the test account.
     // Callback time O(n^2), space O(bytes + depth).
     Harness h("notices-shape", [](const std::string& path) {
         seedUser(path, "reader", "password7");
@@ -122,6 +133,7 @@ TEST(reading_the_notification_feed_leaves_the_stored_array_intact) {
     NetClient client;
     CHECK(loginAs(h, client, "reader", "password7"));
     client.requestNotifications(50, 0);
+    // Check the notification request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.notificationsPending(); }, 200));
 
@@ -136,8 +148,10 @@ TEST(reading_the_notification_feed_leaves_the_stored_array_intact) {
     CHECK_EQ(db.storedTable("notifications").size(), static_cast<std::size_t>(2));
 }
 
+// Check that a guild is created named and pushed back to its leader.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guild_is_created_named_and_pushed_back_to_its_leader) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("guild-create", [](const std::string& path) {
         seedUser(path, "leader", "password7");
@@ -148,15 +162,18 @@ TEST(a_guild_is_created_named_and_pushed_back_to_its_leader) {
     CHECK(loginAs(h, client, "leader", "password7"));
     // Logging in with no guild is answered, not left silent: the panel needs
     // to know it is in the no-guild state rather than the not-asked-yet one.
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.guild().joined; }, 100));
 
     // Names are upper-cased and must be exactly five alphanumerics.
     client.requestGuildCreate("nope");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(!h.stepUntil({&client}, [&] { return client.guild().joined; }, 40));
 
     client.requestGuildCreate("alpha");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.guild().joined; }, 200));
     CHECK_EQ(client.guild().tag, std::string("ALPHA"));
@@ -171,12 +188,15 @@ TEST(a_guild_is_created_named_and_pushed_back_to_its_leader) {
     NetClient other;
     CHECK(loginNew(h, other, "rival", "password7"));
     other.requestGuildCreate("ALPHA");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(!h.stepUntil({&client, &other}, [&] { return other.guild().joined; }, 40));
 }
 
+// Check that an invitation reaches the invitee and joins them on accept.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_invitation_reaches_the_invitee_and_joins_them_on_accept) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("guild-invite", [](const std::string& path) {
         seedUser(path, "leader", "password7");
@@ -190,10 +210,12 @@ TEST(an_invitation_reaches_the_invitee_and_joins_them_on_accept) {
     CHECK(loginAs(h, recruit, "recruit", "password7"));
 
     boss.requestGuildCreate("ALPHA");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &recruit}, [&] { return boss.guild().joined; }, 200));
 
     boss.requestGuildInvite("recruit");
+    // Check whether the guild invitation arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &recruit}, [&] { return recruit.guildInvite().waiting; }, 200));
     CHECK_EQ(recruit.guildInvite().guildName, std::string("ALPHA"));
@@ -204,6 +226,7 @@ TEST(an_invitation_reaches_the_invitee_and_joins_them_on_accept) {
     CHECK(recruit.guildInvite().justArrived);
 
     recruit.requestGuildAccept();
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &recruit}, [&] { return recruit.guild().joined; }, 200));
     // Both ends see the new roster: the leader's online column changed too.
@@ -214,8 +237,10 @@ TEST(an_invitation_reaches_the_invitee_and_joins_them_on_accept) {
     CHECK(!recruit.guildInvite().waiting);
 }
 
+// Check that a kick empties the kicked players guild and shortens everyone elses.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_kick_empties_the_kicked_players_guild_and_shortens_everyone_elses) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("guild-kick", [](const std::string& path) {
         seedUser(path, "leader", "password7");
@@ -228,28 +253,35 @@ TEST(a_kick_empties_the_kicked_players_guild_and_shortens_everyone_elses) {
     CHECK(loginAs(h, boss, "leader", "password7"));
     CHECK(loginAs(h, member, "member", "password7"));
     boss.requestGuildCreate("ALPHA");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &member}, [&] { return boss.guild().joined; }, 200));
     boss.requestGuildInvite("member");
+    // Check whether the guild invitation arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &member}, [&] { return member.guildInvite().waiting; }, 200));
     member.requestGuildAccept();
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &member}, [&] { return member.guild().joined; }, 200));
 
     // Only the leader may kick: the member's attempt changes nothing.
     member.requestGuildKick("leader");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(!h.stepUntil({&boss, &member}, [&] { return !boss.guild().joined; }, 40));
 
     boss.requestGuildKick("member");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &member}, [&] { return !member.guild().joined; }, 200));
     CHECK_EQ(boss.guild().members.size(), static_cast<std::size_t>(1));
 }
 
+// Check that the last member out disbands the guild and frees its name.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_last_member_out_disbands_the_guild_and_frees_its_name) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("guild-leave", [](const std::string& path) {
         seedUser(path, "leader", "password7");
@@ -259,22 +291,27 @@ TEST(the_last_member_out_disbands_the_guild_and_frees_its_name) {
     NetClient client;
     CHECK(loginAs(h, client, "leader", "password7"));
     client.requestGuildCreate("ALPHA");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.guild().joined; }, 200));
 
     client.requestGuildLeave();
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.guild().joined; }, 200));
 
     // Disbanded, not left standing empty holding a five-character name.
     client.requestGuildCreate("ALPHA");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.guild().joined; }, 200));
     CHECK_EQ(client.guild().members.size(), static_cast<std::size_t>(1));
 }
 
+// Check that leaving promotes the next member rather than orphaning the guild.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(leaving_promotes_the_next_member_rather_than_orphaning_the_guild) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("guild-promote", [](const std::string& path) {
         seedUser(path, "leader", "password7");
@@ -287,26 +324,33 @@ TEST(leaving_promotes_the_next_member_rather_than_orphaning_the_guild) {
     CHECK(loginAs(h, boss, "leader", "password7"));
     CHECK(loginAs(h, member, "member", "password7"));
     boss.requestGuildCreate("ALPHA");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &member}, [&] { return boss.guild().joined; }, 200));
     boss.requestGuildInvite("member");
+    // Check whether the guild invitation arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &member}, [&] { return member.guildInvite().waiting; }, 200));
     member.requestGuildAccept();
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &member}, [&] { return member.guild().joined; }, 200));
 
     boss.requestGuildLeave();
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &member}, [&] { return !boss.guild().joined; }, 200));
     CHECK(h.stepUntil({&boss, &member},
+                      // Check whether the guild state matches.
                       // Callback time O(bytes), space O(bytes).
                       [&] { return member.guild().leader == std::string("member"); }, 200));
     CHECK_EQ(member.guild().members.size(), static_cast<std::size_t>(1));
 }
 
+// Check that a guild is written to the database in the browser builds own shape.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guild_is_written_to_the_database_in_the_browser_builds_own_shape) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("guild-persist", [](const std::string& seedPath) {
         seedUser(seedPath, "leader", "password7");
@@ -316,6 +360,7 @@ TEST(a_guild_is_written_to_the_database_in_the_browser_builds_own_shape) {
     NetClient client;
     CHECK(loginAs(h, client, "leader", "password7"));
     client.requestGuildCreate("ALPHA");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.guild().joined; }, 200));
 
@@ -338,6 +383,7 @@ TEST(a_guild_is_written_to_the_database_in_the_browser_builds_own_shape) {
 
 namespace {
 
+// Get the roster entry.
 // Time O(members * bytes), space O(1).
 const GuildState::Member* rosterEntry(const NetClient& client, const std::string& name) {
     for (const GuildState::Member& member : client.guild().members) {
@@ -347,25 +393,31 @@ const GuildState::Member* rosterEntry(const NetClient& client, const std::string
 }
 
 /// `leader` founds ALPHA and `member` joins it.
+/// Check the found and join.
 /// Time O(T), space O(S) (including requestGuildCreate() and stepUntil()).
 bool foundAndJoin(Harness& h, NetClient& boss, NetClient& member) {
     boss.requestGuildCreate("ALPHA", "Alpha Squad");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&boss, &member}, [&] { return boss.guild().joined; }, 200)) return false;
     boss.requestGuildInvite("member");
+    // Check whether the guild invitation arrived.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&boss, &member}, [&] { return member.guildInvite().waiting; }, 200)) {
         return false;
     }
     member.requestGuildAccept();
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     return h.stepUntil({&boss, &member}, [&] { return member.guild().joined; }, 200);
 }
 
 } // namespace
 
+// Check that a guild carries a display name and only its leader edits it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guild_carries_a_display_name_and_only_its_leader_edits_it) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("guild-edit", [](const std::string& path) {
         seedUser(path, "leader", "password7");
@@ -385,11 +437,13 @@ TEST(a_guild_carries_a_display_name_and_only_its_leader_edits_it) {
 
     // A member's edit changes nothing.
     member.requestGuildEdit("Hijacked", "not yours");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(!h.stepUntil({&boss, &member}, [&] { return boss.guild().name == "Hijacked"; }, 40));
 
     boss.requestGuildEdit("  Alpha Company ", "Weekly raids, all welcome");
     CHECK(h.stepUntil({&boss, &member},
+                      // Check whether the guild state matches.
                       // Callback time O(1), space O(1).
                       [&] { return member.guild().description == "Weekly raids, all welcome"; },
                       200));
@@ -399,6 +453,7 @@ TEST(a_guild_carries_a_display_name_and_only_its_leader_edits_it) {
     // Over the limits: refused whole, so the stored pair survives.
     boss.requestGuildEdit("Alpha Company", std::string(121, 'x'));
     boss.requestGuildEdit(std::string(21, 'n'), "short");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(!h.stepUntil({&boss, &member}, [&] {
         return boss.guild().description.size() == 121 || boss.guild().description == "short";
@@ -415,8 +470,10 @@ TEST(a_guild_carries_a_display_name_and_only_its_leader_edits_it) {
     CHECK_EQ(guild["description"].asString(), std::string("Weekly raids, all welcome"));
 }
 
+// Check that the guild roster places members in their biome and drops them on disconnect.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_guild_roster_places_members_in_their_biome_and_drops_them_on_disconnect) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("guild-presence", [](const std::string& path) {
         seedUser(path, "leader", "password7");
@@ -435,6 +492,7 @@ TEST(the_guild_roster_places_members_in_their_biome_and_drops_them_on_disconnect
     CHECK(seen != nullptr && seen->online && seen->location.empty());
 
     member.joinGame(1920, 1080);
+    // Check whether the collection is empty.
     // Callback time O(members * bytes), space O(1).
     CHECK(h.stepUntil({&boss, &member}, [&] {
         const GuildState::Member* entry = rosterEntry(boss, "member");
@@ -443,6 +501,7 @@ TEST(the_guild_roster_places_members_in_their_biome_and_drops_them_on_disconnect
 
     // Gone without a word to the guild: the roster still notices.
     member.disconnect();
+    // Check whether the collection is empty.
     // Callback time O(members * bytes), space O(1).
     CHECK(h.stepUntil({&boss}, [&] {
         const GuildState::Member* entry = rosterEntry(boss, "member");
@@ -450,8 +509,10 @@ TEST(the_guild_roster_places_members_in_their_biome_and_drops_them_on_disconnect
     }, 200));
 }
 
+// Check that a guild tag follows its members bodies on everyones screen.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guild_tag_follows_its_members_bodies_on_everyones_screen) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("guild-tag", [](const std::string& path) {
         seedUser(path, "leader", "password7");
@@ -467,12 +528,14 @@ TEST(a_guild_tag_follows_its_members_bodies_on_everyones_screen) {
     member.joinGame(1920, 1080);
 
     // The tag each client reads under its own flower; "?" before it has one.
+    // Check the own tag.
     // Callback time O(bytes), space O(bytes) (expected).
     const auto ownTag = [](const NetClient& client) {
         const auto found = client.view().entities().find(client.view().self().netId);
         return found == client.view().entities().end() ? std::string("?")
                                                        : found->second.guildName;
     };
+    // Check whether the collection is empty.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&boss, &member}, [&] {
         return ownTag(boss).empty() && ownTag(member).empty();
@@ -480,11 +543,13 @@ TEST(a_guild_tag_follows_its_members_bodies_on_everyones_screen) {
 
     // Both were already in the world: the guild reaches bodies that are out.
     CHECK(foundAndJoin(h, boss, member));
+    // Check the expected boss.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&boss, &member}, [&] {
         return ownTag(boss) == "ALPHA" && ownTag(member) == "ALPHA";
     }, 200));
     // Guildmates are streamed from any distance, so this is the other's plate.
+    // Check the local player in the client view.
     // Callback time O(1), space O(1) (expected).
     CHECK(h.stepUntil({&boss, &member}, [&] {
         const auto seen = boss.view().entities().find(member.view().self().netId);
@@ -494,16 +559,20 @@ TEST(a_guild_tag_follows_its_members_bodies_on_everyones_screen) {
     // A kick takes it off the kicked body, and the last member's leaving off
     // the one whose guild stops existing.
     boss.requestGuildKick("member");
+    // Check whether the collection is empty.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&boss, &member}, [&] { return ownTag(member).empty(); }, 200));
     CHECK_EQ(ownTag(boss), std::string("ALPHA"));
     boss.requestGuildLeave();
+    // Check whether the collection is empty.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&boss, &member}, [&] { return ownTag(boss).empty(); }, 200));
 }
 
+// Check that guild chat commands take a display name and a description.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(guild_chat_commands_take_a_display_name_and_a_description) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("guild-chat-name", [](const std::string& path) {
         seedUser(path, "leader", "password7");
@@ -513,6 +582,7 @@ TEST(guild_chat_commands_take_a_display_name_and_a_description) {
     NetClient client;
     CHECK(loginAs(h, client, "leader", "password7"));
     client.sendChat("/guild-create beta2 Beta Team");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.guild().joined; }, 200));
     CHECK_EQ(client.guild().tag, std::string("BETA2"));
@@ -520,13 +590,16 @@ TEST(guild_chat_commands_take_a_display_name_and_a_description) {
 
     client.sendChat("/guild-description Hello <there>");
     CHECK(h.stepUntil({&client},
+                      // Check whether the guild state matches.
                       // Callback time O(1), space O(1).
                       [&] { return client.guild().description == "Hello <there>"; }, 200));
     client.sendChat("/guild-rename Renamed");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.guild().name == "Renamed"; }, 200));
     // A bare description command clears it.
     client.sendChat("/guild-description");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.guild().description.empty(); }, 200));
 }

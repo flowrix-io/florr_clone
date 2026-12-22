@@ -22,6 +22,7 @@ namespace {
 
 /// The fallback fill for a sprite that could not be compiled. Config colours
 /// are stored as 0xRRGGBBAA by the loader; the drawing layer works in RGB.
+/// Get the RGB.
 /// Time O(1), space O(1).
 std::uint32_t rgbOf(std::uint32_t rgba) {
     return rgba >> 8;
@@ -351,6 +352,7 @@ constexpr std::string_view kPetalArtMarker = "$petal:";
 /// of its own and in order. Anything else comes back alone. The first is the
 /// picture wherever no entity stands behind it -- the gallery, a tooltip --
 /// which is the colour flooooio draws a specimen in.
+/// Get the artwork palettes.
 /// Time O(items * bytes), space O(bytes + items) (amortized).
 std::vector<std::string> artworkPalettes(const std::string& source) {
     static const std::string kMarker = "$sponge:";
@@ -368,6 +370,7 @@ std::vector<std::string> artworkPalettes(const std::string& source) {
 /// Expands a `$sponge:` palette marker -- its first palette -- into
 /// `kSpongeArt`; any other string is returned unchanged. Mirrors the browser
 /// build's resolveSpongeImage().
+/// Resolve the artwork.
 /// Time O(bytes), space O(bytes).
 std::string resolveArtwork(const std::string& source) {
     static const std::string kMarker = "$sponge:";
@@ -402,11 +405,13 @@ std::string resolveArtwork(const std::string& source) {
 /// yellow whichever sponge it is. Empty for any other artwork -- a document
 /// is the picture it is, and only a palette marker says which of its colours
 /// is the body.
+/// Get the pet artwork.
 /// Time O(bytes), space O(bytes).
 std::string petArtwork(const std::string& source) {
     static const std::string kMarker = "$sponge:";
     if (source.compare(0, kMarker.size(), kMarker) != 0) return {};
     const std::string palette = source.substr(0, source.find(';'));
+    // Check for a hexadecimal digit.
     // Callback time O(bytes), space O(bytes).
     const auto hex = [](std::uint32_t rgb) {
         char out[8];
@@ -432,6 +437,7 @@ std::string petArtwork(const std::string& source) {
 /// fails to build keeps the coloured stand-in instead, because the alternative
 /// is an invisible petal. The `$` case is the residue of that rule: a marker
 /// this loader does not recognise names artwork it cannot expand.
+/// Check the declares artwork.
 /// Time O(items), space O(1).
 bool declaresArtwork(const std::string& source) {
     if (!source.empty() && source[0] == '$') return true;
@@ -454,8 +460,10 @@ bool declaresArtwork(const std::string& source) {
 /// side of a shape with no ink on it, the second is not one colour to swap.
 /// `fill-opacity`, `stroke-width` and the rest are different names and are
 /// never touched.
+/// Repaint the artwork.
 /// Time O(bytes^2 + bytes * items), space O(items + bytes) (amortized).
 std::string repaintArtwork(const std::string& source, std::uint32_t fill, std::uint32_t stroke) {
+    // Check for a hexadecimal digit.
     // Callback time O(bytes), space O(bytes).
     const auto hex = [](std::uint32_t rgb) {
         char out[8];
@@ -464,6 +472,7 @@ std::string repaintArtwork(const std::string& source, std::uint32_t fill, std::u
     };
     const std::string paint[2] = {hex(fill), hex(stroke)};
     const std::string name[2] = {"fill", "stroke"};
+    // Identify the sprite boundary.
     // Callback time O(1), space O(1).
     const auto boundary = [](char c) {
         return std::isspace(static_cast<unsigned char>(c)) || c == ';' || c == '"' || c == '\'';
@@ -545,6 +554,7 @@ constexpr double kCoverageProbeReach = 2.0;
 
 } // namespace
 
+// Compile the art.
 // Time O(strings * bytes), space O(bytes) (amortized).
 std::shared_ptr<SvgDocument> SpriteCache::compileArt(const std::string& source,
                                                      const std::string& label) {
@@ -558,6 +568,7 @@ std::shared_ptr<SvgDocument> SpriteCache::compileArt(const std::string& source,
     return document;
 }
 
+// Compile the sprite.
 // Time O(strings * bytes + items), space O(bytes) (amortized).
 void SpriteCache::compileSprite(const std::string& source, std::uint32_t colorRgba,
                                 const std::string& label, Sprite& out) {
@@ -584,9 +595,11 @@ void SpriteCache::compileSprite(const std::string& source, std::uint32_t colorRg
     out.usable = true;
 }
 
+// Compile the mob.
 // Time O(items * bytes + T), space O(bytes + items + S) (amortized).
 void SpriteCache::compileMob(const ContentRegistry& content, std::size_t i) {
     mobs_[i] = Sprite{};
+    // Compile the source artwork into a sprite.
     // Callback time O(strings * bytes + items), space O(bytes).
     const auto compile = [this](const std::string& source, std::uint32_t colorRgba,
                                 const std::string& label,
@@ -627,6 +640,7 @@ void SpriteCache::compileMob(const ContentRegistry& content, std::size_t i) {
     }
 }
 
+// Compile the petal.
 // Time O(items * bytes + T), space O(bytes + S).
 void SpriteCache::compilePetal(const ContentRegistry& content, std::size_t i) {
     petals_[i] = Sprite{};
@@ -647,6 +661,7 @@ void SpriteCache::compilePetal(const ContentRegistry& content, std::size_t i) {
     }
 }
 
+// Refresh the petal.
 // Time O(petals + items + T), space O(petals + items + S) (including compilePetal()).
 void SpriteCache::refreshPetal(const ContentRegistry& content, std::uint16_t index) {
     if (index >= content.petalCount()) return;
@@ -658,6 +673,7 @@ void SpriteCache::refreshPetal(const ContentRegistry& content, std::uint16_t ind
     compilePetal(content, index);
 }
 
+// Refresh the mob.
 // Time O(mobs + items + T), space O(mobs + items + S) (including compileMob()).
 void SpriteCache::refreshMob(const ContentRegistry& content, std::uint16_t index) {
     if (index >= content.mobCount()) return;
@@ -669,6 +685,7 @@ void SpriteCache::refreshMob(const ContentRegistry& content, std::uint16_t index
     mobPictureBounds_[index] = PictureBounds{};
 }
 
+// Build the sprite cache.
 // Time O(n + T), space O(n + S) (including compilePetal() and compileMob()).
 bool SpriteCache::build(const ContentRegistry& content, const std::string& dataDir) {
     warnings_.clear();
@@ -690,16 +707,19 @@ bool SpriteCache::build(const ContentRegistry& content, const std::string& dataD
     return !mobs_.empty() && !petals_.empty();
 }
 
+// Check the mob drawable.
 // Time O(1), space O(1).
 bool SpriteCache::mobDrawable(std::uint16_t index) const {
     return index < mobs_.size() && mobs_[index].usable;
 }
 
+// Check the petal drawable.
 // Time O(1), space O(1).
 bool SpriteCache::petalDrawable(std::uint16_t index) const {
     return index < petals_.size() && petals_[index].usable;
 }
 
+// Get the tile art.
 // Time O(bytes), space O(bytes) (expected, amortized).
 const SvgDocument* SpriteCache::tileArt(const std::string& file) const {
     // Tile artwork is staged FLAT: the build copies maps/tiles/*.svg into the
@@ -726,6 +746,7 @@ const SvgDocument* SpriteCache::tileArt(const std::string& file) const {
     return tileArt_.emplace(file, std::move(document)).first->second.get();
 }
 
+// Render the sprite cache.
 // Time O(n^2), space O(bytes).
 void SpriteCache::draw(Canvas& canvas, const Sprite& sprite, double x, double y, double diameter,
                        double rotation, double timeSeconds, bool mirrored, double worldRadius,
@@ -796,6 +817,7 @@ void SpriteCache::draw(Canvas& canvas, const Sprite& sprite, double x, double y,
     canvas.restore();
 }
 
+// Get the petal sprite.
 // Time O(items), space O(1).
 const SpriteCache::Sprite& SpriteCache::petalSprite(std::uint16_t index, Rarity rarity) const {
     // The highest repaint at or below this tier; they are stored ascending.
@@ -806,12 +828,14 @@ const SpriteCache::Sprite& SpriteCache::petalSprite(std::uint16_t index, Rarity 
     return *sprite;
 }
 
+// Get the mob sprite.
 // Time O(items), space O(1).
 const SpriteCache::Sprite& SpriteCache::mobSprite(std::uint16_t index, Rarity rarity) const {
     const Sprite& sprite = mobs_[index];
     return sprite.petal ? petalSprite(*sprite.petal, rarity) : sprite;
 }
 
+// Render the mob.
 // Time O(T), space O(S) (including drawMobSprite()).
 void SpriteCache::drawMob(Canvas& canvas, std::uint16_t index, Rarity rarity, double x, double y,
                           double diameter, double rotation, double timeSeconds, bool mirrored,
@@ -821,6 +845,7 @@ void SpriteCache::drawMob(Canvas& canvas, std::uint16_t index, Rarity rarity, do
                   gaze, motion);
 }
 
+// Get the loaded volley.
 // Time O(bytes), space O(bytes).
 std::optional<SpriteCache::Sprite::LoadedVolley>
 SpriteCache::loadedVolley(const ContentRegistry& content, std::uint16_t index) {
@@ -853,6 +878,7 @@ SpriteCache::loadedVolley(const ContentRegistry& content, std::uint16_t index) {
     return volley;
 }
 
+// Render the loaded volley.
 // Time O(items + T), space O(S) (including drawPetal()).
 void SpriteCache::drawLoadedVolley(Canvas& canvas, const Sprite::LoadedVolley& volley, Rarity rarity,
                                    double x, double y, double radius, double rotation, bool mirrored,
@@ -867,6 +893,7 @@ void SpriteCache::drawLoadedVolley(Canvas& canvas, const Sprite::LoadedVolley& v
     }
 }
 
+// Render the mob sprite.
 // Time O(T), space O(S) (including draw calls).
 void SpriteCache::drawMobSprite(Canvas& canvas, std::uint16_t index, Rarity rarity, double x, double y,
                                 double diameter, double rotation, double timeSeconds, bool mirrored,
@@ -896,6 +923,7 @@ void SpriteCache::drawMobSprite(Canvas& canvas, std::uint16_t index, Rarity rari
          gaze, motion);
 }
 
+// Render the mob baked.
 // Time O(1), space O(1).
 bool SpriteCache::drawMobBaked(Canvas& canvas, std::uint16_t index, Rarity rarity, double x, double y,
                                double diameter, double rotation, bool mirrored, double worldRadius,
@@ -974,6 +1002,7 @@ bool SpriteCache::drawMobBaked(Canvas& canvas, std::uint16_t index, Rarity rarit
     if (rotation != 0.0) canvas.rotate(static_cast<float>(rotation));
     if (mirrored) canvas.scale(-1.0f, 1.0f);
     const bool drawn = drawCachedSprite(
+        // Render the artwork into the cache.
         // Callback time O(1), space O(1).
         canvas, &mobs_, variant, -half, -half, half * 2.0, half * 2.0, [&](Canvas& bitmap) {
             draw(bitmap, sprite, half, half, diameter, 0.0, 0.0, false, worldRadius, gazeShown, &pose);
@@ -983,6 +1012,7 @@ bool SpriteCache::drawMobBaked(Canvas& canvas, std::uint16_t index, Rarity rarit
 #endif
 }
 
+// Get the picture bounds.
 // Time O(rows * columns + T), space O(S) (including drawMobSprite()).
 const SpriteCache::PictureBounds& SpriteCache::pictureBounds(std::uint16_t index,
                                                              double worldRadius) const {
@@ -1021,6 +1051,7 @@ const SpriteCache::PictureBounds& SpriteCache::pictureBounds(std::uint16_t index
     return bounds;
 }
 
+// Render the mob picture.
 // Time O(T), space O(S) (including pictureBounds() and drawMobSprite()).
 void SpriteCache::drawMobPicture(Canvas& canvas, std::uint16_t index, Rarity rarity, double x, double y,
                                  double box, double diameter, double timeSeconds,
@@ -1037,6 +1068,7 @@ void SpriteCache::drawMobPicture(Canvas& canvas, std::uint16_t index, Rarity rar
                   timeSeconds, false, worldRadius);
 }
 
+// Get the mob picture tilt.
 // Time O(1), space O(1).
 double SpriteCache::mobPictureTilt(std::uint16_t index) const {
     if (index >= mobs_.size()) return 0.0;
@@ -1046,6 +1078,7 @@ double SpriteCache::mobPictureTilt(std::uint16_t index) const {
     return art != MobArt::None && !rendererDrawn(art) ? kMobPictureTilt : 0.0;
 }
 
+// Get the mob picture span.
 // Time O(T), space O(S) (including pictureBounds()).
 double SpriteCache::mobPictureSpan(std::uint16_t index, double worldRadius) const {
     if (index >= mobs_.size() || index >= mobPictureBounds_.size()) return 2.0;
@@ -1053,11 +1086,13 @@ double SpriteCache::mobPictureSpan(std::uint16_t index, double worldRadius) cons
     return std::max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
 }
 
+// Get the mob art.
 // Time O(1), space O(1).
 MobArt SpriteCache::mobArt(std::uint16_t index) const {
     return index < mobs_.size() ? mobs_[index].art : MobArt::None;
 }
 
+// Check the petal animated.
 // Time O(1), space O(1).
 bool SpriteCache::petalAnimated(std::uint16_t index) const {
     if (index >= petals_.size()) return false;
@@ -1068,6 +1103,7 @@ bool SpriteCache::petalAnimated(std::uint16_t index) const {
     return sprite.document->animated();
 }
 
+// Get the petal coverage.
 // Time O(n^2), space O(bytes).
 double SpriteCache::petalCoverage(std::uint16_t index) const {
     if (index >= petals_.size() || index >= petalCoverage_.size()) return 1.0;
@@ -1103,6 +1139,7 @@ double SpriteCache::petalCoverage(std::uint16_t index) const {
     return coverage;
 }
 
+// Get the petal origin.
 // Time O(1), space O(1).
 Vec2 SpriteCache::petalOrigin(std::uint16_t index) const {
     if (index >= petals_.size()) return {};
@@ -1117,6 +1154,7 @@ Vec2 SpriteCache::petalOrigin(std::uint16_t index) const {
             -(doc.viewBoxY() + doc.viewBoxHeight() * 0.5) / side};
 }
 
+// Render the petal.
 // Time O(n^2), space O(bytes).
 void SpriteCache::drawPetal(Canvas& canvas, std::uint16_t index, Rarity rarity, double x, double y,
                             double diameter, double rotation, double timeSeconds,

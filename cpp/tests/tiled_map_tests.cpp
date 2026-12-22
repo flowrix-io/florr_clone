@@ -45,6 +45,7 @@ namespace {
 
 /// Writes a fixture file into this file's scratch directory (test_data.h) and
 /// hands back its path.
+/// Write the Tiled map.
 /// Time O(bytes + iterations), space O(bytes).
 std::string write(const std::string& name, const std::string& text) {
     const std::string path = testsupport::tempDir("flix_tiled_tests") + "/" + name;
@@ -190,6 +191,7 @@ constexpr const char* kSheetTileset = R"({
 })";
 
 /// The box a shape spans, for an assertion about where it landed.
+/// Get the bounds.
 /// Time O(points), space O(1).
 Rect boundsOf(const TiledShape& shape) {
     double minX = shape.points.empty() ? 0.0 : shape.points[0].x;
@@ -206,6 +208,7 @@ Rect boundsOf(const TiledShape& shape) {
 }
 
 /// Doubled signed area of a ring, for the winding assertion.
+/// Get the ring area.
 /// Time O(points), space O(1).
 double ringArea(const TiledShape& shape) {
     double total = 0.0;
@@ -224,6 +227,7 @@ double ringArea(const TiledShape& shape) {
 /// which is the whole of the collision rule. Pass nothing and the layer has no
 /// such property at all -- the shape a layer nobody has ticked is saved in,
 /// and one that must never block.
+/// Get the layer.
 /// Time O(bytes), space O(bytes).
 std::string layer(const std::string& name, int cols, int rows, const std::string& cells,
                   const char* collides = nullptr) {
@@ -239,6 +243,7 @@ std::string layer(const std::string& name, int cols, int rows, const std::string
 }
 
 /// A whole map around `layers`, which the caller has already assembled.
+/// Get the map.
 /// Time O(bytes), space O(bytes).
 std::string mapOf(int cols, int rows, const std::string& layers,
                   const std::string& tilesets = R"([ { "firstgid": 1, "source": "fixture.tsj" } ])",
@@ -272,6 +277,7 @@ std::string mapOf(int cols, int rows, const std::string& layers,
 ///   (2,1) bridge, colliding layer   -> WALL     (no tile opts out)
 ///   (0,2) castle over water         -> wall     (the topmost blocker decides)
 ///   (2,2) flipped castle            -> wall     (the flips are art only)
+/// Get three layer map.
 /// Time O(bytes), space O(bytes).
 std::string threeLayerMap() {
     const std::uint32_t flipped = 2u | 0x80000000u | 0x40000000u | 0x20000000u;
@@ -283,11 +289,13 @@ std::string threeLayerMap() {
                            layer("castle", 3, 3, castle, "true"));
 }
 
+// Look up the tile at the given position.
 // Time O(1), space O(1).
 Tile tileAt(const TiledMap& map, int x, int y) {
     return static_cast<Tile>(map.tiles()[static_cast<std::size_t>(y * map.width() + x)]);
 }
 
+// Look up the cell at the given position.
 // Time O(1), space O(1).
 TiledCell cellAt(const TiledMap& map, std::size_t layerIndex, int x, int y) {
     return map.layers()[layerIndex].cells[static_cast<std::size_t>(y * map.width() + x)];
@@ -295,11 +303,13 @@ TiledCell cellAt(const TiledMap& map, std::size_t layerIndex, int x, int y) {
 
 /// The shipped map, straight out of the repository rather than out of a staged
 /// data directory: this test is about the file the user authors.
+/// Load the shipped map path.
 /// Time O(bytes), space O(bytes).
 std::string shippedMapPath() { return testsupport::repoMap("garden.tmj"); }
 
 } // namespace
 
+// Check that collision is the layers and the topmost blocker names the kind.
 // Time O(tiles + T), space O(S).
 TEST(collision_is_the_layers_and_the_topmost_blocker_names_the_kind) {
     std::string error;
@@ -370,6 +380,7 @@ TEST(collision_is_the_layers_and_the_topmost_blocker_names_the_kind) {
     CHECK((cellAt(map, 2, 2, 1).flags & kTileCoversEverything) == 0);   // bridge
 }
 
+// Check that a layer that does not collide never blocks whatever it holds.
 // Time O(tiles + bytes + T), space O(bytes + S).
 TEST(a_layer_that_does_not_collide_never_blocks_whatever_it_holds) {
     std::string error;
@@ -405,6 +416,7 @@ TEST(a_layer_that_does_not_collide_never_blocks_whatever_it_holds) {
     CHECK_EQ(walls.openCells(), 0);
 }
 
+// Check that an empty cell on a colliding layer is still ground.
 // Time O(T), space O(S) (including load() and mapOf()).
 TEST(an_empty_cell_on_a_colliding_layer_is_still_ground) {
     std::string error;
@@ -421,6 +433,7 @@ TEST(an_empty_cell_on_a_colliding_layer_is_still_ground) {
     CHECK_EQ(int(cellAt(map, 0, 1, 0).art), -1);
 }
 
+// Check that flip bits reach the art and turn the collision shapes.
 // Time O(T), space O(S) (including load() and threeLayerMap()).
 TEST(flip_bits_reach_the_art_and_turn_the_collision_shapes) {
     std::string error;
@@ -443,6 +456,7 @@ TEST(flip_bits_reach_the_art_and_turn_the_collision_shapes) {
                                                kTileFlipDiagonal)), 0);
 }
 
+// Check that a map with no object layers loads.
 // Time O(T), space O(S) (including load() and mapOf()).
 TEST(a_map_with_no_object_layers_loads) {
     std::string error;
@@ -459,6 +473,7 @@ TEST(a_map_with_no_object_layers_loads) {
     CHECK(map.properties().isObject());
 }
 
+// Check that the object layers become elements.
 // Time O(bytes + log fields + T), space O(bytes + S).
 TEST(the_object_layers_become_elements) {
     std::string error;
@@ -500,9 +515,11 @@ TEST(the_object_layers_become_elements) {
     CHECK(pad["properties"]["spawnId"].asString() == "gate");
 }
 
+// Check that a map the engine cannot read is refused with a reason.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_map_the_engine_cannot_read_is_refused_with_a_reason) {
     write("fixture.tsj", kTileset);
+    // Get the refused.
     // Callback time O(bytes + T), space O(S) (including load() and write()).
     const auto refused = [](const std::string& name, const std::string& text) {
         TiledMap map;
@@ -556,6 +573,7 @@ TEST(a_map_the_engine_cannot_read_is_refused_with_a_reason) {
     }
 }
 
+// Check that water art painted only where it cannot block is reported.
 // Time O(bytes + T), space O(bytes + S).
 TEST(water_art_painted_only_where_it_cannot_block_is_reported) {
     // Since a layer decides blocking, a tile can no longer contradict itself.
@@ -588,6 +606,7 @@ TEST(water_art_painted_only_where_it_cannot_block_is_reported) {
     CHECK(unused.strandedWaterTiles().empty());
 }
 
+// Check that the derived grid reaches a client through terrain and the wire.
 // Time O(T), space O(S) (including threeLayerMap() and loadTiledMap()).
 TEST(the_derived_grid_reaches_a_client_through_terrain_and_the_wire) {
     write("fixture.tsj", kTileset);
@@ -621,6 +640,7 @@ TEST(the_derived_grid_reaches_a_client_through_terrain_and_the_wire) {
     }
 }
 
+// Check that the shipped map loads.
 // Time O(n^2 + T), space O(bytes + S).
 TEST(the_shipped_map_loads) {
     // The reader's tests above are about the format. This one is about
@@ -736,6 +756,7 @@ TEST(the_shipped_map_loads) {
 // The per-tile collision shapes
 // ---------------------------------------------------------------------------
 
+// Check that a tile with no collision shape blocks nothing even on a colliding layer.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_tile_with_no_collision_shape_blocks_nothing_even_on_a_colliding_layer) {
     // Tiled's own semantic, and the one the whole rewrite turns on: a colliding
@@ -784,6 +805,7 @@ TEST(a_tile_with_no_collision_shape_blocks_nothing_even_on_a_colliding_layer) {
     CHECK_EQ(twice.openCells(), 4);
 }
 
+// Check that a tiles shapes are scaled from the tilesets tile size onto the cell.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_tiles_shapes_are_scaled_from_the_tilesets_tile_size_onto_the_cell) {
     // The tileset draws at 256 and so do the map's cells, so every shape comes
@@ -825,6 +847,7 @@ TEST(a_tiles_shapes_are_scaled_from_the_tilesets_tile_size_onto_the_cell) {
     }
 }
 
+// Check that every shape kind Tiled can write arrives except the open one.
 // Time O(bytes + T), space O(bytes + S).
 TEST(every_shape_kind_tiled_can_write_arrives_except_the_open_one) {
     std::string error;
@@ -900,6 +923,7 @@ TEST(every_shape_kind_tiled_can_write_arrives_except_the_open_one) {
     CHECK(map.palette()[6].shapes.empty());
 }
 
+// Check that a shape is read in its own tiles image not the tilesets display grid.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_shape_is_read_in_its_own_tiles_image_not_the_tilesets_display_grid) {
     // maps/tileset.tsj is an IMAGE COLLECTION ("columns": 0), and for one of
@@ -948,6 +972,7 @@ TEST(a_shape_is_read_in_its_own_tiles_image_not_the_tilesets_display_grid) {
     }
 }
 
+// Check that all eight orientations put a shape where the art is.
 // Time O(bytes + T), space O(bytes + S).
 TEST(all_eight_orientations_put_a_shape_where_the_art_is) {
     // The flip bits turn a cell's collision by the SAME matrix they turn its
@@ -1022,6 +1047,7 @@ TEST(all_eight_orientations_put_a_shape_where_the_art_is) {
     }
 }
 
+// Check that the shipped map collides with authored shapes everywhere.
 // Time O(tiles * shapes + tiles * bytes + T), space O(bytes + S).
 TEST(the_shipped_map_collides_with_authored_shapes_everywhere) {
     // About maps/garden.tmj rather than about the reader: every cell the author
@@ -1071,6 +1097,7 @@ TEST(the_shipped_map_collides_with_authored_shapes_everywhere) {
 // Past a map's edge the frame is left black: the boundary wall is not
 // repeated out there (dropped to keep the antennae zoom smooth) unless the
 // player turns Dynamic Skybox on -- see the next test.
+// Check that outside the map is black.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 TEST(outside_the_map_is_black) {
     WorldMaps maps;
@@ -1099,6 +1126,7 @@ TEST(outside_the_map_is_black) {
     CHECK(pixels[last] + pixels[last + 1] + pixels[last + 2] > 0);
 }
 
+// Check that dynamic skybox carries the boundary wall past the edge.
 // Time O(pixels + T), space O(S).
 TEST(dynamic_skybox_carries_the_boundary_wall_past_the_edge) {
     WorldMaps maps;
@@ -1128,6 +1156,7 @@ TEST(dynamic_skybox_carries_the_boundary_wall_past_the_edge) {
     CHECK(lit > 64 * 64 / 2);
 }
 
+// Check that outside every biome and instance is opaque black on every side.
 // Time O(maps * pixels + T), space O(S).
 TEST(outside_every_biome_and_instance_is_opaque_black_on_every_side) {
     WorldMaps maps;
@@ -1164,6 +1193,7 @@ TEST(outside_every_biome_and_instance_is_opaque_black_on_every_side) {
     }
 }
 
+// Check that outside the admin arena is black and its floor stops at the edge.
 // Time O(T), space O(S) (including setTiles() and setRealm()).
 TEST(outside_the_admin_arena_is_black_and_its_floor_stops_at_the_edge) {
     Terrain terrain;
@@ -1189,6 +1219,7 @@ TEST(outside_the_admin_arena_is_black_and_its_floor_stops_at_the_edge) {
     CHECK_EQ(pixels[last + 2], static_cast<std::uint8_t>(floor));
 }
 
+// Check that hosted arena renderer uses live grid and floor theme.
 // Time O(T), space O(S) (including setTiles() and setRealm()).
 TEST(hosted_arena_renderer_uses_live_grid_and_floor_theme) {
     Terrain terrain;
@@ -1197,6 +1228,7 @@ TEST(hosted_arena_renderer_uses_live_grid_and_floor_theme) {
     CHECK(terrain.setTiles(cells,8,8,kAdminArenaRealm));
     WorldRenderer renderer; renderer.setTerrain(&terrain);
     WorldView view; view.setRealm(kAdminArenaRealm);
+    // Take a sample.
     // Callback time O(T), space O(S) (including draw()).
     const auto sample=[&](Vec2 at){
         Canvas canvas=Canvas::createVirtual(128,128);
@@ -1218,6 +1250,7 @@ TEST(hosted_arena_renderer_uses_live_grid_and_floor_theme) {
     if(garden.size()==4) CHECK_EQ(garden[1],std::uint8_t(0xA7));
 }
 
+// Check that arena editor drag is direction independent and protects border.
 // Time O(1), space O(1).
 TEST(arena_editor_drag_is_direction_independent_and_protects_border) {
     const auto forward = ui::arenaPaintRect({2,3},{7,8},12,10);
@@ -1239,6 +1272,7 @@ TEST(arena_editor_drag_is_direction_independent_and_protects_border) {
 // ---------------------------------------------------------------------------
 
 namespace {
+// Lay out the arena.
 // Time O(bytes + rows), space O(bytes + rows).
 AdminArenaLayout arenaLayout(const std::string& base, int cols, int rows) {
     AdminArenaLayout layout;
@@ -1250,6 +1284,7 @@ AdminArenaLayout arenaLayout(const std::string& base, int cols, int rows) {
 }
 } // namespace
 
+// Check that admin arena wall themes are solid tiles.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 TEST(admin_arena_wall_themes_are_solid_tiles) {
     WorldMaps maps;
@@ -1277,6 +1312,7 @@ TEST(admin_arena_wall_themes_are_solid_tiles) {
     }
 }
 
+// Check that admin arena copies a staged map layers art and shapes.
 // Time O(height * width + items + T), space O(items + S).
 TEST(admin_arena_copies_a_staged_map_layers_art_and_shapes) {
     WorldMaps maps;
@@ -1340,6 +1376,7 @@ TEST(admin_arena_copies_a_staged_map_layers_art_and_shapes) {
     CHECK_EQ(changed.tiles()[open], std::uint8_t(Tile::Solid));
 }
 
+// Check that admin arena refuses a base of another size or unstaged.
 // Time O(bytes + T), space O(bytes + S).
 TEST(admin_arena_refuses_a_base_of_another_size_or_unstaged) {
     WorldMaps maps;
@@ -1358,6 +1395,7 @@ TEST(admin_arena_refuses_a_base_of_another_size_or_unstaged) {
     CHECK(!adminArenaEditsFromText("012", 4, edits));
 }
 
+// Check that admin arena on a staged layout draws exactly like that map.
 // Time O(items + bytes + T), space O(bytes + S).
 TEST(admin_arena_on_a_staged_layout_draws_exactly_like_that_map) {
     WorldMaps maps;
@@ -1385,6 +1423,7 @@ TEST(admin_arena_on_a_staged_layout_draws_exactly_like_that_map) {
     renderer.setTerrain(&terrain);
     renderer.setWorldMaps(&maps);
     renderer.setAdminArenaMap(&arena, &revision);
+    // Render the next frame.
     // Callback time O(T), space O(S) (including setRealm() and draw()).
     const auto frame = [&](Realm realm, Vec2 at) {
         WorldView view;
@@ -1408,6 +1447,7 @@ TEST(admin_arena_on_a_staged_layout_draws_exactly_like_that_map) {
     }
 }
 
+// Check that admin arena keeps its terrain chunks from frame to frame.
 // Time O(bytes + T), space O(bytes + S).
 TEST(admin_arena_keeps_its_terrain_chunks_from_frame_to_frame) {
     // The arena is drawn through the chunk cache like any map. Each frame
@@ -1431,6 +1471,7 @@ TEST(admin_arena_keeps_its_terrain_chunks_from_frame_to_frame) {
     const std::uint32_t revision = 1;
     SpriteCache sprites;
     sprites.build(content(), testsupport::dataDir());
+    // Get the renderer.
     // Callback time O(1), space O(1).
     const auto renderer = [&](bool cached) {
         auto made = std::make_unique<WorldRenderer>();
@@ -1443,6 +1484,7 @@ TEST(admin_arena_keeps_its_terrain_chunks_from_frame_to_frame) {
     };
     const Vec2 at{32 * kTileSize, 32 * kTileSize};
     constexpr int kSide = 1024;
+    // Render the next frame.
     // Callback time O(T), space O(S) (including setRealm() and draw()).
     const auto frame = [&](WorldRenderer& drawer) {
         WorldView view;

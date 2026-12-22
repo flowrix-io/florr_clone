@@ -26,6 +26,7 @@ namespace flix {
 /// The key a design is filed under: its name lower-cased, every run of
 /// anything but a letter or a digit one underscore, none at either end.
 /// "Big Rock!" is `big_rock`. "" when nothing is left.
+/// Get the creation ID.
 /// Time O(bytes), space O(bytes).
 std::string creationId(const std::string& name);
 
@@ -33,16 +34,19 @@ std::string creationId(const std::string& name);
 /// renderSkinShapes draws them. Its viewBox is the studio board's body circle
 /// (radius 25, centred), so the dashed circle on the board is the petal's or
 /// the mob's body in the game: the sprite cache fits the viewBox to it.
+/// Get the creation SVG.
 /// Time O(shapes + bytes + T), space O(bytes + S) (including num() and appendShape()).
 std::string creationSvg(const std::vector<SkinShape>& shapes);
 
 /// The colour content tools and tooltips read for it: the first shape's
 /// fill, or its outline, or white.
+/// Get the creation color.
 /// Time O(shapes * bytes), space O(bytes).
 std::string creationColor(const std::vector<SkinShape>& shapes);
 
 /// The entry itself, without its key. `kind` must be Petal or Mob; `stats`
 /// is sanitised for it here, so any caller's numbers come out in range.
+/// Get the creation entry.
 /// Time O(log fields + bytes + T), space O(bytes + S).
 Json creationEntry(SkinKind kind, const std::string& name, const std::vector<SkinShape>& shapes,
                    const CreationStats& stats);
@@ -50,12 +54,14 @@ Json creationEntry(SkinKind kind, const std::string& name, const std::vector<Ski
 /// A mob design's drop rows as the data/mob_drops.json entry they would be:
 /// `{"drops": [{"type": "petal", "itemType": id, "rarity": "common",
 /// "probability": chance, ...}]}`, or null for a design with none.
+/// Get the creation drop entry.
 /// Time O(drops + log fields + T), space O(S).
 Json creationDropEntry(const CreationStats& stats);
 
 /// The skin studio's JSON editor (its Stats view's JSON button): the entry
 /// creationEntry() makes, less the picture (the board), the name (the footer)
 /// and a petal's price (derived), indented.
+/// Format the creation editor text.
 /// Time O(T), space O(S) (including dump() and editorEntry()).
 std::string creationEditorText(SkinKind kind, const std::string& name,
                                const std::vector<SkinShape>& shapes, const CreationStats& stats);
@@ -70,6 +76,7 @@ std::string creationEditorText(SkinKind kind, const std::string& name,
 /// nobody touched follows the numbers. `notes` says what was ignored,
 /// dropped or capped. False, with `error`, for text that is not one JSON
 /// object -- `stats` is then untouched.
+/// Apply the creation editor text.
 /// Time O(n^2 + T), space O(bytes + S) (amortized).
 bool applyCreationEditorText(SkinKind kind, const std::string& name,
                              const std::vector<SkinShape>& shapes, const std::string& text,
@@ -78,6 +85,7 @@ bool applyCreationEditorText(SkinKind kind, const std::string& name,
 
 /// The Drops view's JSON: `{"drops": [...]}`, each row as mob_drops.json
 /// writes one.
+/// Format the creation drops editor text.
 /// Time O(drops + log fields + T), space O(S) (including dropRow() and dump()).
 std::string creationDropsEditorText(const CreationStats& stats);
 
@@ -85,6 +93,7 @@ std::string creationDropsEditorText(const CreationStats& stats);
 /// no itemType or probability, or of another type, is skipped; the rest are
 /// held to sanitizeCreationStats' rules. False, with `error`, for text that
 /// is not JSON or holds no rows list.
+/// Apply the creation drops editor text.
 /// Time O(n^3 + T), space O(bytes + items + S) (amortized).
 bool applyCreationDropsEditorText(const std::string& text, CreationStats& stats,
                                   std::vector<std::string>& notes, std::string& error);
@@ -96,6 +105,7 @@ inline constexpr const char* kCreationDropsKey = "studio_drops";
 
 /// `"<id>": { ... }` -- what Export copies, ready to paste between two
 /// entries of the file (a comma after the one before it is the paster's).
+/// Format the creation export text.
 /// Time O(log fields + bytes^2 + T), space O(bytes + S).
 std::string creationExportText(SkinKind kind, const std::string& name,
                                const std::vector<SkinShape>& shapes, const CreationStats& stats);
@@ -105,6 +115,7 @@ std::string creationExportText(SkinKind kind, const std::string& name,
 /// every mob, `<mob>_pet` is a summon, `magic_X` and `glitch_X` are an orb's
 /// forms of X -- and a design called one of those would not be what it looks
 /// like. Ids the game already has are checked by whoever holds the content.
+/// Get the creation ID refusal.
 /// Time O(bytes), space O(bytes).
 std::string creationIdRefusal(SkinKind kind, const std::string& id);
 
@@ -114,10 +125,13 @@ struct CreationStore {
     Json petals = Json::object();
     Json mobs = Json::object();
 
+    // Parse the creation store.
     // Time O(bytes * log fields), space O(bytes + depth).
     static CreationStore parse(const std::string& text);
+    // Get the text.
     // Time O(bytes + nodes * log fields), space O(depth + bytes).
     std::string text() const;
+    // Check whether the creation store is empty.
     // Time O(1), space O(1).
     bool empty() const { return petals.size() == 0 && mobs.size() == 0; }
 };
@@ -129,6 +143,7 @@ struct CreationStore {
 /// before the content is loaded, so every table either half builds from it
 /// counts the designs as it counts anything else. False, with `errorOut`, when
 /// a file cannot be read, parsed or written; the files are then as they were.
+/// Merge the creations.
 /// Time O(n^2 + T), space O(nodes + bytes + S).
 bool mergeCreations(const std::string& dataDir, const CreationStore& store, std::string& errorOut);
 

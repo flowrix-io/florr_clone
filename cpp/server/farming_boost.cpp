@@ -43,6 +43,7 @@ constexpr int kMacroRepeats = 4;
 /// How long a macro flag lasts after the last repeat.
 constexpr double kMacroHoldMs = 60.0 * 1000.0;
 
+// Get the format.
 // Time O(bytes), space O(bytes).
 std::string fmt(double v) {
     char buf[32];
@@ -50,10 +51,12 @@ std::string fmt(double v) {
     return buf;
 }
 
+// Check for repeated automated input.
 // Time O(1), space O(1).
 bool macroing(const State& state, double now) {
     return now < state.macroUntil;
 }
+// Check whether the entity is moving.
 // Time O(1), space O(1).
 bool moving(const State& state, double now) {
     return now - state.lastMove <= kStillWindow && !macroing(state, now);
@@ -61,6 +64,7 @@ bool moving(const State& state, double now) {
 
 /// One input'state signature: its bearing to about half a degree and its strength
 /// to a twentieth, or -1 when nothing is held.
+/// Move the signature.
 /// Time O(1), space O(1).
 long long moveSignature(double angle, double strength) {
     if (!(strength > 0.01)) return -1;
@@ -71,6 +75,7 @@ long long moveSignature(double angle, double strength) {
     return bearing * 32 + force;
 }
 
+// Compare the holds.
 // Time O(1), space O(1).
 bool sameHold(const MoveSegment& a, const MoveSegment& b) {
     if (a.sig != b.sig) return false;
@@ -79,6 +84,7 @@ bool sameHold(const MoveSegment& a, const MoveSegment& b) {
 }
 
 /// True when the newest kMacroRun segments were played before, the same way.
+/// Check the repeats itself.
 /// Time O(items^2), space O(1).
 bool repeatsItself(const std::deque<MoveSegment>& seg) {
     const std::size_t n = seg.size();
@@ -104,6 +110,7 @@ bool repeatsItself(const std::deque<MoveSegment>& seg) {
 }
 
 // Warn once per streak of repeated movements.
+// Watch the input.
 // Time O(entries + bytes + items^2), space O(bytes) (amortized).
 std::string watchInput(State& state, double now, double angle, double strength) {
     const long long sig = moveSignature(angle, strength);
@@ -135,6 +142,7 @@ std::string watchInput(State& state, double now, double angle, double strength) 
 }
 
 /// A message for the player when the boost has moved enough to say so, else "".
+/// Get the report.
 /// Time O(bytes), space O(bytes).
 std::string report(State& state, const std::string& why = "") {
     if (!why.empty()) {
@@ -151,6 +159,7 @@ std::string report(State& state, const std::string& why = "") {
 
 } // namespace
 
+// Record the kill.
 // Time O(bytes), space O(bytes).
 std::string onKill(State& state, Rarity rarity, double now) {
     if (rarity == Rarity::Apex) {
@@ -173,6 +182,7 @@ std::string onKill(State& state, Rarity rarity, double now) {
     return report(state);
 }
 
+// Advance the farming boost by one tick.
 // Time O(bytes + entries + items^2), space O(bytes).
 std::string tick(State& state, Vec2 pos, double now, double bossDamage, double moveAngle,
                  double moveStrength) {
@@ -180,6 +190,7 @@ std::string tick(State& state, Vec2 pos, double now, double bossDamage, double m
     const std::string note = tick(state, pos, now, bossDamage);
     return caught.empty() ? note : caught;
 }
+// Advance the farming boost by one tick.
 // Time O(bytes), space O(bytes).
 std::string tick(State& state, Vec2 pos, double now, double bossDamage) {
     if (!state.anchored) {
@@ -213,6 +224,7 @@ std::string tick(State& state, Vec2 pos, double now, double bossDamage) {
     return "";
 }
 
+// Get the boosted drop.
 // Time O(iterations), space O(iterations) (amortized).
 std::vector<std::pair<Rarity, int>> boostedDrop(State& state, Rarity rarity, double count) {
     std::vector<std::pair<Rarity, int>> out;
@@ -240,12 +252,14 @@ std::vector<std::pair<Rarity, int>> boostedDrop(State& state, Rarity rarity, dou
 
 } // namespace farm_boost
 
+// Advance the farming boost.
 // Time O(bosses + sessions * bytes + T), space O(bytes + S) (expected).
 void GameServer::stepFarmingBoost(double nowMillis) {
     // How much each flower has put into the Eternals and Apexes still alive:
     // when that goes up, the flower is fighting a boss, which counts as farming.
     std::unordered_map<Entity, double> bossDamage;
     Query<MobType, Bounty> bosses{world_};
+    // Process each boss.
     // Callback time O(contributors), space O(1) (expected).
     bosses.each([&](Entity, MobType& type, Bounty& bounty) {
         if (type.rarity != Rarity::Eternal && type.rarity != Rarity::Apex) return;

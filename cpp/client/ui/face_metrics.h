@@ -24,6 +24,7 @@ namespace flix::ui::face_metrics {
 /// FNV-1a over a font file's bytes. The table carries its source's, which is
 /// how the native client knows whether the face it loaded is the one the table
 /// describes.
+/// Get the fingerprint.
 /// Time O(items), space O(1).
 inline std::uint64_t fingerprint(const std::uint8_t* data, std::size_t size) {
     std::uint64_t hash = 0xcbf29ce484222325ull;
@@ -35,19 +36,24 @@ inline std::uint64_t fingerprint(const std::uint8_t* data, std::size_t size) {
 }
 
 /// Whether `data` is the font file the table was made from.
+/// Check whether the description matches.
 /// Time O(items), space O(1).
 bool describes(const std::uint8_t* data, std::size_t size);
 
 /// Font::measure. When `covered` is given it is set to Font::covers(utf8),
 /// found on the same pass.
+/// Measure the face metrics.
 /// Time O(bytes * log glyphs), space O(1) (linear with the fixed font table).
 float measure(const std::string& utf8, float pixelSize, bool* covered = nullptr);
 /// Font::covers.
+/// Check whether the requested range is covered.
 /// Time O(bytes * log glyphs), space O(1) (linear with the fixed font table).
 bool covers(const std::string& utf8);
 /// Font::ascent and Font::descent.
+/// Get the ascent.
 /// Time O(1), space O(1).
 float ascent(float pixelSize);
+// Get the descent.
 // Time O(1), space O(1).
 float descent(float pixelSize);
 

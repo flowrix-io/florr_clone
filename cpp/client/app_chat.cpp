@@ -142,6 +142,7 @@ constexpr ChatTabStyle kChatTabStyles[kChatTabCount] = {
 
 /// The tab a channel's lines are filed under, or -1 for the server's own,
 /// which no tab hides.
+/// Find the tab for a chat message.
 /// Time O(1), space O(1).
 int chatTabOf(net::ChatChannel channel) {
     switch (channel) {
@@ -166,6 +167,7 @@ int chatTabOf(net::ChatChannel channel) {
 
 /// The tag at the head of the open line: the channel Enter sends to, and on
 /// Whisper who it goes to once anybody is known.
+/// Get the channel prefix for a message.
 /// Time O(bytes), space O(bytes).
 ui::InputPrefix chatPrefix(int tab, const std::string& whisperPartner) {
     const ChatTabStyle& style = kChatTabStyles[tab];
@@ -186,6 +188,7 @@ constexpr const char* kChatSwitchCommands[kChatTabCount] = {
 /// The tab a line switches to, or -1 when it is not one of those words alone.
 /// Case and surrounding spaces do not matter -- a completed command arrives
 /// with a space after it.
+/// Identify the channel selected by the command.
 /// Time O(bytes), space O(bytes).
 int chatSwitchTarget(const std::string& line) {
     const std::size_t first = line.find_first_not_of(' ');
@@ -258,6 +261,7 @@ struct ChatFormatBarLayout {
 };
 
 /// Laid out from the input line, which is where both screens anchor the box.
+/// Lay out the chat formatting toolbar.
 /// Time O(bytes), space O(bytes).
 ChatFormatBarLayout chatFormatBarLayout(Rect field) {
     ChatFormatBarLayout layout;
@@ -272,6 +276,7 @@ ChatFormatBarLayout chatFormatBarLayout(Rect field) {
 
     const double y = layout.preview.bottom() + kChatFormatPad;
     double at = x;
+    // Place the next item on the chat row.
     // Callback time O(bytes), space O(bytes).
     const auto place = [&](std::size_t i) {
         const ChatFormat action = kChatFormatChipActions[i];
@@ -298,6 +303,7 @@ ChatFormatBarLayout chatFormatBarLayout(Rect field) {
 
 /// One of the bar's buttons, in the chat's own chrome: the channel tabs' dark
 /// see-through plate, lit on hover the way the command list lights its row.
+/// Render a chat formatting button.
 /// Time O(1), space O(1).
 void chatFormatButton(Canvas& canvas, Rect r, bool lit) {
     canvas.beginPath();
@@ -521,6 +527,7 @@ constexpr ChatCommand kChatCommands[] = {
 /// misses -- so a typo still finds its command.
 /// Shared by the key handler and the draw pass so the highlighted row and the
 /// completed text can never come from two different lists.
+/// Find commands matching the chat input.
 /// Time O(items + names + T), space O(names + items + S) (including rankCommandMatches()).
 std::vector<const ChatCommand*> matchChatCommands(const std::string& typed, bool admin,
                                                   bool moderator) {
@@ -603,6 +610,7 @@ struct ChatRow {
     bool pre = false;
 };
 
+// Measure the height of a chat message.
 // Time O(rows), space O(1).
 double messageHeight(const std::vector<ChatRow>& rows) {
     double height = 0;
@@ -613,6 +621,7 @@ double messageHeight(const std::vector<ChatRow>& rows) {
 
 /// Erases the last whole UTF-8 sequence, so a cut never leaves half a
 /// character behind.
+/// Remove the last Unicode character.
 /// Time O(bytes), space O(1).
 void popCodepoint(std::string& value) {
     if (value.empty()) return;
@@ -627,6 +636,7 @@ void popCodepoint(std::string& value) {
 /// The reference's message is a block of inline spans in a 270px column, so it
 /// breaks between words; `word-wrap: break-word` then breaks INSIDE a word
 /// that will not fit a line of its own, which is what the inner loop is for.
+/// Wrap a message into chat rows.
 /// Time O(n^3 + T), space O(tokens * bytes + S) (amortized).
 std::vector<ChatRow> layoutChatMessage(const std::vector<ChatToken>& tokens, double width) {
     std::vector<ChatRow> rows;
@@ -663,6 +673,7 @@ std::vector<ChatRow> layoutChatMessage(const std::vector<ChatToken>& tokens, dou
         std::string word = token.text;
         if (word.empty()) continue;
         rowAfterPicture = false;
+        // Place the next item on the chat row.
         // Callback time O(bytes), space O(bytes) (amortized).
         const auto place = [&](const std::string& run, double x) {
             rows.back().runs.push_back({run, x, token.size, token.fill, token.italic, token.underline,
@@ -707,6 +718,7 @@ constexpr double kItalicShear = 0.21; // ~12 degrees
 /// fill is drawn on its own so a translucent span (a suggestion row's
 /// description) does not also thin its outline, which stays opaque. Every
 /// transcript run is opaque.
+/// Render a styled run of chat text.
 /// Time O(bytes + pixels), space O(bytes + pixels).
 void chatRun(Canvas& canvas, const std::string& s, double x, double baseline, double size,
              std::uint32_t fill, double alpha, bool italic = false, bool underline = false) {
@@ -759,6 +771,7 @@ void chatRun(Canvas& canvas, const std::string& s, double x, double baseline, do
 /// A word as it is drawn. "&nbsp;" arrives as U+00A0 so that the split on
 /// spaces does not break there; once the word is whole it is a space again,
 /// which is the glyph every face has.
+/// Replace nonbreaking spaces for display.
 /// Time O(bytes), space O(bytes).
 std::string withSpaces(std::string word) {
     for (std::size_t at = word.find(kNoBreakSpace); at != std::string::npos;
@@ -782,11 +795,13 @@ std::string withSpaces(std::string word) {
 /// for it: the format bar's preview runs on a draft, and a URL being typed
 /// one character at a time is a fetch per keystroke of a link that is not one
 /// yet.
+/// Split the chat line into tokens.
 /// Time O(bytes^3 + T), space O(bytes^2 + S) (amortized).
 std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = true) {
     std::vector<ChatToken> tokens;
     const int tab = chatTabOf(line.channel);
     std::uint32_t bodyFill = kPaper;
+    // Add a word to the current line.
     // Callback time O(bytes), space O(bytes) (amortized).
     const auto word = [&](const std::string& text, std::uint32_t fill, bool joins = false) {
         ChatToken token;
@@ -797,6 +812,7 @@ std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = t
         tokens.push_back(std::move(token));
     };
     // The colon belongs to the body's colour, and hangs off the name.
+    // Build a signature for the chat line.
     // Callback time O(bytes^2), space O(bytes).
     const auto signature = [&](const std::string& name, std::uint32_t fill) {
         std::size_t at = 0;
@@ -925,6 +941,7 @@ std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = t
 /// One laid-out row of a message, its last baseline at `rowBaseline`: a
 /// picture, or the <code>/<pre> plates and then the runs over them. Shared by
 /// the transcript and the format bar's preview.
+/// Render a row of chat.
 /// Time O(items * iterations + T), space O(S) (including chatRun()).
 void drawChatRow(Canvas& canvas, const ChatRow& row, Rect column, double rowBaseline, double time) {
     const double above = ascent(kChatTextSize);
@@ -997,6 +1014,7 @@ constexpr NamedFlag kRenderFlagNames[] = {
     {"Glitch", PlayerRenderGlitch},
 };
 
+// List the names of the active flags.
 // Time O(flags * bytes), space O(bytes).
 template <std::size_t N>
 std::string flagNameList(const NamedFlag (&flags)[N]) {
@@ -1011,6 +1029,7 @@ std::string flagNameList(const NamedFlag (&flags)[N]) {
 /// Folds a run of flag names into one mask. A bare NUMBER anywhere in the run
 /// takes over outright, which is how the reference reads it: it is an escape
 /// hatch for a bit the table does not name yet.
+/// Combine the named flags into a bitmask.
 /// Time O(n^3), space O(bytes).
 template <std::size_t N>
 bool foldFlags(const NamedFlag (&table)[N], const std::vector<std::string>& names, std::uint32_t& out,
@@ -1042,6 +1061,7 @@ bool foldFlags(const NamedFlag (&table)[N], const std::vector<std::string>& name
 
 } // namespace
 
+// Check whether the player pressed the chat box.
 // Time O(buttons), space O(1).
 bool App::pressedChatBox() const {
     // The slot says "Press Enter to chat...", and on a phone there is no Enter
@@ -1061,6 +1081,7 @@ bool App::pressedChatBox() const {
     return window_.mousePressed(MouseButton::Left) && chatBox_.contains(pointer);
 }
 
+// Scroll through the chat history.
 // Time O(buttons), space O(1).
 bool App::scrollChat() {
     // A finger dragging the transcript, which is a phone's only way back
@@ -1107,11 +1128,13 @@ bool App::scrollChat() {
     return true;
 }
 
+// Check for the chat command shortcut.
 // Time O(1), space O(1).
 bool App::chatSlashPressed() const {
     return window_.keyPressed(Key::Slash);
 }
 
+// Open chat with a slash ready for a command.
 // Time O(1), space O(1).
 void App::openChatWithSlash() {
     chatOpen_ = true;
@@ -1124,6 +1147,7 @@ void App::openChatWithSlash() {
     chatSuggestion_ = 0;
 }
 
+// Edit the current chat message.
 // Time O(n + T), space O(bytes + S) (amortized).
 void App::editChatLine() {
     if (!chatTabSendable(chatSendTab_, net_.isSkinAdmin())) chatSendTab_ = kTabLocal;
@@ -1221,6 +1245,7 @@ void App::editChatLine() {
     // Tab and a press on the line's "[Local]" both step on to the next
     // channel, wrapping, in strip order; Shift+Tab steps back. Past the tabs
     // that cannot be sent to, so the step always lands on one that can.
+    // Switch to the next available chat channel.
     // Callback time O(iterations), space O(1).
     const auto stepChannel = [&](int step) {
         do {
@@ -1322,6 +1347,7 @@ void App::editChatLine() {
     }
 }
 
+// Send the current chat message.
 // Time O(bytes + T), space O(bytes + S).
 void App::sendChatLine(const std::string& line) {
     if (line.empty()) return;
@@ -1355,6 +1381,7 @@ void App::sendChatLine(const std::string& line) {
     net_.sendChat(chatChannelCommand(chatSendTab_, net_.whisperPartner()) + line);
 }
 
+// Position the chat box on the title screen.
 // Time O(1), space O(1).
 Rect App::titleChatBox(int viewWidth, int viewHeight) {
     (void)viewWidth;
@@ -1364,6 +1391,7 @@ Rect App::titleChatBox(int viewWidth, int viewHeight) {
     return {kChatFieldX, viewHeight - kChatFieldUp, kChatFieldWidth, kChatFieldHeight};
 }
 
+// Render the chat on the title screen.
 // Time O(T), space O(S) (including drawChat() and drawChatField()).
 void App::drawTitleChat(Canvas& canvas, double time) {
     // The whole box, transcript and all: the reference's title screen mounts
@@ -1384,6 +1412,7 @@ void App::drawTitleChat(Canvas& canvas, double time) {
     drawChatField(canvas, box, time);
 }
 
+// Run a local chat command.
 // Time O(bytes + T), space O(bytes + S) (expected, amortized).
 bool App::handleClientCommand(const std::string& message) {
     // The dashboard is a panel like any other, toggled like one. Only for an
@@ -1484,6 +1513,7 @@ bool App::handleClientCommand(const std::string& message) {
 // Drawing
 // ---------------------------------------------------------------------------
 
+// Render the chat.
 // Time O(n^2 + T), space O(bytes + S) (amortized).
 void App::drawChat(Canvas& canvas, double time) {
     const double bottom = canvas.height();
@@ -1589,6 +1619,7 @@ void App::drawChat(Canvas& canvas, double time) {
         // on no tab and always pass.
         const std::uint8_t shown = menus_.settings().chatChannels;
         const bool hideSupers = !menus_.settings().showSuperMessages;
+        // Check whether the current channel filter allows the message.
         // Callback time O(bytes), space O(1).
         const auto passes = [shown, hideSupers](const ChatLine& line) {
             if (hideSupers && isSuperBossLine(line)) return false;
@@ -1621,6 +1652,7 @@ void App::drawChat(Canvas& canvas, double time) {
         std::uint64_t walked = 0;  // lines walked past, shown or not
         auto it = net_.chat().rbegin();
         const auto oldest = net_.chat().rend();
+        // Lay out the chat transcript from the bottom up.
         // Callback time O(items + T), space O(S) (amortized).
         const auto layoutBack = [&](double needed, std::uint64_t atLeast) {
             for (; it != oldest && (content < needed || walked < atLeast); ++it) {
@@ -1720,6 +1752,7 @@ void App::drawChat(Canvas& canvas, double time) {
     drawChatField(canvas, field, time);
 }
 
+// Render the chat channel tabs.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void App::drawChatTabs(Canvas& canvas, double bottom) {
     static_assert(kChatTabCount == 6, "App::chatTabs_ holds one rect per tab");
@@ -1771,6 +1804,7 @@ void App::drawChatTabs(Canvas& canvas, double bottom) {
     }
 }
 
+// Render the chat input.
 // Time O(T), space O(S) (including chatPrefix() and inputField()).
 void App::drawChatField(Canvas& canvas, Rect box, double time) {
     chatBox_ = box;
@@ -1800,14 +1834,17 @@ void App::drawChatField(Canvas& canvas, Rect box, double time) {
     }
 }
 
+// Check whether the formatting toolbar has the pointer.
 // Time O(1), space O(1).
 bool App::chatFormatCaptures(Vec2 point) const {
     if (chatFormatToggle_.w > 0 && chatFormatToggle_.contains(point)) return true;
     return chatFormatOpen_ && chatFormatPanel_.w > 0 && chatFormatPanel_.contains(point);
 }
 
+// Apply formatting to the chat input.
 // Time O(items * bytes + bytes^2), space O(bytes).
 bool App::editChatFormat(std::size_t maxBytes) {
+    // Apply the pending change.
     // Callback time O(items * bytes + bytes^2), space O(bytes).
     const auto apply = [&](ChatFormat format, std::uint32_t colour) {
         if (applyChatFormat(chatDraft_, chatField_.selection, format, colour, maxBytes)) {
@@ -1859,12 +1896,14 @@ bool App::editChatFormat(std::size_t maxBytes) {
     return true;
 }
 
+// Render the chat formatting toolbar.
 // Time O(bytes + T), space O(bytes + S).
 void App::drawChatFormat(Canvas& canvas, Rect field, double time) {
     // Controls, not page text: a press on one must not start a selection.
     ui::TextCaptureScope off(false);
     const ChatFormatBarLayout layout = chatFormatBarLayout(field);
     const Vec2 pointer{window_.mouseX(), window_.mouseY()};
+    // Get the hover.
     // Callback time O(1), space O(1).
     const auto hover = [&](Rect r) {
         const bool over = r.contains(pointer);
@@ -1956,6 +1995,7 @@ void App::drawChatFormat(Canvas& canvas, Rect field, double time) {
     }
 }
 
+// Render the console logs.
 // Time O(n^2 + T), space O(lines + bytes + S) (including textWidth() and textAtAlpha()).
 void App::drawConsoleLogs(Canvas& canvas, bool inGame) {
     if (!menus_.settings().showConsoleLogs) return;

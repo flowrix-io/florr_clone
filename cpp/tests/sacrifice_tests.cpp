@@ -26,11 +26,13 @@ using flix::testsupport::Harness;
 using flix::testsupport::loginNew;
 using flix::testsupport::sawText;
 
+// Get the sole body.
 // Time O(bodies * bytes), space O(1).
 Entity soleBody(World& world, const std::string& name) {
     Entity found = NULL_ENTITY;
     int count = 0;
     Query<PlayerTag, PlayerAccount> bodies{world};
+    // Count matching bodies.
     // Callback time O(bytes), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.username != name) return;
@@ -43,6 +45,7 @@ Entity soleBody(World& world, const std::string& name) {
 /// An open point in the first overworld band whose difficulty passes (or
 /// fails) groundTakesSacrifice -- read off the shipped map, which the author
 /// rebalances, rather than written down.
+/// Check the overworld band point.
 /// Time O(elements^2 + T), space O(S) (including zoneContains() and blocked()).
 bool overworldBandPoint(const GameServer& server, bool rough, Vec2& out) {
     const MapData* map = server.worldMaps().forRealm(Realm::Overworld);
@@ -73,10 +76,12 @@ bool overworldBandPoint(const GameServer& server, bool rough, Vec2& out) {
 }
 
 /// Wears an apex sacrifice in slot 0, the way a player does.
+/// Wear the sacrifice.
 /// Time O(bytes + T), space O(bytes + S).
 bool wearSacrifice(Harness& h, NetClient& client, const char* account, std::uint16_t sacrifice) {
     if (!h.server.grantAdmin(client.sessionToken())) return false;
     client.sendChat(std::string("/admin give ") + account + " sacrifice apex 1");
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] {
             return client.profile().stackCount(sacrifice, Rarity::Apex) > 0;
@@ -84,6 +89,7 @@ bool wearSacrifice(Harness& h, NetClient& client, const char* account, std::uint
         return false;
     }
     client.setLoadoutSlot(0, sacrifice, Rarity::Apex);
+    // Check the updated loadout.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] {
         return !client.profile().loadout.empty() &&
@@ -91,25 +97,30 @@ bool wearSacrifice(Harness& h, NetClient& client, const char* account, std::uint
     });
 }
 
+// Kill the target.
 // Time O(1), space O(1).
 void kill(World& world, Entity body) {
     world.get<Health>(body).current = 0.0;
     world.add<Dead>(body, Dead{NULL_ENTITY});
 }
 
+// Find the rituals in the selected area.
 // Time O(entities), space O(1).
 std::vector<Entity> ritualsIn(World& world) {
     std::vector<Entity> found;
     Query<SacrificeRitual> rituals{world};
+    // Collect matching rituals.
     // Callback time O(1), space O(1) (amortized).
     rituals.each([&](Entity e, SacrificeRitual&) { found.push_back(e); });
     return found;
 }
 
+// Get the apex mobs.
 // Time O(mobs), space O(1).
 int apexMobsNear(World& world, Vec2 at, double reach) {
     int n = 0;
     Query<MobTag, MobType, Transform> mobs{world};
+    // Count matching mobs.
     // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& transform) {
         if (world.has<Dead>(e) || type.rarity != Rarity::Apex) return;
@@ -120,6 +131,7 @@ int apexMobsNear(World& world, Vec2 at, double reach) {
 
 } // namespace
 
+// Check that dying with a sacrifice on rough ground summons an apex there and spends it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(dying_with_a_sacrifice_on_rough_ground_summons_an_apex_there_and_spends_it) {
     Harness h("sacrifice-summon", {}, flix::testsupport::dataDir(), 0);
@@ -130,6 +142,7 @@ TEST(dying_with_a_sacrifice_on_rough_ground_summons_an_apex_there_and_spends_it)
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
     CHECK(wearSacrifice(h, alice, "alice", sacrifice));
@@ -147,6 +160,7 @@ TEST(dying_with_a_sacrifice_on_rough_ground_summons_an_apex_there_and_spends_it)
     kill(world, body);
     // Spent at once, and the ritual laid where the flower fell -- with no mob
     // yet: the pentagram is still being drawn.
+    // Check the updated loadout.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         return !alice.profile().loadout.empty() && alice.profile().loadout[0].empty();
@@ -164,6 +178,7 @@ TEST(dying_with_a_sacrifice_on_rough_ground_summons_an_apex_there_and_spends_it)
     // centre; the star is five times the mob.
     while (h.clock < killedAt + kSacrificeRitualMillis - 100.0) h.step(1, {&alice});
     CHECK_EQ(apexMobsNear(world, at, 400.0), 0);
+    // Check for a single Apex mob near the ritual.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return apexMobsNear(world, at, 400.0) == 1; }, 10));
     const SacrificeRitual& answered = world.get<SacrificeRitual>(ritual);
@@ -172,6 +187,7 @@ TEST(dying_with_a_sacrifice_on_rough_ground_summons_an_apex_there_and_spends_it)
                world.get<Body>(answered.mob).radius * kSacrificeRitualRadiusScale, 1e-6);
     // The summoned mob is flagged, so its own star does not grey it.
     CHECK((world.get<Replicated>(answered.mob).spawnFlags & net::SpawnSacrificed) != 0);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&alice}, [&] { return sawText(alice, "summoned"); }));
 
@@ -179,10 +195,12 @@ TEST(dying_with_a_sacrifice_on_rough_ground_summons_an_apex_there_and_spends_it)
     h.step(30, {&alice});
     CHECK(world.isAlive(ritual));
     world.add<Dead>(answered.mob, Dead{NULL_ENTITY});
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return !world.isAlive(ritual); }, 10));
 }
 
+// Check that a restart during a sacrifice hands the apex clock back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_restart_during_a_sacrifice_hands_the_apex_clock_back) {
     // The ritual spends its biome's apex clock the moment the pentagram
@@ -197,6 +215,7 @@ TEST(a_restart_during_a_sacrifice_hands_the_apex_clock_back) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
     CHECK(wearSacrifice(h, alice, "alice", sacrifice));
@@ -210,6 +229,7 @@ TEST(a_restart_during_a_sacrifice_hands_the_apex_clock_back) {
 
     // Each biome's apex wait as the database file would hold it: persistAll
     // is the save a shutdown ends on, and the periodic one is the same call.
+    // Get the saved apex waits.
     // Callback time O(keys * log fields + T), space O(keys + S) (including persistAll() and storedTable()).
     const auto savedApexWaits = [&] {
         h.server.persistAll();
@@ -225,6 +245,7 @@ TEST(a_restart_during_a_sacrifice_hands_the_apex_clock_back) {
     for (const auto& wait : savedApexWaits()) CHECK(wait.second > 0.0);
 
     kill(world, body);
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return ritualsIn(world).size() == 1; }, 10));
     if (ritualsIn(world).size() != 1) return;
@@ -243,6 +264,7 @@ TEST(a_restart_during_a_sacrifice_hands_the_apex_clock_back) {
     CHECK(!biome.empty());
     if (biome.empty()) return;
 
+    // Get the saved wait.
     // Callback time O(strings * bytes + T), space O(S).
     const auto savedWait = [&] {
         for (const auto& wait : savedApexWaits()) {
@@ -251,6 +273,7 @@ TEST(a_restart_during_a_sacrifice_hands_the_apex_clock_back) {
         return -1e300;
     };
     // The apex out and standing: still saved as ready.
+    // Check the sacrifice ritual.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return world.get<SacrificeRitual>(ritual).mob != NULL_ENTITY; },
                       static_cast<int>(kSacrificeRitualMillis / net::kTickMillis) + 10));
@@ -264,6 +287,7 @@ TEST(a_restart_during_a_sacrifice_hands_the_apex_clock_back) {
     CHECK(savedWait() > kApexSpawnCooldownMinMillis - 60000.0);
 }
 
+// Check that a sacrifice on gentle ground is turned away and kept.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sacrifice_on_gentle_ground_is_turned_away_and_kept) {
     Harness h("sacrifice-gentle", {}, flix::testsupport::dataDir(), 0);
@@ -274,6 +298,7 @@ TEST(a_sacrifice_on_gentle_ground_is_turned_away_and_kept) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
     CHECK(wearSacrifice(h, alice, "alice", sacrifice));
@@ -286,6 +311,7 @@ TEST(a_sacrifice_on_gentle_ground_is_turned_away_and_kept) {
     world.get<Transform>(body).position = at;
 
     kill(world, body);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&alice}, [&] {
         return sawText(alice, "cannot be used in low mob rarity areas");
@@ -296,6 +322,7 @@ TEST(a_sacrifice_on_gentle_ground_is_turned_away_and_kept) {
     CHECK_EQ(apexMobsNear(world, at, 400.0), 0);
 }
 
+// Check that Hel lays one apex sacrifice on its clock for the first human to find.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_lays_one_apex_sacrifice_on_its_clock_for_the_first_human_to_find) {
     Harness h("sacrifice-hel", {}, flix::testsupport::dataDir(), 0);
@@ -309,6 +336,7 @@ TEST(hel_lays_one_apex_sacrifice_on_its_clock_for_the_first_human_to_find) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -322,6 +350,7 @@ TEST(hel_lays_one_apex_sacrifice_on_its_clock_for_the_first_human_to_find) {
     CHECK(GameServerPeer::sacrificeDrop(h.server) == NULL_ENTITY);
 
     GameServerPeer::windSacrificeClock(h.server, 0.0);
+    // Check whether the ritual produced a drop.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         return GameServerPeer::sacrificeDrop(h.server) != NULL_ENTITY;
@@ -346,11 +375,13 @@ TEST(hel_lays_one_apex_sacrifice_on_its_clock_for_the_first_human_to_find) {
     CHECK(GameServerPeer::sacrificeDrop(h.server) == drop);
     int sacrifices = 0;
     Query<DropItem> drops{world};
+    // Inspect each drop.
     // Callback time O(1), space O(1).
     drops.each([&](Entity, DropItem& d) { sacrifices += d.configIndex == sacrifice ? 1 : 0; });
     CHECK_EQ(sacrifices, 1);
 }
 
+// Check that a summon is announced as summoned and somewhere outside its biome.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_summon_is_announced_as_summoned_and_somewhere_outside_its_biome) {
     Harness h("sacrifice-summon-line", {}, flix::testsupport::dataDir(), 0);
@@ -366,6 +397,7 @@ TEST(a_summon_is_announced_as_summoned_and_somewhere_outside_its_biome) {
     CHECK(loginNew(h, carol, "carol", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
     bob.joinGame(1280, 720, kMazeSpawnChoice, "bob");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob, &carol}, [&] {
         return alice.status() == NetClient::Status::Playing &&
@@ -382,6 +414,7 @@ TEST(a_summon_is_announced_as_summoned_and_somewhere_outside_its_biome) {
 
     kill(world, body);
     CHECK(h.stepUntil({&alice, &bob, &carol},
+                      // Check for a single Apex mob near the ritual.
                       // Callback time O(mobs), space O(1).
                       [&] { return apexMobsNear(world, at, 400.0) == 1; }));
     const std::vector<Entity> rituals = ritualsIn(world);
@@ -393,6 +426,7 @@ TEST(a_summon_is_announced_as_summoned_and_somewhere_outside_its_biome) {
 
     // Alice fell in the summon's biome; bob is in the maze; carol is still on
     // the title screen.
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&alice, &bob, &carol}, [&] {
         return sawText(alice, named + " has been summoned!") &&
@@ -406,6 +440,7 @@ TEST(a_summon_is_announced_as_summoned_and_somewhere_outside_its_biome) {
     CHECK(!sawText(carol, named + " has spawned"));
 }
 
+// Check that the console lays hels sacrifice now.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_console_lays_hels_sacrifice_now) {
     Harness h("sacrifice-console", {}, flix::testsupport::dataDir(), 0);
@@ -417,6 +452,7 @@ TEST(the_console_lays_hels_sacrifice_now) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
     CHECK(h.server.grantAdmin(alice.sessionToken()));
@@ -427,6 +463,7 @@ TEST(the_console_lays_hels_sacrifice_now) {
     CHECK(GameServerPeer::sacrificeDrop(h.server) == NULL_ENTITY);
 
     alice.sendChat("/admin sacrifice");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&alice}, [&] { return sawText(alice, "Placed one in"); }));
     const Entity drop = GameServerPeer::sacrificeDrop(h.server);
@@ -441,16 +478,19 @@ TEST(the_console_lays_hels_sacrifice_now) {
 
     // Asked again, it says where the first one lies rather than laying two.
     alice.sendChat("/admin sacrifice");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&alice}, [&] { return sawText(alice, "One is already lying in"); }));
     CHECK(GameServerPeer::sacrificeDrop(h.server) == drop);
 }
 
+// Check that the sacrifice star is the grey star not its circle.
 // Time O(1), space O(1).
 TEST(the_sacrifice_star_is_the_grey_star_not_its_circle) {
     const Vec2 centre{100.0, -50.0};
     const double facing = 0.7;
     const double r = 200.0;
+    // Get the along.
     // Callback time O(1), space O(1).
     const auto along = [&](double turn, double reach) {
         return centre + Vec2::fromAngle(facing + turn * kTau, reach);
@@ -467,6 +507,7 @@ TEST(the_sacrifice_star_is_the_grey_star_not_its_circle) {
     CHECK(!insideSacrificeStar(centre, facing, r, along(0.0, r * 1.01)));
 }
 
+// Check that a sacrifice star kills the summons in it and reloads the eggs in it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sacrifice_star_kills_the_summons_in_it_and_reloads_the_eggs_in_it) {
     Harness h("sacrifice-star", {}, flix::testsupport::dataDir(), 0);
@@ -477,10 +518,12 @@ TEST(a_sacrifice_star_kills_the_summons_in_it_and_reloads_the_eggs_in_it) {
     NetClient bob;
     CHECK(loginNew(h, bob, "bob", "hunter2!"));
     bob.joinGame(1280, 720, {}, "bob");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&bob}, [&] { return bob.status() == NetClient::Status::Playing; }));
     CHECK(h.server.grantAdmin(bob.sessionToken()));
     bob.sendChat("/admin give bob soldier_ant_egg common 1");
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&bob}, [&] { return bob.profile().stackCount(egg, Rarity::Common) > 0; }));
     bob.setLoadoutSlot(0, egg, Rarity::Common);
@@ -488,20 +531,24 @@ TEST(a_sacrifice_star_kills_the_summons_in_it_and_reloads_the_eggs_in_it) {
     World& world = h.server.world();
     const Entity body = soleBody(world, "bob");
     if (body == NULL_ENTITY) { CHECK(false); return; }
+    // Get the first pet.
     // Callback time O(pets), space O(1).
     const auto firstPet = [&] {
         Entity found = NULL_ENTITY;
         Query<Pet> pets{world};
+        // Find the matching pet.
         // Callback time O(1), space O(1).
         pets.each([&](Entity e, Pet& pet) {
             if (pet.owner == body && !world.has<Dead>(e) && found == NULL_ENTITY) found = e;
         });
         return found;
     };
+    // Get the eggs out.
     // Callback time O(petals), space O(1).
     const auto eggsOut = [&] {
         int n = 0;
         Query<PetalInstance> petals{world};
+        // Count matching petals.
         // Callback time O(1), space O(1).
         petals.each([&](Entity e, PetalInstance& instance) {
             if (instance.owner == body && instance.configIndex == egg && !world.has<Dead>(e)) ++n;
@@ -513,21 +560,25 @@ TEST(a_sacrifice_star_kills_the_summons_in_it_and_reloads_the_eggs_in_it) {
     // ant, and whether one is about depends on everything else the world's
     // dice were spent on. The star kills by fell() and reloads by spending the
     // slot, which no invulnerability stops.
+    // Build the shield.
     // Callback time O(pets + petals), space O(1).
     const auto shield = [&] {
         const double until = h.clock + 1000.0;
         world.get<Health>(body).invulnerableUntilMillis = until;
         Query<Pet, Health> pets{world};
+        // Inspect the health of the pet.
         // Callback time O(1), space O(1).
         pets.each([&](Entity, Pet& pet, Health& health) {
             if (pet.owner == body) health.invulnerableUntilMillis = until;
         });
         Query<PetalInstance, Health> ring{world};
+        // Inspect the health of the ring.
         // Callback time O(1), space O(1).
         ring.each([&](Entity, PetalInstance& instance, Health& health) {
             if (instance.owner == body) health.invulnerableUntilMillis = until;
         });
     };
+    // Check whether the operation can proceed.
     // Callback time O(pets + petals), space O(1).
     const auto ready = [&] {
         shield();
@@ -537,6 +588,7 @@ TEST(a_sacrifice_star_kills_the_summons_in_it_and_reloads_the_eggs_in_it) {
     if (!ready()) return;
 
     // A ritual laid by hand, its pentagram forever being drawn.
+    // Get the lay star.
     // Callback time O(1), space O(1).
     const auto layStar = [&](Vec2 at, double radius) {
         SacrificeRitual ritual;
@@ -552,6 +604,7 @@ TEST(a_sacrifice_star_kills_the_summons_in_it_and_reloads_the_eggs_in_it) {
 
     // A spot `reach` off the flower that it can see: a pet out of its owner's
     // sight is teleported back beside it.
+    // Get the in sight.
     // Callback time O(T), space O(S) (including blocked() and segmentBlocked()).
     const auto inSight = [&](double reach) {
         const Transform& at = world.get<Transform>(body);

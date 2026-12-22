@@ -26,6 +26,7 @@ namespace {
 // positive number is 0 too, because a NaN reaching the cast below would be
 // undefined behaviour.
 // clang-format off
+// Read the host process memory usage.
 // Time O(1), space O(1).
 EM_JS(double, flix_process_memory, (int heap), {
   if (typeof process === 'undefined' || !process.memoryUsage) return 0;
@@ -39,6 +40,7 @@ EM_JS(double, flix_process_memory, (int heap), {
 });
 // clang-format on
 
+// Get the node memory.
 // Time O(1), space O(1).
 std::uint64_t nodeMemory(bool heap) {
     const double bytes = flix_process_memory(heap ? 1 : 0);
@@ -48,6 +50,7 @@ std::uint64_t nodeMemory(bool heap) {
 } // namespace
 #endif
 
+// Measure resident memory in bytes.
 // Time O(1), space O(1).
 std::uint64_t residentBytes() {
 #if defined(__EMSCRIPTEN__)
@@ -78,6 +81,7 @@ std::uint64_t residentBytes() {
 #endif
 }
 
+// Measure heap usage in bytes.
 // Time O(1), space O(1).
 std::uint64_t heapBytes() {
 #if defined(__EMSCRIPTEN__)

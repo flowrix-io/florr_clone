@@ -33,6 +33,7 @@ namespace {
 
 struct JournalFiles {
     std::vector<std::string> paths;
+    // Release resources held by the journal files.
     // Time O(paths * bytes), space O(bytes).
     ~JournalFiles() {
         for (const std::string& path : paths) {
@@ -43,6 +44,7 @@ struct JournalFiles {
     }
 };
 
+// Get the journal scratch.
 // Time O(bytes + iterations), space O(bytes) (amortized).
 std::string journalScratch(const std::string& name) {
     static JournalFiles handedOut;
@@ -54,12 +56,14 @@ std::string journalScratch(const std::string& name) {
     return path;
 }
 
+// Get the file on disk.
 // Time O(1), space O(1).
 bool fileOnDisk(const std::string& path) {
     struct stat info {};
     return ::stat(path.c_str(), &info) == 0;
 }
 
+// Read all.
 // Time O(bytes), space O(bytes).
 std::string readAll(const std::string& path) {
     std::string text;
@@ -69,6 +73,7 @@ std::string readAll(const std::string& path) {
 
 /// What a SIGKILL leaves behind: the snapshot and the journal, byte for byte
 /// as they are on disk right now, copied to `to` (and `to`.journal).
+/// Copy as killed.
 /// Time O(bytes), space O(bytes).
 void copyAsKilled(const std::string& from, const std::string& to) {
     for (const char* suffix : {"", ".journal", ".journal.next", ".tmp"}) {
@@ -80,6 +85,7 @@ void copyAsKilled(const std::string& from, const std::string& to) {
 /// The database's content with order taken out of it: a replayed rename or
 /// re-insert may file a row at the end of its table instead of in its old
 /// place, which changes nothing anybody owns.
+/// Get the content.
 /// Time O(n^3 log n + T), space O(bytes + S).
 std::map<std::string, std::string> contentOf(const Database& db) {
     Json root;
@@ -97,6 +103,7 @@ std::map<std::string, std::string> contentOf(const Database& db) {
     return flat;
 }
 
+// Compare the contents.
 // Time O(n^2 log n + T), space O(S) (including contentOf()).
 bool sameContent(const Database& a, const Database& b) {
     const auto left = contentOf(a);
@@ -114,6 +121,7 @@ bool sameContent(const Database& a, const Database& b) {
 }
 
 /// A database with one saved account, so the file and its journal id exist.
+/// Get the seeded database.
 /// Time O(bytes + T), space O(bytes + S).
 std::string seededDatabase(const std::string& name, Database& db) {
     const std::string path = journalScratch(name);
@@ -125,6 +133,7 @@ std::string seededDatabase(const std::string& name, Database& db) {
     return path;
 }
 
+// Get the user ID.
 // Time O(bytes), space O(bytes).
 std::string userIdOf(const Database& db, const std::string& name) {
     const Account* account = db.findUser(name);
@@ -133,6 +142,7 @@ std::string userIdOf(const Database& db, const std::string& name) {
 
 } // namespace
 
+// Check that a process killed after a journal flush comes back with everything it held.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_process_killed_after_a_journal_flush_comes_back_with_everything_it_held) {
     Database db;
@@ -176,6 +186,7 @@ TEST(a_process_killed_after_a_journal_flush_comes_back_with_everything_it_held) 
     }
 }
 
+// Check that changes not yet flushed are the only ones a kill can take.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(changes_not_yet_flushed_are_the_only_ones_a_kill_can_take) {
     // The other side of the promise: what was never flushed was never sent to
@@ -199,6 +210,7 @@ TEST(changes_not_yet_flushed_are_the_only_ones_a_kill_can_take) {
     if (record != nullptr) CHECK_EQ(record->itemCount(Rarity::Rare, "petal_basic"), 1);
 }
 
+// Check that a torn last journal line is dropped and the journal goes on working.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_torn_last_journal_line_is_dropped_and_the_journal_goes_on_working) {
     Database db;
@@ -236,6 +248,7 @@ TEST(a_torn_last_journal_line_is_dropped_and_the_journal_goes_on_working) {
     if (record != nullptr) CHECK_EQ(record->itemCount(Rarity::Epic, "petal_wing"), 7);
 }
 
+// Check that a save starts a new journal and an old one is never replayed onto it.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_save_starts_a_new_journal_and_an_old_one_is_never_replayed_onto_it) {
     Database db;
@@ -271,6 +284,7 @@ TEST(a_save_starts_a_new_journal_and_an_old_one_is_never_replayed_onto_it) {
     }
 }
 
+// Check that an older snapshot restored beside the live journal is left as it was.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(an_older_snapshot_restored_beside_the_live_journal_is_left_as_it_was) {
     // An operator restoring a backup (which never carries a journal id) must
@@ -298,6 +312,7 @@ TEST(an_older_snapshot_restored_beside_the_live_journal_is_left_as_it_was) {
     if (at != std::string::npos) std::remove(reloaded.journalNote().substr(at).c_str());
 }
 
+// Check that a first run killed before its first save keeps the accounts it made.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_first_run_killed_before_its_first_save_keeps_the_accounts_it_made) {
     const std::string path = journalScratch("firstrun");
@@ -317,6 +332,7 @@ TEST(a_first_run_killed_before_its_first_save_keeps_the_accounts_it_made) {
     CHECK(reloaded.verifyPassword("pioneer", "long-enough-password"));
 }
 
+// Check that a load leaves nothing to journal and a read adds nothing.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_load_leaves_nothing_to_journal_and_a_read_adds_nothing) {
     // The journal is asked before every send; a load that left every row
@@ -345,6 +361,7 @@ TEST(a_load_leaves_nothing_to_journal_and_a_read_adds_nothing) {
     CHECK(line.find("\"users\"") == std::string::npos);
 }
 
+// Check that a journal that grows past its cap asks for a save.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_journal_that_grows_past_its_cap_asks_for_a_save) {
     Database db;
@@ -362,6 +379,7 @@ TEST(a_journal_that_grows_past_its_cap_asks_for_a_save) {
     CHECK(db.journalBytes() < 100);
 }
 
+// Check that XP a client has been shown survives the server being killed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(xp_a_client_has_been_shown_survives_the_server_being_killed) {
     // End to end: the account is made, the flower earns XP on its body (the
@@ -373,15 +391,18 @@ TEST(xp_a_client_has_been_shown_survives_the_server_being_killed) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("survivor", "hunter2!");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1280, 720);
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().netId != 0; }));
 
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, NetId> people{world};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, NetId& id) {
         if (id.value == client.view().self().netId) body = e;
@@ -391,6 +412,7 @@ TEST(xp_a_client_has_been_shown_survives_the_server_being_killed) {
 
     const double earned = xpForNextLevel(1) + xpForNextLevel(2) + 17;
     world.get<PlayerProgress>(body).totalXp = earned;
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().totalXp == earned; }));
 
@@ -407,6 +429,7 @@ TEST(xp_a_client_has_been_shown_survives_the_server_being_killed) {
     if (record != nullptr) CHECK_NEAR(record->totalXp, earned, 1e-9);
 }
 
+// Check that a clean shutdown settles every flower onto its account.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_clean_shutdown_settles_every_flower_onto_its_account) {
     Harness h("journal-shutdown");
@@ -414,15 +437,18 @@ TEST(a_clean_shutdown_settles_every_flower_onto_its_account) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("leaver", "hunter2!");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1280, 720);
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().netId != 0; }));
 
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag> people{world};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&) { body = e; });
     CHECK(body != NULL_ENTITY);
@@ -448,6 +474,7 @@ TEST(a_clean_shutdown_settles_every_flower_onto_its_account) {
     CHECK_EQ(reloaded.journalLinesReplayed(), 0);
 }
 
+// Check that a flower doing nothing writes nothing to the journal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_doing_nothing_writes_nothing_to_the_journal) {
     // The journal is written before every send, and a row is written whenever
@@ -460,9 +487,11 @@ TEST(a_flower_doing_nothing_writes_nothing_to_the_journal) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("idler", "hunter2!");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1280, 720);
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().netId != 0; }));
     h.step(30, {&client});
@@ -486,6 +515,7 @@ TEST(a_flower_doing_nothing_writes_nothing_to_the_journal) {
             std::vector<Entity> near;
             const Vec2 at = client.view().self().position;
             Query<MobTag, Transform> mobs{world};
+            // Collect matching mobs.
             // Callback time O(1), space O(1) (amortized).
             mobs.each([&](Entity e, MobTag&, Transform& transform) {
                 if (distance(transform.position, at) < 2000.0) near.push_back(e);
@@ -499,6 +529,7 @@ TEST(a_flower_doing_nothing_writes_nothing_to_the_journal) {
     CHECK_EQ(grew, static_cast<std::uint64_t>(0));
 }
 
+// Check that a player row written as text is byte for byte its tree.
 // Time O(n^3 + T), space O(bytes + S) (amortized).
 TEST(a_player_row_written_as_text_is_byte_for_byte_its_tree) {
     // Every save and journal line writes player rows through playerRecordText,
@@ -507,6 +538,7 @@ TEST(a_player_row_written_as_text_is_byte_for_byte_its_tree) {
     // without a stack left, in tiers the bag has and has not, full stacks,
     // fractional and junk counts, tiers that are not objects.
     std::uint32_t seed = 12345;
+    // Read the next value.
     // Callback time O(1), space O(1).
     const auto next = [&](std::uint32_t bound) {
         seed = seed * 1664525u + 1013904223u;
@@ -557,6 +589,7 @@ TEST(a_player_row_written_as_text_is_byte_for_byte_its_tree) {
     CHECK_EQ(mismatches, 0);
 }
 
+// Check that kills and pickups rewrite only their part and the row still matches.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(kills_and_pickups_rewrite_only_their_part_and_the_row_still_matches) {
     // A farming flower's row is journalled on every kill and pickup. Those go
@@ -578,6 +611,7 @@ TEST(kills_and_pickups_rewrite_only_their_part_and_the_row_still_matches) {
         worn.petalType = "stinger";
         record.loadout.push_back(worn);   // a tier only the loadout names
     }
+    // Create a fresh entry.
     // Callback time O(T), space O(S) (including findProgress() and dump()).
     const auto fresh = [&] {
         PlayerRecord copy = *std::as_const(db).findProgress(id);
@@ -586,6 +620,7 @@ TEST(kills_and_pickups_rewrite_only_their_part_and_the_row_still_matches) {
     db.setLiveProgress(id, false, 10, 0);
     CHECK_EQ(db.progressText(id), fresh());
     std::uint32_t seed = 7;
+    // Read the next value.
     // Callback time O(1), space O(1).
     const auto next = [&](std::uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; };
     const char* const petals[] = {"rose", "light", "stinger", "basic"};
@@ -612,6 +647,7 @@ TEST(kills_and_pickups_rewrite_only_their_part_and_the_row_still_matches) {
     CHECK(!std::as_const(db).findProgress(id)->rendered.tiers.empty());
 }
 
+// Check that live XP rewrites a row from its kept parts and any other change drops them.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(live_xp_rewrites_a_row_from_its_kept_parts_and_any_other_change_drops_them) {
     // setLiveProgress runs on every tick a flower's XP or stars move, and its
@@ -630,6 +666,7 @@ TEST(live_xp_rewrites_a_row_from_its_kept_parts_and_any_other_change_drops_them)
         worn.petalType = "rose";
         record.loadout.push_back(worn);
     }
+    // Create a fresh entry.
     // Callback time O(T), space O(S) (including findProgress() and dump()).
     const auto fresh = [&] {
         PlayerRecord copy = *std::as_const(db).findProgress(id);   // a copy keeps no parts
@@ -672,6 +709,7 @@ TEST(live_xp_rewrites_a_row_from_its_kept_parts_and_any_other_change_drops_them)
     CHECK_EQ(reloaded.progressText(id), db.progressText(id));
 }
 
+// Check that a farming flowers journal lines are patches and replay to the same row.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_farming_flowers_journal_lines_are_patches_and_replay_to_the_same_row) {
     // XP, a kill and a pickup are what a farming flower's row does on most
@@ -702,6 +740,7 @@ TEST(a_farming_flowers_journal_lines_are_patches_and_replay_to_the_same_row) {
     CHECK(wholeRow > 12000);
 
     std::uint64_t biggestPatchLine = 0;
+    // Advance the simulation by one tick.
     // Callback time O(T), space O(S) (including flushJournal()).
     const auto tick = [&](const std::function<void()>& change) {
         const std::uint64_t before = db.journalBytes();
@@ -709,51 +748,66 @@ TEST(a_farming_flowers_journal_lines_are_patches_and_replay_to_the_same_row) {
         CHECK(db.flushJournal());
         biggestPatchLine = std::max(biggestPatchLine, db.journalBytes() - before);
     };
+    // Advance the test by one tick.
     // Callback time O(log fields + bytes), space O(1).
     tick([&] { db.setLiveProgress(id, false, 500, 1); });
+    // Advance the test by one tick.
     // Callback time O(log fields + bytes + kills), space O(bytes).
     tick([&] {
         db.setLiveProgress(id, false, 520, 1);
         db.recordKill(id, "mob3", Rarity::Rare);   // a count it already has
         db.recordKill(id, "mob3", Rarity::Rare);
     });
+    // Advance the test by one tick.
     // Callback time O(kills + log fields + bytes), space O(bytes).
     tick([&] { db.recordKill(id, "mob7", Rarity::Mythic); });   // a new tier of an old mob
+    // Advance the test by one tick.
     // Callback time O(kills + log fields + bytes), space O(bytes).
     tick([&] { db.recordKill(id, "brand_new", Rarity::Common); });   // a mob never killed
+    // Advance the test by one tick.
     // Callback time O(T), space O(S) (including addItem()).
     tick([&] { db.addItem(id, Rarity::Common, "petal_filler0", 5); });   // a stack it holds
+    // Advance the test by one tick.
     // Callback time O(T), space O(S) (including addItem()).
     tick([&] { db.addItem(id, Rarity::Rare, "petal_rose", 1); });   // the worn tier
+    // Advance the test by one tick.
     // Callback time O(T), space O(S) (including addItem()).
     tick([&] { db.addItem(id, Rarity::Uncommon, "petal_new", 1); });   // a new stack, old tier
+    // Advance the test by one tick.
     // Callback time O(log fields + bytes), space O(1).
     tick([&] { db.setLiveProgress(id, true, 77, 2); });   // the maze track
     CHECK(biggestPatchLine < wholeRow / 4);
 
     // What changes the row's shape goes in whole, and still comes back.
+    // Advance the test by one tick.
     // Callback time O(T), space O(S) (including addItem()).
     tick([&] { db.addItem(id, Rarity::Eternal, "petal_stinger", 1); });   // the worn-only tier
+    // Advance the test by one tick.
     // Callback time O(T), space O(S) (including addItem()).
     tick([&] { db.addItem(id, Rarity::Super, "petal_fresh", 1); });   // a tier the bag lacked
+    // Advance the test by one tick.
     // Callback time O(T), space O(S) (including addItem()).
     tick([&] { db.addItem(id, Rarity::Common, "petal_filler0", -1000); });   // a stack emptied
     // A patch after a whole row in the same line, and a whole row after a
     // patch in the same line.
+    // Advance the test by one tick.
     // Callback time O(log fields + bytes), space O(1).
     tick([&] {
         db.progress(id).skills.clear();
         db.setLiveProgress(id, false, 600, 3);
     });
+    // Advance the test by one tick.
     // Callback time O(kills + log fields + bytes), space O(bytes).
     tick([&] {
         db.recordKill(id, "mob1", Rarity::Common);
         db.progress(id).equippedSkinId = "a-skin";
     });
     // And patches written over a snapshot taken between them.
+    // Advance the test by one tick.
     // Callback time O(kills + log fields + bytes), space O(bytes).
     tick([&] { db.recordKill(id, "mob9", Rarity::Common); });
     CHECK(db.save());
+    // Advance the test by one tick.
     // Callback time O(T), space O(S) (including setLiveProgress() and addItem()).
     tick([&] {
         db.setLiveProgress(id, false, 700, 4);
@@ -762,6 +816,7 @@ TEST(a_farming_flowers_journal_lines_are_patches_and_replay_to_the_same_row) {
     });
     CHECK(!db.journalPending());
 
+    // Create a fresh entry.
     // Callback time O(T), space O(S) (including findProgress() and dump()).
     const auto fresh = [&] {
         PlayerRecord copy = *std::as_const(db).findProgress(id);
@@ -786,6 +841,7 @@ TEST(a_farming_flowers_journal_lines_are_patches_and_replay_to_the_same_row) {
     CHECK_EQ(back->equippedSkinId, std::string("a-skin"));
 }
 
+// Check that a pickup onto a stack it holds journals that stack alone.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_pickup_onto_a_stack_it_holds_journals_that_stack_alone) {
     // Nearly every pickup lands on a stack the flower already has. Its tier
@@ -808,6 +864,7 @@ TEST(a_pickup_onto_a_stack_it_holds_journals_that_stack_alone) {
     }
     CHECK(db.save());
     CHECK(db.flushJournal());
+    // Look up the line.
     // Callback time O(T), space O(S) (including flushJournal()).
     const auto lineFor = [&](const std::function<void()>& change) {
         const std::uint64_t before = db.journalBytes();
@@ -815,10 +872,13 @@ TEST(a_pickup_onto_a_stack_it_holds_journals_that_stack_alone) {
         CHECK(db.flushJournal());
         return db.journalBytes() - before;
     };
+    // Find the matching line of text.
     // Callback time O(T), space O(S) (including addItem()).
     CHECK(lineFor([&] { db.addItem(id, Rarity::Common, "petal_filler0", 3); }) < 200);
+    // Find the matching line of text.
     // Callback time O(T), space O(S) (including addItem()).
     CHECK(lineFor([&] { db.addItem(id, Rarity::Rare, "petal_rose", 1); }) < 200);
+    // Find the matching line of text.
     // Callback time O(T), space O(S) (including addItem()).
     CHECK(lineFor([&] {
         db.addItem(id, Rarity::Common, "petal_filler6", 1);
@@ -827,6 +887,7 @@ TEST(a_pickup_onto_a_stack_it_holds_journals_that_stack_alone) {
     }) < 300);
     // A stack that goes is its tier, whole -- and a stack of that tier noted
     // alone in the same line goes in with it rather than beside it.
+    // Find the matching line of text.
     // Callback time O(T), space O(S) (including addItem()).
     const std::uint64_t emptied = lineFor([&] {
         db.addItem(id, Rarity::Common, "petal_filler12", 2);
@@ -835,6 +896,7 @@ TEST(a_pickup_onto_a_stack_it_holds_journals_that_stack_alone) {
     });
     CHECK(emptied > 1000);
     // The worn stack emptied from the bag: its worn copies stay in the text.
+    // Find the matching line of text.
     // Callback time O(T), space O(S) (including addItem()).
     lineFor([&] { db.addItem(id, Rarity::Rare, "petal_rose", -100000); });
     CHECK(!db.journalPending());
@@ -856,6 +918,7 @@ TEST(a_pickup_onto_a_stack_it_holds_journals_that_stack_alone) {
     CHECK_EQ(back->itemCount(Rarity::Common, "petal_filler18"), 1 + 18 + 2);
 }
 
+// Check that a patched row is still written by the next save.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_patched_row_is_still_written_by_the_next_save) {
     // A patch leaves the row off the journal's list of whole rows; the save
@@ -883,6 +946,7 @@ TEST(a_patched_row_is_still_written_by_the_next_save) {
     CHECK_EQ(back->itemCount(Rarity::Common, "petal_basic"), 4);
 }
 
+// Check that a backup restored after a clean stop replaces the empty journal quietly.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_backup_restored_after_a_clean_stop_replaces_the_empty_journal_quietly) {
     // A clean stop saves, which leaves the journal a header and nothing else.
@@ -907,6 +971,7 @@ TEST(a_backup_restored_after_a_clean_stop_replaces_the_empty_journal_quietly) {
 namespace {
 
 /// A database with enough rows that a background save takes several slices.
+/// Get the busy database.
 /// Time O(bytes + log fields + T), space O(bytes + S).
 std::string busyDatabase(const std::string& name, Database& db) {
     const std::string path = seededDatabase(name, db);
@@ -924,6 +989,7 @@ std::string busyDatabase(const std::string& name, Database& db) {
 
 /// Runs one slice at a time (a zero budget stops at the first clock check)
 /// until the save reports how it ended.
+/// Run the save.
 /// Time O(T), space O(S) (including serviceBackgroundSave()).
 Database::SaveProgress runSave(Database& db, const std::function<void(int)>& between = {}) {
     for (int slice = 0; slice < 10000; ++slice) {
@@ -934,6 +1000,7 @@ Database::SaveProgress runSave(Database& db, const std::function<void(int)>& bet
     return Database::SaveProgress::Running;
 }
 
+// Remove the journal ID.
 // Time O(bytes), space O(bytes).
 std::string withoutJournalId(std::string file) {
     const std::size_t at = file.rfind(",\"journal\":");
@@ -943,6 +1010,7 @@ std::string withoutJournalId(std::string file) {
 
 } // namespace
 
+// Check that a background save writes the file a whole save would.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_background_save_writes_the_file_a_whole_save_would) {
     Database db;
@@ -950,6 +1018,7 @@ TEST(a_background_save_writes_the_file_a_whole_save_would) {
     CHECK(db.beginBackgroundSave());
     CHECK(!db.beginBackgroundSave());  // one at a time
     int slices = 0;
+    // Count the slices written during the save.
     // Callback time O(1), space O(1).
     CHECK(runSave(db, [&](int) { ++slices; }) == Database::SaveProgress::Saved);
     CHECK(slices > 3);
@@ -963,6 +1032,7 @@ TEST(a_background_save_writes_the_file_a_whole_save_would) {
     CHECK(readAll(path).find(journal.substr(1, journal.size() - 3)) != std::string::npos);
 }
 
+// Check that changes made while a background save runs all come back.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(changes_made_while_a_background_save_runs_all_come_back) {
     // Rows changed before the save reached them, after it passed them, erased
@@ -973,6 +1043,7 @@ TEST(changes_made_while_a_background_save_runs_all_come_back) {
     const std::string path = busyDatabase("bg-changes", db);
     CHECK(db.beginBackgroundSave());
     int wrong = 0;
+    // Build the between.
     // Callback time O(bytes + log fields + T), space O(bytes + S).
     const auto between = [&](int slice) {
         db.progress("p" + std::to_string(slice % 20)).addItem(Rarity::Epic, "petal_wing", 1);
@@ -1003,6 +1074,7 @@ TEST(changes_made_while_a_background_save_runs_all_come_back) {
     CHECK(sameContent(db, reloaded));
 }
 
+// Check that an erase behind a background save does not skip a row.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(an_erase_behind_a_background_save_does_not_skip_a_row) {
     // The save walks each table by index; an erase before that index slides
@@ -1012,6 +1084,7 @@ TEST(an_erase_behind_a_background_save_does_not_skip_a_row) {
     Database db;
     const std::string path = busyDatabase("bg-erase", db);
     CHECK(db.beginBackgroundSave());
+    // Check the result of this step.
     // Callback time O(T), space O(S) (including eraseUser() and flushJournal()).
     CHECK(runSave(db, [&](int slice) {
         // A few slices in, the save is part way down `players`; alpha's row
@@ -1037,6 +1110,7 @@ TEST(an_erase_behind_a_background_save_does_not_skip_a_row) {
     }
 }
 
+// Check that a restart between the files rename and the journals finishes the save.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_restart_between_the_files_rename_and_the_journals_finishes_the_save) {
     Database db;
@@ -1045,6 +1119,7 @@ TEST(a_restart_between_the_files_rename_and_the_journals_finishes_the_save) {
     CHECK(db.flushJournal());
     CHECK(db.beginBackgroundSave());
     std::string oldJournal;
+    // Check the result of this step.
     // Callback time O(bytes + T), space O(bytes + S) (including flushJournal() and readAll()).
     CHECK(runSave(db, [&](int slice) {
         db.progress("p" + std::to_string(slice % 300)).totalXp += 7;
@@ -1065,6 +1140,7 @@ TEST(a_restart_between_the_files_rename_and_the_journals_finishes_the_save) {
     CHECK(sameContent(db, reloaded));
 }
 
+// Check that a whole save replaces a background one in flight.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_whole_save_replaces_a_background_one_in_flight) {
     Database db;
@@ -1085,6 +1161,7 @@ TEST(a_whole_save_replaces_a_background_one_in_flight) {
     CHECK(sameContent(db, reloaded));
 }
 
+// Check that streamed snapshots match compact saves and pretty backups across chunks.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(streamed_snapshots_match_compact_saves_and_pretty_backups_across_chunks) {
     const auto directory = tempDir("snapshot-stream-" + std::to_string(::getpid()));

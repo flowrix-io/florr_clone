@@ -123,6 +123,7 @@ struct WidgetId {
     Widget kind = Widget::None;
     int index = 0;
 };
+// Check two settings values for equality.
 // Time O(1), space O(1).
 bool operator==(WidgetId a, WidgetId b) {
     return a.kind == b.kind && a.index == b.index;
@@ -174,6 +175,7 @@ enum Button : int { kSaveControls, kResetControls, kResetTutorial, kGrantAdmin }
 
 /// A key as the browser's `event.key` spells it, which is what the browser
 /// panel stores and shows: lower-case letters, "Space", "Shift", "=", "-".
+/// Format the key label.
 /// Time O(1), space O(1).
 const char* keyLabel(Key key) {
     switch (key) {
@@ -353,12 +355,14 @@ struct PanelState {
 
 /// The one settings panel's state. See the note at the top of the file for
 /// why it lives here rather than in SettingsPanel.
+/// Get the panel state.
 /// Time O(1), space O(1).
 PanelState& panelState() {
     static PanelState s;
     return s;
 }
 
+// Toggle the value.
 // Time O(1), space O(1).
 bool* toggleValue(PanelState& st, ClientSettings& settings, int id) {
     switch (id) {
@@ -424,12 +428,14 @@ bool* toggleValue(PanelState& st, ClientSettings& settings, int id) {
 /// The rows worded as the opposite of the setting they hold: ticked when it is
 /// off. "Disable Ultra+ Particles" is the browser's caption; the renderer asks
 /// whether to draw them.
+/// Get the inverted row.
 /// Time O(1), space O(1).
 bool invertedRow(int id) {
     return id == kDisableUltraParticles;
 }
 
 /// The row index the panel lays out in, as the action it binds.
+/// Get the row action.
 /// Time O(1), space O(1).
 ControlAction rowAction(int row) {
     return static_cast<ControlAction>(row);
@@ -437,6 +443,7 @@ ControlAction rowAction(int row) {
 
 // --- primitives -------------------------------------------------------------
 
+// Get the body style.
 // Time O(1), space O(1).
 TextStyle bodyStyle(double size, std::uint32_t fill, std::uint32_t stroke, Align align = Align::Left) {
     TextStyle style;
@@ -449,6 +456,7 @@ TextStyle bodyStyle(double size, std::uint32_t fill, std::uint32_t stroke, Align
 
 /// A white inset surface in a grey surround: the key boxes. Rounded outside,
 /// SHARP inside, as the browser draws it.
+/// Render the inset surface.
 /// Time O(1), space O(1).
 void insetSurface(Canvas& canvas, Rect r, std::uint32_t surface) {
     fillRound(canvas, r, 3.0, kSurroundFill);
@@ -457,12 +465,14 @@ void insetSurface(Canvas& canvas, Rect r, std::uint32_t surface) {
                     static_cast<float>(r.w - 6.0), static_cast<float>(r.h - 6.0));
 }
 
+// Get the surface colour.
 // Time O(1), space O(1).
 std::uint32_t surfaceColour(bool active, bool hovered) {
     if (active) return kSurfaceActive;
     return hovered ? kSurfaceHover : kSurfaceIdle;
 }
 
+// Get the gardn style.
 // Time O(1), space O(1).
 ButtonStyle gardnStyle(std::uint32_t fill, double textSize) {
     ButtonStyle style;
@@ -487,22 +497,27 @@ struct Painter {
     double cy = 0;         ///< running layout cursor
     bool consumed = false; ///< a widget answered this frame's release
 
+    // Get the canvas.
     // Time O(1), space O(1).
     Canvas& canvas() const { return ctx.canvas; }
+    // Get the mouse.
     // Time O(1), space O(1).
     Vec2 mouse() const { return ctx.mouse(); }
+    // Check whether the pointer is over the painter.
     // Time O(1), space O(1).
     bool over(Rect r) const { return inView && r.contains(mouse()); }
 
     /// Records the press and reports whether this widget is the pressed one.
     /// The browser keeps its press on the widget it started on even as the
     /// cursor leaves, so this deliberately does not re-test the hover.
+    /// Press the painter.
     /// Time O(1), space O(1).
     bool press(Rect r, WidgetId id) {
         if (over(r) && ctx.pressed()) st.pressed = id;
         return st.pressed == id;
     }
 
+    // Click the selected control.
     // Time O(1), space O(1).
     bool click(Rect r) {
         if (!over(r) || !ctx.released()) return false;
@@ -510,6 +525,7 @@ struct Painter {
         return true;
     }
 
+    // Get the display label.
     // Time O(bytes + pixels), space O(bytes + pixels).
     void label(const std::string& caption, double y, double size, std::uint32_t fill,
                std::uint32_t stroke, Align align = Align::Left) {
@@ -518,6 +534,7 @@ struct Painter {
     }
 
     /// A gardn button, laid out and hit-tested. Returns true when clicked.
+    /// Render a button.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     bool button(Rect r, const std::string& caption, std::uint32_t fill, double textSize, int id) {
         const WidgetId self{Widget::Button, id};
@@ -527,6 +544,7 @@ struct Painter {
     }
 
     /// One checkbox row. Advances the cursor by a full row.
+    /// Build the checkbox.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     void checkbox(int toggleId, const std::string& caption) {
         const Rect row{x, cy, w, kRowStride};
@@ -566,6 +584,7 @@ struct Painter {
     ///
     /// `atMax`, when given, is the caption's value at the top of the range,
     /// for a slider whose last stop means "no limit".
+    /// Get the slider row.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     void sliderRow(int id, const char* prefix, const char* suffix, double& value, double lo, double hi,
                    double step, double scale, int decimals, std::uint32_t captionStroke,
@@ -645,11 +664,13 @@ constexpr std::array<CreditLine, 17> kCredits = {{
 
 } // namespace
 
+// Get the preferred width.
 // Time O(1), space O(1).
 double SettingsPanel::preferredWidth() {
     return 420.0;
 }
 
+// Reset the settings panel.
 // Time O(1), space O(1).
 void SettingsPanel::reset() {
     // Deliberately not the scroll offset. The browser's toggle() only re-reads
@@ -664,6 +685,7 @@ void SettingsPanel::reset() {
     st.ipField.blur();
 }
 
+// Render the settings panel.
 // Time O(bytes + T), space O(bytes + S).
 bool SettingsPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;

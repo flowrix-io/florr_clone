@@ -17,6 +17,7 @@ namespace flix::web {
 EM_JS_DEPS(flix_boot, "$stringToUTF8,$lengthBytesUTF8");
 
 // clang-format off
+// Check whether the browser supports boot scripts.
 // Time O(1), space O(1).
 EM_JS(int, flix_boot_supported, (), { return Module.flixBoot ? 1 : 0; });
 // clang-format on
@@ -25,11 +26,13 @@ EM_JS(int, flix_boot_supported, (), { return Module.flixBoot ? 1 : 0; });
 // sized -- rather than one that returns a malloc'd string, which would need
 // _malloc exported to JavaScript for this alone. See persist.cpp's storedSize.
 // clang-format off
+// Measure the boot script path in bytes.
 // Time O(bytes), space O(bytes).
 EM_JS(int, flix_boot_path_length, (), {
   const path = (Module.flixBoot && Module.flixBoot.path) || "";
   return lengthBytesUTF8(path);
 });
+// Copy the boot script path into the game buffer.
 // Time O(bytes), space O(bytes).
 EM_JS(void, flix_boot_path_copy, (char* out, int capacity), {
   const path = (Module.flixBoot && Module.flixBoot.path) || "";
@@ -38,12 +41,14 @@ EM_JS(void, flix_boot_path_copy, (char* out, int capacity), {
 // clang-format on
 
 // clang-format off
+// Reload the page.
 // Time O(1), space O(1).
 EM_JS(void, flix_reload_page, (), { location.reload(); });
 // clang-format on
 
 namespace {
 
+// Get the storage path.
 // Time O(bytes), space O(bytes).
 std::string storagePath(const char* name) {
     return std::string(kStorageDirectory) + "/" + name;
@@ -51,12 +56,14 @@ std::string storagePath(const char* name) {
 
 /// Whether the mount made the two files. It makes them up front, and it makes
 /// nothing at all when the browser refuses the page storage.
+/// Check the storage mounted.
 /// Time O(1), space O(1).
 bool storageMounted() {
     std::ifstream probe(storagePath(kBootScriptName));
     return static_cast<bool>(probe);
 }
 
+// Write the stored.
 // Time O(bytes), space O(bytes).
 bool writeStored(const char* name, const std::string& bytes) {
     // Truncated in place, never removed and recreated: the mount pairs each
@@ -70,11 +77,13 @@ bool writeStored(const char* name, const std::string& bytes) {
 
 } // namespace
 
+// Check the boot scripts supported.
 // Time O(1), space O(1).
 bool bootScriptsSupported() {
     return flix_boot_supported() != 0;
 }
 
+// Get the boot unavailable reason.
 // Time O(1), space O(1).
 std::string bootUnavailableReason() {
     if (!bootScriptsSupported()) return "this page does not run boot scripts";
@@ -82,6 +91,7 @@ std::string bootUnavailableReason() {
     return {};
 }
 
+// Get the booted.
 // Time O(bytes), space O(bytes).
 std::string bootedThrough() {
     const int length = flix_boot_path_length();
@@ -92,6 +102,7 @@ std::string bootedThrough() {
     return path;
 }
 
+// Read the stored boot choice.
 // Time O(bytes), space O(bytes).
 BootChoice storedBootChoice() {
     BootChoice choice;
@@ -100,6 +111,7 @@ BootChoice storedBootChoice() {
     return choice;
 }
 
+// Store the boot choice.
 // Time O(bytes), space O(bytes).
 bool storeBootChoice(const std::string& path, const std::string& source, std::string& error) {
     error = bootUnavailableReason();
@@ -115,6 +127,7 @@ bool storeBootChoice(const std::string& path, const std::string& source, std::st
     return true;
 }
 
+// Clear the boot choice.
 // Time O(1), space O(1).
 bool clearBootChoice(std::string& error) {
     error = bootUnavailableReason();
@@ -126,6 +139,7 @@ bool clearBootChoice(std::string& error) {
     return true;
 }
 
+// Reload the page.
 // Time O(1), space O(1).
 void reloadPage() {
     flix_reload_page();
@@ -133,35 +147,42 @@ void reloadPage() {
 
 #else
 
+// Check the boot scripts supported.
 // Time O(1), space O(1) (native stub).
 bool bootScriptsSupported() {
     return false;
 }
+// Get the boot unavailable reason.
 // Time O(1), space O(1) (native stub).
 std::string bootUnavailableReason() {
     return "boot scripts are a feature of the browser build";
 }
+// Get the booted.
 // Time O(bytes), space O(bytes).
 std::string bootedThrough() {
     return {};
 }
+// Read the stored boot choice.
 // Time O(bytes), space O(bytes).
 BootChoice storedBootChoice() {
     return {};
 }
 
+// Store the boot choice.
 // Time O(bytes), space O(bytes).
 bool storeBootChoice(const std::string&, const std::string&, std::string& error) {
     error = bootUnavailableReason();
     return false;
 }
 
+// Clear the boot choice.
 // Time O(1), space O(1) (native stub).
 bool clearBootChoice(std::string& error) {
     error = bootUnavailableReason();
     return false;
 }
 
+// Reload the page.
 // Time O(1), space O(1) (native stub).
 void reloadPage() {
 }

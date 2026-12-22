@@ -11,6 +11,7 @@
 using namespace flix;
 using namespace flix::testsupport;
 namespace {
+// Get the phase root.
 // Time O(bytes), space O(bytes).
 Entity phaseRoot(World& world, const char* species = "bee", double born = 1000) {
     const auto index = content().mobIndex(species);
@@ -29,6 +30,7 @@ Entity phaseRoot(World& world, const char* species = "bee", double born = 1000) 
     return root;
 }
 }
+// Check that universal every species gains one random stat based ring at half health.
 // Time O(setup + T), space O(state + S).
 TEST(universal_every_species_gains_one_random_stat_based_ring_at_half_health) {
     Harness h("universal-petal-ring",{},dataDir(),0);
@@ -86,6 +88,7 @@ TEST(universal_every_species_gains_one_random_stat_based_ring_at_half_health) {
     for(const auto& event:GameServerPeer::universalEvents(h.server).events())
         CHECK(event.kind!=net::EventKind::UniversalPhase);
 }
+// Check that universal random petal pool excludes extreme damage and includes magic.
 // Time O(items + bytes + T), space O(bytes + S).
 TEST(universal_random_petal_pool_excludes_extreme_damage_and_includes_magic) {
     std::string error; CHECK(loadContent(dataDir(),error));
@@ -95,6 +98,7 @@ TEST(universal_random_petal_pool_excludes_extreme_damage_and_includes_magic) {
         CHECK(std::find(pool.begin(),pool.end(),content().petalIndex(id))==pool.end());
     CHECK(std::find(pool.begin(),pool.end(),content().petalIndex("magic_leaf"))!=pool.end());
 }
+// Check that universal petal ring reloads each own stat and cleans up when owner despawns.
 // Time O(setup + T), space O(state + S).
 TEST(universal_petal_ring_reloads_each_own_stat_and_cleans_up_when_owner_despawns) {
     Harness h("universal-ring-reload",{},dataDir(),0);
@@ -117,6 +121,7 @@ TEST(universal_petal_ring_reloads_each_own_stat_and_cleans_up_when_owner_despawn
     w.destroy(root); ai.tickPetalRings(w,commands,50000);commands.flush();
     CHECK_EQ(Query<MobRingPetal>{w}.count(),std::size_t(0));
 }
+// Check that universal half health replaces existing ring and dead mobs never activate.
 // Time O(setup + T), space O(state + S).
 TEST(universal_half_health_replaces_existing_ring_and_dead_mobs_never_activate) {
     Harness h("universal-ring-replace",{},dataDir(),0);
@@ -128,6 +133,7 @@ TEST(universal_half_health_replaces_existing_ring_and_dead_mobs_never_activate) 
     Entity dead=phaseRoot(w);w.get<Health>(dead).current=0;w.add<Dead>(dead);
     GameServerPeer::universalPhases(h.server,3000);CHECK(!w.has<MobPetalRing>(dead));
 }
+// Check that universal final phase keeps normal viewport even for a giant nearby boss.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 TEST(universal_final_phase_keeps_normal_viewport_even_for_a_giant_nearby_boss) {
     std::string error; CHECK(loadContent(dataDir(), error));
@@ -152,6 +158,7 @@ TEST(universal_final_phase_keeps_normal_viewport_even_for_a_giant_nearby_boss) {
     CHECK_NEAR(claimableViewport(w, player, content(), 20000, 20000).x, 2600, 1e-6);
 }
 
+// Check that universal encounter stats are constantly five times apex with ten times health.
 // Time O(items + T), space O(S) (including loadContent() and dataDir()).
 TEST(universal_encounter_stats_are_constantly_five_times_apex_with_ten_times_health) {
     std::string error;CHECK(loadContent(dataDir(),error));
@@ -167,12 +174,15 @@ TEST(universal_encounter_stats_are_constantly_five_times_apex_with_ten_times_hea
     }
 }
 
+// Check that universal ring activation launches nearby players once without damage or visual
+// events.
 // Time O(setup + T), space O(state + S).
 TEST(universal_ring_activation_launches_nearby_players_once_without_damage_or_visual_events) {
     Harness h("universal-ring-knockback",{},dataDir(),0);
     CHECK(h.ready);if(!h.ready)return;
     World& w=h.server.world();Entity root=phaseRoot(w);
     const Vec2 origin=w.get<Transform>(root).position;
+    // Look up the flower.
     // Callback time O(1), space O(1).
     const auto flower=[&](Vec2 delta,Realm realm=Realm::Overworld){
         Entity e=w.create();w.add<PlayerTag>(e);w.add<Transform>(e,Transform{origin+delta,0,realm});

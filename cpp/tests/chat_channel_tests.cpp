@@ -2,6 +2,7 @@
 #include "test.h"
 #include "client/chat_channels.h"
 using namespace flix;
+// Check that chat admin tab cycles only for full admins and uses the announce command.
 // Time O(iterations + bytes), space O(bytes).
 TEST(chat_admin_tab_cycles_only_for_full_admins_and_uses_the_announce_command) {
     for (bool admin : {false,true}) {

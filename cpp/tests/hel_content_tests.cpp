@@ -24,6 +24,7 @@ using namespace flix;
 
 namespace {
 
+// Get the gated content.
 // Time O(T), space O(S) (including loadFixtureContent() and tempDir()).
 ContentRegistry gatedContent() {
     ContentRegistry registry;
@@ -40,6 +41,7 @@ ContentRegistry gatedContent() {
     return registry;
 }
 
+// Write the table.
 // Time O(bytes), space O(bytes).
 std::string writeTable(const std::string& directory, const std::string& row) {
     const std::string path = directory + "/mob_drops.json";
@@ -47,6 +49,7 @@ std::string writeTable(const std::string& directory, const std::string& row) {
     return path;
 }
 
+// Get the looter.
 // Time O(1), space O(1).
 Entity looter(World& world) {
     const Entity player = world.create();
@@ -58,6 +61,7 @@ Entity looter(World& world) {
     return player;
 }
 
+// Get the dead gambler.
 // Time O(bytes), space O(bytes).
 Entity deadGambler(World& world, const ContentRegistry& registry, Rarity rarity, Entity player) {
     const Entity corpse = world.create();
@@ -74,10 +78,12 @@ Entity deadGambler(World& world, const ContentRegistry& registry, Rarity rarity,
     return corpse;
 }
 
+// Get the produced drops.
 // Time O(entities), space O(1).
 std::vector<DropItem> producedDrops(World& world, std::uint16_t petal) {
     std::vector<DropItem> result;
     Query<DropTag, DropItem> query{world};
+    // Collect matching drops.
     // Callback time O(1), space O(1) (amortized).
     query.each([&](Entity, DropTag&, DropItem& item) {
         if (item.configIndex == petal) result.push_back(item);
@@ -85,6 +91,7 @@ std::vector<DropItem> producedDrops(World& world, std::uint16_t petal) {
     return result;
 }
 
+// Load the shipped.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 bool loadShipped() {
     std::string error;
@@ -93,6 +100,8 @@ bool loadShipped() {
 
 } // namespace
 
+// Check that Hel corruption bonus rewards only super and higher at the killed mobs tier capped at
+// eternal.
 // Time O(drops + T), space O(S).
 TEST(hel_corruption_bonus_rewards_only_super_and_higher_at_the_killed_mobs_tier_capped_at_eternal) {
     const ContentRegistry registry = gatedContent();
@@ -135,6 +144,7 @@ TEST(hel_corruption_bonus_rewards_only_super_and_higher_at_the_killed_mobs_tier_
     }
 }
 
+// Check that Hel corruption fixed bonus pays one eternal copy at either eligible mob tier.
 // Time O(drops + T), space O(S).
 TEST(hel_corruption_fixed_bonus_pays_one_eternal_copy_at_either_eligible_mob_tier) {
     const ContentRegistry registry = gatedContent();
@@ -163,6 +173,7 @@ TEST(hel_corruption_fixed_bonus_pays_one_eternal_copy_at_either_eligible_mob_tie
     }
 }
 
+// Check that Hel drop rarity options reject malformed rows without replacing a valid table.
 // Time O(bytes + T), space O(bytes + S).
 TEST(hel_drop_rarity_options_reject_malformed_rows_without_replacing_a_valid_table) {
     const ContentRegistry registry = gatedContent();
@@ -203,6 +214,7 @@ TEST(hel_drop_rarity_options_reject_malformed_rows_without_replacing_a_valid_tab
     CHECK_EQ(tables.guaranteedForMob(mob, Rarity::Rare).size(), std::size_t{1});
 }
 
+// Check that Hel ordinary drop gates are applied before any reward is rolled.
 // Time O(T), space O(S) (including gatedContent() and writeTable()).
 TEST(hel_ordinary_drop_gates_are_applied_before_any_reward_is_rolled) {
     const ContentRegistry registry = gatedContent();
@@ -231,6 +243,7 @@ TEST(hel_ordinary_drop_gates_are_applied_before_any_reward_is_rolled) {
     }
 }
 
+// Check that Hel locked duplicate rows do not change a lower tiers merged drop weight.
 // Time O(items + T), space O(S).
 TEST(hel_locked_duplicate_rows_do_not_change_a_lower_tiers_merged_drop_weight) {
     const auto registry = gatedContent();
@@ -263,6 +276,7 @@ TEST(hel_locked_duplicate_rows_do_not_change_a_lower_tiers_merged_drop_weight) {
     }
 }
 
+// Check that Hel card rewards never create a common or uncommon card.
 // Time O(drops + T), space O(S).
 TEST(hel_card_rewards_never_create_a_common_or_uncommon_card) {
     const auto registry = gatedContent();
@@ -296,6 +310,7 @@ TEST(hel_card_rewards_never_create_a_common_or_uncommon_card) {
     }
 }
 
+// Check that Hel requested mobs expose their full new drop sets and rarity gates.
 // Time O(n^2 log n + T), space O(bytes + items + S).
 TEST(hel_requested_mobs_expose_their_full_new_drop_sets_and_rarity_gates) {
     const auto& registry = testsupport::shippedContent();
@@ -334,6 +349,7 @@ TEST(hel_requested_mobs_expose_their_full_new_drop_sets_and_rarity_gates) {
             CHECK(row.petalIndex != card);
 }
 
+// Check that Hel magic eye conversion keeps third eye when the orb cannot reach mythic.
 // Time O(rewards + T), space O(S).
 TEST(hel_magic_eye_conversion_keeps_third_eye_when_the_orb_cannot_reach_mythic) {
     const auto& registry = testsupport::shippedContent();
@@ -370,6 +386,7 @@ TEST(hel_magic_eye_conversion_keeps_third_eye_when_the_orb_cannot_reach_mythic) 
     }
 }
 
+// Check that a Hel mythic orb preserves a third eye drop that rolled below magic eyes floor.
 // Time O(items + T), space O(S).
 TEST(hel_a_mythic_orb_preserves_a_third_eye_drop_that_rolled_below_magic_eyes_floor) {
     const auto& registry = testsupport::shippedContent();
@@ -403,6 +420,7 @@ TEST(hel_a_mythic_orb_preserves_a_third_eye_drop_that_rolled_below_magic_eyes_fl
     for (const auto& drop : magic) CHECK_EQ(drop.rarity, Rarity::Mythic);
 }
 
+// Check that Hel legacy bonus rows still drop without a minimum or same tier setting.
 // Time O(T), space O(S) (including gatedContent() and writeTable()).
 TEST(hel_legacy_bonus_rows_still_drop_without_a_minimum_or_same_tier_setting) {
     const ContentRegistry registry = gatedContent();
@@ -428,6 +446,7 @@ TEST(hel_legacy_bonus_rows_still_drop_without_a_minimum_or_same_tier_setting) {
     CHECK_EQ(producedDrops(world, registry.petalIndex("basic")).size(), std::size_t{1});
 }
 
+// Check that Hel shipped corruption has distinct eternal gambler drop rates.
 // Time O(items + petals + T), space O(S).
 TEST(hel_shipped_corruption_has_distinct_eternal_gambler_drop_rates) {
     const auto& registry = testsupport::shippedContent();
@@ -467,6 +486,7 @@ TEST(hel_shipped_corruption_has_distinct_eternal_gambler_drop_rates) {
     for (const auto& row : tables.guaranteedForMob(gambler)) CHECK(row.petalIndex != corruption);
 }
 
+// Check that Hel petal tooltips distinguish single use corruption and dark mark charge time.
 // Time O(bytes + T), space O(bytes + S).
 TEST(hel_petal_tooltips_distinguish_single_use_corruption_and_dark_mark_charge_time) {
     CHECK(loadShipped());
@@ -484,6 +504,7 @@ TEST(hel_petal_tooltips_distinguish_single_use_corruption_and_dark_mark_charge_t
                      tier == rarityIndex(Rarity::Eternal) ? std::string("1 use") : std::string("Reusable"));
         }
     }
+    // Get the badge.
     // Callback time O(bytes), space O(bytes).
     const auto badge = [mark](Rarity rarity) {
         const auto lines = ui::petalTooltip(mark, rarity, SkillSet{}, 1, 100);
@@ -495,6 +516,7 @@ TEST(hel_petal_tooltips_distinguish_single_use_corruption_and_dark_mark_charge_t
     CHECK_EQ(badge(Rarity::Apex), "1.0s + 2.0s");
 }
 
+// Check that Hel petal icons and actual tooltips render for visual review.
 // Time O(sprites * bytes + T), space O(bytes + S).
 TEST(hel_petal_icons_and_actual_tooltips_render_for_visual_review) {
     CHECK(loadShipped()); CHECK(testsupport::fontsReady());
@@ -533,6 +555,7 @@ TEST(hel_petal_icons_and_actual_tooltips_render_for_visual_review) {
         sheet.savePPM(std::string(output) + "/hel-petal-cards.ppm");
 }
 
+// Check that Hel gambling and magic eye icons and tooltips render for visual review.
 // Time O(sprites * bytes + T), space O(bytes + S).
 TEST(hel_gambling_and_magic_eye_icons_and_tooltips_render_for_visual_review) {
     CHECK(loadShipped()); CHECK(testsupport::fontsReady());

@@ -95,6 +95,7 @@ struct BiomeInfo {
     /// a rare find in every group at once is not rare.
     bool noRareMobs;
 };
+// Get the biome info.
 // Time O(1), space O(1).
 const BiomeInfo& biomeInfo(int biome);
 
@@ -120,8 +121,10 @@ struct Region {
 
 class Generator {
   public:
+    // Initialize the generator.
     // Time O(1), space O(1).
     explicit Generator(const std::string& seed);
+    // Release resources held by the generator.
     // Time O(1), space O(1).
     ~Generator();
     Generator(const Generator&) = delete;
@@ -129,19 +132,23 @@ class Generator {
 
     /// The chunk at chunk coordinates (cx, cy). Not cached: a chunk is a pure
     /// function of the seed and its coordinates.
+    /// Get the chunk.
     /// Time O(T), space O(S) (including generateChunk()).
     Chunk chunk(int cx, int cy) const;
 
     // Section discovery needs the biome of each tile before players get
     // close enough to need walls, crossings or tunnels.
+    // Get the chunk biomes.
     // Time O(n^2), space O(bytes + cells).
     std::vector<std::uint8_t> chunkBiomes(int cx, int cy) const;
 
     /// Every cell of [x0, x0+w) x [y0, y0+h), generated chunk by chunk.
+    /// Get the region.
     /// Time O(n^2 + T), space O(cells + items + S) (including chunk()).
     Region region(int x0, int y0, int w, int h) const;
 
     /// The seed's own hash of `k`: an independent stream for each purpose.
+    /// Look up the terrain subdivision.
     /// Time O(1), space O(1).
     std::uint32_t sub(std::uint32_t k) const;
 
@@ -152,10 +159,13 @@ class Generator {
 
 /// The generator's hashing, exposed for the map baker's own deterministic
 /// choices (tile variants, section rarities). Bit-for-bit the page's.
+/// Hash the bytes of a string.
 /// Time O(bytes), space O(1).
 std::uint32_t stringHash(const std::string& text);
+// Hash a pair of coordinates.
 // Time O(1), space O(1).
 std::uint32_t hash2(std::int32_t x, std::int32_t y, std::uint32_t seed);
+// Generate a repeatable random value for a point.
 // Time O(1), space O(1).
 double rand2(std::int32_t x, std::int32_t y, std::uint32_t seed);
 

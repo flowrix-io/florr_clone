@@ -22,6 +22,7 @@ constexpr double kLightFadeSeconds = easeTimeConstantFromRatePerMs(kLightFadeRat
 /// it; a disc takes half of what is left wherever it covers, so overlapping
 /// discs stack as florr's do. The rim is antialiased over one pixel by
 /// distance from the centre.
+/// Update the lay disc.
 /// Time O(rows * columns), space O(1).
 void layDisc(std::vector<std::uint8_t>& mask, int width, int height, double cx, double cy,
              double radius) {
@@ -46,6 +47,7 @@ void layDisc(std::vector<std::uint8_t>& mask, int width, int height, double cx, 
             cb = std::min(xb, static_cast<int>(std::floor(cx + innerHalf - 0.5)));
         }
         std::uint8_t* row = mask.data() + static_cast<std::size_t>(y) * width;
+        // Build the rim.
         // Callback time O(1), space O(1).
         const auto rim = [&](int x) {
             const double dx = x + 0.5 - cx;
@@ -69,14 +71,17 @@ void layDisc(std::vector<std::uint8_t>& mask, int width, int height, double cx, 
 
 } // namespace
 
+// Get the bulb light.
 // Time O(1), space O(1).
 double bulbLight(Rarity rarity) {
     if (rarity >= Rarity::Eternal) return kBulbLightTopRarity;
     return kBulbLight + kBulbLightPerRarity * static_cast<int>(rarity);
 }
 
+// Get the darkness floor.
 // Time O(1), space O(1).
 Color darknessFloor(std::uint32_t darkColor) {
+    // Get the lift.
     // Callback time O(1), space O(1).
     const auto lift = [](std::uint32_t channel) {
         return static_cast<std::uint8_t>(static_cast<float>(channel & 0xFFu) * 0.9f + 25.5f);
@@ -84,6 +89,7 @@ Color darknessFloor(std::uint32_t darkColor) {
     return Color{lift(darkColor >> 16), lift(darkColor >> 8), lift(darkColor)};
 }
 
+// Get the light reach.
 // Time O(1), space O(1).
 double lightReach(const RemoteEntity& entity, const ContentRegistry* content) {
     double light = 0.0;
@@ -114,6 +120,7 @@ double lightReach(const RemoteEntity& entity, const ContentRegistry* content) {
     return light > 0.0 ? light + std::max(0.0, entity.radius) : 0.0;
 }
 
+// Gather the lights.
 // Time O(entities + items), space O(entities) (amortized).
 void gatherLights(const WorldView& view, Vec2 selfDrawn, const ContentRegistry* content,
                   std::vector<LightSource>& out) {
@@ -125,11 +132,14 @@ void gatherLights(const WorldView& view, Vec2 selfDrawn, const ContentRegistry* 
     }
 }
 
+// Initialize the dark map.
 // Time O(1), space O(1).
 DarkMap::DarkMap() = default;
+// Release resources held by the dark map.
 // Time O(1), space O(1).
 DarkMap::~DarkMap() = default;
 
+// Advance the lighting simulation.
 // Time O(items + sources), space O(1) (expected).
 void DarkMap::step(const std::vector<LightSource>& sources, double stepSeconds, bool snap) {
     for (auto& [id, light] : lights_)
@@ -156,11 +166,13 @@ void DarkMap::step(const std::vector<LightSource>& sources, double stepSeconds, 
     }
 }
 
+// Get the breathe.
 // Time O(1), space O(1).
 double DarkMap::breathe(double timeSeconds) {
     return 1.0 + kLightBreathe * (0.5 - 0.5 * std::cos(std::fmod(timeSeconds, kTau)));
 }
 
+// Build the discs.
 // Time O(items), space O(items) (amortized).
 void DarkMap::discs(double timeSeconds, std::vector<LightDisc>& out) const {
     out.clear();
@@ -172,6 +184,7 @@ void DarkMap::discs(double timeSeconds, std::vector<LightDisc>& out) const {
     }
 }
 
+// Build the shade.
 // Time O(n^3), space O(height).
 void DarkMap::shade(Canvas& canvas, const Camera& camera, const std::vector<LightDisc>& discs,
                     Color floor) {

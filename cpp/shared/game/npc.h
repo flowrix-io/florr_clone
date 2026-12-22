@@ -73,6 +73,7 @@ enum class NpcService : std::uint8_t {
 
 /// The service a mobs.json `npc.service` string names, or None for text this
 /// build does not know. Case-sensitive, like every other id in that file.
+/// Parse the NPC service.
 /// Time O(1), space O(1).
 inline NpcService parseNpcService(const std::string& name) {
     if (name == "oracle") return NpcService::Oracle;
@@ -105,6 +106,7 @@ inline constexpr double kOracleCooldownMillis = 30.0 * 60.0 * 1000.0;
 /// "You'll be able to craft again in 27 minutes" -- the one sentence both ends
 /// say it in: the server when it refuses, the panel where its line of text
 /// goes. Rounded UP, so the last minute reads "1 minute" and never "0".
+/// Format the oracle cooldown text.
 /// Time O(bytes), space O(bytes).
 inline std::string oracleCooldownText(double remainingMillis) {
     const long minutes = std::max(1L, static_cast<long>(std::ceil(remainingMillis / 60000.0)));
@@ -129,6 +131,7 @@ inline constexpr double kTraderCooldownMillis = 24.0 * 60.0 * 60.0 * 1000.0;
 /// which says 23 the moment a trade is made: whole hours rounded DOWN. Under
 /// an hour there is no whole hour left to say, so the last one counts down in
 /// minutes, rounded up as the oracle's are, and never reads "0".
+/// Format the trader cooldown text.
 /// Time O(bytes), space O(bytes).
 inline std::string traderCooldownText(double remainingMillis) {
     const long hours = static_cast<long>(std::floor(remainingMillis / 3600000.0));
@@ -163,6 +166,7 @@ inline constexpr double kTitanHolderMemoMillis = 5000.0;
 
 /// What the titan says about a petal it has forged before, for whoever holds
 /// it now.
+/// Format the titan memory text.
 /// Time O(bytes), space O(bytes).
 inline std::string titanMemoryText(const std::string& holder) {
     return "\"Ah, I remember forging that petal for a flower named " + holder + "...\"";

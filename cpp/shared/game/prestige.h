@@ -48,6 +48,7 @@ inline constexpr std::uint32_t kPrestigeYellow = 0xFFD43Bu;
 
 /// A mob rolled at `rolled` for an ordinary band, as it stands in that band's
 /// prestige twin: one tier up, and never past super.
+/// Get the prestige rarity.
 /// Time O(1), space O(1).
 inline constexpr Rarity prestigeRarity(Rarity rolled) {
     const int raised = rarityIndex(rolled) + kPrestigeRarityStep;
@@ -55,12 +56,14 @@ inline constexpr Rarity prestigeRarity(Rarity rolled) {
 }
 
 /// True for a tier that can never stand in a prestige realm.
+/// Derive the barred from the prestige.
 /// Time O(1), space O(1).
 inline constexpr bool barredFromPrestige(Rarity rarity) {
     return rarityIndex(rarity) > rarityIndex(kPrestigeRarityCap);
 }
 
 /// `prestige_garden` -> `garden`; anything else unchanged.
+/// Strip the prestige prefix.
 /// Time O(bytes), space O(bytes).
 inline std::string stripPrestigePrefix(const std::string& id) {
     const std::string prefix = kPrestigeMapPrefix;

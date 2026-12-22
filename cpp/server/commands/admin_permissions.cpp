@@ -11,6 +11,7 @@
 namespace flix {
 using namespace command;
 
+// Grant temporary admin access.
 // Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::AdminCommand::temporaryAdmin() {
     const bool granting = verb == "grant_admin";
@@ -93,6 +94,7 @@ void GameServer::AdminCommand::temporaryAdmin() {
     out("Revoked temporary admin from " + target.name + " (" + grantId + ").");
 }
 
+// Apply an administrative ban.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::adminBan() {
     const bool banning = verb == "ban_admin";
@@ -152,6 +154,7 @@ void GameServer::AdminCommand::adminBan() {
         (online ? "." : " (offline)."));
 }
 
+// Change a player's admin tier.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::changeAdminTier() {
     // ban_admin's rules, in both directions: a full admin moves an admin
@@ -236,6 +239,7 @@ void GameServer::AdminCommand::changeAdminTier() {
         std::to_string(from) + " to tier " + std::to_string(to) + (online ? "." : " (offline)."));
 }
 
+// Rename the selected player.
 // Time O(sessions * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::rename() {
     // Tier 1 and the owner (server/admin_tiers.h). By account name, online
@@ -305,6 +309,7 @@ void GameServer::AdminCommand::rename() {
     out("Renamed " + oldName + " to " + newName + (online ? "." : " (offline)."));
 }
 
+// Open the database editor.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::AdminCommand::databaseEditor() {
     // The database flag, as grant_admin checks it: the editor resets
@@ -365,6 +370,7 @@ void GameServer::AdminCommand::databaseEditor() {
                           : std::string("Opened the database editor."));
 }
 
+// List the admins.
 // Time O(items * bytes + strings * bytes + T), space O(bytes + strings + S) (amortized).
 void GameServer::AdminCommand::listAdmins() {
     // Temporary grants, and banned admins. Permanent admins in good

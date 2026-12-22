@@ -119,19 +119,24 @@ using AdminDbPath = std::vector<std::string>;
 
 /// Orders the inventory in an account document (or its progress or inventory node).
 /// Keeps the saved key spellings and leaves any unknown buckets after the rarity tiers.
+/// Check the order admin database inventory.
 /// Time O(n log n), space O(items + keys).
 bool orderAdminDbInventory(Json& value, const AdminDbPath& path);
 
+// Write the admin database path.
 // Time O(steps * bytes), space O(bytes).
 void writeAdminDbPath(ByteWriter&, const AdminDbPath&);
+// Read the admin database path.
 // Time O(steps), space O(1).
 AdminDbPath readAdminDbPath(ByteReader&);
 
 /// A text longer than the wire's own string, which caps at 64 KiB and would
 /// cut a record's JSON short: a u32 length and the bytes. The reader refuses
 /// (and fails `r`) a length over kAdminDbMaxText or past the frame's end.
+/// Write the admin database text.
 /// Time O(bytes), space O(bytes).
 void writeAdminDbText(ByteWriter&, const std::string&);
+// Read the admin database text.
 // Time O(items + bytes), space O(1).
 std::string readAdminDbText(ByteReader&);
 
@@ -150,14 +155,18 @@ struct AdminDbNode {
     std::vector<std::string> keys;
     std::vector<AdminDbNode> children;
 
+    // Check whether the entry is a container.
     // Time O(1), space O(1).
     bool container() const { return type == Json::Type::Array || type == Json::Type::Object; }
     /// The child under `key`, or null.
+    /// Get the child.
     /// Time O(keys * bytes), space O(1).
     AdminDbNode* child(const std::string& key);
+    // Get the child.
     // Time O(keys * bytes), space O(1).
     const AdminDbNode* child(const std::string& key) const;
     /// The node at `path` below this one, or null when any step is missing.
+    /// Find the matching entry in the admin database node.
     /// Time O(n^3), space O(1).
     AdminDbNode* find(const AdminDbPath& path);
 };
@@ -166,21 +175,25 @@ struct AdminDbNode {
 /// whole encoding fits kAdminDbNodeBudget; past that, `value`'s children are
 /// sent with their own children unloaded, and past THAT `value` itself goes
 /// unloaded -- which a client shows as a size it cannot open.
+/// Write the admin database node.
 /// Time O(T), space O(S) (including writeNode() and raw()).
 void writeAdminDbNode(ByteWriter&, const Json& value);
 
 /// Decodes one node. False on a malformed or over-deep tree; `out` is then
 /// unspecified.
+/// Read the admin database node.
 /// Time O(T), space O(S) (including readNode()).
 bool readAdminDbNode(ByteReader&, AdminDbNode& out);
 
 /// `value` as one line of compact JSON, for the panel to show and edit.
+/// Get the admin database scalar text.
 /// Time O(bytes + nodes * log fields), space O(bytes + depth).
 std::string adminDbScalarText(const AdminDbNode&);
 
 /// The node as JSON, for the text view. False when any part of it was not
 /// sent -- a long string, a container never opened -- since text missing a
 /// part would read, and save, as that part deleted.
+/// Check the admin database node JSON.
 /// Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 bool adminDbNodeJson(const AdminDbNode&, Json& out);
 

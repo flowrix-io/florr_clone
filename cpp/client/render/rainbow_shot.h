@@ -27,6 +27,7 @@ inline constexpr const char* kRainbowArt =
     "#ff7f00;#ffff00;#00ff00;#0000ff;#4b0082;#9400d3;#ff0000\"dur=\"4s\"repeatCount="
     "\"indefinite\"/></circle></svg>";
 
+// Check for a plain rainbow art.
 // Time O(bytes), space O(bytes).
 inline bool isPlainRainbowArt(const PetalConfig& config) {
     if (!config.rarityFills.empty()) return false;
@@ -41,6 +42,7 @@ inline bool isPlainRainbowArt(const PetalConfig& config) {
 /// The rainbow's fill at `timeSeconds`, worked exactly as the SVG library
 /// works an <animate> on fill (cpp_canvas svg.cpp animPhase + mixColor): in
 /// float, evenly spaced key times, linear in RGB, each channel rounded.
+/// Get the rainbow fill.
 /// Time O(bytes), space O(1).
 inline std::uint32_t rainbowFill(double timeSeconds) {
     static constexpr std::uint8_t kKeys[8][3] = {
@@ -52,6 +54,7 @@ inline std::uint32_t rainbowFill(double timeSeconds) {
     const float t = static_cast<float>(timeSeconds);
     if (t < 0) return 0x000000u; // before the timeline, the circle's own fill: black
     const float f = std::fmod(t, dur) / dur;
+    // Get the key time.
     // Callback time O(1), space O(1).
     const auto keyTime = [](int i) { return static_cast<float>(i) / (n - 1); };
     int key = 0;

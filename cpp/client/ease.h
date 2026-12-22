@@ -47,6 +47,7 @@ inline constexpr int kRelearnFrames = 30;
 /// The time constant of an ease that closes `fraction` of the gap per frame
 /// at 60 fps. The browser build and gardn state every ease that way, and the
 /// Interpolation slider still does; this is how they become fixed-time.
+/// Ease the time constant.
 /// Time O(1), space O(1).
 inline double easeTimeConstant(double fractionPerFrameAt60Hz) {
     const double k = clamp(fractionPerFrameAt60Hz, 0.001, 0.999);
@@ -59,6 +60,7 @@ inline const double kEyeEaseSeconds = easeTimeConstant(0.15);
 
 /// The time constant of an ease written as a rate per millisecond, florr's
 /// own form (`x -= (target - x) * expm1(-rate * dt)`).
+/// Ease the time constant from rate per milliseconds.
 /// Time O(1), space O(1).
 inline constexpr double easeTimeConstantFromRatePerMs(double ratePerMs) {
     return 1.0 / (ratePerMs * 1000.0);
@@ -78,6 +80,7 @@ class FramePeriod {
     /// refresh rate, and must not drag every ease after it. Stepping a dropped
     /// frame by a single period instead draws everything moving at half speed
     /// for the length of it.
+    /// Advance the frame period.
     /// Time O(1), space O(1).
     double advance(double measuredSeconds) {
         const double measured = clamp(measuredSeconds, 0.0, kMaxEaseStepSeconds);
@@ -117,9 +120,11 @@ class FramePeriod {
     }
 
     /// The smoothed time between two refreshes.
+    /// Get the seconds.
     /// Time O(1), space O(1).
     double seconds() const { return seconds_ > 0.0 ? seconds_ : kDefaultEaseStepSeconds; }
     /// What the last advance() returned.
+    /// Update the measured frame period.
     /// Time O(1), space O(1).
     double step() const { return step_ > 0.0 ? step_ : kDefaultEaseStepSeconds; }
 
@@ -131,6 +136,7 @@ class FramePeriod {
     int manyFrames_ = 0;
 };
 
+// Get the frame period.
 // Time O(1), space O(1).
 inline FramePeriod& framePeriod() {
     static FramePeriod period;
@@ -138,6 +144,7 @@ inline FramePeriod& framePeriod() {
 }
 
 /// This frame's ease step. Advanced once per frame by App::frame.
+/// Calculate the elapsed time for the animation.
 /// Time O(1), space O(1).
 inline double easeStepSeconds() {
     return framePeriod().step();
@@ -145,6 +152,7 @@ inline double easeStepSeconds() {
 
 /// The fraction of the remaining gap an ease with time constant `tau` closes
 /// over `stepSeconds`.
+/// Ease the fraction.
 /// Time O(1), space O(1).
 inline double easeFraction(double tauSeconds, double stepSeconds = easeStepSeconds()) {
     if (!(tauSeconds > 0.0)) return 1.0;
@@ -154,6 +162,7 @@ inline double easeFraction(double tauSeconds, double stepSeconds = easeStepSecon
 
 /// Eases `value` toward `target` by one step. Works on anything with `-`,
 /// `+=` and scaling by a double: doubles, Vec2.
+/// Ease the toward.
 /// Time O(1), space O(1).
 template <typename T>
 inline void easeToward(T& value, const T& target, double tauSeconds,

@@ -46,9 +46,11 @@ namespace detail {
 
 /// Registers one component type and returns its id. Defined in world.cpp so
 /// the registry is a single translation-unit-local vector.
+/// Register a component type.
 /// Time O(1), space O(1) (amortized).
 ComponentId registerComponent(ComponentInfo info);
 
+// Create the component info.
 // Time O(1), space O(1).
 template <class T>
 ComponentInfo makeComponentInfo(const char* name) {
@@ -59,12 +61,16 @@ ComponentInfo makeComponentInfo(const char* name) {
     info.size = sizeof(T);
     info.align = alignof(T);
     info.trivial = std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T>;
+    // Get the default construct.
     // Callback time O(1), space O(1).
     info.defaultConstruct = [](void* dst) { ::new (dst) T(); };
+    // Build the destroy.
     // Callback time O(1), space O(1).
     info.destroy = [](void* p) { static_cast<T*>(p)->~T(); };
+    // Move the construct.
     // Callback time O(1), space O(1).
     info.moveConstruct = [](void* dst, void* src) { ::new (dst) T(std::move(*static_cast<T*>(src))); };
+    // Move the assign.
     // Callback time O(1), space O(1).
     info.moveAssign = [](void* dst, void* src) {
         *static_cast<T*>(dst) = std::move(*static_cast<T*>(src));
@@ -89,9 +95,11 @@ struct ComponentTraits;
     }
 
 /// The registry entry for `T`, assigned on first call.
+/// Get the component info.
 /// Time O(1), space O(1).
 template <class T>
 const ComponentInfo& componentInfo() {
+    // Get the info.
     // Callback time O(1), space O(1).
     static const ComponentInfo info = [] {
         ComponentInfo i = detail::makeComponentInfo<T>(ComponentTraits<T>::name);
@@ -101,6 +109,7 @@ const ComponentInfo& componentInfo() {
     return info;
 }
 
+// Look up the component type ID.
 // Time O(1), space O(1).
 template <class T>
 ComponentId componentId() {
@@ -108,15 +117,18 @@ ComponentId componentId() {
 }
 
 /// Number of component types registered so far. Diagnostics only.
+/// Count registered component types.
 /// Time O(1), space O(1).
 std::size_t componentCount();
 
 /// Registered info by id, or nullptr. What an Archetype builds its columns
 /// from.
+/// Look up a component type by ID.
 /// Time O(1), space O(1).
 const ComponentInfo* componentById(ComponentId id);
 
 /// Mask with a bit set for each of `Ts`.
+/// Combine component types into a mask.
 /// Time O(types), space O(1).
 template <class... Ts>
 ComponentMask maskOf() {

@@ -113,6 +113,7 @@ constexpr double kRefreshSeconds = 3.0;
 constexpr double kClaimPendingSeconds = 2.0;
 
 /// Body text on the panel: white, outlined in ink.
+/// Get the display label.
 /// Time O(1), space O(1).
 TextStyle label(double size, std::uint32_t fill = kPaper, Align align = Align::Left) {
     TextStyle s = labelStyle(size, fill);
@@ -122,6 +123,7 @@ TextStyle label(double size, std::uint32_t fill = kPaper, Align align = Align::L
 
 /// Greedy word wrap at spaces. A word wider than the limit keeps a line of
 /// its own rather than being split.
+/// Wrap the words.
 /// Time O(bytes^2), space O(bytes) (amortized).
 std::vector<std::string> wrapWords(const std::string& body, double size, double maxWidth) {
     std::vector<std::string> lines;
@@ -150,6 +152,7 @@ std::vector<std::string> wrapWords(const std::string& body, double size, double 
 /// The game's bar -- the level bar's, in miniature: a rounded track in the
 /// shade of whatever it sits on, filled to `fraction` in `fill`, its figure
 /// centred on it.
+/// Build the bar.
 /// Time O(bytes + pixels), space O(bytes + pixels).
 void bar(Canvas& canvas, Rect r, double fraction, std::uint32_t track, std::uint32_t fill,
          const std::string& caption, double captionSize) {
@@ -172,6 +175,7 @@ void bar(Canvas& canvas, Rect r, double fraction, std::uint32_t track, std::uint
 
 /// A tier's heading, in the Inventory's way: its name centred between two
 /// rules out to the edges of the column.
+/// Render the ruled heading.
 /// Time O(bytes + pixels), space O(bytes + pixels).
 void ruledHeading(Canvas& canvas, const std::string& caption, double left, double width, double midY,
                   std::uint32_t colour, std::uint32_t rule) {
@@ -194,6 +198,7 @@ void ruledHeading(Canvas& canvas, const std::string& caption, double left, doubl
 
 enum class RowState { Claimable, InProgress, Claimed };
 
+// Get the row state.
 // Time O(1), space O(1).
 RowState rowState(const AchievementDef& def, const AchievementState& state) {
     if (state.claimed) return RowState::Claimed;
@@ -202,6 +207,7 @@ RowState rowState(const AchievementDef& def, const AchievementState& state) {
 
 /// A secret row stays out of the panel -- card, heading and count -- until it
 /// is complete.
+/// Check whether the row is hidden.
 /// Time O(1), space O(1).
 bool rowHidden(const AchievementDef& def, RowState state) {
     return def.secret && state == RowState::InProgress;
@@ -221,6 +227,7 @@ struct Item {
 
 /// When each row's Claim was last clicked. One panel instance, so one copy;
 /// kept here rather than in menus.h to keep that header free of the table.
+/// Check whether the claim button was clicked.
 /// Time O(1), space O(1).
 std::vector<double>& claimClickedAt() {
     static std::vector<double> at(static_cast<std::size_t>(kAchievementCount), -1e9);
@@ -229,11 +236,13 @@ std::vector<double>& claimClickedAt() {
 
 } // namespace
 
+// Get the preferred width.
 // Time O(1), space O(1).
 double AchievementsPanel::preferredWidth() {
     return kPanelWidth;
 }
 
+// Get the preferred height.
 // Time O(1), space O(1).
 double AchievementsPanel::preferredHeight(int viewHeight) {
     // As tall as the view under the icon row allows, up to the cap.
@@ -241,6 +250,7 @@ double AchievementsPanel::preferredHeight(int viewHeight) {
                       kPanelMaxHeight);
 }
 
+// Reset the achievements panel.
 // Time O(items), space O(1).
 void AchievementsPanel::reset() {
     scroll_ = {};
@@ -250,6 +260,7 @@ void AchievementsPanel::reset() {
     wearAskedAt_ = -1e9;
 }
 
+// Render the achievements panel.
 // Time O(items * lines + items * bytes + T), space O(items + bytes + S) (amortized).
 bool AchievementsPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
@@ -265,6 +276,7 @@ bool AchievementsPanel::render(MenuContext& ctx) {
 
     const std::vector<AchievementState>& states = ctx.net.achievements();
     const bool known = states.size() == static_cast<std::size_t>(kAchievementCount);
+    // Look up the state.
     // Callback time O(1), space O(1).
     const auto stateOf = [&](int i) {
         return rowState(kAchievements[i], states[static_cast<std::size_t>(i)]);
@@ -353,32 +365,38 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     scroll_.offset -= touchScroll(ctx.window, view, scrollable);
     scroll_.offset = clamp(scroll_.offset, 0.0, scroll_.maxOffset());
 
+    // Get the card rectangle.
     // Callback time O(1), space O(1).
     const auto cardRect = [&](const Item& item) {
         return Rect{view.x, view.y + item.top - scroll_.offset, listWidth, item.height};
     };
     // The right-hand column holds the reward over the chip, the pair centred
     // in the card's height.
+    // Get the reward mid.
     // Callback time O(1), space O(1).
     const auto rewardMid = [&](const Rect& card, bool withChip) {
         const double group = kRewardSize + (withChip ? kChipGap + kChipHeight : 0.0);
         return card.y + (card.h - group) * 0.5 + kRewardSize * 0.5;
     };
+    // Get the chip rectangle.
     // Callback time O(1), space O(1).
     const auto chipRect = [&](const Rect& card) {
         const double x = card.right() - kInset - kSideWidth;
         return Rect{x, rewardMid(card, true) + kRewardSize * 0.5 + kChipGap, kSideWidth, kChipHeight};
     };
+    // Check whether the claim is still pending.
     // Callback time O(1), space O(1).
     const auto pending = [&](int index) {
         return now - claimClickedAt()[static_cast<std::size_t>(index)] < kClaimPendingSeconds;
     };
+    // Claim the selected achievement.
     // Callback time O(bytes + frames), space O(bytes).
     const auto claim = [&](int index) {
         ctx.net.claimAchievement(index);
         claimClickedAt()[static_cast<std::size_t>(index)] = now;
     };
     // Use a claimed row's style, or take it off if it is the one worn.
+    // Toggle the achievement worn by the player.
     // Callback time O(bytes + frames), space O(bytes).
     const auto wear = [&](int index) {
         wearAsked_ = index == worn ? -1 : index;

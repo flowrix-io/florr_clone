@@ -45,6 +45,7 @@ namespace {
 /// An account joinAs() below can log in: every one here shares its password.
 /// (seedStack, awaitProfile, bodyNamed, onlyPlayer and sawText are the harness's
 /// own, in server_harness.h.)
+/// Set up the account.
 /// Time O(bytes * log records), space O(bytes).
 void seedAccount(const std::string& path, const std::string& username, bool admin = false) {
     seedUser(path, username, "password7", admin);
@@ -57,6 +58,7 @@ constexpr double kOracleX = kTileSize * 3.5;
 constexpr double kOracleY = kTileSize * 2.5;
 
 /// A 24x24 walled field: one small door, and whatever `npcs` the test names.
+/// Get the NPC world.
 /// Time O(T), space O(S) (including fixtureMap() and fixtureDoor()).
 std::string npcWorld(const std::string& name, const std::string& npcs) {
     const double cell = kTileSize;
@@ -66,16 +68,19 @@ std::string npcWorld(const std::string& name, const std::string& npcs) {
     return stageDataDir(name, {{"meadow", map}});
 }
 
+// Get the oracle world.
 // Time O(T), space O(S) (including npcWorld() and fixtureNpc()).
 std::string oracleWorld(const std::string& name) {
     return npcWorld(name, fixtureNpc(kOracleX, kOracleY, "oracle", "epic"));
 }
 
 /// The NPC standing in `world` that wears mob `id`, or NULL_ENTITY.
+/// Get the NPC wearing.
 /// Time O(entities * bytes), space O(bytes).
 Entity npcWearing(World& world, const char* id) {
     Entity found = NULL_ENTITY;
     Query<NpcTag, Npc> npcs{world};
+    // Find the matching NPC.
     // Callback time O(bytes), space O(bytes).
     npcs.each([&](Entity e, NpcTag&, Npc& npc) {
         if (npc.configIndex == content().mobIndex(id)) found = e;
@@ -86,8 +91,10 @@ Entity npcWearing(World& world, const char* id) {
 /// Steps until every petal `flower` has equipped is out. A new flower's ring
 /// arrives a couple of seconds after it does, and a test that starts counting
 /// hits before then is counting the wait.
+/// Wait for the ring.
 /// Time O(items + T), space O(items + S) (including stepUntil()).
 bool awaitRing(Harness& h, const std::vector<NetClient*>& clients, World& world, Entity flower) {
+    // Check whether the count matches.
     // Callback time O(1), space O(1).
     return h.stepUntil(clients, [&] {
         const Loadout& loadout = world.get<Loadout>(flower);
@@ -107,6 +114,7 @@ constexpr int kOneRingTurnTicks = static_cast<int>(kTau / kPetalSpinRate * net::
 /// flower's own body, so from here the petals pass through the NPC while the
 /// body stays clear of a hostile one's bite -- a flower parked on the ring's
 /// own radius is flush against the dummy, and is bitten to death in seconds.
+/// Get the ring only.
 /// Time O(1), space O(1).
 Vec2 ringOnly(World& world, Entity npc, Entity flower) {
     const double standoff = world.get<Body>(npc).radius + world.get<Body>(flower).radius + 8.0;
@@ -117,6 +125,7 @@ Vec2 ringOnly(World& world, Entity npc, Entity flower) {
 /// cruise has taken it, and lets a tick pass so the server has it there. The
 /// oracle does not hold still any more, so "at the oracle" is a place that has
 /// to be looked up at the moment it is needed.
+/// Set up the stand beside.
 /// Time O(n^2), space O(bytes + S).
 void standBeside(Harness& h, NetClient& client, const char* id) {
     World& world = h.server.world();
@@ -129,24 +138,29 @@ void standBeside(Harness& h, NetClient& client, const char* id) {
 }
 
 /// Logs `name` in and puts it in the world, waiting for both.
+/// Join the game as the selected player.
 /// Time O(bytes + T), space O(bytes + S).
 bool joinAs(Harness& h, NetClient& client, const char* name) {
     if (!connectClient(h, client)) return false;
     client.requestLogin(name, "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
         return false;
     }
     client.joinGame(1920, 1080, {}, name);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                        200);
 }
 
+// Find the NPCs in the selected area.
 // Time O(entities), space O(1).
 std::vector<Entity> npcsIn(World& world) {
     std::vector<Entity> out;
     Query<NpcTag> npcs{world};
+    // Collect matching NPCs.
     // Callback time O(1), space O(1) (amortized).
     npcs.each([&](Entity e, NpcTag&) { out.push_back(e); });
     return out;
@@ -154,8 +168,10 @@ std::vector<Entity> npcsIn(World& world) {
 
 /// Waits for the oracle's answer and hands it back with `pending` cleared, as
 /// the panel reads it.
+/// Wait for the oracle.
 /// Time O(T), space O(S) (including stepUntil()).
 bool awaitOracle(Harness& h, NetClient& client, OracleOutcome& out) {
+    // Check the pending result.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.oracleOutcome().pending; }, 200)) return false;
     out = client.oracleOutcome();
@@ -163,6 +179,7 @@ bool awaitOracle(Harness& h, NetClient& client, OracleOutcome& out) {
     return true;
 }
 
+// Make sure the shipped game data is loaded.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 bool ensureShippedContent() {
     std::string error;
@@ -175,6 +192,7 @@ bool ensureShippedContent() {
 // The price list and the content
 // ---------------------------------------------------------------------------
 
+// Check that the oracle charges the stated price for every tier.
 // Time O(1), space O(1).
 TEST(the_oracle_charges_the_stated_price_for_every_tier) {
     // The design's own numbers, tier by tier -- "unusual" is this game's
@@ -187,6 +205,7 @@ TEST(the_oracle_charges_the_stated_price_for_every_tier) {
     }
 }
 
+// Check that the shipped oracle is a mob that offers a service.
 // Time O(items + bytes + T), space O(bytes + S).
 TEST(the_shipped_oracle_is_a_mob_that_offers_a_service) {
     CHECK(ensureShippedContent());
@@ -229,6 +248,7 @@ TEST(the_shipped_oracle_is_a_mob_that_offers_a_service) {
     }
 }
 
+// Check that an NPC block is read and its unknowns are reported.
 // Time O(bytes + T), space O(bytes + S).
 TEST(an_npc_block_is_read_and_its_unknowns_are_reported) {
     ContentRegistry registry;
@@ -247,6 +267,7 @@ TEST(an_npc_block_is_read_and_its_unknowns_are_reported) {
     const std::string petals = R"({ "basic": { "name": "Basic" } })";
     const std::string dir = tempDir("florr-npc-config-" + std::to_string(::getpid()));
     CHECK(test::loadFixtureContent(registry, dir, mobs, petals, error));
+    // Get the spec.
     // Callback time O(bytes), space O(bytes).
     const auto spec = [&](const char* id) { return registry.mob(registry.mobIndex(id)).npc; };
     CHECK(spec("seer").present);
@@ -260,6 +281,7 @@ TEST(an_npc_block_is_read_and_its_unknowns_are_reported) {
     CHECK(spec("odd").team == Team::Players);
     CHECK(!spec("flat").present);
     CHECK(!spec("wild").present);
+    // Check whether a warning was issued.
     // Callback time O(n^3), space O(1).
     const auto warned = [&](const char* needle) {
         for (const std::string& line : registry.warnings()) {
@@ -277,6 +299,7 @@ TEST(an_npc_block_is_read_and_its_unknowns_are_reported) {
 // The map
 // ---------------------------------------------------------------------------
 
+// Check that an NPC object is a point naming its mob and tier.
 // Time O(elements * bytes + T), space O(bytes + S).
 TEST(an_npc_object_is_a_point_naming_its_mob_and_tier) {
     CHECK(ensureShippedContent());
@@ -301,6 +324,7 @@ TEST(an_npc_object_is_a_point_naming_its_mob_and_tier) {
     removeDataDir(dir);
 }
 
+// Check that a site that names no NPC is reported and left empty.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_site_that_names_no_npc_is_reported_and_left_empty) {
     CHECK(ensureShippedContent());
@@ -328,6 +352,7 @@ TEST(a_site_that_names_no_npc_is_reported_and_left_empty) {
     removeDataDir(dir);
 }
 
+// Check that an NPC object classed with its layers name is read.
 // Time O(elements * bytes + T), space O(bytes + S).
 TEST(an_npc_object_classed_with_its_layers_name_is_read) {
     CHECK(ensureShippedContent());
@@ -355,6 +380,7 @@ TEST(an_npc_object_classed_with_its_layers_name_is_read) {
     removeDataDir(dir);
 }
 
+// Check that the shipped jungle stands its target dummies.
 // Time O(maps + sites + T), space O(S).
 TEST(the_shipped_jungle_stands_its_target_dummies) {
     CHECK(ensureShippedContent());
@@ -384,6 +410,7 @@ TEST(the_shipped_jungle_stands_its_target_dummies) {
     CHECK_EQ(dummies, kLadderRarityCount);
 }
 
+// Check that the shipped oracle stands on open ground where it was drawn.
 // Time O(sites + T), space O(S).
 TEST(the_shipped_oracle_stands_on_open_ground_where_it_was_drawn) {
     // The one place a petal is crafted up, so the shipped world has to hold an
@@ -415,6 +442,7 @@ TEST(the_shipped_oracle_stands_on_open_ground_where_it_was_drawn) {
     CHECK(oracles >= 1);
 }
 
+// Check that an NPC meets walls with its centre not its body.
 // Time O(rows + T), space O(S).
 TEST(an_npc_meets_walls_with_its_centre_not_its_body) {
     CHECK(ensureShippedContent());
@@ -441,6 +469,7 @@ TEST(an_npc_meets_walls_with_its_centre_not_its_body) {
     CHECK(at.x > face - 1.0);
 }
 
+// Check that a target dummy NPC shrinks with its tier like a band fixture.
 // Time O(T), space O(S) (including ensureShippedContent() and mobIndex()).
 TEST(a_target_dummy_npc_shrinks_with_its_tier_like_a_band_fixture) {
     // The dummy a map places as an NPC is the same practice target a band
@@ -453,6 +482,7 @@ TEST(a_target_dummy_npc_shrinks_with_its_tier_like_a_band_fixture) {
     NpcSystem npcs;
     const std::uint16_t dummy = content().mobIndex("target_dummy");
     const std::uint16_t oracle = content().mobIndex("oracle");
+    // Look up the radius.
     // Callback time O(T), space O(S) (including spawnNpc()).
     const auto radiusOf = [&](std::uint16_t mob, Rarity rarity, double x) {
         const Entity e = npcs.spawnNpc(world, terrain, content(), mob, rarity, {x, 5000.0},
@@ -468,6 +498,7 @@ TEST(a_target_dummy_npc_shrinks_with_its_tier_like_a_band_fixture) {
                content().mobStats(oracle, Rarity::Eternal).radius, 1e-9);
 }
 
+// Check that a cruising NPC flies up to a wall with its centre.
 // Time O(rows + T), space O(S).
 TEST(a_cruising_npc_flies_up_to_a_wall_with_its_centre) {
     // The oracle cruises on a leash about its home. Homed beside a wall, its
@@ -503,9 +534,11 @@ TEST(a_cruising_npc_flies_up_to_a_wall_with_its_centre) {
 // In the world
 // ---------------------------------------------------------------------------
 
+// Check that the map places a friendly oracle whose pool never moves.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_map_places_a_friendly_oracle_whose_pool_never_moves) {
     const std::string dir = oracleWorld("npc-place");
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("npc-place", [](const std::string& path) { seedAccount(path, "seer"); }, dir, 0);
     if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
@@ -542,6 +575,7 @@ TEST(the_map_places_a_friendly_oracle_whose_pool_never_moves) {
     CHECK(!world.has<Motion>(oracle));
 
     // Streamed as its own kind, wearing the oracle's config.
+    // Check the state of the entity.
     // Callback time O(entities * bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] {
         for (const auto& entry : client.view().entities()) {
@@ -555,6 +589,7 @@ TEST(the_map_places_a_friendly_oracle_whose_pool_never_moves) {
     removeDataDir(dir);
 }
 
+// Check that an NPC that stands turns to look at the flower beside it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_npc_that_stands_turns_to_look_at_the_flower_beside_it) {
     // The dummy stands still, so it is the one that watches: walked round to
@@ -563,6 +598,7 @@ TEST(an_npc_that_stands_turns_to_look_at_the_flower_beside_it) {
     const double dummyY = kTileSize * 8.0;
     const std::string dir =
         npcWorld("npc-look", fixtureNpc(dummyX, dummyY, "target_dummy", "common"));
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("npc-look", [](const std::string& path) { seedAccount(path, "seer"); }, dir, 0);
     if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
@@ -587,11 +623,13 @@ TEST(an_npc_that_stands_turns_to_look_at_the_flower_beside_it) {
     removeDataDir(dir);
 }
 
+// Check that the oracle looks where it is flying even with a flower beside it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_oracle_looks_where_it_is_flying_even_with_a_flower_beside_it) {
     // The oracle cruises, and its eye is on where it is going: a flower
     // standing right next to it does not turn its head.
     const std::string dir = oracleWorld("npc-look-fly");
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("npc-look-fly", [](const std::string& path) { seedAccount(path, "seer"); }, dir, 0);
     if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
@@ -624,6 +662,7 @@ TEST(the_oracle_looks_where_it_is_flying_even_with_a_flower_beside_it) {
     removeDataDir(dir);
 }
 
+// Check that an NPC pool never moves whatever lands on it.
 // Time O(T), space O(S) (including World() and applyDamage()).
 TEST(an_npc_pool_never_moves_whatever_lands_on_it) {
     // The one rule the damage path adds, asked of the damage path itself: a
@@ -631,6 +670,7 @@ TEST(an_npc_pool_never_moves_whatever_lands_on_it) {
     // -- and nothing comes off, not even a blow worth ten times the pool.
     World world;
     CombatSystem combat;
+    // Find the player's body.
     // Callback time O(1), space O(1).
     const auto body = [&](Team team, double health) {
         const Entity e = world.create();
@@ -664,6 +704,7 @@ TEST(an_npc_pool_never_moves_whatever_lands_on_it) {
     CHECK_NEAR(world.get<Health>(mob).current, 60.0, 1e-9);
 }
 
+// Check that a friendly NPC refuses the hit its team would allow.
 // Time O(T), space O(S) (including canHit() and applyDamage()).
 TEST(a_friendly_npc_refuses_the_hit_its_team_would_allow) {
     // Team rules already keep a flower's petals off the oracle. What they do
@@ -672,6 +713,7 @@ TEST(a_friendly_npc_refuses_the_hit_its_team_would_allow) {
     // same body without the tag -- a summon, say -- takes it.
     World world;
     CombatSystem combat;
+    // Find the player's body.
     // Callback time O(1), space O(1).
     const auto body = [&](Team team) {
         const Entity e = world.create();
@@ -696,6 +738,7 @@ TEST(a_friendly_npc_refuses_the_hit_its_team_would_allow) {
     CHECK(!combat.applyDamage(world, summon, mob, 30.0, 1000.0).refused);
 }
 
+// Check that a hostile NPC takes every hit and a friendly one refuses them.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hostile_npc_takes_every_hit_and_a_friendly_one_refuses_them) {
     // The dummy stands on the hostiles' side, so a flower's ring hits it:
@@ -714,6 +757,7 @@ TEST(a_hostile_npc_takes_every_hit_and_a_friendly_one_refuses_them) {
     NetClient client;
     CHECK(loginNew(h, client, "hitter", "password7"));
     client.joinGame(1920, 1080, {}, "hitter");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                       200));
@@ -736,6 +780,7 @@ TEST(a_hostile_npc_takes_every_hit_and_a_friendly_one_refuses_them) {
     // Each NPC in turn sits on the ring's orbit, so the five petals sweep
     // straight through it.
     CHECK(awaitRing(h, {&client}, world, player));
+    // Set up the stand beside.
     // Callback time O(n^2), space O(S) (including step()).
     const auto standBeside = [&](Entity npc) {
         client.view().events().clear();
@@ -744,6 +789,7 @@ TEST(a_hostile_npc_takes_every_hit_and_a_friendly_one_refuses_them) {
             h.step(1, {&client});
         }
     };
+    // Get the numbered.
     // Callback time O(events), space O(1).
     const auto numbered = [&](std::uint32_t netId) {
         int count = 0;
@@ -768,6 +814,7 @@ TEST(a_hostile_npc_takes_every_hit_and_a_friendly_one_refuses_them) {
     removeDataDir(dir);
 }
 
+// Check that a hostile NPC bites the flower touching it and breaks the petals striking it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hostile_npc_bites_the_flower_touching_it_and_breaks_the_petals_striking_it) {
     // The dummy hits back with its mob's body, as the TypeScript build's dummy
@@ -785,6 +832,7 @@ TEST(a_hostile_npc_bites_the_flower_touching_it_and_breaks_the_petals_striking_i
     NetClient client;
     CHECK(loginNew(h, client, "bitten", "password7"));
     client.joinGame(1920, 1080, {}, "bitten");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                       200));
@@ -813,6 +861,7 @@ TEST(a_hostile_npc_bites_the_flower_touching_it_and_breaks_the_petals_striking_i
 
     // The flower against it -- flush, which is as close as it can ever get --
     // with its spawn shield dropped: bitten, and shoved off.
+    // Push the body against the obstacle.
     // Callback time O(ticks * (clients + stepCost)), space O(S) (including step()).
     const auto pressAgainst = [&](Entity npc) {
         // Copied out: the step below may relocate the flower's row.
@@ -838,6 +887,7 @@ TEST(a_hostile_npc_bites_the_flower_touching_it_and_breaks_the_petals_striking_i
     removeDataDir(dir);
 }
 
+// Check that a dummy counts a hit as yours only on your own wire.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dummy_counts_a_hit_as_yours_only_on_your_own_wire) {
     // Two flowers, one dummy, one of them hitting it. The hitter's snapshots
@@ -856,6 +906,7 @@ TEST(a_dummy_counts_a_hit_as_yours_only_on_your_own_wire) {
     CHECK(loginNew(h, watcher, "watcher", "password7"));
     hitter.joinGame(1920, 1080, {}, "hitter");
     watcher.joinGame(1920, 1080, {}, "watcher");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&hitter, &watcher}, [&] {
         return hitter.status() == NetClient::Status::Playing &&
@@ -867,6 +918,7 @@ TEST(a_dummy_counts_a_hit_as_yours_only_on_your_own_wire) {
     Entity hitterBody = NULL_ENTITY;
     Entity watcherBody = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> bodies{world};
+    // Find the player by account.
     // Callback time O(1), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.username == "hitter") hitterBody = e;
@@ -888,6 +940,7 @@ TEST(a_dummy_counts_a_hit_as_yours_only_on_your_own_wire) {
         world.get<Transform>(watcherBody).position = Vec2{dummyX + 700.0, y};
         h.step(1, {&hitter, &watcher});
     }
+    // Count the matches.
     // Callback time O(events), space O(1).
     const auto count = [&](NetClient& client, bool mine) {
         int n = 0;
@@ -904,6 +957,7 @@ TEST(a_dummy_counts_a_hit_as_yours_only_on_your_own_wire) {
     removeDataDir(dir);
 }
 
+// Check that a flower cannot walk through an NPC.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_cannot_walk_through_an_npc) {
     // The dummy stands still, which makes it the clean case: a flower put down
@@ -913,6 +967,7 @@ TEST(a_flower_cannot_walk_through_an_npc) {
     const double y = kTileSize * 8.0;
     const std::string dir =
         npcWorld("npc-solid", fixtureNpc(dummyX, y, "target_dummy", "common"));
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("npc-solid", [](const std::string& path) { seedAccount(path, "seer"); }, dir, 0);
     if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
@@ -947,9 +1002,11 @@ TEST(a_flower_cannot_walk_through_an_npc) {
     removeDataDir(dir);
 }
 
+// Check that the oracle cruises about its home like a bee.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_oracle_cruises_about_its_home_like_a_bee) {
     const std::string dir = oracleWorld("npc-cruise");
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("npc-cruise", [](const std::string& path) { seedAccount(path, "seer"); }, dir, 0);
     if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
@@ -989,9 +1046,11 @@ TEST(the_oracle_cruises_about_its_home_like_a_bee) {
     removeDataDir(dir);
 }
 
+// Check that an NPC the map placed comes back and killall leaves it alone.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_npc_the_map_placed_comes_back_and_killall_leaves_it_alone) {
     const std::string dir = oracleWorld("npc-return");
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("npc-return", [](const std::string& path) { seedAccount(path, "boss", true); },
               dir, 0);
@@ -1012,6 +1071,7 @@ TEST(an_npc_the_map_placed_comes_back_and_killall_leaves_it_alone) {
     // after, because it is part of the map.
     const Entity before = npcsIn(world)[0];
     client.sendChat("/admin clear_npcs");
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const std::vector<Entity> now = npcsIn(world);
@@ -1020,9 +1080,11 @@ TEST(an_npc_the_map_placed_comes_back_and_killall_leaves_it_alone) {
     removeDataDir(dir);
 }
 
+// Check that spawn makes the oracle an enemy and spawn NPC puts down any mob.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(spawn_makes_the_oracle_an_enemy_and_spawn_npc_puts_down_any_mob) {
     const std::string dir = oracleWorld("npc-admin");
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("npc-admin", [](const std::string& path) { seedAccount(path, "boss", true); },
               dir, 0);
@@ -1039,10 +1101,12 @@ TEST(spawn_makes_the_oracle_an_enemy_and_spawn_npc_puts_down_any_mob) {
     // well outside its aggro range: a rare one bites hard enough to put the
     // admin on the death card before the next command.
     client.sendChat("/admin spawn oracle rare 4000 4000");
+    // Check the matching mob.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         bool found = false;
         Query<MobTag, MobType> mobs{world};
+        // Find the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, MobType& type) {
             if (type.configIndex != oracle) return;
@@ -1055,6 +1119,7 @@ TEST(spawn_makes_the_oracle_an_enemy_and_spawn_npc_puts_down_any_mob) {
     // `spawn_npc` is the FRIEND, where the admin stands.
     const std::size_t npcsBefore = npcsIn(world).size();
     client.sendChat("/admin spawn_npc oracle legendary");
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return npcsIn(world).size() == npcsBefore + 1; }, 30));
     bool placed = false;
@@ -1065,6 +1130,7 @@ TEST(spawn_makes_the_oracle_an_enemy_and_spawn_npc_puts_down_any_mob) {
 
     // The target dummy is an NPC too, on its own side.
     client.sendChat("/admin spawn_npc target_dummy");
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return npcsIn(world).size() == npcsBefore + 2; }, 30));
     const Entity dummy = npcWearing(world, "target_dummy");
@@ -1074,6 +1140,7 @@ TEST(spawn_makes_the_oracle_an_enemy_and_spawn_npc_puts_down_any_mob) {
     // block would have it: the players' side, offering nothing, touching
     // nobody.
     const std::uint16_t bee = content().mobIndex("bee");
+    // Get the bee NPC.
     // Callback time O(entities), space O(1).
     const auto beeNpc = [&](Team team) {
         Entity found = NULL_ENTITY;
@@ -1083,6 +1150,7 @@ TEST(spawn_makes_the_oracle_an_enemy_and_spawn_npc_puts_down_any_mob) {
         return found;
     };
     client.sendChat("/admin spawn_npc bee");
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return npcsIn(world).size() == npcsBefore + 3; }, 30));
     const Entity friendlyBee = beeNpc(Team::Players);
@@ -1095,6 +1163,7 @@ TEST(spawn_makes_the_oracle_an_enemy_and_spawn_npc_puts_down_any_mob) {
     // A side typed after it -- before or after the tier -- overrides that,
     // and a hostile one bites with its mob's body.
     client.sendChat("/admin spawn_npc bee hostile rare");
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return npcsIn(world).size() == npcsBefore + 4; }, 30));
     const Entity hostileBee = beeNpc(Team::Hostiles);
@@ -1116,9 +1185,11 @@ TEST(spawn_makes_the_oracle_an_enemy_and_spawn_npc_puts_down_any_mob) {
 // The service
 // ---------------------------------------------------------------------------
 
+// Check that an oracle craft is certain and costs exactly its price.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_oracle_craft_is_certain_and_costs_exactly_its_price) {
     const std::string dir = oracleWorld("oracle-craft");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("oracle-craft", [](const std::string& path) {
         seedAccount(path, "seer");
@@ -1131,6 +1202,7 @@ TEST(an_oracle_craft_is_certain_and_costs_exactly_its_price) {
     NetClient client;
     CHECK(joinAs(h, client, "seer"));
     h.step(3, {&client});
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Common) == 20u;
@@ -1148,6 +1220,7 @@ TEST(an_oracle_craft_is_certain_and_costs_exactly_its_price) {
     CHECK_EQ(outcome.crafted, 1);
     CHECK_EQ(outcome.spent, 7u);
     CHECK(outcome.rarity == Rarity::Uncommon);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Common) == 13u &&
@@ -1156,9 +1229,11 @@ TEST(an_oracle_craft_is_certain_and_costs_exactly_its_price) {
     removeDataDir(dir);
 }
 
+// Check that the oracle refuses a short stack and apex and neither starts the wait.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_oracle_refuses_a_short_stack_and_apex_and_neither_starts_the_wait) {
     const std::string dir = oracleWorld("oracle-refuse");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("oracle-refuse", [](const std::string& path) {
         seedAccount(path, "seer");
@@ -1208,9 +1283,11 @@ TEST(the_oracle_refuses_a_short_stack_and_apex_and_neither_starts_the_wait) {
     removeDataDir(dir);
 }
 
+// Check that the oracle serves only a flower standing at it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_oracle_serves_only_a_flower_standing_at_it) {
     const std::string dir = oracleWorld("oracle-far");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("oracle-far", [](const std::string& path) {
         seedAccount(path, "seer");
@@ -1222,6 +1299,7 @@ TEST(the_oracle_serves_only_a_flower_standing_at_it) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("seer", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
 
@@ -1232,6 +1310,7 @@ TEST(the_oracle_serves_only_a_flower_standing_at_it) {
     CHECK(!outcome.success);
 
     client.joinGame(1920, 1080, {}, "seer");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                       200));
@@ -1264,6 +1343,7 @@ TEST(the_oracle_serves_only_a_flower_standing_at_it) {
     client.requestOracleCraft(rose, Rarity::Common);
     CHECK(awaitOracle(h, client, outcome));
     CHECK(outcome.success);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Common) == 13u &&
@@ -1272,9 +1352,11 @@ TEST(the_oracle_serves_only_a_flower_standing_at_it) {
     removeDataDir(dir);
 }
 
+// Check that a super bought from the oracle is announced.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_super_bought_from_the_oracle_is_announced) {
     const std::string dir = oracleWorld("oracle-announce");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("oracle-announce", [](const std::string& path) {
         seedAccount(path, "seer");
@@ -1294,6 +1376,7 @@ TEST(a_super_bought_from_the_oracle_is_announced) {
     CHECK(awaitOracle(h, client, outcome));
     CHECK(outcome.success);
     CHECK(outcome.rarity == Rarity::Super);
+    // Check whether the test should keep running.
     // Callback time O(items * bytes), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         for (std::size_t i = chatBefore; i < client.chat().size(); ++i) {
@@ -1308,6 +1391,7 @@ TEST(a_super_bought_from_the_oracle_is_announced) {
 // The wait between crafts
 // ---------------------------------------------------------------------------
 
+// Check that the wait is said in whole minutes rounded up.
 // Time O(bytes), space O(bytes).
 TEST(the_wait_is_said_in_whole_minutes_rounded_up) {
     // The reference's own sentence. Rounded up, so a wait of seconds reads as
@@ -1322,9 +1406,11 @@ TEST(the_wait_is_said_in_whole_minutes_rounded_up) {
     CHECK_EQ(oracleCooldownText(1.0), std::string("You'll be able to craft again in 1 minute"));
 }
 
+// Check that the oracle grants one craft every thirty minutes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_oracle_grants_one_craft_every_thirty_minutes) {
     const std::string dir = oracleWorld("oracle-wait");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("oracle-wait", [](const std::string& path) {
         seedAccount(path, "seer");
@@ -1345,6 +1431,7 @@ TEST(the_oracle_grants_one_craft_every_thirty_minutes) {
 
     // The craft started the half hour, and the profile that followed it says
     // so -- which is what turns the panel's line red.
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Uncommon) == 1u;
@@ -1366,9 +1453,11 @@ TEST(the_oracle_grants_one_craft_every_thirty_minutes) {
     removeDataDir(dir);
 }
 
+// Check that the oracle wait is the accounts across a relog and ends on the server clock.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_oracle_wait_is_the_accounts_across_a_relog_and_ends_on_the_server_clock) {
     const std::string dir = oracleWorld("oracle-wait-kept");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("oracle-wait-kept", [](const std::string& path) {
         seedAccount(path, "seer");
@@ -1420,6 +1509,7 @@ TEST(the_oracle_wait_is_the_accounts_across_a_relog_and_ends_on_the_server_clock
     client.requestOracleCraft(rose, Rarity::Common);
     CHECK(awaitOracle(h, client, outcome));
     CHECK(outcome.success);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Uncommon) == 2u;
@@ -1438,6 +1528,7 @@ namespace {
 /// a keepsake marked untradable, and the coin it pays in, marked untradable as
 /// the trade needs it to be. Which shipped petals are tradable is the
 /// author's to change; that the flag is the rule is the trader's.
+/// Get the trader world.
 /// Time O(bytes + T), space O(bytes + S).
 std::string traderWorld(const std::string& name) {
     const std::string dir = npcWorld(name, fixtureNpc(kOracleX, kOracleY, "trader", "common"));
@@ -1458,8 +1549,10 @@ std::string traderWorld(const std::string& name) {
 
 /// Waits for the trader's answer and hands it back with `pending` cleared, as
 /// the panel reads it.
+/// Wait for the trade.
 /// Time O(T), space O(S) (including stepUntil()).
 bool awaitTrade(Harness& h, NetClient& client, TradeOutcome& out) {
+    // Check the latest trade update.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.tradeOutcome().pending; }, 200)) return false;
     out = client.tradeOutcome();
@@ -1471,6 +1564,7 @@ constexpr double kHourMillis = 60.0 * 60.0 * 1000.0;
 
 } // namespace
 
+// Check that the trader wait is said in whole hours rounded down then in minutes.
 // Time O(bytes), space O(bytes).
 TEST(the_trader_wait_is_said_in_whole_hours_rounded_down_then_in_minutes) {
     // The reference says 23 the moment a trade is made: whole hours, down.
@@ -1489,6 +1583,7 @@ TEST(the_trader_wait_is_said_in_whole_hours_rounded_down_then_in_minutes) {
     CHECK_EQ(traderCooldownText(1.0), std::string("You'll be able to trade again in 1 minute"));
 }
 
+// Check that the shipped trader stands in the desert.
 // Time O(n + T), space O(bytes + S).
 TEST(the_shipped_trader_stands_in_the_desert) {
     CHECK(ensureShippedContent());
@@ -1551,9 +1646,11 @@ TEST(the_shipped_trader_stands_in_the_desert) {
     CHECK_EQ(prestigeTraders, 1);
 }
 
+// Check that a trade is one petal for one coin of the same tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_trade_is_one_petal_for_one_coin_of_the_same_tier) {
     const std::string dir = traderWorld("trader-trade");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("trader-trade", [](const std::string& path) {
         seedAccount(path, "merchant");
@@ -1567,6 +1664,7 @@ TEST(a_trade_is_one_petal_for_one_coin_of_the_same_tier) {
     NetClient client;
     CHECK(joinAs(h, client, "merchant"));
     h.step(3, {&client});
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(trinket, Rarity::Epic) == 3u;
@@ -1583,6 +1681,7 @@ TEST(a_trade_is_one_petal_for_one_coin_of_the_same_tier) {
     CHECK_EQ(outcome.receivedIndex, coin);
     // One out of the stack, one coin of its tier in -- and the day's wait on
     // the profile that followed, which the oracle's is not part of.
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(trinket, Rarity::Epic) == 2u && p.stackCount(coin, Rarity::Epic) == 1u;
@@ -1595,9 +1694,11 @@ TEST(a_trade_is_one_petal_for_one_coin_of_the_same_tier) {
     removeDataDir(dir);
 }
 
+// Check that the trader refuses what it does not take and a refusal starts no wait.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_trader_refuses_what_it_does_not_take_and_a_refusal_starts_no_wait) {
     const std::string dir = traderWorld("trader-refuse");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("trader-refuse", [](const std::string& path) {
         seedAccount(path, "merchant");
@@ -1614,6 +1715,7 @@ TEST(the_trader_refuses_what_it_does_not_take_and_a_refusal_starts_no_wait) {
     NetClient client;
     CHECK(joinAs(h, client, "merchant"));
     h.step(3, {&client});
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(coin, Rarity::Rare) == 2u && p.stackCount(keepsake, Rarity::Common) > 0u;
@@ -1658,6 +1760,7 @@ TEST(the_trader_refuses_what_it_does_not_take_and_a_refusal_starts_no_wait) {
     client.requestTrade(trinket, Rarity::Apex);
     CHECK(awaitTrade(h, client, outcome));
     CHECK(outcome.success);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(trinket, Rarity::Apex) == 0u && p.stackCount(coin, Rarity::Apex) == 1u;
@@ -1665,9 +1768,11 @@ TEST(the_trader_refuses_what_it_does_not_take_and_a_refusal_starts_no_wait) {
     removeDataDir(dir);
 }
 
+// Check that the trader serves only a flower standing at it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_trader_serves_only_a_flower_standing_at_it) {
     const std::string dir = traderWorld("trader-far");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("trader-far", [](const std::string& path) {
         seedAccount(path, "merchant");
@@ -1679,6 +1784,7 @@ TEST(the_trader_serves_only_a_flower_standing_at_it) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("merchant", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
 
@@ -1689,6 +1795,7 @@ TEST(the_trader_serves_only_a_flower_standing_at_it) {
     CHECK(!outcome.success);
 
     client.joinGame(1920, 1080, {}, "merchant");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                       200));
@@ -1722,9 +1829,11 @@ TEST(the_trader_serves_only_a_flower_standing_at_it) {
     removeDataDir(dir);
 }
 
+// Check that the trader grants one trade a day kept across a relog.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_trader_grants_one_trade_a_day_kept_across_a_relog) {
     const std::string dir = traderWorld("trader-wait");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("trader-wait", [](const std::string& path) {
         seedAccount(path, "merchant");
@@ -1779,6 +1888,7 @@ TEST(the_trader_grants_one_trade_a_day_kept_across_a_relog) {
     client.requestTrade(trinket, Rarity::Common);
     CHECK(awaitTrade(h, client, outcome));
     CHECK(outcome.success);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(trinket, Rarity::Common) == 3u && p.stackCount(coin, Rarity::Common) == 2u;
@@ -1801,6 +1911,7 @@ struct PupilSides {
     int outsideSocket = 0;
 };
 
+// Get the pupil sides.
 // Time O(1), space O(1).
 PupilSides pupilSides(const std::vector<std::uint8_t>& pixels, double cx, double cy,
                       double socketRadius) {
@@ -1819,8 +1930,10 @@ PupilSides pupilSides(const std::vector<std::uint8_t>& pixels, double cx, double
     return out;
 }
 
+// Load the shipped sprites.
 // Time O(T), space O(S).
 const SpriteCache& shippedSprites() {
+    // Prepare the test sprites.
     // Callback time O(T), space O(S) (including ensureShippedContent() and build()).
     static const SpriteCache sprites = [] {
         ensureShippedContent();
@@ -1833,6 +1946,7 @@ const SpriteCache& shippedSprites() {
 
 } // namespace
 
+// Check that the oracle painter puts its pupil where it looks and keeps it in the socket.
 // Time O(T), space O(S) (including ensureShippedContent() and mobIndex()).
 TEST(the_oracle_painter_puts_its_pupil_where_it_looks_and_keeps_it_in_the_socket) {
     CHECK(ensureShippedContent());
@@ -1844,6 +1958,7 @@ TEST(the_oracle_painter_puts_its_pupil_where_it_looks_and_keeps_it_in_the_socket
     // A body 100 across in a 200 frame: the socket is 15/28 of the radius.
     const double diameter = 100.0;
     const double socket = 15.0 / 28.0 * diameter * 0.5;
+    // Render the next frame.
     // Callback time O(T), space O(S) (including drawMob()).
     const auto frame = [&](Vec2 gaze) {
         Canvas canvas = Canvas::createVirtual(kFrame, kFrame);
@@ -1863,11 +1978,13 @@ TEST(the_oracle_painter_puts_its_pupil_where_it_looks_and_keeps_it_in_the_socket
     CHECK_EQ(east.outsideSocket, 0);
 }
 
+// Check that an NPC is drawn with its eye on its facing and an invulnerable bar.
 // Time O(T), space O(S) (including ensureShippedContent() and mobIndex()).
 TEST(an_npc_is_drawn_with_its_eye_on_its_facing_and_an_invulnerable_bar) {
     CHECK(ensureShippedContent());
     const std::uint16_t oracle = content().mobIndex("oracle");
     const Vec2 at{1000.0, 1000.0};
+    // Render the next frame.
     // Callback time O(T), space O(S) (including setRealm() and shippedSprites()).
     const auto frame = [&](net::EntityKind kind, double angle) {
         Canvas canvas = Canvas::createVirtual(kFrame, kFrame);
@@ -1894,6 +2011,7 @@ TEST(an_npc_is_drawn_with_its_eye_on_its_facing_and_an_invulnerable_bar) {
         renderer.draw(canvas, view, camera, at, 0.0);
         return canvas.getImageData(0, 0, kFrame, kFrame);
     };
+    // Get the health pixels.
     // Callback time O(pixels), space O(1).
     const auto healthPixels = [](const std::vector<std::uint8_t>& pixels) {
         const std::uint8_t r = (ui::kHealth >> 16) & 0xFF;
@@ -1919,6 +2037,7 @@ TEST(an_npc_is_drawn_with_its_eye_on_its_facing_and_an_invulnerable_bar) {
     // the spawn-shield yellow a flower's bar turns, the whole width of the bar
     // even though the wire says half -- where the same creature as a mob wears
     // half a green bar.
+    // Get the colour pixels.
     // Callback time O(pixels), space O(1).
     const auto colourPixels = [](const std::vector<std::uint8_t>& pixels, std::uint32_t colour) {
         const std::uint8_t r = (colour >> 16) & 0xFF;
@@ -1963,6 +2082,7 @@ struct EyeSplit {
     int after = 0;
 };
 
+// Get the eye split.
 // Time O(1), space O(1).
 EyeSplit eyeSplit(const std::vector<std::uint8_t>& pixels, double unit, bool vertical) {
     EyeSplit out;
@@ -1988,6 +2108,7 @@ EyeSplit eyeSplit(const std::vector<std::uint8_t>& pixels, double unit, bool ver
 
 } // namespace
 
+// Check that the trader painter borders only the rings outer edge and moves its eyes like a flower.
 // Time O(T), space O(S) (including ensureShippedContent() and mobIndex()).
 TEST(the_trader_painter_borders_only_the_rings_outer_edge_and_moves_its_eyes_like_a_flower) {
     CHECK(ensureShippedContent());
@@ -2001,12 +2122,14 @@ TEST(the_trader_painter_borders_only_the_rings_outer_edge_and_moves_its_eyes_lik
     const double diameter = 180.0;
     const double unit = diameter * 0.5 / 33.75;
     const double c = kFrame * 0.5;
+    // Render the next frame.
     // Callback time O(T), space O(S) (including drawMob()).
     const auto frame = [&](Vec2 gaze) {
         Canvas canvas = Canvas::createVirtual(kFrame, kFrame);
         sprites.drawMob(canvas, trader, Rarity::Common, c, c, diameter, 0.0, 0.0, false, 0.0, gaze);
         return canvas.getImageData(0, 0, kFrame, kFrame);
     };
+    // Sample the color at the given position.
     // Callback time O(1), space O(1).
     const auto rgbAt = [&](const std::vector<std::uint8_t>& pixels, double angle, double art) {
         const int x = static_cast<int>(c + std::cos(angle) * art * unit);
@@ -2040,6 +2163,7 @@ TEST(the_trader_painter_borders_only_the_rings_outer_edge_and_moves_its_eyes_lik
     CHECK(up.before > up.after * 2);
 }
 
+// Check that the trader is drawn upright with its eyes on its facing.
 // Time O(T), space O(S) (including ensureShippedContent() and mobIndex()).
 TEST(the_trader_is_drawn_upright_with_its_eyes_on_its_facing) {
     CHECK(ensureShippedContent());
@@ -2050,6 +2174,7 @@ TEST(the_trader_is_drawn_upright_with_its_eyes_on_its_facing) {
     constexpr double kZoom = 3.0;
     const double radius = content().mobStats(trader, Rarity::Common).radius;
     const double unit = radius / 33.75 * kZoom;
+    // Render the next frame.
     // Callback time O(T), space O(S) (including setRealm() and shippedSprites()).
     const auto frame = [&](double angle) {
         Canvas canvas = Canvas::createVirtual(kFrame, kFrame);
@@ -2097,6 +2222,7 @@ namespace {
 constexpr double kTitanX = kTileSize * 12.0;
 constexpr double kTitanY = kTileSize * 12.0;
 
+// Get the titan world.
 // Time O(T), space O(S) (including npcWorld() and fixtureNpc()).
 std::string titanWorld(const std::string& name) {
     return npcWorld(name, fixtureNpc(kTitanX, kTitanY, "titan", "universal"));
@@ -2104,9 +2230,11 @@ std::string titanWorld(const std::string& name) {
 
 /// Waits for the titan's answer and hands it back with `pending` cleared, as
 /// the panel reads it.
+/// Wait for the forge.
 /// Time O(items + T), space O(items + S) (including stepUntil()).
 bool awaitForge(Harness& h, const std::vector<NetClient*>& clients, NetClient& client,
                 TitanForgeOutcome& out) {
+    // Check the Titan forge result.
     // Callback time O(1), space O(1).
     if (!h.stepUntil(clients, [&] { return client.titanForgeOutcome().pending; }, 200)) {
         return false;
@@ -2117,6 +2245,7 @@ bool awaitForge(Harness& h, const std::vector<NetClient*>& clients, NetClient& c
 }
 
 /// Wears `petal` in loadout slot `slot` of `username`'s record.
+/// Set up the worn.
 /// Time O(bytes + T), space O(bytes + S).
 void seedWorn(const std::string& path, const std::string& username, std::size_t slot,
               const char* petal, Rarity rarity) {
@@ -2137,6 +2266,7 @@ void seedWorn(const std::string& path, const std::string& username, std::size_t 
 
 /// Stands `username`'s flower just off the titan's east edge -- inside its
 /// ring's band, where the petals sweep through it.
+/// Set up the stand at titan.
 /// Time O(n^2), space O(items + bytes + S).
 void standAtTitan(Harness& h, const std::vector<NetClient*>& clients, const std::string& username) {
     World& world = h.server.world();
@@ -2149,10 +2279,12 @@ void standAtTitan(Harness& h, const std::vector<NetClient*>& clients, const std:
 }
 
 /// Every petal on the field whose owner is `owner`.
+/// Get the petals.
 /// Time O(petals), space O(1).
 std::vector<Entity> petalsOf(World& world, Entity owner) {
     std::vector<Entity> out;
     Query<PetalInstance> petals{world};
+    // Collect matching petals.
     // Callback time O(1), space O(1) (amortized).
     petals.each([&](Entity e, PetalInstance& petal) {
         if (petal.owner == owner) out.push_back(e);
@@ -2160,10 +2292,12 @@ std::vector<Entity> petalsOf(World& world, Entity owner) {
     return out;
 }
 
+// Get the live mobs.
 // Time O(mobs * bytes), space O(bytes).
 int liveMobsOf(World& world, const char* id) {
     int count = 0;
     Query<MobTag, MobType> mobs{world};
+    // Count matching mobs.
     // Callback time O(bytes), space O(bytes).
     mobs.each([&](Entity e, MobTag&, MobType& type) {
         if (type.configIndex == content().mobIndex(id) && !world.has<Dead>(e)) ++count;
@@ -2173,6 +2307,7 @@ int liveMobsOf(World& world, const char* id) {
 
 } // namespace
 
+// Check that the shipped titan stands in the jungle wearing a universal ring.
 // Time O(n^2 + T), space O(bytes + S).
 TEST(the_shipped_titan_stands_in_the_jungle_wearing_a_universal_ring) {
     CHECK(ensureShippedContent());
@@ -2240,9 +2375,11 @@ TEST(the_shipped_titan_stands_in_the_jungle_wearing_a_universal_ring) {
     CHECK_EQ(prestigeTitans, 1);
 }
 
+// Check that a titan forge turns five apex into one universal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_titan_forge_turns_five_apex_into_one_universal) {
     const std::string dir = titanWorld("titan-forge");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("titan-forge", [](const std::string& path) {
         seedAccount(path, "smith");
@@ -2256,6 +2393,7 @@ TEST(a_titan_forge_turns_five_apex_into_one_universal) {
     NetClient client;
     CHECK(joinAs(h, client, "smith"));
     h.step(3, {&client});
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Apex) == 7u;
@@ -2269,12 +2407,14 @@ TEST(a_titan_forge_turns_five_apex_into_one_universal) {
     CHECK_EQ(outcome.petalIndex, rose);
     // Exactly five out, exactly one universal in, no roll: the two left over
     // are untouched.
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Apex) == 2u && p.stackCount(rose, Rarity::Universal) == 1u;
     }));
     // Announced, as a rare craft is -- said to be forged, and in the
     // universal grey, as each tier announces in its own colour.
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, forged); }, 30));
     // "The": there is only ever one of each petal at universal.
@@ -2282,9 +2422,11 @@ TEST(a_titan_forge_turns_five_apex_into_one_universal) {
     removeDataDir(dir);
 }
 
+// Check that the titan refuses a short stack and a flower not standing at it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_titan_refuses_a_short_stack_and_a_flower_not_standing_at_it) {
     const std::string dir = titanWorld("titan-refuse");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("titan-refuse", [](const std::string& path) {
         seedAccount(path, "smith");
@@ -2299,6 +2441,7 @@ TEST(the_titan_refuses_a_short_stack_and_a_flower_not_standing_at_it) {
     NetClient client;
     CHECK(joinAs(h, client, "smith"));
     h.step(3, {&client});
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(basic, Rarity::Apex) == 5u;
@@ -2331,9 +2474,11 @@ TEST(the_titan_refuses_a_short_stack_and_a_flower_not_standing_at_it) {
     removeDataDir(dir);
 }
 
+// Check that a forged universal is taken from every other account and refunded four apex apiece.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_forged_universal_is_taken_from_every_other_account_and_refunded_four_apex_apiece) {
     const std::string dir = titanWorld("titan-takeover");
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedAccount() and seedStack()).
     Harness h("titan-takeover", [](const std::string& path) {
         seedAccount(path, "smith");
@@ -2371,6 +2516,7 @@ TEST(a_forged_universal_is_taken_from_every_other_account_and_refunded_four_apex
     CHECK(outcome.success);
 
     // The rival's two -- bag and bar -- are gone, and eight apex are back.
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, rival, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Universal) == 0u &&
@@ -2379,10 +2525,12 @@ TEST(a_forged_universal_is_taken_from_every_other_account_and_refunded_four_apex
     }));
     // Off the live body too: the ring loses it at once.
     CHECK(world.get<Loadout>(rivalBody).slots[0].empty());
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(both, [&] { return sawText(rival, "Another player forged the Universal Rose"); },
                       30));
     // And the forger holds the one that is left.
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, smith, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Universal) == 1u && p.stackCount(rose, Rarity::Apex) == 0u;
@@ -2406,9 +2554,11 @@ TEST(a_forged_universal_is_taken_from_every_other_account_and_refunded_four_apex
     removeDataDir(dir);
 }
 
+// Check that the titan will not forge a universal the forger already holds.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_titan_will_not_forge_a_universal_the_forger_already_holds) {
     const std::string dir = titanWorld("titan-held");
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedAccount() and seedStack()).
     Harness h("titan-held", [](const std::string& path) {
         // One worn, and plenty of apex to forge another.
@@ -2461,9 +2611,11 @@ TEST(the_titan_will_not_forge_a_universal_the_forger_already_holds) {
     removeDataDir(dir);
 }
 
+// Check that the titan will not forge the champions crown.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_titan_will_not_forge_the_champions_crown) {
     const std::string dir = titanWorld("titan-crown");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("titan-crown", [](const std::string& path) {
         seedAccount(path, "smith");
@@ -2490,9 +2642,11 @@ TEST(the_titan_will_not_forge_the_champions_crown) {
     removeDataDir(dir);
 }
 
+// Check that five apex fragments forge the universal mjolnir not a universal fragment.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(five_apex_fragments_forge_the_universal_mjolnir_not_a_universal_fragment) {
     const std::string dir = titanWorld("titan-mjolnir");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("titan-mjolnir", [](const std::string& path) {
         seedAccount(path, "smith");
@@ -2512,6 +2666,7 @@ TEST(five_apex_fragments_forge_the_universal_mjolnir_not_a_universal_fragment) {
     CHECK(joinAs(h, client, "smith"));
     const std::vector<NetClient*> one{&client};
     h.step(3, one);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(fragment, Rarity::Apex) == 6u;
@@ -2522,6 +2677,7 @@ TEST(five_apex_fragments_forge_the_universal_mjolnir_not_a_universal_fragment) {
     CHECK(awaitForge(h, one, client, outcome));
     CHECK(outcome.success);
     // Five fragments out, the Mjolnir in, and no universal fragment at all.
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(fragment, Rarity::Apex) == 1u &&
@@ -2531,12 +2687,14 @@ TEST(five_apex_fragments_forge_the_universal_mjolnir_not_a_universal_fragment) {
     removeDataDir(dir);
 }
 
+// Check that the titan names whoever holds a petal at universal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_titan_names_whoever_holds_a_petal_at_universal) {
     CHECK_EQ(titanMemoryText("bob"),
              std::string("\"Ah, I remember forging that petal for a flower named bob...\""));
 
     const std::string dir = titanWorld("titan-holder");
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedAccount() and seedStack()).
     Harness h("titan-holder", [](const std::string& path) {
         seedAccount(path, "smith");
@@ -2562,12 +2720,14 @@ TEST(the_titan_names_whoever_holds_a_petal_at_universal) {
     CHECK(client.titanHolder(rose) == nullptr);
 
     standAtTitan(h, {&client}, "smith");
+    // Request the current Titan holder.
     // Callback time O(bytes + T), space O(bytes + S).
     const auto ask = [&](std::uint16_t petal) -> std::string {
         client.forgetTitanHolder(petal);
         // Past the per-session spacing, so the query is not the one dropped.
         h.step(4, {&client});
         client.requestTitanHolder(petal);
+        // Check the expected petal.
         // Callback time O(1), space O(1).
         if (!h.stepUntil({&client}, [&] { return client.titanHolder(petal) != nullptr; }, 30)) {
             return "<no answer>";
@@ -2601,9 +2761,11 @@ TEST(the_titan_names_whoever_holds_a_petal_at_universal) {
     removeDataDir(dir);
 }
 
+// Check that an admins universals are outside the one of each rule.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_admins_universals_are_outside_the_one_of_each_rule) {
     const std::string dir = titanWorld("titan-admin");
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedAccount() and seedStack()).
     Harness h("titan-admin", [](const std::string& path) {
         // The admin holds a rose in the bag, wears a basic, and has the apex
@@ -2631,11 +2793,13 @@ TEST(an_admins_universals_are_outside_the_one_of_each_rule) {
     h.step(3, both);
     standAtTitan(h, both, "smith");
 
+    // Request the current Titan holder.
     // Callback time O(items + bytes + T), space O(items + bytes + S).
     const auto ask = [&](std::uint16_t petal) -> std::string {
         smith.forgetTitanHolder(petal);
         h.step(4, both);
         smith.requestTitanHolder(petal);
+        // Check the expected petal.
         // Callback time O(1), space O(1).
         if (!h.stepUntil(both, [&] { return smith.titanHolder(petal) != nullptr; }, 30)) {
             return "<no answer>";
@@ -2654,10 +2818,12 @@ TEST(an_admins_universals_are_outside_the_one_of_each_rule) {
     CHECK(awaitForge(h, both, smith, outcome));
     CHECK(outcome.success);
     CHECK_EQ(ask(rose), std::string("smith"));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(both, [&] {
         return sawText(smith, "Universal " + content().petal(rose).name + " has been forged by");
     }, 30));
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, boss, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Universal) == 1u &&
@@ -2671,6 +2837,7 @@ TEST(an_admins_universals_are_outside_the_one_of_each_rule) {
     boss.requestTitanForge(wing);
     CHECK(awaitForge(h, both, boss, outcome));
     CHECK(outcome.success);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, boss, [&](const Profile& p) {
         return p.stackCount(wing, Rarity::Universal) == 1u &&
@@ -2695,9 +2862,11 @@ TEST(an_admins_universals_are_outside_the_one_of_each_rule) {
     removeDataDir(dir);
 }
 
+// Check that a found universal crown is taken from its last holder and only it is announced.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_found_universal_crown_is_taken_from_its_last_holder_and_only_it_is_announced) {
     const std::string dir = titanWorld("crown-found");
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedAccount() and seedWorn()).
     Harness h("crown-found", [](const std::string& path) {
         seedAccount(path, "finder");
@@ -2728,6 +2897,7 @@ TEST(a_found_universal_crown_is_taken_from_its_last_holder_and_only_it_is_announ
         world.get<Transform>(finderBody).position + Vec2{kTileSize * 6.0, 0.0};
     h.step(2, both);
 
+    // Drop at finder.
     // Callback time O(T), space O(S) (including spawnDrop()).
     const auto dropAtFinder = [&](Rarity rarity) {
         const Transform& at = world.get<Transform>(finderBody);
@@ -2738,6 +2908,7 @@ TEST(a_found_universal_crown_is_taken_from_its_last_holder_and_only_it_is_announ
 
     // A crown below universal is picked up in silence.
     dropAtFinder(Rarity::Mythic);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, finder, [&](const Profile& p) {
         return p.stackCount(crown, Rarity::Mythic) == 1u;
@@ -2749,10 +2920,12 @@ TEST(a_found_universal_crown_is_taken_from_its_last_holder_and_only_it_is_announ
     // The universal one: the finder holds it, the holder's is off the bar
     // and not refunded, and everyone is told.
     dropAtFinder(Rarity::Universal);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, finder, [&](const Profile& p) {
         return p.stackCount(crown, Rarity::Universal) == 1u;
     }));
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, holder, [&](const Profile& p) {
         return p.stackCount(crown, Rarity::Universal) == 0u &&
@@ -2761,8 +2934,10 @@ TEST(a_found_universal_crown_is_taken_from_its_last_holder_and_only_it_is_announ
     }));
     CHECK(world.get<Loadout>(holderBody).slots[0].empty());
     const std::string taken = "The " + content().petal(crown).name + " has been taken by";
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(both, [&] { return sawText(holder, taken) && sawText(finder, taken); }, 30));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(both, [&] {
         return sawText(holder, "Another player found the Universal " + content().petal(crown).name);
@@ -2786,9 +2961,11 @@ TEST(a_found_universal_crown_is_taken_from_its_last_holder_and_only_it_is_announ
     removeDataDir(dir);
 }
 
+// Check that the titans ring orbits it as a flower's does and kills mobs but spares flowers.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_titans_ring_orbits_it_as_a_flowers_does_and_kills_mobs_but_spares_flowers) {
     const std::string dir = titanWorld("titan-ring");
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("titan-ring", [](const std::string& path) { seedAccount(path, "boss", true); },
               dir, 0);
@@ -2816,6 +2993,7 @@ TEST(the_titans_ring_orbits_it_as_a_flowers_does_and_kills_mobs_but_spares_flowe
             std::max(0, content().petalStats(spec.petals[i], spec.petalRarity).count));
     }
     CHECK(bodies > 0u);
+    // Check whether the count matches.
     // Callback time O(petals), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return petalsOf(world, titan).size() == bodies; }, 200));
     // Wearing a ring makes it no flower: it keeps its mob's body, pool and
@@ -2854,10 +3032,12 @@ TEST(the_titans_ring_orbits_it_as_a_flowers_does_and_kills_mobs_but_spares_flowe
     std::snprintf(command, sizeof command, "/admin spawn rock common %.0f %.0f", outside.x,
                   outside.y);
     client.sendChat(command);
+    // Check for a live rock mob.
     // Callback time O(mobs * bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return liveMobsOf(world, "rock") > 0; }, 30));
     {
         Query<MobTag, MobType, Transform> mobs{world};
+        // Set the position of the mob.
         // Callback time O(bytes), space O(bytes).
         mobs.each([&](Entity, MobTag&, MobType& type, Transform& transform) {
             if (type.configIndex == content().mobIndex("rock")) {
@@ -2865,6 +3045,7 @@ TEST(the_titans_ring_orbits_it_as_a_flowers_does_and_kills_mobs_but_spares_flowe
             }
         });
     }
+    // Check the expected rock.
     // Callback time O(mobs * bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return liveMobsOf(world, "rock") == 0; },
                       kOneRingTurnTicks * 2));
@@ -2874,6 +3055,7 @@ TEST(the_titans_ring_orbits_it_as_a_flowers_does_and_kills_mobs_but_spares_flowe
     // Clearing it takes its ring with it, rather than leaving its petals
     // orbiting nothing; the map's titan is back with a ring of its own.
     client.sendChat("/admin clear_npcs");
+    // Check the state of the entity.
     // Callback time O(entities * bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] {
         const Entity now = npcWearing(world, "titan");
@@ -2883,6 +3065,7 @@ TEST(the_titans_ring_orbits_it_as_a_flowers_does_and_kills_mobs_but_spares_flowe
     removeDataDir(dir);
 }
 
+// Check that the titan painter draws its cog and scowl and moves its glints.
 // Time O(T), space O(S) (including ensureShippedContent() and mobIndex()).
 TEST(the_titan_painter_draws_its_cog_and_scowl_and_moves_its_glints) {
     CHECK(ensureShippedContent());
@@ -2895,6 +3078,7 @@ TEST(the_titan_painter_draws_its_cog_and_scowl_and_moves_its_glints) {
     // 90/27.35 of a pixel.
     const double diameter = 180.0;
     const double unit = diameter * 0.5 / 27.35;
+    // Render the next frame.
     // Callback time O(T), space O(S) (including drawMob()).
     const auto frame = [&](Vec2 gaze) {
         Canvas canvas = Canvas::createVirtual(kFrame, kFrame);
@@ -2902,6 +3086,7 @@ TEST(the_titan_painter_draws_its_cog_and_scowl_and_moves_its_glints) {
                         0.0, false, 0.0, gaze);
         return canvas.getImageData(0, 0, kFrame, kFrame);
     };
+    // Sample the color at the given position.
     // Callback time O(1), space O(1).
     const auto rgbAt = [&](const std::vector<std::uint8_t>& pixels, double ax, double ay) {
         const int x = static_cast<int>(kFrame * 0.5 + ax * unit);
@@ -2928,6 +3113,7 @@ TEST(the_titan_painter_draws_its_cog_and_scowl_and_moves_its_glints) {
     // The glints travel as a flower's pupils do, and never leave their
     // sockets: glint pixels split by which side of their own eye's middle
     // they sit on.
+    // Get the glints.
     // Callback time O(T), space O(S).
     const auto glints = [&](Vec2 gaze) {
         const std::vector<std::uint8_t> pixels = frame(gaze);
@@ -2963,6 +3149,7 @@ namespace {
 
 /// One `npcs` object drawn as an AREA (a rectangle, not a point): the NPC it
 /// names stands somewhere inside it, picked when it is placed.
+/// Build the test NPC area.
 /// Time O(bytes), space O(bytes).
 std::string fixtureNpcArea(double x, double y, double w, double h, const std::string& npc,
                            const std::string& rarity) {
@@ -2974,6 +3161,7 @@ std::string fixtureNpcArea(double x, double y, double w, double h, const std::st
     return out;
 }
 
+// Get the assembler world.
 // Time O(bytes + T), space O(bytes + S) (including npcWorld() and fixtureNpc()).
 std::string assemblerWorld(const std::string& name, const char* rarity = "epic") {
     return npcWorld(name, fixtureNpc(kOracleX, kOracleY, "assembler", rarity));
@@ -2981,8 +3169,10 @@ std::string assemblerWorld(const std::string& name, const char* rarity = "epic")
 
 /// Waits for the assembler's answer and hands it back with `pending`
 /// cleared, as the panel reads it.
+/// Wait for the assemble.
 /// Time O(T), space O(S) (including stepUntil()).
 bool awaitAssemble(Harness& h, NetClient& client, AssembleOutcome& out) {
+    // Check the pending result.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.assembleOutcome().pending; }, 200)) {
         return false;
@@ -2993,6 +3183,7 @@ bool awaitAssemble(Harness& h, NetClient& client, AssembleOutcome& out) {
 }
 
 /// The index of the first recipe of mob `mob` that makes `output`, or -1.
+/// Get the recipe making.
 /// Time O(recipes^2 + bytes), space O(bytes).
 int recipeMaking(std::uint16_t mob, const char* output) {
     const std::uint16_t petal = content().petalIndex(output);
@@ -3007,6 +3198,7 @@ int recipeMaking(std::uint16_t mob, const char* output) {
 
 /// Makes the fixture's assembler offer the recipe that makes `output`, as if
 /// it had rolled it, and returns that recipe's index.
+/// Offer the recipe.
 /// Time O(entities * bytes + recipes^2), space O(bytes).
 std::uint8_t offerRecipe(Harness& h, const char* output) {
     World& world = h.server.world();
@@ -3018,10 +3210,12 @@ std::uint8_t offerRecipe(Harness& h, const char* output) {
     return static_cast<std::uint8_t>(std::max(0, index));
 }
 
+// Find the assemblers in the selected area.
 // Time O(entities), space O(1).
 std::vector<Entity> assemblersIn(World& world) {
     std::vector<Entity> out;
     Query<NpcTag, Npc> npcs{world};
+    // Collect matching NPCs.
     // Callback time O(1), space O(1) (amortized).
     npcs.each([&](Entity e, NpcTag&, Npc& npc) {
         if (npc.service == NpcService::Assembler) out.push_back(e);
@@ -3031,6 +3225,7 @@ std::vector<Entity> assemblersIn(World& world) {
 
 } // namespace
 
+// Check that the shipped assembler makes a sawblade out of fragments triangles and ram.
 // Time O(bytes + T), space O(bytes + S).
 TEST(the_shipped_assembler_makes_a_sawblade_out_of_fragments_triangles_and_ram) {
     CHECK(ensureShippedContent());
@@ -3096,6 +3291,7 @@ TEST(the_shipped_assembler_makes_a_sawblade_out_of_fragments_triangles_and_ram) 
     }
 }
 
+// Check that an assembler is its own size at every tier.
 // Time O(T), space O(S) (including ensureShippedContent() and mobIndex()).
 TEST(an_assembler_is_its_own_size_at_every_tier) {
     // Its own `size` in data/mobs.json on the mob ladder (it was a hornet's
@@ -3118,6 +3314,7 @@ TEST(an_assembler_is_its_own_size_at_every_tier) {
     }
 }
 
+// Check that an NPC recipe list is read and its mistakes are reported.
 // Time O(bytes + T), space O(bytes + S).
 TEST(an_npc_recipe_list_is_read_and_its_mistakes_are_reported) {
     ContentRegistry registry;
@@ -3166,6 +3363,7 @@ TEST(an_npc_recipe_list_is_read_and_its_mistakes_are_reported) {
         }
     }
     CHECK(registry.mob(registry.mobIndex("seer")).npc.recipes.empty());
+    // Check whether a warning was issued.
     // Callback time O(n^3), space O(1).
     const auto warned = [&](const char* needle) {
         for (const std::string& line : registry.warnings()) {
@@ -3182,6 +3380,7 @@ TEST(an_npc_recipe_list_is_read_and_its_mistakes_are_reported) {
     removeDataDir(dir);
 }
 
+// Check that an NPC area with every rarity is one roaming site per tier.
 // Time O(n + T), space O(bytes + S).
 TEST(an_npc_area_with_every_rarity_is_one_roaming_site_per_tier) {
     CHECK(ensureShippedContent());
@@ -3249,6 +3448,7 @@ TEST(an_npc_area_with_every_rarity_is_one_roaming_site_per_tier) {
     removeDataDir(dir);
 }
 
+// Check that the computer holds one assembler of every tier somewhere inside it.
 // Time O(n + T), space O(entities + S) (amortized).
 TEST(the_computer_holds_one_assembler_of_every_tier_somewhere_inside_it) {
     CHECK(ensureShippedContent());
@@ -3308,12 +3508,14 @@ TEST(the_computer_holds_one_assembler_of_every_tier_somewhere_inside_it) {
     }
 }
 
+// Check that an assembler never moves or turns whoever walks round or into it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_assembler_never_moves_or_turns_whoever_walks_round_or_into_it) {
     // A machine, not a creature: put down facing east, its drawing's own
     // pose, it holds that spot and that facing while a flower circles it and
     // shoves into it -- the flower is what gives way.
     const std::string dir = assemblerWorld("assembler-still");
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("assembler-still", [](const std::string& path) { seedAccount(path, "builder"); },
               dir, 0);
@@ -3354,9 +3556,11 @@ TEST(an_assembler_never_moves_or_turns_whoever_walks_round_or_into_it) {
 }
 
 // The rose + light = dahlia recipe stands in for any two-input one below.
+// Check that an assembly takes one of each input per run at the assemblers tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_assembly_takes_one_of_each_input_per_run_at_the_assemblers_tier) {
     const std::string dir = assemblerWorld("assembler-make");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("assembler-make", [](const std::string& path) {
         seedAccount(path, "builder");
@@ -3373,6 +3577,7 @@ TEST(an_assembly_takes_one_of_each_input_per_run_at_the_assemblers_tier) {
     NetClient client;
     CHECK(joinAs(h, client, "builder"));
     h.step(3, {&client});
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(ram, Rarity::Epic) == 2u;
@@ -3389,6 +3594,7 @@ TEST(an_assembly_takes_one_of_each_input_per_run_at_the_assemblers_tier) {
     CHECK_EQ(outcome.made, 2);
     // Two of each in, two dahlias out, all at the assembler's tier; the
     // rare stacks are another tier's, and untouched.
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(mimic, Rarity::Epic) == 1u && p.stackCount(ram, Rarity::Epic) == 0u &&
@@ -3403,9 +3609,11 @@ TEST(an_assembly_takes_one_of_each_input_per_run_at_the_assemblers_tier) {
     removeDataDir(dir);
 }
 
+// Check that the assembler refuses a short bag and a flower not standing at it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_assembler_refuses_a_short_bag_and_a_flower_not_standing_at_it) {
     const std::string dir = assemblerWorld("assembler-refuse");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("assembler-refuse", [](const std::string& path) {
         seedAccount(path, "builder");
@@ -3422,6 +3630,7 @@ TEST(the_assembler_refuses_a_short_bag_and_a_flower_not_standing_at_it) {
     NetClient client;
     CHECK(joinAs(h, client, "builder"));
     h.step(3, {&client});
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(ram, Rarity::Epic) == 2u;
@@ -3502,6 +3711,7 @@ TEST(the_assembler_refuses_a_short_bag_and_a_flower_not_standing_at_it) {
     client.requestAssemble(Rarity::Epic, recipe, 2);
     CHECK(awaitAssemble(h, client, outcome));
     CHECK(outcome.success);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(saw, Rarity::Epic) == 2u && p.stackCount(mimic, Rarity::Epic) == 3u;
@@ -3509,10 +3719,12 @@ TEST(the_assembler_refuses_a_short_bag_and_a_flower_not_standing_at_it) {
     removeDataDir(dir);
 }
 
+// Check that florrs counted recipes take and make their counts.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(florrs_counted_recipes_take_and_make_their_counts) {
     // battery x3 -> battery + lightning: three in, one of each out, per run.
     const std::string dir = assemblerWorld("assembler-counts", "rare");
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("assembler-counts", [](const std::string& path) {
         seedAccount(path, "builder");
@@ -3525,6 +3737,7 @@ TEST(florrs_counted_recipes_take_and_make_their_counts) {
     NetClient client;
     CHECK(joinAs(h, client, "builder"));
     h.step(3, {&client});
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(battery, Rarity::Rare) == 7u;
@@ -3542,6 +3755,7 @@ TEST(florrs_counted_recipes_take_and_make_their_counts) {
     CHECK(awaitAssemble(h, client, outcome));
     CHECK(outcome.success);
     CHECK_EQ(outcome.made, 2);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(battery, Rarity::Rare) == 3u && p.stackCount(bolt, Rarity::Rare) == 2u;
@@ -3549,6 +3763,7 @@ TEST(florrs_counted_recipes_take_and_make_their_counts) {
     removeDataDir(dir);
 }
 
+// Check that each assembler offers its own recipe and draws a new one every hour.
 // Time O(n^2 + T), space O(bytes + sites + S).
 TEST(each_assembler_offers_its_own_recipe_and_draws_a_new_one_every_hour) {
     // One ordinary recipe per station, drawn afresh each hour and on its own
@@ -3615,6 +3830,7 @@ TEST(each_assembler_offers_its_own_recipe_and_draws_a_new_one_every_hour) {
     CHECK(!assemblerOffersAt(recipes, before, turn + 120, "computer", Rarity::Super));
 }
 
+// Check that the assembler painter draws florrs machine and turns its gears.
 // Time O(T), space O(S) (including ensureShippedContent() and mobIndex()).
 TEST(the_assembler_painter_draws_florrs_machine_and_turns_its_gears) {
     CHECK(ensureShippedContent());
@@ -3627,6 +3843,7 @@ TEST(the_assembler_painter_draws_florrs_machine_and_turns_its_gears) {
     // unit, centred on the frame.
     const double diameter = 160.0;
     const double unit = diameter * 0.5 / 90.0;
+    // Render the next frame.
     // Callback time O(T), space O(S) (including drawMob()).
     const auto frame = [&](double clockMs) {
         Canvas canvas = Canvas::createVirtual(kFrame, kFrame);
@@ -3638,12 +3855,14 @@ TEST(the_assembler_painter_draws_florrs_machine_and_turns_its_gears) {
         return canvas.getImageData(0, 0, kFrame, kFrame);
     };
     // A design-box point (florr's numbers) to the pixel it lands on.
+    // Sample the color at the given position.
     // Callback time O(1), space O(1).
     const auto pixelOf = [&](double dx, double dy) {
         const int x = static_cast<int>(kFrame * 0.5 + (dx - 100.0) * unit);
         const int y = static_cast<int>(kFrame * 0.5 + (dy - 100.0) * unit);
         return static_cast<std::size_t>((y * kFrame + x) * 4);
     };
+    // Sample the color at the given position.
     // Callback time O(1), space O(1).
     const auto rgbAt = [&](const std::vector<std::uint8_t>& pixels, double dx, double dy) {
         const std::size_t i = pixelOf(dx, dy);
@@ -3679,6 +3898,7 @@ TEST(the_assembler_painter_draws_florrs_machine_and_turns_its_gears) {
     CHECK_EQ(bodyChanged, 0);
 }
 
+// Check that casino plinko exact odds and balance validation.
 // Time O(1), space O(1).
 TEST(casino_plinko_exact_odds_and_balance_validation) {
     int winning = 0, payout = 0;
@@ -3701,10 +3921,12 @@ TEST(casino_plinko_exact_odds_and_balance_validation) {
     CHECK_EQ(parseNpcService("casino"), NpcService::Casino);
 }
 
+// Check that casino removed commands cannot change account balances.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(casino_removed_commands_cannot_change_account_balances) {
     for (const std::string command : {"/casino buy 5", "/casino flip 10 heads", "/casino plinko 10", "/casino cashout 20"}) {
         const std::string dir = npcWorld("casino-wager", fixtureNpc(kOracleX, kOracleY, "hel_casino", "common"));
+        // Create the test account.
         // Callback time O(T), space O(S) (including seedAccount() and load()).
         Harness h("casino-wager", [](const std::string& path) {
             seedAccount(path, "gambler");
@@ -3726,6 +3948,7 @@ TEST(casino_removed_commands_cannot_change_account_balances) {
         standBeside(h, client, "hel_casino");
         const auto before = client.chat().size();
         client.sendChat(command);
+        // Check whether the expected chat message arrived.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client}, [&] { return client.chat().size() > before; }, 120));
         const auto* record = h.server.database().findProgress(h.server.database().findUser("gambler")->id);
@@ -3739,6 +3962,7 @@ TEST(casino_removed_commands_cannot_change_account_balances) {
 }
 
 
+// Check that casino database roundtrip keeps chips and cooldown.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(casino_database_roundtrip_keeps_chips_and_cooldown) {
     const std::string path = tempPath("casino-db");
@@ -3773,6 +3997,7 @@ TEST(casino_database_roundtrip_keeps_chips_and_cooldown) {
     std::remove(path.c_str());
 }
 
+// Check that casino map marker matches stationary NPC site when placed.
 // Time O(T), space O(S) (including ensureShippedContent() and npcWorld()).
 TEST(casino_map_marker_matches_stationary_npc_site_when_placed) {
     // The live Hel site was intentionally removed upstream while the casino
@@ -3805,6 +4030,7 @@ TEST(casino_map_marker_matches_stationary_npc_site_when_placed) {
     removeDataDir(dir);
 }
 
+// Check that a glitch petal on a dummy reaches the client green at its rolled amounts.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_petal_on_a_dummy_reaches_the_client_green_at_its_rolled_amounts) {
     // The whole road: a real server, a real socket and what the client read back
@@ -3822,6 +4048,7 @@ TEST(a_glitch_petal_on_a_dummy_reaches_the_client_green_at_its_rolled_amounts) {
     const double y = kTileSize * 8.0;
     const std::string dir =
         npcWorld("npc-glitch-number", fixtureNpc(dummyX, y, "target_dummy", "common"));
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount() and seedWorn()).
     Harness h("npc-glitch-number", [&](const std::string& path) {
         seedAccount(path, "hitter");

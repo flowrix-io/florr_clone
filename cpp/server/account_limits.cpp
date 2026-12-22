@@ -14,6 +14,7 @@ namespace flix {
 
 namespace {
 
+// Check all digits.
 // Time O(bytes), space O(1).
 bool allDigits(const std::string& text) {
     if (text.empty()) return false;
@@ -23,6 +24,7 @@ bool allDigits(const std::string& text) {
     return true;
 }
 
+// Get the split.
 // Time O(bytes^2), space O(bytes) (amortized).
 std::vector<std::string> split(const std::string& text, char sep) {
     std::vector<std::string> parts;
@@ -40,6 +42,7 @@ std::vector<std::string> split(const std::string& text, char sep) {
 }
 
 /// The four octets of a dotted quad, or false if it is not one.
+/// Parse the IPv4.
 /// Time O(bytes^2), space O(bytes).
 bool parseIPv4(const std::string& text, int out[4]) {
     const std::vector<std::string> parts = split(text, '.');
@@ -53,6 +56,7 @@ bool parseIPv4(const std::string& text, int out[4]) {
     return true;
 }
 
+// Parse the hex group.
 // Time O(bytes), space O(1).
 bool parseHexGroup(const std::string& text, int& out) {
     if (text.empty() || text.size() > 4) return false;
@@ -75,6 +79,7 @@ bool parseHexGroup(const std::string& text, int& out) {
 /// form and a trailing dotted quad (`::ffff:1.2.3.4`), which is how an
 /// IPv4 peer on a dual-stack listener is usually spelled. Parsing to numbers
 /// rather than comparing text is what makes every spelling agree on one key.
+/// Expand the IPv6 address.
 /// Time O(n^2), space O(n) (amortized).
 bool expandIPv6(const std::string& input, int out[8]) {
     std::string text = input;
@@ -99,6 +104,7 @@ bool expandIPv6(const std::string& input, int out[8]) {
     const std::string tailText = doubleColon == std::string::npos ? "" : text.substr(doubleColon + 2);
 
     std::vector<int> head, tail;
+    // Collect the address components for comparison.
     // Callback time O(bytes^2 + strings * bytes), space O(strings + bytes) (amortized).
     auto collect = [](const std::string& part, std::vector<int>& into) {
         if (part.empty()) return true;
@@ -126,6 +132,7 @@ bool expandIPv6(const std::string& input, int out[8]) {
     return true;
 }
 
+// Get the hex group.
 // Time O(bytes), space O(bytes) (amortized).
 std::string hexGroup(int value) {
     static const char kDigits[] = "0123456789abcdef";
@@ -137,12 +144,14 @@ std::string hexGroup(int value) {
     return out;
 }
 
+// Join the octets.
 // Time O(bytes), space O(bytes).
 std::string joinOctets(int a, int b, int c, int d) {
     return std::to_string(a) + "." + std::to_string(b) + "." + std::to_string(c) + "." +
            std::to_string(d);
 }
 
+// Get the denied.
 // Time O(bytes), space O(bytes).
 LimitVerdict denied(LimitScope scope, int retryAfterSeconds, const char* message) {
     LimitVerdict verdict;
@@ -154,6 +163,7 @@ LimitVerdict denied(LimitScope scope, int retryAfterSeconds, const char* message
 }
 
 /// Seconds until a bucket holds a whole token again.
+/// Wait for the seconds.
 /// Time O(1), space O(1).
 int waitSeconds(double tokens, double refillPerSecond) {
     if (tokens >= 1) return 0;
@@ -161,18 +171,22 @@ int waitSeconds(double tokens, double refillPerSecond) {
 }
 
 /// What an address's standing buys it. See the constants in the header.
+/// Find the burst.
 /// Time O(1), space O(1).
 double burstFor(const AddressStanding& standing) {
     return std::min(kRegisterBurstMax, kRegisterBurst + standing.played);
 }
+// Find the refill.
 // Time O(1), space O(1).
 double refillFor(const AddressStanding& standing) {
     return std::min(kRegisterRefillMaxPerSecond, kRegisterRefillPerSecond * (1 + standing.played));
 }
+// Find the idle cap.
 // Time O(1), space O(1).
 int idleCapFor(const AddressStanding& standing) {
     return std::min(kIdlePerAddressDailyMax, kIdlePerAddressDaily + standing.played);
 }
+// Find the strike limit.
 // Time O(1), space O(1).
 double strikeLimitFor(const AddressStanding& standing) {
     return kStrikeLimit + standing.played;
@@ -181,6 +195,7 @@ double strikeLimitFor(const AddressStanding& standing) {
 /// The host part of a peer string or a forwarding header entry: lower-cased,
 /// trimmed, with any port and brackets taken off. `[v6]:port` and `v4:port`
 /// are both spellings a proxy may use in X-Forwarded-For.
+/// Get the peer host.
 /// Time O(n^2), space O(bytes + n).
 std::string peerHost(const std::string& peer) {
     std::string host = lowerCase(trimmed(peer));
@@ -215,6 +230,7 @@ struct Address {
     int groups[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 };
 
+// Parse the address.
 // Time O(n^2), space O(bytes + n).
 bool parseAddress(const std::string& text, Address& out) {
     const std::string host = peerHost(text);
@@ -239,6 +255,7 @@ bool parseAddress(const std::string& text, Address& out) {
 
 /// The address as one spelling: dotted for IPv4, all eight groups for IPv6.
 /// Never compressed, so it can be compared as text and taken apart again.
+/// Get the canonical.
 /// Time O(bytes), space O(bytes).
 std::string canonical(const Address& address) {
     if (address.v4) {
@@ -270,6 +287,7 @@ constexpr Block kCloudflareBlocks[] = {
     {"2a06:98c0::", 29},   {"2c0f:f248::", 32},
 };
 
+// Check whether the position lies in the block.
 // Time O(n^2), space O(bytes + n).
 bool inBlock(const Address& address, const Block& block) {
     Address base;
@@ -292,6 +310,7 @@ bool inBlock(const Address& address, const Block& block) {
     return true;
 }
 
+// Check for a cloudflare.
 // Time O(n^2), space O(bytes + n).
 bool isCloudflare(const Address& address) {
     for (const Block& block : kCloudflareBlocks) {
@@ -300,6 +319,7 @@ bool isCloudflare(const Address& address) {
     return false;
 }
 
+// Check for a local connection.
 // Time O(1), space O(1).
 bool isLoopback(const Address& address) {
     if (address.v4) return address.octets[0] == 127;
@@ -312,6 +332,7 @@ bool isLoopback(const Address& address) {
 /// A proxy whose forwarding headers this server believes: nginx on the same
 /// box, or a Cloudflare edge. Deliberately NOT the private ranges -- a LAN
 /// player connecting straight to the game port is a client, not a proxy.
+/// Check the trusted proxy.
 /// Time O(n^2), space O(bytes + n).
 bool trustedProxy(const Address& address) {
     return isLoopback(address) || isCloudflare(address);
@@ -319,18 +340,21 @@ bool trustedProxy(const Address& address) {
 
 } // namespace
 
+// Check for a cloudflare address.
 // Time O(n^2), space O(bytes + n).
 bool isCloudflareAddress(const std::string& address) {
     Address parsed;
     return parseAddress(address, parsed) && isCloudflare(parsed);
 }
 
+// Check the came through proxy.
 // Time O(n^2), space O(bytes + n).
 bool cameThroughProxy(const std::string& peer, const net::ForwardedHeaders& headers) {
     Address parsed;
     return !headers.empty() && parseAddress(peer, parsed) && trustedProxy(parsed);
 }
 
+// Get the client address.
 // Time O(items + bytes + T), space O(bytes + S) (amortized).
 std::string clientAddress(const std::string& peer, const net::ForwardedHeaders& headers) {
     Address current;
@@ -375,6 +399,7 @@ std::string clientAddress(const std::string& peer, const net::ForwardedHeaders& 
     }
 }
 
+// Get the address key.
 // Time O(n^2), space O(bytes + n).
 std::string addressKey(const std::string& peer) {
     Address address;
@@ -387,6 +412,7 @@ std::string addressKey(const std::string& peer) {
            hexGroup(address.groups[2]) + ":" + hexGroup(address.groups[3]) + "::/64";
 }
 
+// Sweep the account limiter.
 // Time O(n^2), space O(strings + log items) (expected, amortized).
 void AccountLimiter::sweep(std::unordered_map<std::string, Bucket>& table, double burst,
                            double refillPerSecond, double nowMillis) {
@@ -416,6 +442,7 @@ void AccountLimiter::sweep(std::unordered_map<std::string, Bucket>& table, doubl
         table.erase(byAge[i].second);
 }
 
+// Find the bucket.
 // Time O(n^2), space O(strings + log items) (expected).
 AccountLimiter::Bucket& AccountLimiter::bucketFor(std::unordered_map<std::string, Bucket>& table,
                                                   const std::string& key, double burst,
@@ -434,6 +461,7 @@ AccountLimiter::Bucket& AccountLimiter::bucketFor(std::unordered_map<std::string
     return bucket;
 }
 
+// Initialize the account limiter.
 // Time O(1), space O(1).
 AccountLimiter::AccountLimiter() {
     if (enforced_) return;
@@ -448,6 +476,7 @@ AccountLimiter::AccountLimiter() {
                  "[ABUSE] development build: account creation and login limits are NOT enforced\n");
 }
 
+// Sweep the creators.
 // Time O(n^2), space O(strings + log items) (expected, amortized).
 void AccountLimiter::sweepCreators(double nowMillis) {
     if (creators_.size() <= kMaxTrackedAddresses) return;
@@ -486,6 +515,7 @@ void AccountLimiter::sweepCreators(double nowMillis) {
         creators_.erase(byAge[i].second);
 }
 
+// Strike the account limiter.
 // Time O(1), space O(1).
 bool AccountLimiter::strike(Creator& creator, double nowMillis) {
     const double elapsed = (nowMillis - creator.strikesAtMillis) / 1000.0;
@@ -497,6 +527,7 @@ bool AccountLimiter::strike(Creator& creator, double nowMillis) {
     return true;
 }
 
+// Spend the registration.
 // Time O(n^2 + T), space O(n + S) (including sweepCreators() and denied()).
 LimitVerdict AccountLimiter::spendRegistration(const std::string& key,
                                                const std::function<AddressStanding()>& standing,
@@ -586,6 +617,7 @@ LimitVerdict AccountLimiter::spendRegistration(const std::string& key,
     return LimitVerdict{};
 }
 
+// Spend the login attempt.
 // Time O(n^2), space O(strings + log items + bytes).
 LimitVerdict AccountLimiter::spendLoginAttempt(const std::string& key, double nowMillis) {
     if (!enforced_) return LimitVerdict{};
@@ -598,6 +630,7 @@ LimitVerdict AccountLimiter::spendLoginAttempt(const std::string& key, double no
     return LimitVerdict{};
 }
 
+// Refund the login attempt.
 // Time O(bytes), space O(1) (expected).
 void AccountLimiter::refundLoginAttempt(const std::string& key) {
     auto it = loginBuckets_.find(key);
@@ -606,6 +639,7 @@ void AccountLimiter::refundLoginAttempt(const std::string& key) {
     }
 }
 
+// Get the refusal log line.
 // Time O(bytes), space O(bytes).
 std::string AccountLimiter::refusalLogLine(const std::string& address, LimitScope scope,
                                            double nowMillis) {
@@ -628,6 +662,7 @@ std::string AccountLimiter::refusalLogLine(const std::string& address, LimitScop
     return line;
 }
 
+// Reset the account limiter.
 // Time O(strings + buckets), space O(1).
 void AccountLimiter::reset(double nowMillis) {
     creators_.clear();

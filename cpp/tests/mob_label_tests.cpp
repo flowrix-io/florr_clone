@@ -32,13 +32,16 @@ namespace {
 constexpr int kFrameSize = 320;
 constexpr Vec2 kMobAt{1000.0, 1000.0};
 
+// Load the shipped game data.
 // Time O(T), space O(S) (including shippedContent()).
 const ContentRegistry& shipped() { return testsupport::shippedContent(); }
 
 /// The camera every frame here is drawn through: on the mob, at zoom one.
+/// Get the frame camera.
 /// Time O(1), space O(1).
 Camera frameCamera() { return testsupport::frameCamera(kFrameSize, kMobAt); }
 
+// Find a mob of the requested type.
 // Time O(bytes + T), space O(bytes + S) (including mobIndex() and shipped()).
 RemoteEntity mobOfType(const char* id, Rarity rarity = Rarity::Common) {
     RemoteEntity mob;
@@ -59,6 +62,7 @@ RemoteEntity mobOfType(const char* id, Rarity rarity = Rarity::Common) {
 }
 
 /// One frame holding a single mob of `id`, as RGBA.
+/// Get the corresponding animation frame.
 /// Time O(T), space O(S) (including fontsReady() and setRealm()).
 std::vector<std::uint8_t> frameOf(const char* id, bool pet,
                                   const WorldRenderer::Options* options,
@@ -84,6 +88,7 @@ std::vector<std::uint8_t> frameOf(const char* id, bool pet,
 }
 
 /// Pixels of exactly `color` in one frame holding a single mob of `id`.
+/// Get the pixels.
 /// Time O(pixels + T), space O(S) (including frameOf()).
 int pixelsOf(std::uint32_t color, const char* id, bool pet = false,
              const WorldRenderer::Options* options = nullptr) {
@@ -101,6 +106,7 @@ int pixelsOf(std::uint32_t color, const char* id, bool pet = false,
 }
 
 /// Pixels of health-bar green in one frame holding a single mob of `id`.
+/// Get the health bar pixels.
 /// Time O(T), space O(S) (including pixelsOf()).
 int healthBarPixels(const char* id) { return pixelsOf(ui::kHealth, id); }
 
@@ -108,6 +114,7 @@ int healthBarPixels(const char* id) { return pixelsOf(ui::kHealth, id); }
 /// ten units is antialiased right through -- no pixel of a glyph is ever the
 /// exact fill -- but over black every one of them is that fill scaled down,
 /// so the HUE survives where the value does not.
+/// Get the ink.
 /// Time O(pixels + T), space O(S) (including frameOf()).
 int inkOf(std::uint32_t color, const char* id, bool pet = false,
           const WorldRenderer::Options* options = nullptr) {
@@ -137,9 +144,11 @@ int inkOf(std::uint32_t color, const char* id, bool pet = false,
 /// uncommon tier is a yellow a few steps from "Summon"'s own. Both words are
 /// outlined in black on a black ground, so any lit pixel is a glyph's fill,
 /// and no letter of either word sits three columns from its neighbour.
+/// Check the tier row splits.
 /// Time O(bytes + T), space O(S) (including frameOf()).
 bool tierRowSplits(const char* id, Rarity rarity) {
     const std::vector<std::uint8_t> pixels = frameOf(id, /*pet=*/true, nullptr, rarity);
+    // Look up the entry at these coordinates.
     // Callback time O(1), space O(1).
     const auto at = [&](int x, int y) {
         return &pixels[(static_cast<std::size_t>(y) * kFrameSize + static_cast<std::size_t>(x)) * 4];
@@ -187,6 +196,7 @@ bool tierRowSplits(const char* id, Rarity rarity) {
 
 // ---------------------------------------------------------------------------
 
+// Check that only the head of a leech wears a health bar.
 // Time O(T), space O(S) (including healthBarPixels()).
 TEST(only_the_head_of_a_leech_wears_a_health_bar) {
     // The head carries the animal's plate...
@@ -207,6 +217,7 @@ constexpr std::uint32_t kTrack = 0x222222u;
 
 /// One frame holding a single mob of `id` at `health`, with the shipped
 /// content on the view too, so the plate's chain-bead rule can see the mob.
+/// Get the frame at health.
 /// Time O(T), space O(S) (including fontsReady() and setRealm()).
 std::vector<std::uint8_t> frameAtHealth(const char* id, double health) {
     CHECK(testsupport::fontsReady());
@@ -224,6 +235,7 @@ std::vector<std::uint8_t> frameAtHealth(const char* id, double health) {
 }
 
 /// The rows holding at least one pixel of exactly `color`, top first.
+/// Get the rows.
 /// Time O(1), space O(1) (amortized).
 std::vector<int> rowsOf(const std::vector<std::uint8_t>& pixels, std::uint32_t color) {
     std::vector<int> rows;
@@ -243,6 +255,7 @@ std::vector<int> rowsOf(const std::vector<std::uint8_t>& pixels, std::uint32_t c
 
 } // namespace
 
+// Check that a centipede bead shows its bar only while hurt.
 // Time O(T), space O(S) (including frameAtHealth()).
 TEST(a_centipede_bead_shows_its_bar_only_while_hurt) {
     // florr labels every mob but a chain's body bead: a head's plate shows at
@@ -252,6 +265,7 @@ TEST(a_centipede_bead_shows_its_bar_only_while_hurt) {
     CHECK(!rowsOf(frameAtHealth("centipede_body", 0.5), kTrack).empty());
 }
 
+// Check that a mob's bar hangs ten units under its hitbox.
 // Time O(T), space O(S) (including mobOfType() and frameAtHealth()).
 TEST(a_mobs_bar_hangs_ten_units_under_its_hitbox) {
     // The track's top edge is ten units under the bottom of the collision
@@ -269,6 +283,7 @@ TEST(a_mobs_bar_hangs_ten_units_under_its_hitbox) {
     }
 }
 
+// Check that a pets summon label never runs into its tier.
 // Time O(T), space O(S) (including tierRowSplits()).
 TEST(a_pets_summon_label_never_runs_into_its_tier) {
     // The shortest bars there are -- florr's 80 units at common, 90 at
@@ -283,6 +298,7 @@ TEST(a_pets_summon_label_never_runs_into_its_tier) {
     }
 }
 
+// Check that a summoned pet says so under its bar.
 // Time O(T), space O(S) (including inkOf() and pixelsOf()).
 TEST(a_summoned_pet_says_so_under_its_bar) {
     // A pet is drawn as the very animal it was hatched from, so the plate is
@@ -311,12 +327,14 @@ TEST(a_summoned_pet_says_so_under_its_bar) {
 // Holes
 // ---------------------------------------------------------------------------
 
+// Check that an ant standing on its hole is drawn over it.
 // Time O(T), space O(S) (including mobOfType()).
 TEST(an_ant_standing_on_its_hole_is_drawn_over_it) {
     // A hole goes down before every other mob, whichever of the two the entity
     // map happens to hand over first -- so both netId orders are tried. No
     // sprites: each body is then its tier's flat disc, and the centre pixel
     // says which of the two went down last.
+    // Look up the centre.
     // Callback time O(mobs + T), space O(S).
     const auto centreOf = [](const std::vector<RemoteEntity>& mobs) {
         Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
@@ -347,10 +365,12 @@ TEST(an_ant_standing_on_its_hole_is_drawn_over_it) {
     }
 }
 
+// Check that mob labels follow the names setting at every zoom.
 // Time O(T), space O(S) (including fontsReady() and differingPixels()).
 TEST(mob_labels_follow_the_names_setting_at_every_zoom) {
     // The renderer caps text draws per frame, so a single mob keeps its label even far away.
     CHECK(testsupport::fontsReady());
+    // Look up the frame.
     // Callback time O(T), space O(S) (including setRealm() and mobOfType()).
     const auto frameAt = [](double zoom, bool names) {
         Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);

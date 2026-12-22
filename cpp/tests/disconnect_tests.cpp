@@ -53,6 +53,7 @@ constexpr const char* kPassword = "password7";
 
 /// The flower an account steers, or NULL_ENTITY. By account rather than by
 /// nameplate: a join that picks no name is called "Unnamed", whoever it is.
+/// Get the body.
 /// Time O(players * bytes), space O(bytes).
 Entity bodyOf(Harness& h, const char* username) {
     const Account* account = h.server.database().findUser(username);
@@ -60,6 +61,7 @@ Entity bodyOf(Harness& h, const char* username) {
     const std::string id = account->id;
     Entity found = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> players{h.server.world()};
+    // Find the player by account.
     // Callback time O(bytes), space O(1).
     players.each([&](Entity e, PlayerTag&, PlayerAccount& owner) {
         if (owner.userId == id) found = e;
@@ -67,6 +69,7 @@ Entity bodyOf(Harness& h, const char* username) {
     return found;
 }
 
+// Look up the network ID of an entity.
 // Time O(1), space O(1).
 std::uint32_t netIdOf(World& world, Entity e) {
     const NetId* id = world.tryGet<NetId>(e);
@@ -75,6 +78,7 @@ std::uint32_t netIdOf(World& world, Entity e) {
 
 /// Neither flower is here to die, and a mob that wanders by must not end a
 /// test about disconnecting by killing one of them first.
+/// Create the invulnerable.
 /// Time O(1), space O(1).
 void makeInvulnerable(World& world, Entity e) {
     world.get<Health>(e).invulnerableUntilMillis = 1e300;
@@ -83,12 +87,14 @@ void makeInvulnerable(World& world, Entity e) {
 /// Puts `watcher`'s body beside `subject`'s and waits for the watcher's own
 /// view to hold the subject's flower, which is what makes "the watcher still
 /// draws it" a question the test can ask afterwards.
+/// Check the stand beside.
 /// Time O(items + T), space O(items + S) (including stepUntil()).
 bool standBeside(Harness& h, NetClient& watcher, Entity watcherBody, Entity subject,
                  std::vector<NetClient*> clients) {
     World& world = h.server.world();
     world.get<Transform>(watcherBody).position = world.get<Transform>(subject).position + Vec2{120, 0};
     const std::uint32_t id = netIdOf(world, subject);
+    // Check whether the client view reflects the change.
     // Callback time O(1), space O(1) (expected).
     return h.stepUntil(clients, [&] { return watcher.view().entities().count(id) != 0; });
 }
@@ -108,6 +114,7 @@ bool standBeside(Harness& h, NetClient& watcher, Entity watcherBody, Entity subj
 /// socket the listener no longer holds: left to run, that audit would end the
 /// session too, and a test that only looked later could not tell a socket
 /// reported closed from one the transport lost and the audit found.
+/// Close the mid tick.
 /// Time O(items + bytes + T), space O(items + bytes + S).
 bool closeMidTick(Harness& h, NetClient& closing, const char* username,
                   std::vector<NetClient*> others) {
@@ -127,9 +134,11 @@ bool closeMidTick(Harness& h, NetClient& closing, const char* username,
 
 } // namespace
 
+// Check that a flower leaves the world when its socket closes mid tick.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_leaves_the_world_when_its_socket_closes_mid_tick) {
     Harness h("disconnect-mid-tick",
+              // Create the test accounts.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& path) {
                   seedUser(path, "alice", kPassword);
@@ -145,6 +154,7 @@ TEST(a_flower_leaves_the_world_when_its_socket_closes_mid_tick) {
     alice.joinGame(1280, 720);
     watcher.joinGame(1280, 720);
     CHECK(h.stepUntil({&alice, &watcher},
+                      // Check whether the local player has entered the world.
                       // Callback time O(1), space O(1).
                       [&] { return alice.selfPlaced() && watcher.selfPlaced(); }));
     const Entity aliceBody = bodyOf(h, "alice");
@@ -167,12 +177,15 @@ TEST(a_flower_leaves_the_world_when_its_socket_closes_mid_tick) {
     CHECK_EQ(watcher.view().entities().count(aliceNetId), std::size_t(0));
 }
 
+// Check that two windows one logs out the other plays another account and its flower leaves with
+// it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(two_windows_one_logs_out_the_other_plays_another_account_and_its_flower_leaves_with_it) {
     // The report's own sequence, as the native client produces it: two windows
     // of one install share a session-token file, so both start on the same
     // account's token.
     Harness h("disconnect-two-windows",
+              // Create the test accounts.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& path) {
                   seedUser(path, "xavier", kPassword);
@@ -194,6 +207,7 @@ TEST(two_windows_one_logs_out_the_other_plays_another_account_and_its_flower_lea
     NetClient windowB;
     CHECK(connectClient(h, windowB));
     windowB.resumeSession(tokenX);
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&windowA, &windowB}, [&] {
         return windowB.status() == NetClient::Status::LoggedIn && windowA.sessionReplaced;
@@ -209,31 +223,37 @@ TEST(two_windows_one_logs_out_the_other_plays_another_account_and_its_flower_lea
     // is "Play on this tab", a fresh socket presenting the token it kept --
     // refused now -- and then the login form.
     windowA.redial();
+    // Check whether the window reconnected.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&windowA, &windowB}, [&] { return windowA.reconnected; }));
     windowA.reconnected = false;
     windowA.authAnswered = false;
     windowA.resumeSession(windowA.sessionToken());
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&windowA, &windowB}, [&] { return windowA.authAnswered; }));
     CHECK_EQ(static_cast<int>(windowA.authStatus),
              static_cast<int>(net::AuthStatus::SessionExpired));
     windowA.requestLogin("yvonne", kPassword);
     CHECK(h.stepUntil({&windowA, &windowB},
+                      // Check whether the client is signed in.
                       // Callback time O(1), space O(1).
                       [&] { return windowA.status() == NetClient::Status::LoggedIn; }));
 
     // "Entered the game with the other account."
     windowA.joinGame(1280, 720);
+    // Check whether the local player has entered the world.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&windowA, &windowB}, [&] { return windowA.selfPlaced(); }));
 
     // The other window back in the world, beside it, to see whether it stays.
     windowB.requestLogin("xavier", kPassword);
     CHECK(h.stepUntil({&windowA, &windowB},
+                      // Check whether the client is signed in.
                       // Callback time O(1), space O(1).
                       [&] { return windowB.status() == NetClient::Status::LoggedIn; }));
     windowB.joinGame(1280, 720);
+    // Check whether the local player has entered the world.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&windowA, &windowB}, [&] { return windowB.selfPlaced(); }));
     const Entity yvonneBody = bodyOf(h, "yvonne");

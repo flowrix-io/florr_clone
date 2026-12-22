@@ -13,6 +13,7 @@
 
 namespace flix {
 
+// Get the squad account name.
 // Time O(bytes), space O(bytes).
 std::string GameServer::squadAccountName(SquadMemberId member) {
     if (!member.bot()) {
@@ -28,6 +29,7 @@ std::string GameServer::squadAccountName(SquadMemberId member) {
     return "Unknown";
 }
 
+// Get the squad display name.
 // Time O(bytes), space O(bytes).
 std::string GameServer::squadDisplayName(SquadMemberId member) {
     if (!member.bot()) {
@@ -38,6 +40,7 @@ std::string GameServer::squadDisplayName(SquadMemberId member) {
     return squadAccountName(member);
 }
 
+// Get the squad entity.
 // Time O(1), space O(1) (expected).
 Entity GameServer::squadEntityOf(SquadMemberId member) const {
     if (member.bot()) {
@@ -48,11 +51,13 @@ Entity GameServer::squadEntityOf(SquadMemberId member) const {
     return it->second.entity;
 }
 
+// Get the squad connection.
 // Time O(connections), space O(1).
 net::Connection* GameServer::squadConnection(SquadMemberId member) {
     return member.bot() ? nullptr : listener_.find(member.connection);
 }
 
+// Send the squad invite.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::sendSquadInvite(net::Connection& connection, const std::string& inviter) {
     ByteWriter w;
@@ -62,6 +67,7 @@ void GameServer::sendSquadInvite(net::Connection& connection, const std::string&
     connection.send(w);
 }
 
+// Send the squad update.
 // Time O(members + rows * bytes + frames), space O(bytes + members) (expected, amortized).
 void GameServer::sendSquadUpdate(net::Connection& connection, const Squad* squad) {
     ByteWriter w;
@@ -110,6 +116,7 @@ void GameServer::sendSquadUpdate(net::Connection& connection, const Squad* squad
     connection.send(w);
 }
 
+// Broadcast the squad update.
 // Time O(members + T), space O(S).
 void GameServer::broadcastSquadUpdate(const Squad& squad) {
     refreshUniversalSquad(squad);
@@ -118,6 +125,7 @@ void GameServer::broadcastSquadUpdate(const Squad& squad) {
     }
 }
 
+// Send the squad system.
 // Time O(members + T), space O(S) (including squadConnection() and sendChatTo()).
 void GameServer::sendSquadSystem(const Squad& squad, const std::string& text) {
     // On the Squad channel rather than System, which is what tells a member
@@ -130,6 +138,7 @@ void GameServer::sendSquadSystem(const Squad& squad, const std::string& text) {
     }
 }
 
+// Resolve the squad target.
 // Time O(bots * bytes + sessions * bytes), space O(bytes).
 bool GameServer::resolveSquadTarget(const std::string& name, SquadMemberId& out) {
     if (Session* session = sessionForUser(name)) {
@@ -149,6 +158,7 @@ bool GameServer::resolveSquadTarget(const std::string& name, SquadMemberId& out)
     return false;
 }
 
+// Update the depart squad.
 // Time O(T), space O(S) (including leave() and sendSquadUpdate()).
 void GameServer::departSquad(Session& session, net::Connection* connection,
                              const std::string& leaverName) {
@@ -158,6 +168,7 @@ void GameServer::departSquad(Session& session, net::Connection* connection,
     tellSquadOfDeparture(departure, leaverName);
 }
 
+// Update the tell squad of departure.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::tellSquadOfDeparture(const SquadRoster::Departure& departure,
                                       const std::string& leaverName) {
@@ -176,6 +187,7 @@ void GameServer::tellSquadOfDeparture(const SquadRoster::Departure& departure,
     broadcastSquadUpdate(*remaining);
 }
 
+// Remove the bot from squad.
 // Time O(T), space O(S) (including forMember() and squadDisplayName()).
 void GameServer::removeBotFromSquad(Entity body) {
     const SquadMemberId member = SquadMemberId::ofBot(body);
@@ -197,6 +209,7 @@ void GameServer::removeBotFromSquad(Entity body) {
 // the bodies, and it is applied at every door into a squad and again whenever
 // somebody arrives in a new biome.
 
+// Get the squad member biome.
 // Time O(log fields + entries * bytes), space O(bytes) (expected).
 std::string GameServer::squadMemberBiome(SquadMemberId member) const {
     if (member.bot()) return biomeOfEntity(member.entity);
@@ -227,6 +240,7 @@ std::string GameServer::squadMemberBiome(SquadMemberId member) const {
     return biomeOfRealm(spawnRealmFor(session));
 }
 
+// Get the squad biome.
 // Time O(members * bytes + T), space O(bytes + S).
 std::string GameServer::squadBiome(const Squad& squad) const {
     // A member with a BODY first, the leader's if they have one: where the
@@ -249,6 +263,7 @@ std::string GameServer::squadBiome(const Squad& squad) const {
     return {};
 }
 
+// Check the squad accepts biome.
 // Time O(bytes + T), space O(S) (including squadMemberBiome() and squadBiome()).
 bool GameServer::squadAcceptsBiome(const Squad& squad, SquadMemberId who) const {
     const std::string theirs = squadMemberBiome(who);
@@ -258,6 +273,7 @@ bool GameServer::squadAcceptsBiome(const Squad& squad, SquadMemberId who) const 
     return theirs.empty() || ours.empty() || theirs == ours;
 }
 
+// Get the squad biome refusal.
 // Time O(bytes + T), space O(bytes + S).
 std::string GameServer::squadBiomeRefusal(const Squad& squad, SquadMemberId who,
                                           const std::string& whoLabel) const {
@@ -266,6 +282,7 @@ std::string GameServer::squadBiomeRefusal(const Squad& squad, SquadMemberId who,
            biomeLabel(squadBiome(squad)) + ". A squad cannot span biomes.";
 }
 
+// Enforce the squad biome.
 // Time O(members * bytes + T), space O(bytes + S).
 void GameServer::enforceSquadBiome(SquadMemberId member) {
     Squad* squad = squads_.forMember(member);
@@ -309,6 +326,7 @@ void GameServer::enforceSquadBiome(SquadMemberId member) {
     }
 }
 
+// Rebuild the lookup from bodies to squads.
 // Time O(squads + members + T), space O(members + S) (including body lookup).
 void GameServer::rebuildSquadIndex() {
     squadIndex_.clear();
@@ -373,6 +391,7 @@ void GameServer::rebuildSquadIndex() {
     }
 }
 
+// Get the squad or create.
 // Time O(T), space O(S) (including forMember() and create()).
 Squad* GameServer::squadOrCreate(Session& session, net::Connection& connection) {
     const SquadMemberId me = squadIdOf(session);
@@ -384,6 +403,7 @@ Squad* GameServer::squadOrCreate(Session& session, net::Connection& connection) 
     return squad;
 }
 
+// Collect the squad bodies.
 // Time O(squads * members), space O(members) (amortized).
 void GameServer::collectSquadBodies(const Session& session, std::vector<Entity>& out) {
     out.clear();

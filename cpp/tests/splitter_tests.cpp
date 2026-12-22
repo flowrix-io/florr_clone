@@ -41,10 +41,12 @@ using flix::testsupport::loginNew;
 /// Every flower in the world belonging to `username`, however many bodies it
 /// is steering. The test asks the WORLD rather than the session table because
 /// "how many bodies does this account have" is exactly what is under test.
+/// Get the bodies named.
 /// Time O(bodies * bytes), space O(1).
 std::vector<Entity> bodiesNamed(World& world, const std::string& username) {
     std::vector<Entity> found;
     Query<PlayerTag, PlayerAccount> bodies{world};
+    // Collect bodies belonging to the player.
     // Callback time O(bytes), space O(1) (amortized).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.userId == username || account.username == username) found.push_back(e);
@@ -53,6 +55,7 @@ std::vector<Entity> bodiesNamed(World& world, const std::string& username) {
 }
 
 /// The one body a just-joined client owns.
+/// Get the sole body.
 /// Time O(bodies * bytes), space O(1).
 Entity soleBody(World& world, const std::string& name) {
     const std::vector<Entity> found = bodiesNamed(world, name);
@@ -68,10 +71,12 @@ Entity soleBody(World& world, const std::string& name) {
 /// component is a splitter the clone does not wear -- and then switching to
 /// the clone merges the flower straight back together. The real path is the
 /// only one that tests the real thing.
+/// Equip the splitter.
 /// Time O(bytes + T), space O(bytes + S).
 bool equipSplitter(Harness& h, NetClient& client, const char* account, std::uint16_t splitter) {
     if (!h.server.grantAdmin(client.sessionToken())) return false;
     client.sendChat(std::string("/admin give ") + account + " " + kSplitterPetalId + " common 1");
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] {
             return client.profile().stackCount(splitter, Rarity::Common) > 0;
@@ -79,6 +84,7 @@ bool equipSplitter(Harness& h, NetClient& client, const char* account, std::uint
         return false;
     }
     client.setLoadoutSlot(0, splitter, Rarity::Common);
+    // Check the updated loadout.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] {
         return !client.profile().loadout.empty() &&
@@ -87,10 +93,12 @@ bool equipSplitter(Harness& h, NetClient& client, const char* account, std::uint
 }
 
 /// Every live pet whose owner is `body`.
+/// Get the pets.
 /// Time O(pets), space O(1).
 std::vector<Entity> petsOf(World& world, Entity body) {
     std::vector<Entity> found;
     Query<Pet> pets{world};
+    // Collect matching pets.
     // Callback time O(1), space O(1) (amortized).
     pets.each([&](Entity e, Pet& pet) {
         if (pet.owner == body && !world.has<Dead>(e)) found.push_back(e);
@@ -100,10 +108,12 @@ std::vector<Entity> petsOf(World& world, Entity body) {
 
 /// Pets whose owner is no longer in the world. An ownerless pet wanders for
 /// good, so any of these is a leaked summon.
+/// Get the orphaned pets.
 /// Time O(pets), space O(1).
 std::size_t orphanedPets(World& world) {
     std::size_t orphans = 0;
     Query<Pet> pets{world};
+    // Count matching pets.
     // Callback time O(1), space O(1).
     pets.each([&](Entity, Pet& pet) {
         if (!world.isAlive(pet.owner)) ++orphans;
@@ -114,6 +124,7 @@ std::size_t orphanedPets(World& world) {
 /// Splits `account`'s flower, puts an egg in slot 1 -- which, through the one
 /// shared account, both halves wear -- and waits for BOTH halves to hatch.
 /// Returns the parked half, or NULL_ENTITY if any step failed.
+/// Split with pets on both halves.
 /// Time O(bodies + bytes + T), space O(bytes + S).
 Entity splitWithPetsOnBothHalves(Harness& h, NetClient& client, const char* account) {
     World& world = h.server.world();
@@ -122,11 +133,13 @@ Entity splitWithPetsOnBothHalves(Harness& h, NetClient& client, const char* acco
     if (splitter == kInvalidIndex || egg == kInvalidIndex) return NULL_ENTITY;
 
     if (!equipSplitter(h, client, account, splitter)) return NULL_ENTITY;
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(bytes).
     if (!h.stepUntil({&client}, [&] { return bodiesNamed(world, account).size() == 2; })) {
         return NULL_ENTITY;
     }
     client.sendChat(std::string("/admin give ") + account + " soldier_ant_egg common 1");
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] {
             return client.profile().stackCount(egg, Rarity::Common) > 0;
@@ -139,6 +152,7 @@ Entity splitWithPetsOnBothHalves(Harness& h, NetClient& client, const char* acco
     // the door can kill a common soldier ant first, and whether one is about
     // depends on everything else the world's dice were spent on. The roads
     // out under test destroy the pets; none of them hurts one.
+    // Check the updated health.
     // Callback time O(entities * pets + bodies * bytes), space O(bytes).
     if (!h.stepUntil({&client}, [&] {
             const std::vector<Entity> halves = bodiesNamed(world, account);
@@ -165,6 +179,7 @@ Entity splitWithPetsOnBothHalves(Harness& h, NetClient& client, const char* acco
 
 } // namespace
 
+// Check that equipping a splitter cuts the flower along the petals line.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(equipping_a_splitter_cuts_the_flower_along_the_petals_line) {
     Harness h("splitter-equip", {}, flix::testsupport::dataDir(), 0);
@@ -173,6 +188,7 @@ TEST(equipping_a_splitter_cuts_the_flower_along_the_petals_line) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -190,6 +206,7 @@ TEST(equipping_a_splitter_cuts_the_flower_along_the_petals_line) {
     // soon as it is equipped" is the claim -- a version that waited out the
     // petal's ten-second cooldown would pass an open-ended wait.
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }, 5));
     const std::vector<Entity> halves = bodiesNamed(world, "alice");
@@ -214,6 +231,7 @@ TEST(equipping_a_splitter_cuts_the_flower_along_the_petals_line) {
     CHECK(world.get<Loadout>(original).slots[0].broken);
 }
 
+// Check that a split flower counts once in biome.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_split_flower_counts_once_in_biome) {
     Harness h("splitter-biome", {}, flix::testsupport::dataDir(), 0);
@@ -222,6 +240,7 @@ TEST(a_split_flower_counts_once_in_biome) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -230,11 +249,13 @@ TEST(a_split_flower_counts_once_in_biome) {
     CHECK(splitter != kInvalidIndex);
     if (splitter == kInvalidIndex) return;
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }, 5));
 
     // Two bodies, one person: /biome is asking where PEOPLE are.
     alice.sendChat("/biome");
+    // Check whether the server replied.
     // Callback time O(bytes^2), space O(1).
     const auto answered = [&] {
         for (const auto& line : alice.chat()) {
@@ -251,6 +272,7 @@ TEST(a_split_flower_counts_once_in_biome) {
     CHECK(once);
 }
 
+// Check that a split flowers two halves are one persons.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_split_flowers_two_halves_are_one_persons) {
     Harness h("splitter-one-person", {}, flix::testsupport::dataDir(), 0);
@@ -259,6 +281,7 @@ TEST(a_split_flowers_two_halves_are_one_persons) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -275,6 +298,7 @@ TEST(a_split_flowers_two_halves_are_one_persons) {
     Health& pool = world.get<Health>(original);
     pool.current = pool.max * 0.5;
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }));
 
@@ -299,6 +323,7 @@ TEST(a_split_flowers_two_halves_are_one_persons) {
     // away from being the one you are steering, so it is never allowed to fall
     // out of the snapshot -- and its party bar is drawn from the body, so a
     // half that is not streamed is a bar with nothing in it.
+    // Check the expected flowers.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         std::size_t flowers = 0;
@@ -310,6 +335,7 @@ TEST(a_split_flowers_two_halves_are_one_persons) {
 
     // One squad, holding both bodies: the party HUD carries a bar for the half
     // the player is not looking through.
+    // Check whether the squad state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.squad().inSquad; }));
     CHECK_EQ(alice.squad().members.size(), std::size_t{2});
@@ -318,6 +344,7 @@ TEST(a_split_flowers_two_halves_are_one_persons) {
     CHECK(alice.squad().members[0].netId != alice.squad().members[1].netId);
 }
 
+// Check that one persons two bodies rank and are paid as one.
 // Time O(T), space O(S) (including contenderSize() and selectLootRecipients()).
 TEST(one_persons_two_bodies_rank_and_are_paid_as_one) {
     // The loot ranking is a pure function over a damage tally, so the claim is
@@ -352,6 +379,7 @@ TEST(one_persons_two_bodies_rank_and_are_paid_as_one) {
     CHECK_EQ(paid.size(), std::size_t{2});
 }
 
+// Check that clicking the loaded splitter swaps halves and pays a reload.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(clicking_the_loaded_splitter_swaps_halves_and_pays_a_reload) {
     Harness h("splitter-click", {}, flix::testsupport::dataDir(), 0);
@@ -360,6 +388,7 @@ TEST(clicking_the_loaded_splitter_swaps_halves_and_pays_a_reload) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -370,6 +399,7 @@ TEST(clicking_the_loaded_splitter_swaps_halves_and_pays_a_reload) {
     if (splitter == kInvalidIndex) { CHECK(false); return; }
 
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }, 5));
 
@@ -389,6 +419,7 @@ TEST(clicking_the_loaded_splitter_swaps_halves_and_pays_a_reload) {
     // waiting on BOTH halves: they were born a tick apart, so their equip
     // cooldowns lapse a tick apart, and "loaded" has to mean the one the click
     // will land on as well as the one it is sent from.
+    // Check the state of the entity.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         for (const Entity half : bodiesNamed(world, "alice")) {
@@ -397,6 +428,7 @@ TEST(clicking_the_loaded_splitter_swaps_halves_and_pays_a_reload) {
         return true;
     }, 600));
     alice.usePetal(0);
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().netId != steered; }));
     // Still two flowers: a switch does not merge them.
@@ -406,6 +438,7 @@ TEST(clicking_the_loaded_splitter_swaps_halves_and_pays_a_reload) {
     for (const Entity half : bodiesNamed(world, "alice")) {
         CHECK(world.get<Loadout>(half).slots[0].broken);
     }
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         return alice.view().self().slotReloadRemainingMillis[0] > 0.0;
@@ -419,6 +452,7 @@ TEST(clicking_the_loaded_splitter_swaps_halves_and_pays_a_reload) {
     CHECK_EQ(alice.view().self().netId, nowSteering);
 }
 
+// Check that taking the splitter off puts the flower back together.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(taking_the_splitter_off_puts_the_flower_back_together) {
     Harness h("splitter-merge", {}, flix::testsupport::dataDir(), 0);
@@ -427,6 +461,7 @@ TEST(taking_the_splitter_off_puts_the_flower_back_together) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -437,12 +472,14 @@ TEST(taking_the_splitter_off_puts_the_flower_back_together) {
     if (splitter == kInvalidIndex) { CHECK(false); return; }
 
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }));
 
     // Off the bar. One account, one loadout: the unequip reaches both bodies
     // through applyAccountToSession, which is what the merge then reads.
     alice.setLoadoutSlot(0, kNoPetal, Rarity::Common);
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 1; }));
     // The flower left standing is the one the player was steering, and its
@@ -454,6 +491,7 @@ TEST(taking_the_splitter_off_puts_the_flower_back_together) {
     CHECK_EQ(alice.view().self().netId, world.get<NetId>(left.front()).value);
 }
 
+// Check that a split flower may not join a squad.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_split_flower_may_not_join_a_squad) {
     Harness h("splitter-squad", {}, flix::testsupport::dataDir(), 0);
@@ -465,6 +503,7 @@ TEST(a_split_flower_may_not_join_a_squad) {
     CHECK(loginNew(h, bob, "bob", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
     bob.joinGame(1280, 720, {}, "bob");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::Playing &&
@@ -478,6 +517,7 @@ TEST(a_split_flower_may_not_join_a_squad) {
     if (splitter == kInvalidIndex) { CHECK(false); return; }
 
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }));
 
@@ -504,6 +544,7 @@ TEST(a_split_flower_may_not_join_a_squad) {
     CHECK_EQ(alice.squad().members.size(), std::size_t{2});
 }
 
+// Check that losing a half ends the split and the splitter reloads.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(losing_a_half_ends_the_split_and_the_splitter_reloads) {
     Harness h("splitter-death", {}, flix::testsupport::dataDir(), 0);
@@ -512,6 +553,7 @@ TEST(losing_a_half_ends_the_split_and_the_splitter_reloads) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -522,6 +564,7 @@ TEST(losing_a_half_ends_the_split_and_the_splitter_reloads) {
     if (splitter == kInvalidIndex) { CHECK(false); return; }
 
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }));
 
@@ -536,6 +579,7 @@ TEST(losing_a_half_ends_the_split_and_the_splitter_reloads) {
     if (parked == NULL_ENTITY) return;
     world.get<Health>(parked).current = 0.0;
 
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 1; }));
     CHECK(!alice.dead());
@@ -546,10 +590,12 @@ TEST(losing_a_half_ends_the_split_and_the_splitter_reloads) {
     // -- the petal is still on the bar and the bar is what splits you.
     const Entity survivor = bodiesNamed(world, "alice").front();
     CHECK(world.get<Loadout>(survivor).slots[0].broken);
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }, 600));
 }
 
+// Check that taking the splitter off takes the parked halfs pets with it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(taking_the_splitter_off_takes_the_parked_halfs_pets_with_it) {
     // The dupe: let the parked half hatch its own squad, take the splitter
@@ -561,6 +607,7 @@ TEST(taking_the_splitter_off_takes_the_parked_halfs_pets_with_it) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -572,6 +619,7 @@ TEST(taking_the_splitter_off_takes_the_parked_halfs_pets_with_it) {
     CHECK(!parkedPets.empty());
 
     alice.setLoadoutSlot(0, kNoPetal, Rarity::Common);
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 1; }));
     h.step(5, {&alice});
@@ -585,6 +633,7 @@ TEST(taking_the_splitter_off_takes_the_parked_halfs_pets_with_it) {
     if (!survivor.empty()) CHECK(!petsOf(world, survivor.front()).empty());
 }
 
+// Check that losing the parked half takes its pets with it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(losing_the_parked_half_takes_its_pets_with_it) {
     // The other road out of a split: the parked half is KILLED, and the
@@ -599,6 +648,7 @@ TEST(losing_the_parked_half_takes_its_pets_with_it) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -628,6 +678,7 @@ TEST(losing_the_parked_half_takes_its_pets_with_it) {
     const Vec2 at = world.get<Transform>(parked).position;
     alice.sendChat("/admin spawn soldier_ant mythic " + std::to_string(static_cast<int>(at.x)) +
                    " " + std::to_string(static_cast<int>(at.y)) + " 1");
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 1; }));
     h.step(5, {&alice});
@@ -636,6 +687,7 @@ TEST(losing_the_parked_half_takes_its_pets_with_it) {
     CHECK_EQ(orphanedPets(world), std::size_t{0});
 }
 
+// Check that a join over a split that lost its active half takes the other half out.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_join_over_a_split_that_lost_its_active_half_takes_the_other_half_out) {
     // spawnPlayer will not put a body down over one the session still holds
@@ -657,12 +709,14 @@ TEST(a_join_over_a_split_that_lost_its_active_half_takes_the_other_half_out) {
     NetClient alice, bob;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
     World& world = h.server.world();
     const std::uint16_t splitter = content().petalIndex(kSplitterPetalId);
     if (splitter == kInvalidIndex) { CHECK(false); return; }
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }));
     // Bob joins only now: equipSplitter steps alice alone, and a client in the
@@ -670,6 +724,7 @@ TEST(a_join_over_a_split_that_lost_its_active_half_takes_the_other_half_out) {
     const std::vector<NetClient*> both{&alice, &bob};
     CHECK(loginNew(h, bob, "bob", "hunter2!"));
     bob.joinGame(1280, 720, {}, "bob");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(both, [&] { return bob.status() == NetClient::Status::Playing; }));
 
@@ -681,6 +736,7 @@ TEST(a_join_over_a_split_that_lost_its_active_half_takes_the_other_half_out) {
     session->entity = NULL_ENTITY;
     world.get<Health>(active).current = 0.0;
     world.add<Dead>(active, Dead{NULL_ENTITY});
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(both, [&] { return !world.isAlive(active); }));
     session = GameServerPeer::sessionOf(h.server, "alice");
@@ -689,6 +745,7 @@ TEST(a_join_over_a_split_that_lost_its_active_half_takes_the_other_half_out) {
     CHECK(world.isAlive(parked));
 
     alice.joinGame(1280, 720, {}, "alice");
+    // Check the current session after the split.
     // Callback time O(sessions * bytes), space O(1).
     CHECK(h.stepUntil(both, [&] {
         const Session* now = GameServerPeer::sessionOf(h.server, "alice");
@@ -703,6 +760,7 @@ TEST(a_join_over_a_split_that_lost_its_active_half_takes_the_other_half_out) {
     for (const Entity body : now) CHECK(body != parked);
 }
 
+// Check that the parked half taking a pad leaves the client where it is.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_parked_half_taking_a_pad_leaves_the_client_where_it_is) {
     // The parked half is a body of its own, so a shove can put it on a pad and
@@ -720,6 +778,7 @@ TEST(the_parked_half_taking_a_pad_leaves_the_client_where_it_is) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
     World& world = h.server.world();
@@ -742,6 +801,7 @@ TEST(the_parked_half_taking_a_pad_leaves_the_client_where_it_is) {
     }
 
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }));
     Session* session = GameServerPeer::sessionOf(h.server, "alice");
@@ -760,6 +820,7 @@ TEST(the_parked_half_taking_a_pad_leaves_the_client_where_it_is) {
     // Held on the pad until it fires. A parked half has an empty input frame,
     // so it stays where it is put.
     world.get<Transform>(parked).position = pad->centre();
+    // Check the expected realm.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return world.get<Transform>(parked).realm == warren; }, 150));
     h.step(10, {&alice});
@@ -773,6 +834,7 @@ TEST(the_parked_half_taking_a_pad_leaves_the_client_where_it_is) {
     CHECK_EQ(alice.view().self().netId, steered);
 
     // Switching to the half in the warren is what sends the client there.
+    // Check the state of the entity.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         for (const Entity half : bodiesNamed(world, "alice")) {
@@ -781,8 +843,10 @@ TEST(the_parked_half_taking_a_pad_leaves_the_client_where_it_is) {
         return true;
     }, 600));
     alice.usePetal(0);
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.view().realm() == warren; }));
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         return alice.view().self().netId == world.get<NetId>(parked).value;
@@ -792,6 +856,7 @@ TEST(the_parked_half_taking_a_pad_leaves_the_client_where_it_is) {
     flix::testsupport::removeDataDir(dir);
 }
 
+// Check that a split flower pays for what it buys.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_split_flower_pays_for_what_it_buys) {
     Harness h("splitter-shop", {}, flix::testsupport::dataDir(), 0);
@@ -800,6 +865,7 @@ TEST(a_split_flower_pays_for_what_it_buys) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -808,6 +874,7 @@ TEST(a_split_flower_pays_for_what_it_buys) {
     const std::uint16_t rose = content().petalIndex("rose");
     if (splitter == kInvalidIndex || rose == kInvalidIndex) { CHECK(false); return; }
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }));
     const std::vector<Entity> halves = bodiesNamed(world, "alice");
@@ -823,9 +890,11 @@ TEST(a_split_flower_pays_for_what_it_buys) {
     CHECK(price > 0 && price * 2 <= kBalance);
 
     alice.requestBuyPetal(rose, Rarity::Common);
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.profile().stackCount(rose, Rarity::Common) == 1; }));
     alice.requestBuyPetal(rose, Rarity::Common);
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.profile().stackCount(rose, Rarity::Common) == 2; }));
     h.step(10, {&alice});
@@ -835,6 +904,7 @@ TEST(a_split_flower_pays_for_what_it_buys) {
     CHECK_EQ(alice.view().self().stars, left);
 }
 
+// Check that invert attack holds the parked half out too.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(invert_attack_holds_the_parked_half_out_too) {
     Harness h("splitter-invert", {}, flix::testsupport::dataDir(), 0);
@@ -843,6 +913,7 @@ TEST(invert_attack_holds_the_parked_half_out_too) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
@@ -851,9 +922,11 @@ TEST(invert_attack_holds_the_parked_half_out_too) {
     CHECK(splitter != kInvalidIndex);
     if (splitter == kInvalidIndex) return;
     CHECK(equipSplitter(h, alice, "alice", splitter));
+    // Check whether the expected player bodies exist.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }, 5));
 
+    // Get the parked half.
     // Callback time O(bodies * bytes), space O(1).
     const auto parkedHalf = [&] {
         const std::uint32_t steered = alice.view().self().netId;
@@ -862,6 +935,7 @@ TEST(invert_attack_holds_the_parked_half_out_too) {
         }
         return NULL_ENTITY;
     };
+    // Check the expected parked half.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return parkedHalf() != NULL_ENTITY; }, 30));
 
@@ -869,6 +943,7 @@ TEST(invert_attack_holds_the_parked_half_out_too) {
     // inversion) and the invert bit, and the half it is not steering stands
     // with its petals out as well.
     std::uint32_t sequence = 1000;
+    // Send the prepared message.
     // Callback time O(bytes + frames), space O(bytes).
     const auto send = [&](std::uint8_t flags) {
         net::InputFrame frame;
@@ -877,6 +952,7 @@ TEST(invert_attack_holds_the_parked_half_out_too) {
         alice.sendInput(frame);
     };
     send(net::InputAttack | net::InputInvertAttack);
+    // Check the expected parked.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         const Entity parked = parkedHalf();
@@ -886,6 +962,7 @@ TEST(invert_attack_holds_the_parked_half_out_too) {
 
     // Invert Defend instead: the parked half retracts and stops attacking.
     send(net::InputDefend | net::InputInvertDefend);
+    // Check the controls of the parked body.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         const PlayerInput& parked = world.get<PlayerInput>(parkedHalf());
@@ -894,6 +971,7 @@ TEST(invert_attack_holds_the_parked_half_out_too) {
 
     // Neither setting: the parked half is at rest, as it always was.
     send(0);
+    // Check the controls of the parked body.
     // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         const PlayerInput& parked = world.get<PlayerInput>(parkedHalf());
@@ -901,6 +979,7 @@ TEST(invert_attack_holds_the_parked_half_out_too) {
     }, 30));
 }
 
+// Check that a split never hops a half over a thin wall.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_split_never_hops_a_half_over_a_thin_wall) {
     // The sewers' walls were grate rails, two 14-unit rails back to back. A
@@ -915,6 +994,7 @@ TEST(a_split_never_hops_a_half_over_a_thin_wall) {
     // tile redrawn as a 28-pixel rail (about 24 units), one column of it down
     // the middle of a small walled map.
     using namespace flix::testsupport;
+    // Look up the rail.
     // Callback time O(1), space O(1).
     const auto railAt = [](int x, int y) { return x == 6 && y >= 1 && y <= 6; };
     const std::string dir = stageDataDir(
@@ -939,13 +1019,16 @@ TEST(a_split_never_hops_a_half_over_a_thin_wall) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
     const Terrain& terrain = h.server.terrain();
     Realm rails = Realm::Overworld;   // the realm the rail was found in
+    // Check whether the rails leave this position open.
     // Callback time O(T), space O(S) (including blocked()).
     const auto open = [&](Vec2 p) { return !terrain.blocked(p, rails); };
+    // Check whether the entry will fit.
     // Callback time O(T), space O(S).
     const auto roomFor = [&](Vec2 c, double r) {
         if (!open(c)) return false;
@@ -1002,6 +1085,7 @@ TEST(a_split_never_hops_a_half_over_a_thin_wall) {
     }
 }
 
+// Check that a split against a wall never puts a half inside it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_split_against_a_wall_never_puts_a_half_inside_it) {
     using flix::testsupport::fixtureDoor;
@@ -1011,6 +1095,7 @@ TEST(a_split_against_a_wall_never_puts_a_half_inside_it) {
     // right half had its centre on open floor and half its body in the wall,
     // and was stuck there -- the movement step will not carry a body out of
     // an overlap it cannot untangle. Both halves have to come out clear.
+    // Check for a wall at this position.
     // Callback time O(1), space O(1).
     const auto wallAt = [](int x, int y) {
         return x == 0 || y == 0 || x == 11 || y == 7 || (x == 6 && y >= 1 && y <= 6);
@@ -1027,6 +1112,7 @@ TEST(a_split_against_a_wall_never_puts_a_half_inside_it) {
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 

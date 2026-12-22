@@ -18,6 +18,7 @@
 namespace flix {
 using namespace flix::ui;
 
+// Format the arena score label.
 // Time O(bytes), space O(bytes).
 std::string arenaScoreLabel(double score) {
     char buffer[32];
@@ -31,6 +32,7 @@ std::string arenaScoreLabel(double score) {
     }
     return std::to_string(static_cast<long long>(std::floor(score)));
 }
+// Render the arena leaderboard.
 // Time O(n^2 + T), space O(n + S) (including text() and arenaScoreLabel()).
 void App::drawArenaLeaderboard(Canvas& canvas) {
     // Every flower in the ring, best score first. Only arena players are ever
@@ -48,6 +50,7 @@ void App::drawArenaLeaderboard(Canvas& canvas) {
     }
     if (rows.empty()) return;
     std::stable_sort(rows.begin(), rows.end(),
+                     // Compare rows by score.
                      // Callback time O(1), space O(1).
                      [](const Row& a, const Row& b) { return a.score > b.score; });
     const std::size_t shown = std::min<std::size_t>(rows.size(), 10);

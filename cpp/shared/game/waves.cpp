@@ -38,6 +38,7 @@ struct Rule {
 };
 constexpr int kCentipedePoints = 3;
 constexpr int kRarePoints = 5;
+// Get the rules.
 // Time O(1), space O(1).
 const std::array<std::vector<Rule>, kWaveBiomeCount>& rules() {
     static const std::array<std::vector<Rule>, kWaveBiomeCount> table{{
@@ -97,6 +98,7 @@ const std::array<std::vector<Rule>, kWaveBiomeCount>& rules() {
 // specialWaveMobGroups, without the mobs flooooio left commented out, and ours
 // after ocean: each a family of that biome's row, whose weights pick within it.
 using Group = std::vector<const char*>;
+// Get the special groups.
 // Time O(1), space O(1).
 const std::array<std::vector<Group>, kWaveBiomeCount>& specialGroups() {
     static const std::array<std::vector<Group>, kWaveBiomeCount> table{{
@@ -116,6 +118,7 @@ const std::array<std::vector<Group>, kWaveBiomeCount>& specialGroups() {
     return table;
 }
 
+// Get the groups.
 // Time O(1), space O(1).
 const std::vector<Group>& groupsOf(WaveBiome biome) {
     const auto index = static_cast<std::size_t>(biome);
@@ -142,12 +145,14 @@ constexpr int kPointsPerWave = 10;
 // A chain eats this many more of the queue (ComputeDynamicMobData).
 constexpr int kChainBodies = 9;
 
+// Get the rules.
 // Time O(1), space O(1).
 const std::vector<Rule>& rulesOf(WaveBiome biome) {
     const auto index = static_cast<std::size_t>(biome);
     return rules()[index < rules().size() ? index : 0];
 }
 
+// Get the rule.
 // Time O(rules * bytes), space O(1).
 const Rule* ruleOf(WaveBiome biome, const char* id) {
     for (const Rule& rule : rulesOf(biome)) {
@@ -156,12 +161,14 @@ const Rule* ruleOf(WaveBiome biome, const char* id) {
     return nullptr;
 }
 
+// Check for a chain.
 // Time O(bytes), space O(1).
 bool isChain(const char* id) {
     return std::strcmp(id, "centipede") == 0 || std::strcmp(id, "desert_centipede") == 0 ||
            std::strcmp(id, "evil_centipede") == 0 || std::strcmp(id, "leech") == 0;
 }
 
+// Get the roll amount.
 // Time O(1), space O(1).
 int rollAmount(Rng& rng) {
     double total = 0.0;
@@ -177,6 +184,7 @@ int rollAmount(Rng& rng) {
 
 // flatTopGaussian with its constants: a special wave ramps up to 26 mobs a spawn.
 constexpr double kSwarmAmplitude = 25.0;
+// Calculate the swarm amount.
 // Time O(1), space O(1).
 double swarmAmount(double x) {
     constexpr double kAmplitude = kSwarmAmplitude, kMean = 20.0, kWidth = 25.0, kDeviation = 1.0;
@@ -188,6 +196,7 @@ double swarmAmount(double x) {
 }
 
 // What one ordinary spawn averages.
+// Calculate the mean amount.
 // Time O(1), space O(1).
 double meanAmount() {
     double total = 0.0, weighted = 0.0;
@@ -198,6 +207,7 @@ double meanAmount() {
     return weighted / total;
 }
 
+// Pick the mob.
 // Time O(n^3), space O(1).
 const char* pickMob(WaveBiome biome, int wave, const Group* group, Rng& rng) {
     if (group != nullptr) {
@@ -231,6 +241,7 @@ const char* pickMob(WaveBiome biome, int wave, const Group* group, Rng& rng) {
 
 } // namespace
 
+// Check the wave biome named.
 // Time O(bytes), space O(1).
 bool waveBiomeNamed(const std::string& word, WaveBiome& out) {
     for (std::size_t i = 0; i < kWaveBiomes.size(); ++i) {
@@ -242,6 +253,7 @@ bool waveBiomeNamed(const std::string& word, WaveBiome& out) {
     return false;
 }
 
+// Get the wave mob IDs.
 // Time O(rules), space O(rules) (amortized).
 std::vector<const char*> waveMobIds(WaveBiome biome) {
     std::vector<const char*> ids;
@@ -250,17 +262,20 @@ std::vector<const char*> waveMobIds(WaveBiome biome) {
     return ids;
 }
 
+// Measure the wave length.
 // Time O(1), space O(1).
 double waveLength(int wave) {
     return std::max(18.9287 * std::pow(static_cast<double>(std::max(wave, 0)), 0.2) + 30.0, 60.0);
 }
 
+// Get the wave radius.
 // Time O(1), space O(1).
 double waveRadius(int wave) {
     const double grown = kWavesStartRadius + kWaveRadiusGrowth * (std::max(wave, 1) - 1);
     return std::min(grown, kWavesMaxRadius);
 }
 
+// Get the roll wave rarity.
 // Time O(1), space O(1).
 Rarity rollWaveRarity(int wave, Rng& rng) {
     double total = 0.0;
@@ -305,6 +320,7 @@ Rarity rollWaveRarity(int wave, Rng& rng) {
     return rarity;
 }
 
+// Get the next value.
 // Time O(1), space O(1).
 void WaveSpawner::next(WaveBiome biome, int wave, Rng& rng, int forcedGroup) {
     totalTime_ = -1;
@@ -328,6 +344,7 @@ void WaveSpawner::next(WaveBiome biome, int wave, Rng& rng, int forcedGroup) {
     perStep_ = std::max(1, static_cast<int>(std::ceil(perSpawn * pace_ / kSpawnDelaySteps)));
 }
 
+// Advance the wave spawner by one step.
 // Time O(n + T), space O(queued) (amortized).
 void WaveSpawner::step(WaveBiome biome, int wave, Rng& rng, std::vector<WaveMob>& out) {
     out.clear();

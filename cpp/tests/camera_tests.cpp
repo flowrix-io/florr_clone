@@ -40,8 +40,10 @@ struct Fixture {
     std::string error;
 };
 
+// Get the fixture.
 // Time O(T), space O(S).
 const Fixture& fixture() {
+    // Read the current state.
     // Callback time O(bytes + T), space O(bytes + S) (including loadFixtureContent() and tempDir()).
     static const Fixture state = [] {
         Fixture f;
@@ -52,6 +54,7 @@ const Fixture& fixture() {
     return state;
 }
 
+// Check whether the content is loaded.
 // Time O(bytes + T), space O(bytes + S) (including fixture()).
 bool contentLoaded() {
     if (!fixture().ok) {
@@ -61,6 +64,7 @@ bool contentLoaded() {
     return fixture().ok;
 }
 
+// Look up the slot.
 // Time O(bytes + T), space O(bytes + S) (including petalIndex() and fixture()).
 Profile::Slot slot(const char* id, Rarity rarity = Rarity::Common) {
     Profile::Slot s;
@@ -70,6 +74,7 @@ Profile::Slot slot(const char* id, Rarity rarity = Rarity::Common) {
 }
 
 /// A profile with `count` slots, every one of them empty.
+/// Get the empty bar.
 /// Time O(slots), space O(slots).
 Profile emptyBar(std::size_t count = static_cast<std::size_t>(kLoadoutActiveSlots) * 2) {
     Profile p;
@@ -77,12 +82,14 @@ Profile emptyBar(std::size_t count = static_cast<std::size_t>(kLoadoutActiveSlot
     return p;
 }
 
+// Get the zoom.
 // Time O(T), space O(S) (including loadoutCameraZoom() and fixture()).
 double zoomOf(const Profile& p) { return loadoutCameraZoom(p, fixture().registry); }
 
 /// The multiplier a tier applies to the authored figure's distance from 1:
 /// 4/3 per tier, geometric, so each upgrade widens the view by as much as the
 /// last one did. See petalZoomScale.
+/// Apply the display scale.
 /// Time O(1), space O(1).
 double scaled(double authored, Rarity rarity) {
     return 1.0 + (authored - 1.0) * petalZoomScale(rarity);
@@ -93,6 +100,7 @@ constexpr double kZoomFloor = 0.3;
 
 } // namespace
 
+// Check that a bar with no antennae or observer asks the camera for nothing.
 // Time O(T), space O(S) (including contentLoaded() and zoomOf()).
 TEST(a_bar_with_no_antennae_or_observer_asks_the_camera_for_nothing) {
     if (!contentLoaded()) return;
@@ -104,6 +112,7 @@ TEST(a_bar_with_no_antennae_or_observer_asks_the_camera_for_nothing) {
     CHECK_NEAR(zoomOf(p), 1.0, 1e-12);
 }
 
+// Check that antennae and observer zoom the camera out by their authored figure.
 // Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(antennae_and_observer_zoom_the_camera_out_by_their_authored_figure) {
     if (!contentLoaded()) return;
@@ -114,6 +123,7 @@ TEST(antennae_and_observer_zoom_the_camera_out_by_their_authored_figure) {
     CHECK_NEAR(zoomOf(p), 0.85, 1e-12);
 }
 
+// Check that two of them show the better one and never stack.
 // Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(two_of_them_show_the_better_one_and_never_stack) {
     if (!contentLoaded()) return;
@@ -130,6 +140,7 @@ TEST(two_of_them_show_the_better_one_and_never_stack) {
     CHECK_NEAR(zoomOf(p), 0.1, 1e-12);
 }
 
+// Check that rarity widens the view by four thirds a tier.
 // Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(rarity_widens_the_view_by_four_thirds_a_tier) {
     if (!contentLoaded()) return;
@@ -156,6 +167,7 @@ TEST(rarity_widens_the_view_by_four_thirds_a_tier) {
     }
 }
 
+// Check that the view is floored where the browser floored it.
 // Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(the_view_is_floored_where_the_browser_floored_it) {
     if (!contentLoaded()) return;
@@ -177,6 +189,7 @@ TEST(the_view_is_floored_where_the_browser_floored_it) {
     CHECK_NEAR(zoomOf(p), 0.3, 1e-12);
 }
 
+// Check that storage grants no zoom.
 // Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(storage_grants_no_zoom) {
     if (!contentLoaded()) return;
@@ -189,6 +202,7 @@ TEST(storage_grants_no_zoom) {
     CHECK_NEAR(zoomOf(p), 0.85, 1e-12);
 }
 
+// Check that a slot the content does not know is skipped.
 // Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(a_slot_the_content_does_not_know_is_skipped) {
     if (!contentLoaded()) return;
@@ -198,6 +212,7 @@ TEST(a_slot_the_content_does_not_know_is_skipped) {
     CHECK_NEAR(zoomOf(p), 0.92, 1e-12);
 }
 
+// Check that the camera multiplies the setting by what the loadout asks.
 // Time O(1), space O(1).
 TEST(the_camera_multiplies_the_setting_by_what_the_loadout_asks) {
     Camera camera;

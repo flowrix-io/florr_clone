@@ -21,14 +21,18 @@ struct Bounty {
     double xp = 0;
     double spawnedAtMillis = 0;
 
+    // Initialize the bounty.
     // Time O(1), space O(1).
     Bounty() = default;
+    // Initialize the bounty.
     // Time O(1), space O(1).
     Bounty(double reward, double spawnedAt) : xp(reward), spawnedAtMillis(spawnedAt) {}
 
+    // List everyone who contributed damage.
     // Time O(1), space O(1).
     const std::vector<Share>& contributors() const { return shares_; }
 
+    // Look up the damage dealt by a player.
     // Time O(1), space O(1) (expected amortized with a bounded small list).
     double damageBy(Entity player) const {
         if (player == NULL_ENTITY) return 0;
@@ -42,12 +46,14 @@ struct Bounty {
         return row == byPlayer_.end() ? 0.0 : shares_[row->second].damage;
     }
 
+    // Replace the contributors.
     // Time O(contributors), space O(contributors) (expected).
     void replaceContributors(std::vector<Share> shares) {
         shares_ = std::move(shares);
         rebuildIndex();
     }
 
+    // Record a player's damage contribution.
     // Time O(1), space O(1) (expected amortized with a bounded small list).
     void credit(Entity player, double damage) {
         // Most mobs only ever see one or two flowers. Allocate an index
@@ -69,6 +75,7 @@ struct Bounty {
             shares_[row->second].damage += damage;
     }
 
+    // Transfer the credit.
     // Time O(contributors), space O(contributors) (expected).
     void transferCredit(Entity from, Entity to) {
         if (!byPlayer_.empty() && !byPlayer_.count(from)) return;
@@ -77,6 +84,7 @@ struct Bounty {
     }
 
     // Nest waves keep a separate snapshot of the same ledger.
+    // Transfer damage credit to another player.
     // Time O(contributors), space O(1).
     static void handOver(std::vector<Share>& shares, Entity from, Entity to) {
         if (from == to || from == NULL_ENTITY || to == NULL_ENTITY) return;
@@ -105,6 +113,7 @@ struct Bounty {
     std::vector<Share> shares_;
     std::unordered_map<Entity, std::size_t> byPlayer_;
 
+    // Rebuild the lookup from players to contributions.
     // Time O(contributors), space O(contributors) (expected).
     void rebuildIndex() {
         byPlayer_.clear();

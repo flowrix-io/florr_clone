@@ -11,10 +11,12 @@ enum ChatTab : int {
     kTabAdmin,
     kChatTabCount
 };
+// Check the chat tab sendable.
 // Time O(1), space O(1).
 constexpr bool chatTabSendable(int tab, bool fullAdmin) {
     return tab >= 0 && tab < kChatTabCount && (tab != kTabAdmin || fullAdmin);
 }
+// Get the chat channel command.
 // Time O(bytes), space O(bytes).
 inline std::string chatChannelCommand(int tab, const std::string& whisperPartner) {
     switch (tab) {

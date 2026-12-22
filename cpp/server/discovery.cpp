@@ -34,6 +34,7 @@ namespace {
 constexpr const char* kDiscoveredAreasTable = "discoveredAreas";
 
 /// One key of the old list form.
+/// Parse the key.
 /// Time O(bytes), space O(1).
 bool parseKey(const std::string& text, std::uint64_t& out) {
     if (text.empty() || text.size() > 16) return false;
@@ -46,6 +47,7 @@ bool parseKey(const std::string& text, std::uint64_t& out) {
 
 } // namespace
 
+// Restore the discovered areas.
 // Time O(n^3 + T), space O(n + S) (expected).
 void GameServer::restoreDiscoveredAreas() {
     discoveredAreasRestored_ = true;
@@ -74,6 +76,7 @@ void GameServer::restoreDiscoveredAreas() {
     }
 }
 
+// Persist the discovered areas.
 // Time O(n^2 + T), space O(bytes + S).
 void GameServer::persistDiscoveredAreas() {
     if (!discoveredAreasRestored_) return;
@@ -89,6 +92,7 @@ void GameServer::persistDiscoveredAreas() {
     }
 }
 
+// Process the discovered areas.
 // Time O(sessions * bytes + T), space O(S) (expected).
 void GameServer::serviceDiscoveredAreas(double nowMillis) {
     if (!discoveredAreasRestored_) restoreDiscoveredAreas();
@@ -123,6 +127,7 @@ void GameServer::serviceDiscoveredAreas(double nowMillis) {
     }
 }
 
+// Handle the request discovered areas message.
 // Time O(keys + bytes + T), space O(keys + S) (including restoreDiscoveredAreas() and send()).
 void GameServer::handleRequestDiscoveredAreas(Session& session, net::Connection& connection,
                                               ByteReader& reader) {
@@ -141,6 +146,7 @@ void GameServer::handleRequestDiscoveredAreas(Session& session, net::Connection&
     } else {
         // At most kDiscoveryQueryMaxZones a side, kept round the middle of
         // what was asked for. In 64 bits: the corners are the client's.
+        // Clamp the span.
         // Callback time O(1), space O(1).
         const auto clampSpan = [](std::int32_t& lo, std::int32_t& hi) {
             const std::int64_t span = static_cast<std::int64_t>(hi) - lo + 1;

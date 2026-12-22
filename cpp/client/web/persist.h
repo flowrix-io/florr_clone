@@ -50,6 +50,7 @@ inline constexpr const char* kDefaultStoragePrefix = "flowrix/";
 /// Returns false, having changed nothing, when the browser will not give the
 /// page storage at all (private windows and blocked cookies both do this). The
 /// client still runs in that case; it just forgets, as it did before.
+/// Connect the game files to browser storage.
 /// Time O(names + bytes), space O(names + bytes) (including paths).
 bool mountStorage(const std::vector<std::string>& names,
                   const std::string& prefix = kDefaultStoragePrefix);
@@ -57,6 +58,7 @@ bool mountStorage(const std::vector<std::string>& names,
 /// Copies what browser storage holds under `key` into the file at `path`,
 /// creating the file's directory if it is missing. False when nothing is
 /// stored under that key -- a first run -- or when there is no storage.
+/// Restore a file from browser storage.
 /// Time O(bytes), space O(bytes) (including file contents).
 bool restoreFile(const std::string& key, const std::string& path);
 
@@ -65,6 +67,7 @@ bool restoreFile(const std::string& key, const std::string& path);
 /// call often for that reason: a file that has not changed costs one read and
 /// a compare, never a storage write. False when the file cannot be read or
 /// storage refused the write.
+/// Copy a changed file to browser storage.
 /// Time O(bytes), space O(bytes) (including file contents).
 bool mirrorFile(const std::string& key, const std::string& path);
 

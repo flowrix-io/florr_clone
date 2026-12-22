@@ -33,12 +33,14 @@
 
 namespace {
 
+// Report the failure.
 // Time O(bytes), space O(1).
 int fail(const std::string& message) {
     std::fprintf(stderr, "font_table: %s\n", message.c_str());
     return 1;
 }
 
+// Format a 64-bit number in hexadecimal.
 // Time O(bytes), space O(bytes).
 std::string hex64(std::uint64_t value) {
     char buf[32];
@@ -48,6 +50,7 @@ std::string hex64(std::uint64_t value) {
 
 } // namespace
 
+// Run the font table tool.
 // Time O(items + bytes), space O(bytes + items) (amortized).
 int main(int argc, char** argv) {
     if (argc != 3) return fail("usage: font_table <face.ttf> <out.inc>");

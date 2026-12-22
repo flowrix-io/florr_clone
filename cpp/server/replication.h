@@ -38,11 +38,13 @@ namespace flix {
 /// monotonic and never reused within a server's lifetime.
 class NetIdAllocator {
   public:
+    // Get the next value.
     // Time O(1), space O(1).
     std::uint32_t next() { return ++counter_; }
     /// Counts on from `base`. Two servers of a sharded game must never hand
     /// out one id between them: a client's chat bubbles name a flower by it
     /// whichever server that flower is on.
+    /// Identify the source of the start.
     /// Time O(1), space O(1).
     void startFrom(std::uint32_t base) { counter_ = base; }
 
@@ -66,11 +68,13 @@ struct PlayerAppearance {
     std::uint8_t nameStyle = 0;
     std::uint8_t shield = 0; // fraction of max health, in 255ths
 
+    // Get the fields.
     // Time O(1), space O(1).
     auto fields() const {
         return std::tie(renderFlags, arenaScore, skinHash, guildTagHash, equipFlags, level, disguiseMob,
                         faceFlags, bestRarity, disguiseRarity, nameStyle, shield);
     }
+    // Check whether the player appearance values differ.
     // Time O(1), space O(1).
     bool operator!=(const PlayerAppearance& other) const { return fields() != other.fields(); }
 };
@@ -110,10 +114,12 @@ class ClientView {
     std::vector<PlayerAppearance> players;
 
     /// The tracked entry for `netId`, or null.
+    /// Find the matching entry in the client view.
     /// Time O(log tracked), space O(1).
     const Tracked* find(std::uint32_t netId) const {
         const auto it =
             std::lower_bound(tracked.begin(), tracked.end(), netId,
+                             // Compare tracked by network ID.
                              // Callback time O(1), space O(1).
                              [](const Entry& entry, std::uint32_t id) { return entry.netId < id; });
         return it != tracked.end() && it->netId == netId ? &it->value : nullptr;
@@ -133,6 +139,7 @@ class ClientView {
 
     /// Cleared when the client re-joins, so a fresh session re-learns the world
     /// rather than inheriting a stale belief about it.
+    /// Reset the client view.
     /// Time O(tracked), space O(1).
     void reset() {
         tracked.clear();
@@ -212,6 +219,7 @@ struct WireEvent {
 /// Collects the tick's events, then hands each client the ones it can see.
 class EventQueue {
   public:
+    // Clear the event queue.
     // Time O(events), space O(1).
     void clear() { events_.clear(); }
 
@@ -223,6 +231,7 @@ class EventQueue {
     /// victim's max health, which is how bright the client flashes it.
     /// `struck` is the body `netId` names; see WireEvent::struck. Returns the
     /// event, for the fields only some hits carry (WireEvent::wornBy).
+    /// Get the damage.
     /// Time O(1), space O(1) (amortized).
     WireEvent& damage(std::uint32_t netId, double amount, Vec2 at, Realm realm, std::uint8_t flags = 0,
                       Entity dealtBy = NULL_ENTITY, net::ConnectionId dealtByConnection = 0,
@@ -245,6 +254,7 @@ class EventQueue {
         return events_.back();
     }
 
+    // Build the killed.
     // Time O(1), space O(1) (amortized).
     void killed(std::uint32_t netId, Vec2 at, Realm realm) {
         WireEvent e;
@@ -260,6 +270,7 @@ class EventQueue {
     /// play the pickup for an item it never held: magnetism is a pickup radius,
     /// and loot that lands inside it is collected on the tick it spawned --
     /// before any snapshot has carried the entity. See net::EventKind::PickedUp.
+    /// Update the picked up.
     /// Time O(1), space O(1) (amortized).
     void pickedUp(std::uint32_t dropNetId, std::uint32_t byNetId, Vec2 at, Realm realm,
                   std::uint16_t petalIndex, Rarity rarity) {
@@ -278,6 +289,7 @@ class EventQueue {
     /// A petal's blast: `radius` is its reach, which is what the client
     /// throws the smoke and sparks out to. See net::EventKind::Explosion.
     /// `by` and `byConnection` name the flower whose bomb it was, if any.
+    /// Build the explosion.
     /// Time O(1), space O(1) (amortized).
     void explosion(Vec2 at, double radius, Realm realm, Entity by = NULL_ENTITY,
                    net::ConnectionId byConnection = 0) {
@@ -301,6 +313,7 @@ class EventQueue {
     /// fanned the same way. Only the drawing is trimmed; what the strike
     /// damages is the caller's own list. `flag` rides the event's flag byte:
     /// net::DamageGlitch draws the bolts green.
+    /// Build the lightning.
     /// Time O(targets log targets), space O(log targets) (amortized).
     void lightning(Vec2 at, double radius, Realm realm, std::vector<Vec2> targets,
                    std::uint8_t flag = 0) {
@@ -308,6 +321,7 @@ class EventQueue {
             const auto cap = static_cast<std::ptrdiff_t>(net::kMaxLightningTargets);
             std::partial_sort(
                 targets.begin(), targets.begin() + cap, targets.end(),
+                // Compare targets by distance from the viewer.
                 // Callback time O(1), space O(1).
                 [at](const Vec2& a, const Vec2& b) { return distanceSq(a, at) < distanceSq(b, at); });
             targets.resize(net::kMaxLightningTargets);
@@ -323,6 +337,7 @@ class EventQueue {
         events_.push_back(std::move(e));
     }
 
+    // Update the universal phase.
     // Time O(1), space O(1) (amortized).
     void universalPhase(std::uint32_t netId, Vec2 at, Realm realm, std::uint8_t phase,
                         double waveRadius) {
@@ -339,6 +354,7 @@ class EventQueue {
         events_.push_back(std::move(e));
     }
 
+    // Get the events.
     // Time O(1), space O(1).
     const std::vector<WireEvent>& events() const { return events_; }
 
@@ -354,6 +370,7 @@ struct PlayerVisualState : PlayerAppearance {
 };
 
 /// The id a visual state names, or "" when it names none.
+/// Get the skin ID.
 /// Time O(1), space O(1).
 inline const std::string& skinIdOf(const PlayerVisualState& visuals) {
     static const std::string none;
@@ -361,6 +378,7 @@ inline const std::string& skinIdOf(const PlayerVisualState& visuals) {
 }
 
 /// The guild tag a visual state carries, or "" when it carries none.
+/// Get the guild tag.
 /// Time O(1), space O(1).
 inline const std::string& guildTagOf(const PlayerVisualState& visuals) {
     static const std::string none;
@@ -410,6 +428,7 @@ class Replicator {
     ///
     /// `viewer` must be a live player entity. `view` is mutated to record what
     /// this snapshot told the client.
+    /// Build a snapshot for one viewer.
     /// Time O(cells + candidates + tracked + events + bytes + T), space O(candidates + tracked + bytes + S).
     /// Per viewer, including visibility checks.
     void build(World& world, Entity viewer, ClientView& view, const Frame& frame, ByteWriter& out);
@@ -419,9 +438,11 @@ class Replicator {
     /// them instead of once per client. Between the two the world must not
     /// change: nothing a build does touches it. A build outside a pass lists
     /// them itself, through the same code.
+    /// Prepare the world for this round of snapshots.
     /// Time O(entities + cells), space O(entities + cells).
     /// Sorting takes O(entities log entities) at 2^24 rows or more.
     void beginPass(World& world, double nowMillis);
+    // End the pass.
     // Time O(1), space O(1).
     void endPass() { passIndexed_ = false; }
 
@@ -506,6 +527,7 @@ class Replicator {
         bool market;                 ///< a market NPC, streamed from any distance
         double customMobReach = 0.0; ///< scaled mobs can overlap a view from outside its bounds
     };
+    // Index the entities that can appear in snapshots.
     // Time O(entities + cells), space O(entities + cells).
     // Sorting takes O(entities log entities) at 2^24 rows or more.
     void indexWorld(World& world, double nowMillis);
@@ -529,6 +551,7 @@ class Replicator {
         double healthSent = -1;    ///< quantized at its width, as compared
         std::uint32_t playerSlot = UINT32_MAX;
     };
+    // Look up cached entity details.
     // Time O(slots + bytes), space O(1) (constant on a cache hit).
     const Facts& factsOf(World& world, std::uint32_t at);
 
@@ -560,6 +583,7 @@ class Replicator {
         /// An NPC's recipe.
         std::uint8_t npcRecipe = 0;
     };
+    // Look up the details sent when an entity first appears.
     // Time O(1), space O(1).
     const SpawnFacts& spawnFactsOf(World& world, std::uint32_t at);
     std::vector<SpawnFacts> spawnFacts_;
@@ -579,6 +603,7 @@ class Replicator {
         int cols = 0, rows = 0;
         std::uint32_t firstCell = 0;
     };
+    // Group indexed entities by spatial cell.
     // Time O(entities + cells), space O(entities + cells).
     void fileIndex();
     std::vector<RealmCells> realmCells_;
@@ -608,9 +633,11 @@ class Replicator {
 
 /// Derives the EntityState bits the client draws from. Called once per
 /// replicated entity per tick.
+/// Compute the entity state.
 /// Time O(1), space O(1).
 std::uint8_t computeEntityState(World& world, Entity e, double nowMillis);
 
+// Compute the player visuals.
 // Time O(1), space O(1).
 PlayerVisualState computePlayerVisuals(World& world, Entity e, double nowMillis);
 

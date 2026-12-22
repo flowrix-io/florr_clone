@@ -244,6 +244,7 @@ constexpr GardnIcon kGardnIcon[] = {
 
 /// What gardn draws basic at, per unit of `size`: the picture a petal on the
 /// fallback is fitted to when it authors no `visual_scale` of its own.
+/// Get the gardn drawn.
 /// Time O(bytes), space O(bytes).
 constexpr double gardnDrawn(std::string_view id) {
     for (const GardnIcon& row : kGardnIcon) {
@@ -285,9 +286,11 @@ struct ClusterShape {
 /// instead drew every padded document smaller than basic by its padding --
 /// splitter at 0.77 of it. `sprites` measures that padding; without one the
 /// art is taken to fill its box.
+/// Get the cluster shape.
 /// Time O(n^2), space O(bytes).
 ClusterShape clusterShape(const SpriteCache* sprites, std::uint16_t petalIndex, double sizeStat,
                           int count) {
+    // Look up the tile by index.
     // Callback time O(items * bytes), space O(1).
     static const std::vector<const GardnIcon*> byIndex = [] {
         std::vector<const GardnIcon*> out(content().petalCount(), nullptr);
@@ -362,6 +365,7 @@ ClusterShape clusterShape(const SpriteCache* sprites, std::uint16_t petalIndex, 
 
 /// gardn's smootherstep on the remaining fraction: the sweep eases in and out
 /// instead of ticking round at a constant rate.
+/// Get the smoother step.
 /// Time O(1), space O(1).
 double smootherStep(double t) {
     return t * t * t * (t * (6.0 * t - 15.0) + 10.0);
@@ -372,11 +376,13 @@ const SkillSet* viewerSkills = nullptr;
 
 } // namespace
 
+// Set the viewer skills.
 // Time O(1), space O(1).
 void setViewerSkills(const SkillSet* skills) {
     viewerSkills = skills;
 }
 
+// Get the petal icon metric.
 // Time O(n^2), space O(bytes).
 PetalIconMetric petalIconMetric(std::uint16_t petalIndex, double sizeStat, const SpriteCache* sprites) {
     const ClusterShape shape = clusterShape(sprites, petalIndex, sizeStat, 1);
@@ -391,6 +397,7 @@ constexpr double kClusterBakeMargin = 1.35;
 /// gardn's pinger does: five stingers turned in on its clump radius of 10.
 constexpr int kTightClusterCount = 5;
 
+// Render the petal cluster.
 // Time O(T), space O(S) (including clusterShape()).
 void drawPetalCluster(Canvas& canvas, const SpriteCache& sprites, std::uint16_t petalIndex,
                       Rarity rarity, double sizeStat, int count, double cx, double cy,
@@ -420,6 +427,7 @@ void drawPetalCluster(Canvas& canvas, const SpriteCache& sprites, std::uint16_t 
     const bool tight = facesInward && drawCount >= kTightClusterCount;
     const Vec2 origin = tight ? sprites.petalOrigin(petalIndex) : Vec2{};
 
+    // Render the cluster.
     // Callback time O(items + T), space O(S) (including drawPetal()).
     const auto paintCluster = [&](Canvas& into, double ox, double oy) {
         if (drawCount == 1) {
@@ -461,6 +469,7 @@ void drawPetalCluster(Canvas& canvas, const SpriteCache& sprites, std::uint16_t 
         const double side = (ring * 2.0 + diameter) * kClusterBakeMargin;
         // Quantised, because the size is part of the key and one that wobbled
         // in its last decimal would bake a new bitmap every frame.
+        // Round the value to sixteenths for the cache key.
         // Callback time O(1), space O(1).
         const auto q = [](double v) { return static_cast<std::uint64_t>(std::lround(v * 16.0)); };
         std::uint64_t variant = petalIndex;
@@ -473,6 +482,7 @@ void drawPetalCluster(Canvas& canvas, const SpriteCache& sprites, std::uint16_t 
         variant = variant * 1000003u + q(shape.tilt);
         variant = variant * 2u + (facesInward ? 1u : 0u);
         if (drawCachedPicture(canvas, &sprites, variant, cx - side * 0.5, cy - side * 0.5, side, side,
+                              // Render the artwork into the cache.
                               // Callback time O(T), space O(S).
                               [&](Canvas& bitmap) { paintCluster(bitmap, side * 0.5, side * 0.5); })) {
             return;
@@ -482,6 +492,7 @@ void drawPetalCluster(Canvas& canvas, const SpriteCache& sprites, std::uint16_t 
     paintCluster(canvas, cx, cy);
 }
 
+// Render the item tile.
 // Time O(T), space O(S) (including draw calls).
 void drawItemTile(Canvas& canvas, const SpriteCache& sprites, Rect rect, const ItemTile& tile) {
     TextCaptureScope off(false);
@@ -696,6 +707,7 @@ void drawItemTile(Canvas& canvas, const SpriteCache& sprites, Rect rect, const I
     canvas.restore();
 }
 
+// Get the stack count text.
 // Time O(bytes), space O(bytes).
 std::string stackCountText(std::uint64_t count) {
     if (count < 10000) return std::to_string(count);

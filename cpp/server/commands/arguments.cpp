@@ -19,6 +19,7 @@
 namespace flix::command {
 
 // Reject trailing characters and overflow. Web builds cannot catch conversion exceptions.
+// Parse the integer.
 // Time O(bytes), space O(1).
 bool parseInteger(const std::string& text, int& out) {
     if (text.empty()) return false;
@@ -35,6 +36,7 @@ bool parseInteger(const std::string& text, int& out) {
     return true;
 }
 
+// Parse the number.
 // Time O(bytes), space O(1).
 bool parseNumber(const std::string& text, double& out) {
     if (text.empty()) return false;
@@ -48,6 +50,7 @@ bool parseNumber(const std::string& text, double& out) {
     return true;
 }
 
+// Get the whole number.
 // Time O(bytes), space O(bytes).
 std::string wholeNumber(double value) {
     char buffer[40];
@@ -55,6 +58,7 @@ std::string wholeNumber(double value) {
     return buffer;
 }
 
+// Find the sane coordinate in the selected area.
 // Time O(1), space O(1).
 bool saneCoordinateIn(const Terrain& terrain, Realm realm, double x, double y) {
     const Rect bounds = terrain.realmBounds(realm);
@@ -62,6 +66,7 @@ bool saneCoordinateIn(const Terrain& terrain, Realm realm, double x, double y) {
            x <= bounds.right() && y <= bounds.bottom();
 }
 
+// Format the realm extent text.
 // Time O(bytes), space O(bytes).
 std::string realmExtentText(const Terrain& terrain, Realm realm) {
     const Rect bounds = terrain.realmBounds(realm);
@@ -71,6 +76,7 @@ std::string realmExtentText(const Terrain& terrain, Realm realm) {
            std::to_string(static_cast<long long>(bounds.bottom()));
 }
 
+// Get the realm.
 // Time O(1), space O(1).
 Realm realmOf(const World& world, Entity entity) {
     const Transform* transform = world.tryGet<Transform>(entity);
@@ -78,6 +84,7 @@ Realm realmOf(const World& world, Entity entity) {
 }
 
 // Unlike a save file, a command with a typo should never default to Common.
+// Parse the rarity strict.
 // Time O(bytes), space O(bytes).
 bool parseRarityStrict(const std::string& text, Rarity& out) {
     const std::string key = lowerCase(text);
@@ -93,11 +100,13 @@ bool parseRarityStrict(const std::string& text, Rarity& out) {
     return false;
 }
 
+// Get the admin rarity name.
 // Time O(1), space O(1).
 const char* adminRarityName(Rarity rarity) {
     return raritySaveKey(rarity);
 }
 
+// Get the rarity list.
 // Time O(bytes), space O(bytes).
 std::string rarityList() {
     std::string out;
@@ -108,6 +117,7 @@ std::string rarityList() {
     return out;
 }
 
+// Get the joined.
 // Time O(words * bytes), space O(bytes).
 std::string joined(const std::vector<std::string>& words, std::size_t from) {
     std::string out;
@@ -118,6 +128,7 @@ std::string joined(const std::vector<std::string>& words, std::size_t from) {
     return out;
 }
 
+// Get the argument.
 // Time O(bytes), space O(bytes).
 std::string argumentOf(const std::string& line) {
     const std::size_t space = line.find_first_of(" \t");
@@ -125,6 +136,7 @@ std::string argumentOf(const std::string& line) {
     return trimmed(line.substr(space + 1));
 }
 
+// Parse the duration time in milliseconds.
 // Time O(iterations * bytes), space O(bytes).
 bool parseDurationMillis(const std::string& text, double& out) {
     std::size_t digits = 0;
@@ -151,6 +163,7 @@ bool parseDurationMillis(const std::string& text, double& out) {
     return true;
 }
 
+// Get the kilobytes.
 // Time O(bytes), space O(bytes).
 std::string kilobytes(std::size_t bytes) {
     char buffer[32];
@@ -158,17 +171,20 @@ std::string kilobytes(std::size_t bytes) {
     return buffer;
 }
 
+// Get the verb.
 // Time O(bytes^2), space O(bytes).
 std::string verbOf(const std::string& line) {
     const std::vector<std::string> words = splitWords(line);
     return words.empty() ? std::string() : lowerCase(words[0]);
 }
 
+// Get the plural.
 // Time O(bytes), space O(bytes).
 std::string plural(int n, const char* singular, const char* many) {
     return std::to_string(n) + " " + (n == 1 ? singular : many);
 }
 
+// Format the ago label.
 // Time O(bytes), space O(bytes).
 std::string agoLabel(std::int64_t millis) {
     const long minutes = static_cast<long>(millis / 60000);
@@ -177,6 +193,7 @@ std::string agoLabel(std::int64_t millis) {
     return std::to_string(minutes / 60) + "h " + std::to_string(minutes % 60) + "m ago";
 }
 
+// Format the clock wait label.
 // Time O(bytes), space O(bytes).
 std::string clockWaitLabel(double leftMillis) {
     if (leftMillis <= 0.0) return "ready";
@@ -187,6 +204,7 @@ std::string clockWaitLabel(double leftMillis) {
     return std::to_string(seconds / 3600) + "h " + std::to_string(seconds % 3600 / 60) + "m";
 }
 
+// Get the locale timestamp.
 // Time O(bytes), space O(bytes).
 std::string localeTimestamp(std::int64_t millis) {
     const std::time_t seconds = static_cast<std::time_t>(millis / 1000);
@@ -197,6 +215,7 @@ std::string localeTimestamp(std::int64_t millis) {
     return buffer;
 }
 
+// Get the UTC timestamp.
 // Time O(bytes), space O(bytes).
 std::string utcTimestamp(std::int64_t millis) {
     const std::time_t seconds = static_cast<std::time_t>(millis / 1000);
@@ -208,6 +227,7 @@ std::string utcTimestamp(std::int64_t millis) {
 }
 
 // A star code is redeemable by anyone who knows it. Use the secure token source.
+// Get the mint code.
 // Time O(iterations * bytes), space O(bytes) (amortized).
 std::string mintCode() {
     static const char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -223,6 +243,7 @@ std::string mintCode() {
     return code;
 }
 
+// Get the invalid tier.
 // Time O(bytes), space O(bytes).
 std::string invalidTier(const std::string& word) {
     return "Invalid tier \"" + word + "\". A tier is a whole number from " +

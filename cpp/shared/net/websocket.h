@@ -31,18 +31,23 @@ inline constexpr std::size_t kMaxHeadBytes = 8192;
 /// kReadChunk-sized ones; a peer claiming more is not speaking this.
 inline constexpr std::size_t kMaxFramePayload = 1u << 24;
 
+// Compute the SHA-1 digest.
 // Time O(items + bytes), space O(bytes) (amortized).
 std::string sha1(const std::string& data);
+// Encode the data as Base64.
 // Time O(items * bytes), space O(bytes).
 std::string base64(const std::string& data);
 /// Sec-WebSocket-Accept for a Sec-WebSocket-Key.
+/// Accept the next connection for the test.
 /// Time O(items * bytes), space O(bytes).
 std::string acceptFor(const std::string& key);
 /// A fresh Sec-WebSocket-Key: sixteen random bytes, in base64.
+/// Create a new key.
 /// Time O(items * bytes), space O(bytes).
 std::string newKey();
 
 /// Where "\r\n\r\n" ends in `data`, or 0 when the head is not all there yet.
+/// Get the head end.
 /// Time O(items), space O(1).
 std::size_t headEnd(const std::byte* data, std::size_t size);
 
@@ -51,23 +56,29 @@ std::size_t headEnd(const std::byte* data, std::size_t size);
 struct Head {
     std::string first;
     std::map<std::string, std::string> headers;
+    // Get the header.
     // Time O(bytes * log strings), space O(bytes).
     std::string header(const std::string& lowercaseName) const;
 };
+// Parse the head.
 // Time O(n^2 log n + T), space O(bytes + S) (including lower() and trim()).
 bool parseHead(const std::string& text, Head& out);
 
 /// The client's upgrade request for `path` on `host`, with `key`.
+/// Get the request.
 /// Time O(bytes), space O(bytes).
 std::string request(const std::string& host, const std::string& path, const std::string& key);
 /// The server's 101 for a request carrying `key`.
+/// Build the WebSocket upgrade response.
 /// Time O(items * bytes), space O(bytes).
 std::string switching(const std::string& key);
 /// What a server answers a request it will not upgrade.
+/// Get the bad request.
 /// Time O(1), space O(1).
 std::string badRequest();
 
 /// Appends one whole frame (FIN set). A client end masks what it sends.
+/// Encode the WebSocket.
 /// Time O(items + bytes), space O(items) (amortized).
 void encode(std::vector<std::byte>& out, std::uint8_t opcode, const std::byte* data, std::size_t size,
             bool mask);
@@ -80,6 +91,7 @@ struct Frame {
 enum class Decoded { Frame, NeedMore, Error };
 /// Takes the frame at the front of `data`, if all of it is there. A server
 /// end takes only masked frames (`fromClient`), a client end only unmasked.
+/// Get the decode.
 /// Time O(items + bytes), space O(bytes + items).
 Decoded decode(const std::byte* data, std::size_t size, bool fromClient, Frame& out,
                std::size_t& consumed, std::string& error);

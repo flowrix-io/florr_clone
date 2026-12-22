@@ -69,31 +69,37 @@ constexpr double kHheaAscent = 0.932;
 constexpr double kHheaDescent = 0.189;
 constexpr double kHheaLineGap = 0.028;
 
+// Get the CSS ascent.
 // Time O(1), space O(1).
 double cssAscent(double size) {
     return std::round(kHheaAscent * size);
 }
+// Get the CSS descent.
 // Time O(1), space O(1).
 double cssDescent(double size) {
     return std::round(kHheaDescent * size);
 }
 
+// Calculate the normal line height.
 // Time O(1), space O(1).
 double normalLineHeight(double size) {
     return cssAscent(size) + cssDescent(size) + kHheaLineGap * size;
 }
 
 // Center the text vertically by sharing the extra space above and below it.
+// Find the baseline in the selected area.
 // Time O(1), space O(1).
 double baselineIn(double size, double lineHeight) {
     return (lineHeight - (cssAscent(size) + cssDescent(size))) * 0.5 + cssAscent(size);
 }
 
+// Get the baseline pixel.
 // Time O(1), space O(1).
 double baselinePixel(double y) {
     return std::round(y);
 }
 
+// Get the snapped.
 // Time O(1), space O(1).
 Rect snapped(Rect r) {
     const double x = std::round(r.x);
@@ -102,15 +108,18 @@ Rect snapped(Rect r) {
 }
 
 // Solve for the point on the curve whose x coordinate matches the elapsed time.
+// Get the cubic bezier.
 // Time O(1), space O(1).
 double cubicBezier(double x1, double y1, double x2, double y2, double x) {
     if (x <= 0.0) return 0.0;
     if (x >= 1.0) return 1.0;
+    // Calculate the position along one axis.
     // Callback time O(1), space O(1).
     const auto axis = [](double p1, double p2, double t) {
         const double u = 1.0 - t;
         return 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t;
     };
+    // Get the slope.
     // Callback time O(1), space O(1).
     const auto slope = [](double p1, double p2, double t) {
         const double u = 1.0 - t;
@@ -126,6 +135,7 @@ double cubicBezier(double x1, double y1, double x2, double y2, double x) {
     return axis(y1, y2, t);
 }
 
+// Ease out.
 // Time O(1), space O(1).
 double easeOut(double t) {
     return cubicBezier(0.0, 0.0, 0.58, 1.0, t);
@@ -141,11 +151,13 @@ struct Word {
 };
 
 // The layout adds the spaces between words.
+// Parse the description.
 // Time O(items * bytes), space O(bytes + items) (amortized).
 std::vector<Word> parseDescription(const std::string& html) {
     std::vector<Word> words;
     bool italic = false;
     std::string current;
+    // Write the pending output.
     // Callback time O(bytes), space O(bytes) (amortized).
     const auto flush = [&] {
         if (current.empty()) return;
@@ -190,6 +202,7 @@ std::vector<Word> parseDescription(const std::string& html) {
 }
 
 /// Outlined white text on the card: the tooltip's own lettering.
+/// Format the card text.
 /// Time O(1), space O(1).
 TextStyle cardText(double size, Align align = Align::Left) {
     TextStyle style = labelStyle(size, kPaper);
@@ -199,11 +212,13 @@ TextStyle cardText(double size, Align align = Align::Left) {
     return style;
 }
 
+// Measure the button width.
 // Time O(bytes), space O(bytes).
 double buttonWidth(const char* label) {
     return measure(label, kLabelSize) + (kButtonPadX + kButtonRim) * 2.0;
 }
 
+// Get the card button.
 // Time O(1), space O(1).
 ButtonStyle cardButton(std::uint32_t fill) {
     ButtonStyle style;
@@ -220,6 +235,7 @@ ButtonStyle cardButton(std::uint32_t fill) {
 // Lifecycle
 // ---------------------------------------------------------------------------
 
+// Start the game.
 // Time O(1), space O(1).
 void Tutorial::beginGame(const ClientSettings& settings, double nowSeconds, bool force) {
     visible_ = false;
@@ -246,6 +262,7 @@ void Tutorial::beginGame(const ClientSettings& settings, double nowSeconds, bool
     shownAt_ = force ? nowSeconds - kIntroSeconds : nowSeconds;
 }
 
+// End the game.
 // Time O(1), space O(1).
 void Tutorial::endGame() {
     visible_ = false;
@@ -253,6 +270,7 @@ void Tutorial::endGame() {
     skipArmed_ = false;
 }
 
+// Show the step.
 // Time O(1), space O(1).
 void Tutorial::showStep(int index, double nowSeconds) {
     step_ = index;
@@ -261,6 +279,7 @@ void Tutorial::showStep(int index, double nowSeconds) {
     skipArmed_ = false;
 }
 
+// Advance the tutorial.
 // Time O(1), space O(1).
 void Tutorial::advance(ClientSettings& settings, double nowSeconds) {
     ++step_;
@@ -272,6 +291,7 @@ void Tutorial::advance(ClientSettings& settings, double nowSeconds) {
     showStep(step_, nowSeconds);
 }
 
+// Finish the current operation.
 // Time O(1), space O(1).
 void Tutorial::finish(ClientSettings& settings) {
     visible_ = false;
@@ -280,6 +300,7 @@ void Tutorial::finish(ClientSettings& settings) {
     settings.tutorialCompleted = true;
 }
 
+// Check the condition met.
 // Time O(1), space O(1).
 bool Tutorial::conditionMet() const {
     switch (kTutorialSteps[step_].gesture) {
@@ -299,6 +320,7 @@ bool Tutorial::conditionMet() const {
     return false;
 }
 
+// Check the captures mouse.
 // Time O(1), space O(1).
 bool Tutorial::capturesMouse(Vec2 mouse) const {
     return visible_ && transformed(cached_, cached_.card).contains(mouse);
@@ -308,6 +330,7 @@ bool Tutorial::capturesMouse(Vec2 mouse) const {
 // Layout
 // ---------------------------------------------------------------------------
 
+// Get the transformed.
 // Time O(1), space O(1).
 Rect Tutorial::transformed(const Layout& l, Rect r) {
     const double cx = l.card.x + l.card.w * 0.5;
@@ -316,6 +339,7 @@ Rect Tutorial::transformed(const Layout& l, Rect r) {
                 r.w * l.scale, r.h * l.scale};
 }
 
+// Measure the card.
 // Time O(bytes + T), space O(bytes + S).
 Tutorial::Layout Tutorial::measureCard(int viewWidth) const {
     Layout out;
@@ -327,6 +351,7 @@ Tutorial::Layout Tutorial::measureCard(int viewWidth) const {
     const double space = measure(" ", kCopySize);
 
     // Measure the natural width first, then wrap at the available width.
+    // Wrap the tutorial text into lines.
     // Callback time O(words * bytes), space O(words + bytes) (amortized).
     const auto wrap = [&](double limit) {
         std::vector<Line> lines;
@@ -361,6 +386,7 @@ Tutorial::Layout Tutorial::measureCard(int viewWidth) const {
         return lines;
     };
 
+    // Get the widest.
     // Callback time O(lines * pieces + T), space O(S) (including measure()).
     const auto widest = [&](const std::vector<Line>& lines) {
         double best = 0;
@@ -428,6 +454,7 @@ Tutorial::Layout Tutorial::measureCard(int viewWidth) const {
     return out;
 }
 
+// Lay out the tutorial.
 // Time O(T), space O(S) (including measureCard()).
 const Tutorial::Layout& Tutorial::layout(int viewWidth, double nowSeconds) {
     if (cachedWidth_ != viewWidth || cachedStep_ != step_ || cachedArmed_ != skipArmed_) {
@@ -450,6 +477,7 @@ const Tutorial::Layout& Tutorial::layout(int viewWidth, double nowSeconds) {
 // Input
 // ---------------------------------------------------------------------------
 
+// Note the gestures.
 // Time O(1), space O(1).
 void Tutorial::noteGestures(const Gestures& gestures) {
     if (!pending_ && !visible_) return;
@@ -459,6 +487,7 @@ void Tutorial::noteGestures(const Gestures& gestures) {
     if (gestures.craftingOpen) craftingOpened_ = true;
 }
 
+// Update the tutorial.
 // Time O(slots + T), space O(slots + S) (including layout()).
 void Tutorial::update(Window& window, ClientSettings& settings, const Profile& profile,
                       double nowSeconds) {
@@ -549,6 +578,7 @@ void Tutorial::update(Window& window, ClientSettings& settings, const Profile& p
 // Paint
 // ---------------------------------------------------------------------------
 
+// Render the tutorial.
 // Time O(lines * pieces + bytes + T), space O(bytes + S).
 void Tutorial::draw(Canvas& canvas, Rect highlightCard) {
     if (!visible_) return;

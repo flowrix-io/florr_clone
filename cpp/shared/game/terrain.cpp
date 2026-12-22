@@ -43,6 +43,7 @@ constexpr int kTotalTiles = kAxis * kAxis;
 constexpr double kWallResolveEpsilon = 0.01;
 
 /// The four corners of a whole cell, wound positive, for the fallback.
+/// Get the whole cell ring.
 /// Time O(1), space O(1).
 std::array<Vec2, 4> wholeCellRing() {
     return {Vec2{0.0, 0.0}, Vec2{kTileSize, 0.0}, Vec2{kTileSize, kTileSize}, Vec2{0.0, kTileSize}};
@@ -53,6 +54,7 @@ std::array<Vec2, 4> wholeCellRing() {
 struct Ring {
     const Vec2* points = nullptr;
     std::size_t count = 0;
+    // Access an element by index.
     // Time O(1), space O(1).
     const Vec2& operator[](std::size_t i) const { return points[i]; }
 };
@@ -63,6 +65,7 @@ struct Ring {
 /// cased: every caller that cares is already asking about a circle of some
 /// radius, and the one that is not (a sample of hasLineOfSight) is allowed a
 /// pixel of slop by construction.
+/// Check whether a point lies inside the polygon.
 /// Time O(vertices), space O(1).
 bool pointInRing(const Ring& ring, Vec2 p) {
     bool inside = false;
@@ -86,6 +89,7 @@ struct NearestOnRing {
     bool interior = false;
 };
 
+// Find the closest point on the polygon boundary.
 // Time O(vertices), space O(1).
 NearestOnRing nearestOnRing(const Ring& ring, Vec2 p) {
     NearestOnRing best;
@@ -116,6 +120,7 @@ NearestOnRing nearestOnRing(const Ring& ring, Vec2 p) {
 /// exactly ON the boundary, where there is no direction to push along; every
 /// other case has one. Rings are wound so their signed area is positive, which
 /// is what makes (dy, -dx) point out.
+/// Find the outward normal of an edge.
 /// Time O(1), space O(1).
 Vec2 outwardNormal(const Ring& ring, std::size_t edge) {
     const Vec2& a = ring[edge];
@@ -140,6 +145,7 @@ struct RingPush {
     bool flat = false;
 };
 
+// Move the circle outside the polygon.
 // Time O(vertices), space O(1).
 std::optional<RingPush> pushOutOfRing(const Ring& ring, Vec2 p, double radius) {
     if (ring.count < 3) return std::nullopt;
@@ -168,12 +174,15 @@ std::optional<RingPush> pushOutOfRing(const Ring& ring, Vec2 p, double radius) {
 
 /// Do two segments touch at all? Orientation signs, with the collinear and
 /// endpoint-touching cases counted as touching.
+/// Check whether the line segments cross.
 /// Time O(1), space O(1).
 bool segmentsIntersect(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
+    // Get the cross.
     // Callback time O(1), space O(1).
     const auto cross = [](Vec2 o, Vec2 u, Vec2 v) {
         return (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x);
     };
+    // Respond to the segment event.
     // Callback time O(1), space O(1).
     const auto onSegment = [](Vec2 u, Vec2 v, Vec2 q) {
         return std::min(u.x, v.x) <= q.x && q.x <= std::max(u.x, v.x) && std::min(u.y, v.y) <= q.y &&
@@ -194,6 +203,7 @@ bool segmentsIntersect(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
     return false;
 }
 
+// Compute the squared distance from a point to a line segment.
 // Time O(1), space O(1).
 double pointSegmentDistSq(Vec2 p, Vec2 a, Vec2 b) {
     const Vec2 d = b - a;
@@ -206,6 +216,7 @@ double pointSegmentDistSq(Vec2 p, Vec2 a, Vec2 b) {
 /// The squared distance between two segments that do NOT cross -- which is the
 /// only case it is called in, so the four endpoint-to-segment distances are the
 /// whole answer.
+/// Compute the squared distance between line segments.
 /// Time O(1), space O(1).
 double segmentDistSq(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
     return std::min(std::min(pointSegmentDistSq(a, c, d), pointSegmentDistSq(b, c, d)),
@@ -224,6 +235,7 @@ double segmentDistSq(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
 /// shape is the same question whichever way the shape is turned, and a body
 /// that clears a corner by more than the inflation has not touched it. eps is
 /// kCenterPathInflation, a half unit against a 256-unit cell.
+/// Test the line segment against the polygon.
 /// Time O(vertices), space O(1).
 bool ringTouchesSegment(const Ring& ring, Vec2 a, Vec2 b, double eps) {
     if (ring.count < 3) return false;
@@ -239,6 +251,7 @@ bool ringTouchesSegment(const Ring& ring, Vec2 a, Vec2 b, double eps) {
 }
 
 /// The box a ring's own points span, for the reject.
+/// Find the bounding box of the polygon.
 /// Time O(vertices), space O(1).
 Rect ringBounds(const std::vector<Vec2>& points) {
     double minX = points.empty() ? 0.0 : points[0].x;
@@ -256,6 +269,7 @@ Rect ringBounds(const std::vector<Vec2>& points) {
 
 /// Is this ring exactly its own bounding box? Four points, each on a corner of
 /// it, and no two on the same one. See CollisionShape::rectangle.
+/// Check the ring is its box.
 /// Time O(vertices), space O(1).
 bool ringIsItsBox(const std::vector<Vec2>& points, const Rect& bounds) {
     if (points.size() != 4) return false;
@@ -272,6 +286,7 @@ bool ringIsItsBox(const std::vector<Vec2>& points, const Rect& bounds) {
     return seen == 0b1111;
 }
 
+// Enclose both rectangles in one box.
 // Time O(1), space O(1).
 Rect unionRect(const Rect& a, const Rect& b) {
     const double left = std::min(a.left(), b.left());
@@ -279,6 +294,7 @@ Rect unionRect(const Rect& a, const Rect& b) {
     return {left, top, std::max(a.right(), b.right()) - left, std::max(a.bottom(), b.bottom()) - top};
 }
 
+// Check whether the rectangles overlap.
 // Time O(1), space O(1).
 bool rectOverlaps(const Rect& r, double left, double top, double right, double bottom) {
     return r.left() <= right && r.right() >= left && r.top() <= bottom && r.bottom() >= top;
@@ -288,6 +304,7 @@ bool rectOverlaps(const Rect& r, double left, double top, double right, double b
 /// shape's right or bottom edge. Every box here is a REJECT, so it has to be
 /// inclusive on all four sides: a point the box drops is a point the ring is
 /// never asked about.
+/// Check whether one rectangle contains the other.
 /// Time O(1), space O(1).
 bool rectHolds(const Rect& r, Vec2 p) {
     return p.x >= r.left() && p.x <= r.right() && p.y >= r.top() && p.y <= r.bottom();
@@ -299,6 +316,7 @@ bool rectHolds(const Rect& r, Vec2 p) {
 // Construction
 // ---------------------------------------------------------------------------
 
+// Initialize the terrain.
 // Time O(1), space O(1).
 Terrain::Terrain() {
     // Only the overworld starts with a grid. Every other realm is empty until
@@ -311,11 +329,13 @@ Terrain::Terrain() {
     world.spawnTile = index(world, kAxis / 2, kAxis / 2);
 }
 
+// Check whether the realm has a map.
 // Time O(1), space O(1).
 bool Terrain::hasMap(Realm realm) const {
     return !grid(realm).tiles.empty() || isEndless(realm);
 }
 
+// Install the terrain for a realm.
 // Time O(tiles), space O(1).
 bool Terrain::install(Realm realm, std::vector<std::uint8_t> tiles, int cols, int rows) {
     if (cols <= 0 || rows <= 0 || cols > kMaxTilesPerAxis || rows > kMaxTilesPerAxis) return false;
@@ -336,6 +356,7 @@ bool Terrain::install(Realm realm, std::vector<std::uint8_t> tiles, int cols, in
     return true;
 }
 
+// Find the spawn point for a realm.
 // Time O(1), space O(1).
 Vec2 Terrain::spawnPoint(Realm realm) const {
     if (const auto& world = endlessWorld(realm)) return world->door();
@@ -344,6 +365,7 @@ Vec2 Terrain::spawnPoint(Realm realm) const {
     return tileCenter(g.spawnTile % g.cols, g.spawnTile / g.cols);
 }
 
+// Change one terrain tile.
 // Time O(1), space O(1).
 void Terrain::setTile(int tx, int ty, Tile t, Realm realm) {
     Grid& g = grid(realm);
@@ -358,6 +380,7 @@ void Terrain::setTile(int tx, int ty, Tile t, Realm realm) {
     clearCollisionShapes(realm);
 }
 
+// Fill the terrain grid.
 // Time O(tiles), space O(1).
 void Terrain::fill(Tile t, Realm realm) {
     Grid& g = grid(realm);
@@ -365,6 +388,7 @@ void Terrain::fill(Tile t, Realm realm) {
     clearCollisionShapes(realm); // see setTile
 }
 
+// Compress runs of matching tiles.
 // Time O(tiles), space O(tiles).
 std::vector<std::uint8_t> encodeTileRle(const std::vector<std::uint8_t>& tiles) {
     std::vector<std::uint8_t> out;
@@ -394,6 +418,7 @@ std::vector<std::uint8_t> encodeTileRle(const std::vector<std::uint8_t>& tiles) 
     return out;
 }
 
+// Expand tile runs into a grid.
 // Time O(tiles), space O(tiles).
 bool decodeTileRle(const std::uint8_t* data, std::size_t size, std::size_t expected,
                    std::vector<std::uint8_t>& out, std::string& errorOut, std::uint8_t maxValue) {
@@ -430,6 +455,7 @@ bool decodeTileRle(const std::uint8_t* data, std::size_t size, std::size_t expec
     return true;
 }
 
+// Write the terrain grid to the packet.
 // Time O(bytes + tiles), space O(bytes + tiles).
 void writeMapGrid(ByteWriter& out, const Terrain& terrain, Realm realm) {
     // A generated realm -- the arena, the maze -- has no grid to send, and
@@ -464,6 +490,7 @@ void writeMapGrid(ByteWriter& out, const Terrain& terrain, Realm realm) {
     }
 }
 
+// Read the terrain grid from the packet.
 // Time O(items + bytes + T), space O(bytes + items + S) (including decodeTileRle() and setTiles()).
 bool readMapGrid(ByteReader& in, Terrain& terrain, Realm& realmOut, std::string& errorOut) {
     const Realm realm = realmFromByte(in.u8());
@@ -554,6 +581,7 @@ bool readMapGrid(ByteReader& in, Terrain& terrain, Realm& realmOut, std::string&
     return true;
 }
 
+// Load terrain from a Tiled map.
 // Time O(T), space O(S) (including load() and loadTiledMap()).
 bool Terrain::loadTiledMap(const std::string& path, std::string& errorOut, Realm realm) {
     TiledMap map;
@@ -561,6 +589,7 @@ bool Terrain::loadTiledMap(const std::string& path, std::string& errorOut, Realm
     return loadTiledMap(map, path, errorOut, realm);
 }
 
+// Load terrain from a Tiled map.
 // Time O(layers * bytes + tiles * bytes + T), space O(bytes + S).
 bool Terrain::loadTiledMap(const TiledMap& map, const std::string& path, std::string& errorOut,
                            Realm realm) {
@@ -716,31 +745,37 @@ bool Terrain::loadTiledMap(const TiledMap& map, const std::string& path, std::st
 // The authored collision shapes
 // ---------------------------------------------------------------------------
 
+// Check for the collision shapes.
 // Time O(1), space O(1).
 bool Terrain::hasCollisionShapes(Realm realm) const {
     return !shapeGrid(realm).empty();
 }
 
+// Get the number of collision shape sets.
 // Time O(1), space O(1).
 int Terrain::collisionShapeSetCount(Realm realm) const {
     return static_cast<int>(shapeGrid(realm).sets.size());
 }
 
+// Get the number of collision shape cells.
 // Time O(1), space O(1).
 int Terrain::collisionShapeCellCount(Realm realm) const {
     return shapeGrid(realm).cellsWithShapes;
 }
 
+// Get the number of collision decked cells.
 // Time O(1), space O(1).
 int Terrain::collisionDeckedCellCount(Realm realm) const {
     return shapeGrid(realm).deckedCells;
 }
 
+// Get the collision overhang units.
 // Time O(1), space O(1).
 double Terrain::collisionOverhangUnits(Realm realm) const {
     return shapeGrid(realm).overhangUnits;
 }
 
+// Look up the collision rings at the given position.
 // Time O(items * shapes + T), space O(items * shapes + S) (including cellShapes()).
 void Terrain::collisionRingsAt(int tx, int ty, Realm realm, std::vector<CellCollisionRing>& out) const {
     out.clear();
@@ -777,6 +812,7 @@ void Terrain::collisionRingsAt(int tx, int ty, Realm realm, std::vector<CellColl
     }
 }
 
+// Clear the collision shapes.
 // Time O(1), space O(1).
 void Terrain::clearCollisionShapes(Realm realm) {
     ShapeGrid& store = shapeGrid(realm);
@@ -784,6 +820,7 @@ void Terrain::clearCollisionShapes(Realm realm) {
     store = ShapeGrid();
 }
 
+// Set the collision shapes.
 // Time O(T), space O(S) (including buildShapeGrid()).
 bool Terrain::setCollisionShapes(const TiledMap& map, Realm realm) {
     if (!hasTileMap(realm)) return false;
@@ -799,6 +836,7 @@ bool Terrain::setCollisionShapes(const TiledMap& map, Realm realm) {
     return true;
 }
 
+// Index the collision shapes by cell.
 // Time O(n^2 + T), space O(items + S).
 void Terrain::buildShapeGrid(const TiledMap& map, ShapeGrid& store) {
     const std::size_t cellCount =
@@ -815,6 +853,7 @@ void Terrain::buildShapeGrid(const TiledMap& map, ShapeGrid& store) {
     // The cells each set reaches, in step with store.sets. Almost always the
     // owning cell alone; see ShapeReach.
     std::vector<ShapeReach> reachOfSet;
+    // Set the value for this entry.
     // Callback time O(shapes * points + flags * vertices), space O(shapes + points) (expected, amortized).
     const auto setFor = [&](const TiledCell& cell, const TiledTileType& type) -> std::uint32_t {
         const std::uint8_t flags = cell.flags & 7u;
@@ -843,6 +882,7 @@ void Terrain::buildShapeGrid(const TiledMap& map, ShapeGrid& store) {
     // A layer's number, as a ref carries it. One byte, and it is only ever
     // compared: a map with more than 255 layers has its deepest ones share a
     // number rather than wrapping round to the bottom of the stack.
+    // Get the layer number.
     // Callback time O(1), space O(1).
     const auto layerNumber = [](std::size_t index) {
         return static_cast<std::uint8_t>(std::min<std::size_t>(index, 255));
@@ -904,6 +944,7 @@ void Terrain::buildShapeGrid(const TiledMap& map, ShapeGrid& store) {
     // Marked rather than counted, because eachContributingCell runs twice and
     // both passes reach the same cells.
     std::vector<std::uint8_t> cleared(cellCount, 0);
+    // Update each contributing cell.
     // Callback time O(layers * cells * offsets + T), space O(S) (including callbacks).
     const auto eachContributingCell = [&](const auto& visit) {
         std::size_t layerIndex = 0;
@@ -930,6 +971,7 @@ void Terrain::buildShapeGrid(const TiledMap& map, ShapeGrid& store) {
                 // A deck above this layer cancels what it puts in THAT cell --
                 // the cell the ref would be filed in, which for an overhang is
                 // not the cell the tile was painted in.
+                // Index the entry in this group.
                 // Callback time O(T), space O(S).
                 const auto fileIn = [&](std::size_t at, int dx, int dy) {
                     if (deckedBelow[at] > static_cast<std::int16_t>(thisLayer)) {
@@ -957,6 +999,7 @@ void Terrain::buildShapeGrid(const TiledMap& map, ShapeGrid& store) {
             }
         }
     };
+    // Process each contributing cell.
     // Callback time O(1), space O(1).
     eachContributingCell([&](std::size_t i, std::uint32_t, const TiledTileType&, std::uint8_t, int, int,
                              bool) { ++counts[i]; });
@@ -970,6 +1013,7 @@ void Terrain::buildShapeGrid(const TiledMap& map, ShapeGrid& store) {
     store.firstRef[cellCount] = total;
     store.refs.assign(total, ShapeGrid::Ref());
     std::vector<std::uint32_t> cursor(store.firstRef.begin(), store.firstRef.end() - 1);
+    // Process each contributing cell.
     // Callback time O(1), space O(1).
     eachContributingCell([&](std::size_t i, std::uint32_t set, const TiledTileType& type,
                              std::uint8_t layerIndex, int dx, int dy, bool negates) {
@@ -1003,6 +1047,7 @@ void Terrain::buildShapeGrid(const TiledMap& map, ShapeGrid& store) {
     store.overhangUnits = std::max(0.0, overhang);
 }
 
+// Load the collision shapes.
 // Time O(bytes + T), space O(bytes + S) (including load() and setCollisionShapes()).
 bool Terrain::loadCollisionShapes(const std::string& path, std::string& errorOut, Realm realm) {
     TiledMap map;
@@ -1017,6 +1062,7 @@ bool Terrain::loadCollisionShapes(const std::string& path, std::string& errorOut
     return true;
 }
 
+// Set the tiles.
 // Time O(items + T), space O(items + S).
 bool Terrain::setTiles(const std::vector<std::uint8_t>& tiles, int cols, int rows, Realm realm) {
     if (!install(realm, tiles, cols, rows)) return false;
@@ -1053,6 +1099,7 @@ bool Terrain::setTiles(const std::vector<std::uint8_t>& tiles, int cols, int row
 // ---------------------------------------------------------------------------
 
 namespace {
+// Get the endless key.
 // Time O(1), space O(1).
 std::uint64_t endlessKey(int cx, int cy) {
     return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cx)) << 32) |
@@ -1060,6 +1107,7 @@ std::uint64_t endlessKey(int cx, int cy) {
 }
 } // namespace
 
+// Set the endless world.
 // Time O(1), space O(1).
 void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world, int reachTiles) {
     Endless& e = endless_[realmIndex(realm)];
@@ -1081,16 +1129,19 @@ void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world
     }
 }
 
+// Check whether the terrain is endless.
 // Time O(1), space O(1).
 bool Terrain::isEndless(Realm realm) const {
     return endless_[realmIndex(realm)].world != nullptr;
 }
 
+// Get the endless world.
 // Time O(1), space O(1).
 const std::shared_ptr<GeneratedWorld>& Terrain::endlessWorld(Realm realm) const {
     return endless_[realmIndex(realm)].world;
 }
 
+// Get the endless chunk.
 // Time O(bytes + T), space O(S) (including bakeChunk() and buildShapeGrid()).
 const Terrain::EndlessChunk* Terrain::endlessChunk(Realm realm, int tx, int ty) const {
     Endless& e = endless_[realmIndex(realm)];
@@ -1139,6 +1190,7 @@ const Terrain::EndlessChunk* Terrain::endlessChunk(Realm realm, int tx, int ty) 
     return e.last;
 }
 
+// Get the endless tile.
 // Time O(T), space O(S) (including endlessChunk()).
 Tile Terrain::endlessTile(int tx, int ty, Realm realm) const {
     const EndlessChunk* chunk = endlessChunk(realm, tx, ty);
@@ -1148,6 +1200,7 @@ Tile Terrain::endlessTile(int tx, int ty, Realm realm) const {
     return static_cast<Tile>(chunk->grid.tiles[i]);
 }
 
+// Get the cell shapes.
 // Time O(T), space O(S) (including endlessChunk()).
 Terrain::CellShapes Terrain::cellShapes(int tx, int ty, Realm realm) const {
     CellShapes out;
@@ -1167,12 +1220,14 @@ Terrain::CellShapes Terrain::cellShapes(int tx, int ty, Realm realm) const {
     return out;
 }
 
+// Load nearby terrain chunks and drop distant ones.
 // Time O(observers * resident + requests log requests + T), space O(requests + newChunks + S).
 // Including chunk generation.
 int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radiusChunks,
                           int keepChunks, int budget) {
     Endless& e = endless_[realmIndex(realm)];
     if (!e.world) return 0;
+    // Find the chunk containing the position.
     // Callback time O(1), space O(1).
     const auto chunkOf = [](double world) {
         return static_cast<int>(clamp(std::floor(world / (kEndlessChunkTiles * kTileSize)), -1e9, 1e9));
@@ -1222,6 +1277,7 @@ int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radi
             }
         }
     }
+    // Compare want by cy and cx.
     // Callback time O(1), space O(1).
     std::sort(want.begin(), want.end(), [](const Want& a, const Want& b) {
         return a.d != b.d ? a.d < b.d : (a.cy != b.cy ? a.cy < b.cy : a.cx < b.cx);
@@ -1238,11 +1294,13 @@ int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radi
     return baked;
 }
 
+// Get the number of resident chunks.
 // Time O(1), space O(1).
 int Terrain::residentChunkCount(Realm realm) const {
     return static_cast<int>(endless_[realmIndex(realm)].chunks.size());
 }
 
+// Get the number of endless bakes.
 // Time O(1), space O(1).
 std::uint64_t Terrain::endlessBakeCount(Realm realm) const {
     return endless_[realmIndex(realm)].bakes;
@@ -1252,6 +1310,7 @@ std::uint64_t Terrain::endlessBakeCount(Realm realm) const {
 // Statistics
 // ---------------------------------------------------------------------------
 
+// Open the tile count.
 // Time O(tiles), space O(1).
 int Terrain::openTileCount(Realm realm) const {
     const Grid& g = grid(realm);
@@ -1276,6 +1335,7 @@ int Terrain::openTileCount(Realm realm) const {
 // the cell, not of the map: a map may perfectly well have shapes on some cells
 // and none on others, and mixing them is only ever conservative.
 
+// Look up the cell layer at the given position.
 // Time O(items * shapes + T), space O(S).
 int Terrain::cellLayerAt(int tx, int ty, Vec2 p, Realm realm, bool& water) const {
     const CellShapes shapes = cellShapes(tx, ty, realm);
@@ -1346,6 +1406,7 @@ int Terrain::cellLayerAt(int tx, int ty, Vec2 p, Realm realm, bool& water) const
     return 0;
 }
 
+// Check the cell touches segment.
 // Time O(items * shapes + T), space O(S).
 bool Terrain::cellTouchesSegment(int tx, int ty, Vec2 a, Vec2 b, double eps, Realm realm) const {
     const CellShapes shapes = cellShapes(tx, ty, realm);
@@ -1399,6 +1460,7 @@ bool Terrain::cellTouchesSegment(int tx, int ty, Vec2 a, Vec2 b, double eps, Rea
     return ringTouchesSegment(Ring{square.data(), square.size()}, localA, localB, eps);
 }
 
+// Check the cell push circle.
 // Time O(items * shapes + T), space O(S).
 bool Terrain::cellPushCircle(int tx, int ty, Vec2 p, double radius, Realm realm, Vec2& pushed,
                              bool& flat) const {
@@ -1486,6 +1548,7 @@ bool Terrain::cellPushCircle(int tx, int ty, Vec2 p, double radius, Realm realm,
     return true;
 }
 
+// Look up the blocking layer at the given position.
 // Time O(T), space O(S) (including cellLayerAt()).
 int Terrain::blockingLayerAt(Vec2 p, Realm realm, bool& water, bool outsideBlocks) const {
     water = false;
@@ -1504,6 +1567,7 @@ int Terrain::blockingLayerAt(Vec2 p, Realm realm, bool& water, bool outsideBlock
     return cellLayerAt(tx, ty, p, realm, water);
 }
 
+// Find the collision.
 // Time O(items^2 + T), space O(S) (including cellPushCircle()).
 std::optional<Terrain::ShapeCollision> Terrain::findCollision(Vec2 position, double radius,
                                                               Realm realm) const {
@@ -1527,6 +1591,7 @@ std::optional<Terrain::ShapeCollision> Terrain::findCollision(Vec2 position, dou
     return corner;
 }
 
+// Find the closest walkable tile.
 // Time O(tiles), space O(tiles).
 bool Terrain::nearestOpenTile(Vec2 p, int& outTx, int& outTy, Realm realm) const {
     const int px = toTileCoord(p.x);
@@ -1555,6 +1620,7 @@ bool Terrain::nearestOpenTile(Vec2 p, int& outTx, int& outTy, Realm realm) const
     return false;
 }
 
+// Resolve the wall.
 // Time O(T), space O(S) (including findCollision()).
 Terrain::WallResolution Terrain::resolveWall(Vec2 position, double radius, Realm realm) const {
     WallResolution result;
@@ -1626,6 +1692,7 @@ Terrain::WallResolution Terrain::resolveWall(Vec2 position, double radius, Realm
     return result;
 }
 
+// Resolve the circle.
 // Time O(T), space O(S) (including resolveWall() and nearestFloor()).
 Vec2 Terrain::resolveCircle(Vec2 position, double radius, Realm realm) const {
     if (!std::isfinite(radius) || radius < 0.0) radius = 0.0;
@@ -1666,6 +1733,7 @@ Vec2 Terrain::resolveCircle(Vec2 position, double radius, Realm realm) const {
     return clampInside(position, radius, realm);
 }
 
+// Check whether the terrain blocks this position.
 // Time O(T), space O(S) (including blockingLayerAt()).
 bool Terrain::blocked(Vec2 p, Realm realm) const {
     if (realm == Realm::Maze) return activeMaze().blocksPoint(p);
@@ -1677,6 +1745,7 @@ bool Terrain::blocked(Vec2 p, Realm realm) const {
     return blockingLayerAt(p, realm, water) >= 0;
 }
 
+// Check whether the point lies in water.
 // Time O(T), space O(S) (including blockingLayerAt()).
 bool Terrain::inWater(Vec2 p, Realm realm) const {
     if (!hasTileMap(realm)) return false;
@@ -1686,6 +1755,7 @@ bool Terrain::inWater(Vec2 p, Realm realm) const {
     return blockingLayerAt(p, realm, water) >= 0 && water;
 }
 
+// Measure the width and height of a realm.
 // Time O(1), space O(1).
 Vec2 Terrain::realmExtent(Realm realm) const {
     if (realm == Realm::Maze) {
@@ -1701,6 +1771,7 @@ Vec2 Terrain::realmExtent(Realm realm) const {
     return {g.cols * kTileSize, g.rows * kTileSize};
 }
 
+// Get the bounds of a realm.
 // Time O(1), space O(1).
 Rect Terrain::realmBounds(Realm realm) const {
     const Vec2 extent = realmExtent(realm);
@@ -1709,12 +1780,14 @@ Rect Terrain::realmBounds(Realm realm) const {
     return {g.x0 * kTileSize, g.y0 * kTileSize, extent.x, extent.y};
 }
 
+// Get the longest side of a realm.
 // Time O(1), space O(1).
 double Terrain::realmSize(Realm realm) const {
     const Vec2 extent = realmExtent(realm);
     return std::max(extent.x, extent.y);
 }
 
+// Keep a body within the realm.
 // Time O(1), space O(1).
 Vec2 Terrain::clampInside(Vec2 p, double radius, Realm realm) const {
     if (!std::isfinite(radius) || radius < 0.0) radius = 0.0;
@@ -1741,6 +1814,7 @@ Vec2 Terrain::clampInside(Vec2 p, double radius, Realm realm) const {
             clamp(p.y, bounds.top() + marginY, bounds.bottom() - marginY)};
 }
 
+// Check whether the terrain is outside.
 // Time O(T), space O(S) (including blocked()).
 bool Terrain::outside(Vec2 p, Realm realm) const {
     if (isDiscRealm(realm)) return blocked(p, realm);
@@ -1749,6 +1823,7 @@ bool Terrain::outside(Vec2 p, Realm realm) const {
              p.y < bounds.bottom());
 }
 
+// Check whether the segment is blocked.
 // Time O(T), space O(S) (including blocksLine()).
 bool Terrain::segmentBlocked(Vec2 a, Vec2 b, Realm realm) const {
     if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) || !std::isfinite(b.y)) {
@@ -1761,6 +1836,7 @@ bool Terrain::segmentBlocked(Vec2 a, Vec2 b, Realm realm) const {
     // the shapes filed in it. A cell it does not visit cannot hold geometry the
     // segment touches: a shape that leaves its tile is filed in every cell it
     // reaches into (ShapeGrid), so "filed in" is not "painted in".
+    // Check whether the path crosses the boundary.
     // Callback time O(T), space O(S) (including cellTouchesSegment()).
     const auto crosses = [&](int cx, int cy) {
         if (!grid(realm).contains(cx, cy)) return true;
@@ -1814,6 +1890,7 @@ bool Terrain::segmentBlocked(Vec2 a, Vec2 b, Realm realm) const {
     return true;
 }
 
+// Check the segment touches blocking tile.
 // Time O(rows * columns + T), space O(S) (including cellTouchesSegment()).
 bool Terrain::segmentTouchesBlockingTile(Vec2 a, Vec2 b, double eps, Realm realm) const {
     // Nonsense endpoints clip to an empty tile range in the reference, which
@@ -1842,6 +1919,7 @@ bool Terrain::segmentTouchesBlockingTile(Vec2 a, Vec2 b, double eps, Realm realm
     return false;
 }
 
+// Check for the line of sight.
 // Time O(samples + T), space O(S) (including blocksLine() and blockingLayerAt()).
 bool Terrain::hasLineOfSight(Vec2 a, Vec2 b, Realm realm, int sampleCount) const {
     const double dx = b.x - a.x;
@@ -1870,6 +1948,7 @@ bool Terrain::hasLineOfSight(Vec2 a, Vec2 b, Realm realm, int sampleCount) const
     return true;
 }
 
+// Find the open spawn.
 // Time O(T), space O(S) (including blocked() and resolveCircle()).
 Vec2 Terrain::findOpenSpawn(Rng& rng, Vec2 around, double radius, Realm realm) const {
     if (isDiscRealm(realm)) {
@@ -1971,6 +2050,7 @@ constexpr const char* kMazeTemplates[3][kMazeTemplateDim] = {
 /// does not understand. An unknown character is treated as void rather than
 /// rejected: a bad hand-edit must not take the server down on the day the
 /// rotation reaches that biome.
+/// Get the maze zone of character.
 /// Time O(1), space O(1).
 int mazeZoneOfChar(char c) {
     switch (c) {
@@ -1995,6 +2075,7 @@ int mazeZoneOfChar(char c) {
     }
 }
 
+// Get the maze cell center.
 // Time O(1), space O(1).
 Vec2 mazeCellCenter(int tx, int ty) {
     return {kMazeOriginX + (tx * 2 + 1) * kMazeCellSize, kMazeOriginY + (ty * 2 + 1) * kMazeCellSize};
@@ -2002,6 +2083,7 @@ Vec2 mazeCellCenter(int tx, int ty) {
 
 } // namespace
 
+// Generate the maze for the chosen day.
 // Time O(cells), space O(cells) (including zone generation).
 void Maze::setDay(std::int64_t dayNumber) {
     day_ = dayNumber;
@@ -2051,6 +2133,7 @@ void Maze::setDay(std::int64_t dayNumber) {
     const int dim = gridDim_;
     values_.assign(static_cast<std::size_t>(dim) * dim, 0);
     zones_.assign(static_cast<std::size_t>(dim) * dim, 255);
+    // Look up the tile.
     // Callback time O(1), space O(1).
     const auto tileAt = [&](int x, int y, int a, int b) -> int {
         const int nx = x + a;
@@ -2058,6 +2141,7 @@ void Maze::setDay(std::int64_t dayNumber) {
         if (nx < 0 || ny < 0 || nx >= d || ny >= d) return 0;
         return walkable[static_cast<std::size_t>(ny) * d + nx];
     };
+    // Set the grid.
     // Callback time O(1), space O(1).
     const auto setGrid = [&](int gx, int gy, int v) {
         values_[static_cast<std::size_t>(gy) * dim + gx] = static_cast<std::uint8_t>(v);
@@ -2116,12 +2200,14 @@ void Maze::setDay(std::int64_t dayNumber) {
         bossSpots_.push_back(mazeCellCenter(idx % d, idx / d));
 }
 
+// Get the cell value.
 // Time O(1), space O(1).
 std::uint8_t Maze::cellValue(int gx, int gy) const {
     if (gx < 0 || gy < 0 || gx >= gridDim_ || gy >= gridDim_) return 0;
     return values_[static_cast<std::size_t>(gy) * gridDim_ + gx];
 }
 
+// Check the cell blocks point.
 // Time O(1), space O(1).
 bool Maze::cellBlocksPoint(int gx, int gy, Vec2 world) const {
     const int value = cellValue(gx, gy);
@@ -2138,6 +2224,7 @@ bool Maze::cellBlocksPoint(int gx, int gy, Vec2 world) const {
     return value >= 12 ? withinArc : !withinArc;
 }
 
+// Get the zone of cell.
 // Time O(1), space O(1).
 int Maze::zoneOfCell(int gx, int gy) const {
     if (gx < 0 || gy < 0 || gx >= gridDim_ || gy >= gridDim_) return -1;
@@ -2145,6 +2232,7 @@ int Maze::zoneOfCell(int gx, int gy) const {
     return zone == 255 ? -1 : static_cast<int>(zone);
 }
 
+// Get the number of floor cells.
 // Time O(values), space O(1).
 int Maze::floorCellCount() const {
     int count = 0;
@@ -2154,6 +2242,7 @@ int Maze::floorCellCount() const {
     return count;
 }
 
+// Check the blocks point.
 // Time O(1), space O(1).
 bool Maze::blocksPoint(Vec2 p) const {
     if (!contains(p)) return false;
@@ -2162,6 +2251,7 @@ bool Maze::blocksPoint(Vec2 p) const {
     return cellBlocksPoint(gx, gy, p);
 }
 
+// Check whether the point lies on the maze floor.
 // Time O(1), space O(1).
 bool Maze::isFloor(Vec2 p) const {
     if (!contains(p)) return false;
@@ -2171,6 +2261,7 @@ bool Maze::isFloor(Vec2 p) const {
     return v == 1 || (v >= 4 && v <= 7);
 }
 
+// Get the blocks line.
 // Time O(steps), space O(1).
 bool Maze::blocksLine(Vec2 a, Vec2 b) const {
     if (!contains(a) && !contains(b)) return false;
@@ -2190,6 +2281,7 @@ bool Maze::blocksLine(Vec2 a, Vec2 b) const {
     return false;
 }
 
+// Resolve the once.
 // Time O(1), space O(1).
 bool Maze::resolveOnce(Vec2 position, double radius, Vec2& out) const {
     const double g = kMazeCellSize;
@@ -2198,12 +2290,14 @@ bool Maze::resolveOnce(Vec2 position, double radius, Vec2& out) const {
     const int cx = static_cast<int>(std::floor(u / g));
     const int cy = static_cast<int>(std::floor(v / g));
 
+    // Get the val.
     // Callback time O(1), space O(1).
     const auto val = [&](int a, int b) { return static_cast<int>(cellValue(cx + a, cy + b)); };
 
     // Push out around a corner vertex given in maze-local units. A convex
     // floor corner holds the centre within (g - r) of the vertex; a concave
     // void corner holds it beyond (g + r).
+    // Check the curve check.
     // Callback time O(1), space O(1).
     const auto curveCheck = [&](double ox, double oy, int inverse, Vec2& hit) {
         double dx = u - ox;
@@ -2230,6 +2324,7 @@ bool Maze::resolveOnce(Vec2 position, double radius, Vec2& out) const {
         double ox, oy;
         int inverse;
     };
+    // Look up the corner.
     // Callback time O(1), space O(1).
     const auto cornerOf = [&](int tile, int baseX, int baseY) {
         const int left = (tile >> 1) & 1;
@@ -2248,6 +2343,7 @@ bool Maze::resolveOnce(Vec2 position, double radius, Vec2& out) const {
             // iteration finishes the job.
             const double lx = u - cx * g;
             const double ly = v - cy * g;
+            // Check for a floor cell.
             // Callback time O(1), space O(1).
             const auto isFloorCell = [&](int a, int b) {
                 const int t = val(a, b);
@@ -2256,6 +2352,7 @@ bool Maze::resolveOnce(Vec2 position, double radius, Vec2& out) const {
             bool found = false;
             double bestDepth = 0.0;
             Vec2 best;
+            // Evaluate this candidate.
             // Callback time O(1), space O(1).
             const auto consider = [&](double depth, Vec2 q) {
                 if (!found || depth < bestDepth) {
@@ -2315,6 +2412,7 @@ bool Maze::resolveOnce(Vec2 position, double radius, Vec2& out) const {
     return false;
 }
 
+// Find the nearest open maze cell.
 // Time O(radius^3), space O(1) (each ring scans its entire square).
 Vec2 Maze::nearestFloor(Vec2 p) const {
     if (gridDim_ <= 0) return spawn_;
@@ -2343,6 +2441,7 @@ Vec2 Maze::nearestFloor(Vec2 p) const {
     return spawn_;
 }
 
+// Resolve the circle.
 // Time O(1), space O(1).
 Vec2 Maze::resolveCircle(Vec2 position, double radius, bool* collided) const {
     bool hitAny = false;
@@ -2360,6 +2459,7 @@ namespace {
 
 /// The mutable half of the shared maze. Private so that everything outside
 /// this file can read today's maze but only setActiveMazeDay() can change it.
+/// Access the current maze for editing.
 /// Time O(1), space O(1) (after first use).
 Maze& mutableActiveMaze() {
     static Maze maze(currentMazeDay());
@@ -2368,6 +2468,7 @@ Maze& mutableActiveMaze() {
 
 } // namespace
 
+// Get current maze day.
 // Time O(1), space O(1).
 std::int64_t currentMazeDay() {
     using namespace std::chrono;
@@ -2376,11 +2477,13 @@ std::int64_t currentMazeDay() {
     return static_cast<std::int64_t>(epochMillis / 86400000);
 }
 
+// Get the current maze.
 // Time O(1), space O(1) (after first use).
 const Maze& activeMaze() {
     return mutableActiveMaze();
 }
 
+// Switch to the maze for the given day.
 // Time O(cells), space O(cells) (constant if the day is unchanged).
 void setActiveMazeDay(std::int64_t dayNumber) {
     if (mutableActiveMaze().day() != dayNumber) mutableActiveMaze().setDay(dayNumber);

@@ -16,12 +16,14 @@ namespace flix {
 // DropTables
 // ---------------------------------------------------------------------------
 
+// Check whether the connection leads to the requested server.
 // Time O(1), space O(1).
 bool DropTables::linkedTo(const ContentRegistry& content) const {
     return loaded_ && content_ == &content && contentHash_ == content.contentHash() &&
            creationRevision_ == content.creationRevision();
 }
 
+// Load the drop tables.
 // Time O(n^3 + T), space O(bytes + keys * entries + S) (amortized).
 bool DropTables::load(const ContentRegistry& content, const std::string& path, std::string& errorOut) {
     Json root;
@@ -147,6 +149,7 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
     return true;
 }
 
+// Load the default.
 // Time O(bytes + T), space O(bytes + S) (including load() and resolve()).
 void DropTables::loadDefault(const ContentRegistry& content) {
     // Relative to the working directory. From a build directory the first is
@@ -171,6 +174,7 @@ void DropTables::loadDefault(const ContentRegistry& content) {
     resolve(content);
 }
 
+// Link the drop tables.
 // Time O(T), space O(S) (including loadDefault() and resolve()).
 void DropTables::link(const ContentRegistry& content) {
     if (!loaded_) loadDefault(content);
@@ -178,6 +182,7 @@ void DropTables::link(const ContentRegistry& content) {
     resolve(content);
 }
 
+// Resolve the drop tables.
 // Time O(n^3 + T), space O(entries + bytes + S) (amortized).
 void DropTables::resolve(const ContentRegistry& content) {
     content_ = &content;
@@ -267,6 +272,7 @@ void DropTables::resolve(const ContentRegistry& content) {
         const std::uint16_t egg = content.petalIndex(mob.id + "_egg");
         if (egg == kInvalidIndex) continue;
         auto& rows = byMob_[i];
+        // Check the entry against the requested kind and petal index.
         // Callback time O(1), space O(1).
         auto existing = std::find_if(rows.begin(), rows.end(), [&](const Entry& row) {
             return row.kind == Kind::Petal && row.petalIndex == egg &&
@@ -343,6 +349,7 @@ void DropTables::resolve(const ContentRegistry& content) {
     }
 }
 
+// Look up the entry for the mob.
 // Time O(1), space O(1).
 const std::vector<DropTables::Entry>& DropTables::forMob(std::uint16_t mobIndex) const {
     static const std::vector<Entry> kNothing;
@@ -350,6 +357,7 @@ const std::vector<DropTables::Entry>& DropTables::forMob(std::uint16_t mobIndex)
     return byMob_[mobIndex];
 }
 
+// Get the guaranteed for mob.
 // Time O(1), space O(1).
 const std::vector<DropTables::Entry>& DropTables::guaranteedForMob(std::uint16_t mobIndex,
                                                                    Rarity mobRarity) const {
@@ -359,6 +367,7 @@ const std::vector<DropTables::Entry>& DropTables::guaranteedForMob(std::uint16_t
     return byMob[mobIndex];
 }
 
+// Get the bonus for mob.
 // Time O(1), space O(1).
 const std::vector<DropTables::Entry>& DropTables::bonusForMob(std::uint16_t mobIndex) const {
     static const std::vector<Entry> kNothing;
@@ -366,16 +375,19 @@ const std::vector<DropTables::Entry>& DropTables::bonusForMob(std::uint16_t mobI
     return bonusByMob_[mobIndex];
 }
 
+// Get the universal petals.
 // Time O(items log items + entries * items), space O(log items).
 std::vector<std::uint16_t> DropTables::universalPetals(std::uint16_t mobIndex) const {
     std::vector<std::uint16_t> pool;
     if (content_ == nullptr) return pool;
+    // Add the next entry.
     // Callback time O(1), space O(1) (amortized).
     const auto add = [&](std::uint16_t petal) {
         if (petal >= content_->petalCount()) return;
         const PetalConfig& config = content_->petal(petal);
         if (!config.isAdminPetal && petalComesAt(config, Rarity::Eternal)) pool.push_back(petal);
     };
+    // Process one row.
     // Callback time O(items), space O(1).
     const auto row = [&](const Entry& entry) {
         if (rarityIndex(entry.minMobRarity) > rarityIndex(Rarity::Apex) ||
@@ -401,6 +413,7 @@ std::vector<std::uint16_t> DropTables::universalPetals(std::uint16_t mobIndex) c
     return pool;
 }
 
+// Choose a random petal.
 // Time O(1), space O(1).
 std::uint16_t DropTables::randomPetal(Rng& rng, Rarity rarity) const {
     if (droppable_.empty()) return basicPetal_;
@@ -414,6 +427,7 @@ std::uint16_t DropTables::randomPetal(Rng& rng, Rarity rarity) const {
     return basicPetal_;
 }
 
+// Choose a random elemental stick.
 // Time O(1), space O(1).
 std::uint16_t DropTables::randomElementalStick(Rng& rng, Rarity rarity) const {
     if (elementalSticks_.empty()) return kNoPetal;
@@ -425,6 +439,7 @@ std::uint16_t DropTables::randomElementalStick(Rng& rng, Rarity rarity) const {
     return kNoPetal;
 }
 
+// Find the petal.
 // Time O(1), space O(1).
 std::uint16_t DropTables::petalFor(const Entry& entry, Rng& rng, Rarity rarity) const {
     switch (entry.kind) {
@@ -445,6 +460,7 @@ std::uint16_t DropTables::petalFor(const Entry& entry, Rng& rng, Rarity rarity) 
 namespace {
 /// One graded copy of a Universal event: its own fixed table
 /// (kUniversalEternalDropChance), where an apex uses kApexEternalDropChance.
+/// Finish the universal drop rarity.
 /// Time O(1), space O(1).
 Rarity finishUniversalDropRarity(Rng& rng) {
     const double roll = rng.unit();
@@ -454,6 +470,7 @@ Rarity finishUniversalDropRarity(Rng& rng) {
 }
 } // namespace
 
+// Scale the drop rarity.
 // Time O(1), space O(1).
 Rarity LootSystem::scaleDropRarity(Rarity authoredRarity, Rarity mobRarity, Rng& rng) {
     // Above uncommon, 90% of graded rows first become one tier below the
@@ -464,6 +481,7 @@ Rarity LootSystem::scaleDropRarity(Rarity authoredRarity, Rarity mobRarity, Rng&
     return authoredRarity;
 }
 
+// Get the chaff drop rarity.
 // Time O(1), space O(1).
 Rarity LootSystem::chaffDropRarity(Rarity mobRarity, Rng& rng) {
     // Flat, and deliberately not run through finishDropRarity: the rarity
@@ -477,6 +495,7 @@ Rarity LootSystem::chaffDropRarity(Rarity mobRarity, Rng& rng) {
     return clampRarity(tier - 2);
 }
 
+// Finish the drop rarity.
 // Time O(1), space O(1).
 Rarity LootSystem::finishDropRarity(Rarity baseRarity, Rarity mobRarity, Rng& rng) {
     // An apex grades off its own table, not the split below: see
@@ -503,11 +522,13 @@ Rarity LootSystem::finishDropRarity(Rarity baseRarity, Rarity mobRarity, Rng& rn
     return base;
 }
 
+// Get the roll drop rarity.
 // Time O(1), space O(1).
 Rarity LootSystem::rollDropRarity(Rarity authoredRarity, Rarity mobRarity, Rng& rng) {
     return finishDropRarity(scaleDropRarity(authoredRarity, mobRarity, rng), mobRarity, rng);
 }
 
+// Check the may pick up.
 // Time O(claims), space O(1).
 bool LootSystem::mayPickUp(const DropItem& drop, Entity player, net::ConnectionId owner) {
     // By the OWNER where there is one, so a player who died between the kill
@@ -531,12 +552,14 @@ namespace {
 /// Active slots only, for the reason every other worn bonus reads only those:
 /// a stashed orb is not a worn one. The BEST of several rather than the first,
 /// because two orbs are one conversion, at the better tier.
+/// Get the worn orbs.
 /// Time O(items * bytes), space O(bytes).
 LootSystem::WornOrbs wornOrbs(const World& world, const ContentRegistry& content, Entity player,
                               std::uint16_t magicOrb, std::uint16_t glitchOrb) {
     LootSystem::WornOrbs best;
     const Loadout* loadout = world.tryGet<Loadout>(player);
     if (loadout == nullptr) return best;
+    // Build the raise.
     // Callback time O(1), space O(1).
     const auto raise = [](int& held, int tier) {
         if (held == kRarityCount || tier > held) held = tier;
@@ -554,6 +577,7 @@ LootSystem::WornOrbs wornOrbs(const World& world, const ContentRegistry& content
 /// What one flower's copy of a drop becomes. `magic` and `glitch` are the
 /// petal's forms, kInvalidIndex for one it does not have. A flower wearing both
 /// orbs, on a petal with both forms, gets the better orb's; a tie is glitch.
+/// Find the orb form.
 /// Time O(1), space O(1).
 LootSystem::OrbForm orbFormFor(const ContentRegistry& content, const LootSystem::WornOrbs& worn,
                                std::uint16_t petal, Rarity rarity, std::uint16_t magic,
@@ -561,6 +585,7 @@ LootSystem::OrbForm orbFormFor(const ContentRegistry& content, const LootSystem:
     // Some forms begin later than their original petal (Magic Eye begins at
     // Mythic, Third Eye at Legendary). An insufficient orb or earned drop
     // keeps the original item, never erases it or creates an impossible tier.
+    // Check whether the loot is available.
     // Callback time O(1), space O(1).
     const auto available = [&](std::uint16_t form, int cap) {
         return form < content.petalCount() && cap != kRarityCount &&
@@ -579,6 +604,7 @@ LootSystem::OrbForm orbFormFor(const ContentRegistry& content, const LootSystem:
 // Drops
 // ---------------------------------------------------------------------------
 
+// Spawn the public mob loot.
 // Time O(rows + items + T), space O(S).
 void LootSystem::spawnPublicMobLoot(World& world, const ContentRegistry& content, Rng& rng,
                                     std::uint16_t mob, Rarity tier, Vec2 at, Realm realm) {
@@ -605,6 +631,7 @@ void LootSystem::spawnPublicMobLoot(World& world, const ContentRegistry& content
     }
 }
 
+// Spawn the drop.
 // Time O(n + T), space O(items + S + bytes) (including allowsDrop()).
 Entity LootSystem::spawnDrop(World& world, std::uint16_t petalIndex, Rarity rarity, Vec2 position,
                              Realm realm, const std::vector<Entity>& eligible) {
@@ -655,6 +682,7 @@ Entity LootSystem::spawnDrop(World& world, std::uint16_t petalIndex, Rarity rari
 namespace {
 
 /// How far a flower reaches for loot without a magnet.
+/// Get the base pickup reach.
 /// Time O(1), space O(1).
 double basePickupReach(const World& world, Entity player) {
     const Body* body = world.tryGet<Body>(player);
@@ -665,6 +693,7 @@ double basePickupReach(const World& world, Entity player) {
 ///
 /// Magnetism widens the reach and nothing else. Pulling the drop in would
 /// consume it before a snapshot ever carried it.
+/// Get the pickup reach.
 /// Time O(1), space O(1).
 double pickupReach(const World& world, Entity player, const PlayerModifiers& mods) {
     return basePickupReach(world, player) + std::max(0.0, mods.magnetism);
@@ -677,6 +706,7 @@ double pickupReach(const World& world, Entity player, const PlayerModifiers& mod
 /// to ever walk to where the loot lies, so a drop there just expires. A body
 /// no longer in the world is left to the ground drop and its reservation by
 /// connection (ownerOfGoneBody, creditsGoneBody).
+/// Check the corpse on screen.
 /// Time O(1), space O(1).
 bool corpseOnScreen(const World& world, Entity claimant, Vec2 at, Realm realm) {
     const Transform* transform = world.tryGet<Transform>(claimant);
@@ -692,6 +722,7 @@ bool corpseOnScreen(const World& world, Entity claimant, Vec2 at, Realm realm) {
 
 } // namespace
 
+// Bind the loot system to the world.
 // Time O(1), space O(1).
 void LootSystem::bind(World& world) {
     if (boundWorld_ == &world) return;
@@ -705,6 +736,7 @@ void LootSystem::bind(World& world) {
     corpses_->without<LootAwarded, Pet>();
 }
 
+// Process drops and pickups.
 // Time O(items + bytes + T), space O(bytes + S).
 void LootSystem::run(World& world, const SpatialGrid& grid, const ContentRegistry& content, Rng& rng,
                      double nowMillis, double dt, CommandBuffer& commands, EventQueue& events) {
@@ -725,9 +757,11 @@ void LootSystem::run(World& world, const SpatialGrid& grid, const ContentRegistr
     collectFresh(world, commands, events);
 }
 
+// Maintain the drops.
 // Time O(entities + drops + T), space O(S).
 void LootSystem::maintainDrops(double dt, CommandBuffer& commands) {
     expired_.clear();
+    // Collect matching drops.
     // Callback time O(T), space O(S) (including resolveCircle() and outside()).
     drops_->each([&](Entity e, DropTag&, Transform& transform, Lifetime& lifetime, DropItem& item) {
         // Nothing resolves the +-50 spawn scatter -- the reference does not
@@ -768,9 +802,11 @@ void LootSystem::maintainDrops(double dt, CommandBuffer& commands) {
         commands.destroy(e);
 }
 
+// Collect the pickups.
 // Time O(entities + T), space O(S).
 void LootSystem::collectPickups(World& world, const SpatialGrid& grid, CommandBuffer& commands,
                                 EventQueue& events) {
+    // Inspect the health of the player.
     // Callback time O(candidates + T), space O(S) (including query() and tryCollect()).
     collectors_->each([&](Entity player, PlayerTag&, Transform& transform, PlayerModifiers& mods) {
         const Health* health = world.tryGet<Health>(player);
@@ -786,9 +822,11 @@ void LootSystem::collectPickups(World& world, const SpatialGrid& grid, CommandBu
     });
 }
 
+// Collect the fresh.
 // Time O(entities + T), space O(S).
 void LootSystem::collectFresh(World& world, CommandBuffer& commands, EventQueue& events) {
     if (fresh_.empty()) return;
+    // Inspect the health of the player.
     // Callback time O(entities + T), space O(S) (including tryCollect()).
     collectors_->each([&](Entity player, PlayerTag&, Transform& transform, PlayerModifiers& mods) {
         const Health* health = world.tryGet<Health>(player);
@@ -803,6 +841,7 @@ void LootSystem::collectFresh(World& world, CommandBuffer& commands, EventQueue&
     });
 }
 
+// Try to collect the drop.
 // Time O(T + bytes + items * claims), space O(S + bytes) (amortized).
 void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Realm playerRealm,
                             double reachSq, double baseReachSq, Entity candidate,
@@ -848,6 +887,7 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
     bool finished = drop->singleCopy;
     if (!finished && !drop->eligible.empty()) {
         finished =
+            // Check the entry against the requested picked up by and body.
             // Callback time O(claims), space O(1).
             std::all_of(drop->eligible.begin(), drop->eligible.end(), [&](const LootClaim& claim) {
                 return claimed(drop->pickedUpBy, claim.body, claim.owner);
@@ -856,6 +896,7 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
     if (finished) commands.destroy(candidate);
 }
 
+// Credit the directly.
 // Time O(T), space O(S).
 void LootSystem::creditDirectly(World& world, Entity player, std::uint16_t petal, Rarity rarity,
                                 Realm sourceRealm, EventQueue& events) {
@@ -872,6 +913,7 @@ void LootSystem::creditDirectly(World& world, Entity player, std::uint16_t petal
     }
 }
 
+// Award the deaths.
 // Time O(entities * items + T), space O(entities + S).
 void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& rng,
                              EventQueue& events) {
@@ -923,6 +965,7 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
         // only tried the biggest damage dealer, so a boss finished by a poison
         // tick or a mob while its top hitter was between lives paid every
         // other looter nothing.
+        // Check whether the player can receive.
         // Callback time O(T), space O(S).
         const auto canReceive = [&](Entity player) {
             if (world.has<PlayerTag>(player)) return true;
@@ -952,6 +995,7 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
     }
 }
 
+// Award the universal.
 // Time O(T), space O(S) (including rollMobRewards() and placeOutcomes()).
 void LootSystem::awardUniversal(World& world, const ContentRegistry& content, Entity corpse,
                                 std::uint16_t mobIndex, Vec2 at, Realm realm, Rng& rng,
@@ -969,6 +1013,7 @@ void LootSystem::awardUniversal(World& world, const ContentRegistry& content, En
     placingBossLoot_ = false;
 }
 
+// Roll for the mob rewards.
 // Time O(n^3 + T), space O(bytes + S) (amortized).
 void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, std::uint16_t mobIndex,
                                 Rarity mobRarity, int copies, double dropShare, double crownChance,
@@ -1115,10 +1160,12 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, st
     }
 }
 
+// Place the rolled drops or credit them directly.
 // Time O(drops^2 + T), space O(drops + S) (including repeated claimant scans and awards).
 void LootSystem::placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, EventQueue& events) {
     // Equal outcomes side by side, and within one outcome each flower's
     // copies in a run of their own.
+    // Compare outcomes by petal and rarity.
     // Callback time O(1), space O(1).
     std::sort(outcomes_.begin(), outcomes_.end(), [](const RolledDrop& a, const RolledDrop& b) {
         if (a.petal != b.petal) return a.petal < b.petal;
@@ -1196,6 +1243,7 @@ void LootSystem::placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, Eve
     }
 }
 
+// Roll for the table.
 // Time O(entries), space O(1) (amortized).
 void LootSystem::rollTable(const std::vector<DropTables::Entry>& table, Rarity mobRarity, Rng& rng) {
     // Common mobs roll every row independently, so they can never beat the
@@ -1219,6 +1267,7 @@ void LootSystem::rollTable(const std::vector<DropTables::Entry>& table, Rarity m
         selected_.push_back(&entry);
 }
 
+// Pick the featured.
 // Time O(entries + items), space O(1).
 std::size_t LootSystem::pickFeatured(Rng& rng) const {
     // The pre-guaranteed-drops weighted draw, unchanged down to the fallback:

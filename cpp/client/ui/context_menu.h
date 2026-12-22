@@ -35,24 +35,30 @@ class ContextMenu {
         bool enabled = true;
     };
 
+    // Open the context menu.
     // Time O(items * bytes), space O(bytes).
     void open(Vec2 at, std::vector<Item> items, int viewWidth, int viewHeight);
+    // Close the context menu.
     // Time O(items), space O(1).
     void close();
+    // Check whether the context menu is open.
     // Time O(1), space O(1).
     bool isOpen() const { return open_; }
     /// Whether `point` is inside the card, so the frame can keep a click that
     /// lands on the menu from also reaching what is under it.
+    /// Check whether the context menu contains the requested value.
     /// Time O(items * bytes), space O(bytes).
     bool contains(Vec2) const;
 
     /// Answers the pointer and the keyboard, then draws. Returns the action a
     /// click chose, and closes the menu when it did. Escape and a press
     /// outside close it without choosing anything.
+    /// Update the context menu.
     /// Time O(items + T), space O(S).
     ContextAction update(Canvas&, Window&);
 
   private:
+    // Find the bounds of the context menu.
     // Time O(items * bytes), space O(bytes).
     Rect bounds() const;
 

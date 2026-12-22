@@ -33,6 +33,7 @@ namespace flix::ui {
 /// Draws a run with the page's text engine: stroke then fill (or the reverse),
 /// with the pen already resolved. What a cache miss does, and what the atlas
 /// bakes with.
+/// Render the run live.
 /// Time O(bytes + pixels), space O(bytes) (including glyph rendering).
 void paintRunLive(Canvas& canvas, const std::string& s, double penX, double baseline,
                   const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
@@ -47,6 +48,7 @@ void paintRunLive(Canvas& canvas, const std::string& s, double penX, double base
 /// size outside the range worth baking. globalAlpha is baked into the run, so
 /// a steady fade (the chat panel) is cached and a moving one (a damage number)
 /// never repeats a key and draws live.
+/// Render the run from atlas.
 /// Time O(bytes + pixels), space O(bytes) (including glyph rendering).
 bool paintRunFromAtlas(Canvas& canvas, const std::string& s, double penX, double baseline,
                        const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
@@ -54,11 +56,13 @@ bool paintRunFromAtlas(Canvas& canvas, const std::string& s, double penX, double
 
 /// Bakes the runs that have been waiting. Call once a frame, before anything
 /// is drawn; it is also what advances the atlas's clock.
+/// Prepare the text atlas.
 /// Time O(entries + bytes + pixels), space O(bytes + pixels) (including cache resets).
 void prepareTextAtlas();
 
 /// Forgets every run and the surface they were on, for when the page has lost
 /// the surface's pixels (canvasCheckContexts). Runs bake again as they are drawn.
+/// Reset the text atlas.
 /// Time O(entries), space O(1).
 void resetTextAtlas();
 
@@ -67,6 +71,7 @@ struct TextAtlasStats {
     std::size_t runs = 0; // baked and held
     int bakedLastFrame = 0;
 };
+// Get the text atlas stats.
 // Time O(1), space O(1).
 TextAtlasStats textAtlasStats();
 

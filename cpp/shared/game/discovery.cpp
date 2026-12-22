@@ -18,15 +18,18 @@ constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 // One bit per discovered biome in each zone.
 constexpr int kMaxBiomes = 64;
 
+// Encode a signed integer using ZigZag encoding.
 // Time O(1), space O(1).
 std::uint64_t zigzag(std::int64_t v) {
     return (static_cast<std::uint64_t>(v) << 1) ^ static_cast<std::uint64_t>(v >> 63);
 }
+// Decode a ZigZag integer.
 // Time O(1), space O(1).
 std::int64_t unzigzag(std::uint64_t v) {
     return static_cast<std::int64_t>(v >> 1) ^ -static_cast<std::int64_t>(v & 1);
 }
 
+// Write a variable-length integer.
 // Time O(digits), space O(bytes) (amortized).
 void putVarint(std::string& out, std::uint64_t v) {
     while (v >= 0x80) {
@@ -36,6 +39,7 @@ void putVarint(std::string& out, std::uint64_t v) {
     out.push_back(static_cast<char>(v));
 }
 
+// Get the varint.
 // Time O(1), space O(1).
 bool getVarint(const std::string& in, std::size_t& at, std::uint64_t& v) {
     v = 0;
@@ -48,6 +52,7 @@ bool getVarint(const std::string& in, std::size_t& at, std::uint64_t& v) {
     return false;
 }
 
+// Convert the value to base64.
 // Time O(bytes), space O(bytes) (amortized).
 std::string toBase64(const std::string& bytes) {
     std::string out;
@@ -77,6 +82,7 @@ std::string toBase64(const std::string& bytes) {
     return out;
 }
 
+// Read the value from base64.
 // Time O(bytes), space O(bytes) (amortized).
 bool fromBase64(const std::string& text, std::size_t from, std::string& out) {
     std::array<int, 256> value;
@@ -104,6 +110,7 @@ bool fromBase64(const std::string& text, std::size_t from, std::string& out) {
 
 } // namespace
 
+// Encode the discovered areas.
 // Time O(n^2), space O(keys + zones + bytes) (amortized).
 std::string encodeDiscoveredAreas(std::vector<std::uint64_t> keys) {
     // (j, i, mask) per zone, in row order.
@@ -121,6 +128,7 @@ std::string encodeDiscoveredAreas(std::vector<std::uint64_t> keys) {
         zones.push_back({j, i, std::uint64_t{1} << biome});
     }
     std::sort(zones.begin(), zones.end(),
+              // Compare zones by coordinates.
               // Callback time O(1), space O(1).
               [](const Zone& a, const Zone& b) { return std::tie(a.j, a.i) < std::tie(b.j, b.i); });
     std::string bytes;
@@ -145,6 +153,7 @@ std::string encodeDiscoveredAreas(std::vector<std::uint64_t> keys) {
     return kPrefix + toBase64(bytes);
 }
 
+// Decode the discovered areas.
 // Time O(bytes), space O(bytes) (amortized).
 bool decodeDiscoveredAreas(const std::string& text, std::vector<std::uint64_t>& out) {
     out.clear();

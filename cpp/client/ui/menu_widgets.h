@@ -34,6 +34,7 @@ namespace flix::ui {
 
 /// The gardn toggle: a dark square whose inner rect lerps to light when on.
 /// `lerp` is 0..1 and is the caller's to animate, so the widget stays pure.
+/// Toggle the box.
 /// Time O(1), space O(1).
 void toggleBox(Canvas&, Rect, double lerp);
 
@@ -41,6 +42,7 @@ void toggleBox(Canvas&, Rect, double lerp);
 
 /// A vertical scrollbar down the right of `view`. Draws nothing when the
 /// content fits, so callers need not test first.
+/// Build the scrollbar.
 /// Time O(1), space O(1).
 void scrollbar(Canvas&, Rect view, double contentHeight, double scroll, std::uint32_t thumb,
                double width = 10.0);
@@ -102,6 +104,7 @@ struct TooltipLine {
     /// Right-aligned on the line's first row, centred on it.
     std::vector<TooltipBadge> badges;
 
+    // Initialize the tooltip line.
     // Time O(1), space O(1).
     TooltipLine(std::string body = {}, double size = 12.0, std::uint32_t color = kPaper,
                 double gapBefore = 0.0)
@@ -110,12 +113,14 @@ struct TooltipLine {
 
 /// Box size for these lines, without drawing. `alt` must match the value the
 /// paint pass is given, or the box and its contents disagree.
+/// Measure the tooltip.
 /// Time O(T), space O(S) (including layoutRows()).
 Vec2 measureTooltip(const std::vector<TooltipLine>&, double minWidth = 0, double extraHeight = 0,
                     bool alt = false);
 
 /// Paints the box with its top-left at (x, y) and returns the content rect, so
 /// a caller can draw a drop table into the space `extraHeight` reserved.
+/// Render the tooltip.
 /// Time O(rows * items + rows * bytes + T), space O(bytes + S).
 Rect paintTooltip(Canvas&, double x, double y, const std::vector<TooltipLine>&, double minWidth = 0,
                   double extraHeight = 0, bool alt = false);
@@ -125,6 +130,7 @@ Rect paintTooltip(Canvas&, double x, double y, const std::vector<TooltipLine>&, 
 /// top-aligned with it and clamped into the viewport. Never anchored to the
 /// cursor: a box that follows the pointer slides around under it and covers
 /// the thing being read.
+/// Get the tooltip anchor.
 /// Time O(1), space O(1).
 Vec2 tooltipAnchor(Rect anchor, Vec2 size, double viewWidth, double viewHeight);
 
@@ -140,8 +146,10 @@ struct TooltipDelay {
     /// True once `index` has been hovered long enough to paint. `index` is -1
     /// for "nothing hovered"; `pointerDown` suppresses the tooltip until the
     /// pointer leaves the cell, exactly as a mousedown does in the browser.
+    /// Update the tooltip delay.
     /// Time O(1), space O(1).
     bool update(int index, double timeSeconds, bool pointerDown);
+    // Reset the tooltip delay.
     // Time O(1), space O(1).
     void reset() { *this = TooltipDelay{}; }
 };
@@ -152,15 +160,18 @@ struct TooltipDelay {
 
 /// 19725 -> "19.7K". Used wherever a stat would otherwise overflow its cell.
 /// Uppercase suffix, as `abbreviateNumber` produces.
+/// Shorten the text to fit.
 /// Time O(bytes), space O(bytes).
 std::string abbreviate(double value);
 
 /// A count with thousands separators, for prices and XP totals.
+/// Format the number with digit separators.
 /// Time O(digits * bytes), space O(bytes).
 std::string withSeparators(double value);
 
 /// `value` to exactly `decimals` places, as printf's `%.*f` writes it: a
 /// readout that keeps its trailing zero, where `abbreviate` drops it.
+/// Get the fixed decimals.
 /// Time O(bytes), space O(bytes).
 std::string fixedDecimals(double value, int decimals);
 
@@ -168,17 +179,20 @@ std::string fixedDecimals(double value, int decimals);
 /// thousand (1e3 K, 1e6 M, 1e9 B, 1e12 T, as "%.1f%s"), the rounded whole
 /// number below it. Unlike `abbreviate` it keeps the ".0", without
 /// trailing-zero removal. Supports suffixes through 1e57 (OcD).
+/// Format the compact.
 /// Time O(bytes), space O(bytes).
 std::string formatCompact(double value);
 
 /// The rounded whole number in full, at any size: what an ALT readout shows.
 /// Within the 64-bit range it is std::llround's; past it -- an XP threshold
 /// leaves that range at level 534 -- the double's own digits.
+/// Format the whole.
 /// Time O(bytes), space O(bytes).
 std::string formatWhole(double value);
 
 /// Trims `text` to fit `width` at `size`, appending an ellipsis when it must.
 /// Trimmed a whole UTF-8 character at a time, never a byte.
+/// Get the ellipsize.
 /// Time O(width * bytes), space O(bytes).
 std::string ellipsize(const std::string& text, double size, double width);
 
@@ -195,6 +209,7 @@ struct Scroller {
     double contentHeight = 0;
     double viewHeight = 0;
 
+    // Get the maximum offset.
     // Time O(1), space O(1).
     double maxOffset() const {
         const double slack = contentHeight - viewHeight;

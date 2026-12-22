@@ -13,6 +13,7 @@
 
 using namespace flix;
 
+// Check that trials have two floors for every rarity through apex.
 // Time O(1), space O(1).
 TEST(trials_have_two_floors_for_every_rarity_through_apex) {
     CHECK_EQ(kTrialFloorCount, 20);
@@ -26,6 +27,7 @@ TEST(trials_have_two_floors_for_every_rarity_through_apex) {
     CHECK_EQ(trialRarity(20), Rarity::Apex);
 }
 
+// Check that trial realms are private generated discs.
 // Time O(1), space O(1).
 TEST(trial_realms_are_private_generated_discs) {
     CHECK_EQ(kTrialRealmCount, 24);
@@ -39,6 +41,7 @@ TEST(trial_realms_are_private_generated_discs) {
     }
 }
 
+// Check that trial introduction floors are smaller than wave floors.
 // Time O(1), space O(1).
 TEST(trial_introduction_floors_are_smaller_than_wave_floors) {
     for (int chamber = 1; chamber <= kTrialChambersPerFloor; ++chamber) {
@@ -48,6 +51,7 @@ TEST(trial_introduction_floors_are_smaller_than_wave_floors) {
     CHECK_EQ(trialMobCount(2, 3), 7);
 }
 
+// Check that trial chambers alternate death and timed rules.
 // Time O(1), space O(1).
 TEST(trial_chambers_alternate_death_and_timed_rules) {
     CHECK_EQ(trialChallenge(1, 1), TrialChallenge::Defeat);
@@ -61,6 +65,7 @@ TEST(trial_chambers_alternate_death_and_timed_rules) {
     CHECK(trialFailureSeconds(20, 2) > trialThreeStarSeconds(20, 2));
 }
 
+// Check that trial chambers split their enemies into deliberate waves.
 // Time O(1), space O(1).
 TEST(trial_chambers_split_their_enemies_into_deliberate_waves) {
     CHECK_EQ(trialWaveCount(1, 2), 2);
@@ -72,6 +77,7 @@ TEST(trial_chambers_split_their_enemies_into_deliberate_waves) {
     CHECK_EQ(trialMobsInWave(2, 3, 3), 2);
 }
 
+// Check that trial apexes keep the health from before the balance buffs.
 // Time O(1), space O(1).
 TEST(trial_apexes_keep_the_health_from_before_the_balance_buffs) {
     // The Nov 23 and Nov 24 balance updates doubled wild apex health twice.
@@ -84,6 +90,7 @@ TEST(trial_apexes_keep_the_health_from_before_the_balance_buffs) {
     }
 }
 
+// Check that apex trial layout keeps the requested concurrency.
 // Time O(items), space O(1).
 TEST(apex_trial_layout_keeps_the_requested_concurrency) {
     for (int chamber = 1; chamber <= 3; ++chamber) {
@@ -100,6 +107,7 @@ TEST(apex_trial_layout_keeps_the_requested_concurrency) {
     CHECK_EQ(trialMobsInWave(20, 3, 2), 2);
 }
 
+// Check that timed trial limits scale with floor difficulty.
 // Time O(1), space O(1).
 TEST(timed_trial_limits_scale_with_floor_difficulty) {
     CHECK(trialThreeStarSeconds(8, 2) > trialThreeStarSeconds(2, 2));
@@ -109,6 +117,7 @@ TEST(timed_trial_limits_scale_with_floor_difficulty) {
     CHECK(trialFailureSeconds(18, 2) > trialOneStarSeconds(18, 2));
 }
 
+// Check that trial chamber fits its mobs.
 // Time O(1), space O(1).
 TEST(trial_chamber_fits_its_mobs) {
     // A Common-sized body fights in a room about a screen across; bigger bodies and more of them
@@ -124,6 +133,7 @@ TEST(trial_chamber_fits_its_mobs) {
     }
 }
 
+// Check that only eternal and apex trials refresh.
 // Time O(1), space O(1).
 TEST(only_eternal_and_apex_trials_refresh) {
     CHECK(!trialIsRefreshing(16));
@@ -131,6 +141,7 @@ TEST(only_eternal_and_apex_trials_refresh) {
     CHECK(trialIsRefreshing(20));
 }
 
+// Check that trial reward bundles scale with floor and keep a separate full clear bonus.
 // Time O(items), space O(1).
 TEST(trial_reward_bundles_scale_with_floor_and_keep_a_separate_full_clear_bonus) {
     CHECK_EQ(trialBaseRewardStars(1), 25);
@@ -151,6 +162,7 @@ TEST(trial_reward_bundles_scale_with_floor_and_keep_a_separate_full_clear_bonus)
     CHECK(trialBaseRewardXp(19) > trialBaseRewardXp(18));
 }
 
+// Check that trial reward petals are an explicit safe allowlist.
 // Time O(bytes), space O(bytes).
 TEST(trial_reward_petals_are_an_explicit_safe_allowlist) {
     for (int floor = 1; floor <= kTrialFloorCount; ++floor) {
@@ -174,15 +186,18 @@ TEST(trial_reward_petals_are_an_explicit_safe_allowlist) {
 
 namespace {
 std::int64_t trialWallMillis = 0;
+// Get the trial test clock.
 // Time O(1), space O(1).
 std::int64_t trialTestClock() { return trialWallMillis; }
 }
 
+// Check that a trial update resets only refreshing progress and time alone resets nothing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_trial_update_resets_only_refreshing_progress_and_time_alone_resets_nothing) {
     using namespace flix::testsupport;
     trialWallMillis = 1796112000000ll; // December 1, 2026.
     Harness h("trial-refresh",
+              // Create the test account.
               // Callback time O(log fields + T), space O(S).
               [=](const std::string& path) {
                   seedUser(path, "rotator", "password7");
@@ -212,6 +227,7 @@ TEST(a_trial_update_resets_only_refreshing_progress_and_time_alone_resets_nothin
     const_cast<Database&>(h.server.database()).setClock(&trialTestClock);
     NetClient client;
     CHECK(loginAs(h, client, "rotator", "password7"));
+    // Check whether trial progress has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialProgress().known; }));
     const auto& progress = client.trialProgress();
@@ -225,25 +241,30 @@ TEST(a_trial_update_resets_only_refreshing_progress_and_time_alone_resets_nothin
         CHECK(!progress.claimable[floor - 1]);
     }
     client.claimTrialReward(20);
+    // Check whether the trial reward arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialReward().known; }));
     CHECK(!client.trialReward().ok);
 
     const Session* session = GameServerPeer::sessionOf(h.server, "rotator");
     if (session == nullptr) { CHECK(false); return; }
+    // Enter the test world and wait for the player.
     // Callback time O(bytes + T), space O(bytes + S) (including joinGame() and stepUntil()).
     const auto play = [&](int floor) {
         client.leftWorld = false;
         client.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":" + std::to_string(floor),
                         "rotator", false);
+        // Check whether the trial has reached the expected state.
         // Callback time O(1), space O(1).
         return h.stepUntil({&client}, [&] {
             return client.trial().phase == TrialPhase::Preparing && client.trial().floor == floor;
         });
     };
+    // Leave the game and wait for the server reply.
     // Callback time O(T), space O(S) (including leaveGame() and stepUntil()).
     const auto leave = [&] {
         client.leaveGame();
+        // Check the departure from the game.
         // Callback time O(1), space O(1).
         return h.stepUntil({&client}, [&] { return client.leftWorld; });
     };
@@ -256,11 +277,13 @@ TEST(a_trial_update_resets_only_refreshing_progress_and_time_alone_resets_nothin
     // the first sixteen floors still show as claimed.
     if (!play(17)) { CHECK(false); return; }
     client.startTrialChamber();
+    // Check whether the trial has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trial().phase == TrialPhase::Active; }));
     std::vector<Entity> mobs;
     Query<TrialMob>{h.server.world()}.collect(mobs);
     for (Entity mob : mobs) h.server.world().add<Dead>(mob);
+    // Check whether the trial has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.trial().phase == TrialPhase::Preparing && client.trial().chamber == 2;
@@ -291,6 +314,7 @@ TEST(a_trial_update_resets_only_refreshing_progress_and_time_alone_resets_nothin
     if (!leave()) { CHECK(false); return; }
 }
 
+// Check that trial blessing boosts all player damage kinds only inside trials.
 // Time O(T), space O(S) (including World() and applyDamage()).
 TEST(trial_blessing_boosts_all_player_damage_kinds_only_inside_trials) {
     World world;
@@ -327,10 +351,12 @@ TEST(trial_blessing_boosts_all_player_damage_kinds_only_inside_trials) {
     CHECK_NEAR(before - world.get<Health>(enemy).current, 10.0, 1e-6);
 }
 
+// Check that trial chamber results save before failure or leaving.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(trial_chamber_results_save_before_failure_or_leaving) {
     using namespace flix::testsupport;
     Harness h("trial-teleport",
+              // Create the test account.
               // Callback time O(log fields + T), space O(S).
               [](const std::string& path) {
                   seedUser(path, "trialist", "password7");
@@ -349,6 +375,7 @@ TEST(trial_chamber_results_save_before_failure_or_leaving) {
     NetClient client;
     CHECK(loginAs(h, client, "trialist", "password7"));
     client.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":1", "trialist", false);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                       200));
@@ -362,6 +389,7 @@ TEST(trial_chamber_results_save_before_failure_or_leaving) {
     // A chamber waits in Preparing until the player presses Start.
     CHECK(run->phase == TrialPhase::Preparing);
     client.startTrialChamber();
+    // Check the expected phase.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return run->phase == TrialPhase::Active; }, 200));
     CHECK_EQ(run->chamber, 1);
@@ -369,6 +397,7 @@ TEST(trial_chamber_results_save_before_failure_or_leaving) {
     CHECK(!client.takeTeleported());
 
     World& world = h.server.world();
+    // Kill the wave.
     // Callback time O(entities + mobs), space O(mobs).
     const auto killWave = [&] {
         std::vector<Entity> wave;
@@ -376,8 +405,10 @@ TEST(trial_chamber_results_save_before_failure_or_leaving) {
         mobs.collect(wave);
         for (Entity mob : wave) world.add<Dead>(mob);
     };
+    // Wait the phase.
     // Callback time O(T), space O(S) (including stepUntil()).
     const auto waitPhase = [&](TrialPhase phase, int chamber) {
+        // Check whether the trial has reached the expected state.
         // Callback time O(1), space O(1).
         return h.stepUntil({&client}, [&] {
             return client.trial().phase == phase && client.trial().chamber == chamber;
@@ -397,6 +428,7 @@ TEST(trial_chamber_results_save_before_failure_or_leaving) {
     client.startTrialChamber();
     CHECK(waitPhase(TrialPhase::Active, 2));
     killWave();
+    // Check whether the wave has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return run->wave == 2; }, 200));
     run->chamberStartedMillis = GameServerPeer::clockMillis(h.server) -
@@ -409,12 +441,14 @@ TEST(trial_chamber_results_save_before_failure_or_leaving) {
     CHECK(waitPhase(TrialPhase::Active, 3));
     run->deaths = 3;
     world.add<Dead>(session->entity);
+    // Check the departure from the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
     CHECK_EQ(client.trial().phase, TrialPhase::Failed);
     CHECK_EQ(client.trialProgress().bestStars[0], 2);
     CHECK(!client.trialProgress().cleared[0]);
     client.claimTrialReward(1);
+    // Check whether the trial reward arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialReward().ok; }, 200));
     CHECK_EQ(client.trialReward().stars, 16u);
@@ -433,11 +467,13 @@ TEST(trial_chamber_results_save_before_failure_or_leaving) {
         client.startTrialChamber();
         CHECK(waitPhase(TrialPhase::Active, chamber));
         killWave();
+        // Check whether the wave has reached the expected state.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client}, [&] { return run->wave == 2; }, 200));
         killWave();
     }
     // The last room ends the floor at once and goes back to the picker.
+    // Check the departure from the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
     CHECK_EQ(client.trial().phase, TrialPhase::Complete);
@@ -453,12 +489,14 @@ TEST(trial_chamber_results_save_before_failure_or_leaving) {
     CHECK(waitPhase(TrialPhase::Preparing, 2));
     CHECK_EQ(client.trial().stars, 3);
     client.leaveGame();
+    // Check the departure from the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
     CHECK_EQ(client.trial().phase, TrialPhase::Failed);
     CHECK_EQ(client.trialProgress().bestStars[0], 9);
     CHECK(client.trialProgress().claimable[0]);
     client.claimTrialReward(1);
+    // Check whether the trial reward arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialReward().fullBonus; }, 200));
     CHECK_EQ(client.trialReward().stars, 21u);
@@ -466,10 +504,12 @@ TEST(trial_chamber_results_save_before_failure_or_leaving) {
     CHECK(!client.trialProgress().claimable[0]);
 }
 
+// Check that trial apex floor twenty spawns ocean pairs and counts each leech once.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
     using namespace flix::testsupport;
     Harness h("trial-ocean",
+              // Create the test account.
               // Callback time O(log fields + T), space O(S).
               [](const std::string& path) {
                   seedUser(path, "diver", "password7");
@@ -489,8 +529,10 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
     NetClient client;
     CHECK(loginAs(h, client, "diver", "password7"));
     client.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":20", "diver", false);
+    // Wait the phase.
     // Callback time O(T), space O(S) (including stepUntil()).
     const auto waitPhase = [&](TrialPhase phase, int chamber) {
+        // Check whether the trial has reached the expected state.
         // Callback time O(1), space O(1).
         return h.stepUntil({&client}, [&] {
             return client.trial().phase == phase && client.trial().chamber == chamber;
@@ -507,6 +549,7 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
         client.startTrialChamber();
         CHECK(waitPhase(TrialPhase::Active, chamber));
         for (int wave = 1; wave <= trialWaveCount(20, chamber); ++wave) {
+            // Check whether the wave has reached the expected state.
             // Callback time O(1), space O(1).
             CHECK(h.stepUntil({&client}, [&] { return run.wave == wave; }, 200));
             int heads = 0;
@@ -514,6 +557,7 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
             Entity lastHead = NULL_ENTITY;
             std::vector<Entity> defeated;
             Query<TrialMob, MobType> mobs{world};
+            // Collect matching mobs.
             // Callback time O(bytes), space O(bytes) (amortized).
             mobs.each([&](Entity entity, TrialMob&, MobType& type) {
                 if (world.has<Dead>(entity)) return;
@@ -548,6 +592,7 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
                 CHECK(segments > 0);
             }
             if (lastWave) {
+                // Check whether the trial has reached the expected state.
                 // Callback time O(1), space O(1).
                 CHECK(h.stepUntil({&client}, [&] {
                     return client.trial().killed == trialMobCount(20, chamber) - 1;
@@ -556,17 +601,20 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
             }
         }
     }
+    // Check the departure from the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
     CHECK_EQ(client.trial().phase, TrialPhase::Complete);
 }
 
+// Check that trial progress flags are stored as bitmasks.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(trial_progress_flags_are_stored_as_bitmasks) {
     using namespace flix::testsupport;
     // Floor 1 was cleared with 5 stars before the star requirement. Floors
     // 2–3 have 9. Floor 3 has its 9-star bonus still to come.
     Harness h("trial-masks",
+              // Create the test account.
               // Callback time O(log fields + T), space O(S).
               [](const std::string& path) {
                   seedUser(path, "packer", "password7");
@@ -594,6 +642,7 @@ TEST(trial_progress_flags_are_stored_as_bitmasks) {
     if (!h.ready) { CHECK(false); return; }
     NetClient client;
     CHECK(loginAs(h, client, "packer", "password7"));
+    // Check whether trial progress has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialProgress().known; }, 200));
     CHECK_EQ(client.trialProgress().unlockedFloor, 4);
@@ -603,6 +652,7 @@ TEST(trial_progress_flags_are_stored_as_bitmasks) {
 
     // Claiming floor 3's bonus sets its fullReward bit and nothing else.
     client.claimTrialReward(3);
+    // Check whether the trial reward arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialReward().known; }, 200));
     CHECK(client.trialReward().ok);
@@ -619,16 +669,19 @@ TEST(trial_progress_flags_are_stored_as_bitmasks) {
 
     // And it reads back: floor 3 is now fully paid.
     client.claimTrialReward(3);
+    // Check whether the trial reward arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialReward().floor == 3 &&
                                               !client.trialReward().ok; }, 200));
     CHECK_EQ(GameServerPeer::unlockedTrialFloor(h.server, *session), 4);
 }
 
+// Check that trial next floor unlocks at six stars after a full clear.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(trial_next_floor_unlocks_at_six_stars_after_a_full_clear) {
     using namespace flix::testsupport;
     Harness h("trial-six-stars",
+              // Create the test account.
               // Callback time O(log fields + T), space O(S).
               [](const std::string& path) {
                   seedUser(path, "climber", "password7");
@@ -649,6 +702,7 @@ TEST(trial_next_floor_unlocks_at_six_stars_after_a_full_clear) {
     if (!h.ready) { CHECK(false); return; }
     NetClient client;
     CHECK(loginAs(h, client, "climber", "password7"));
+    // Check whether trial progress has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialProgress().known; }));
     const auto& progress = client.trialProgress();
@@ -657,11 +711,13 @@ TEST(trial_next_floor_unlocks_at_six_stars_after_a_full_clear) {
     CHECK_EQ(progress.unlockedFloor, 1);
 
     client.joinGame(1920, 1080, "trials:1", "climber", false);
+    // Check whether the trial has reached the expected state.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] {
             return client.trial().phase == TrialPhase::Preparing;
         })) { CHECK(false); return; }
     client.startTrialChamber();
+    // Check whether the trial has reached the expected state.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] {
             return client.trial().phase == TrialPhase::Active;
@@ -669,24 +725,29 @@ TEST(trial_next_floor_unlocks_at_six_stars_after_a_full_clear) {
     std::vector<Entity> mobs;
     Query<TrialMob>{h.server.world()}.collect(mobs);
     for (Entity mob : mobs) h.server.world().add<Dead>(mob);
+    // Check the expected unlocked floor.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return progress.unlockedFloor == 2; }));
     CHECK_EQ(progress.bestStars[0], 6);
     CHECK(!progress.claimable[0]); // The already-paid clear reward is the only one earned.
     client.leaveGame();
+    // Check the departure from the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }));
     client.joinGame(1920, 1080, "trials:2", "climber", false);
+    // Check whether the trial has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.trial().floor == 2 && client.trial().phase == TrialPhase::Preparing;
     }));
 }
 
+// Check that trial progress reads legacy arrays and ignores scores without clears.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(trial_progress_reads_legacy_arrays_and_ignores_scores_without_clears) {
     using namespace flix::testsupport;
     Harness h("trial-legacy-arrays",
+              // Create the test account.
               // Callback time O(log fields + T), space O(S).
               [](const std::string& path) {
                   seedUser(path, "legacy", "password7");
@@ -708,6 +769,7 @@ TEST(trial_progress_reads_legacy_arrays_and_ignores_scores_without_clears) {
     if (!h.ready) { CHECK(false); return; }
     NetClient client;
     CHECK(loginAs(h, client, "legacy", "password7"));
+    // Check whether trial progress has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialProgress().known; }));
     const auto& progress = client.trialProgress();
@@ -724,10 +786,12 @@ TEST(trial_progress_reads_legacy_arrays_and_ignores_scores_without_clears) {
     CHECK(!progress.claimable[3]);
 }
 
+// Check that the secret passage opens the trial room only at the map edge.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_secret_passage_opens_the_trial_room_only_at_the_map_edge) {
     using namespace flix::testsupport;
     Harness h("trial-secret-passage",
+              // Create the test account.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& path) { seedUser(path, "explorer", "password7"); },
               dataDir(), 0);
@@ -735,6 +799,7 @@ TEST(the_secret_passage_opens_the_trial_room_only_at_the_map_edge) {
     NetClient client;
     CHECK(loginAs(h, client, "explorer", "password7"));
     client.joinGame(1920, 1080, {}, "explorer");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                       200));
@@ -771,6 +836,7 @@ TEST(the_secret_passage_opens_the_trial_room_only_at_the_map_edge) {
         // The ladybug pocket is stocked thick, and a mob in the passage would
         // shove the flower off the line this walk is about. Out of the way.
         Query<MobTag, Transform> mobs{world};
+        // Set the position of the mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& mob) {
             if (mob.realm == garden && distance(mob.position, at) < 1500.0) {
@@ -800,6 +866,7 @@ TEST(the_secret_passage_opens_the_trial_room_only_at_the_map_edge) {
                    Vec2{1.5 * kTileSize, 1.5 * kTileSize}) < 50.0);
 }
 
+// Check that a trial reward claimed in the world is still on the account after the next tick.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_trial_reward_claimed_in_the_world_is_still_on_the_account_after_the_next_tick) {
     using namespace flix::testsupport;
@@ -807,6 +874,7 @@ TEST(a_trial_reward_claimed_in_the_world_is_still_on_the_account_after_the_next_
     // line with it every tick. A reward paid only onto the record was wiped by
     // the next sync -- or, before the sync ran every tick, by the next save.
     Harness h("trial-reward-in-world",
+              // Create the test account.
               // Callback time O(log fields + T), space O(S).
               [](const std::string& path) {
                   seedUser(path, "claimer", "password7");
@@ -834,6 +902,7 @@ TEST(a_trial_reward_claimed_in_the_world_is_still_on_the_account_after_the_next_
     NetClient client;
     CHECK(loginAs(h, client, "claimer", "password7"));
     client.joinGame(1920, 1080);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
@@ -844,6 +913,7 @@ TEST(a_trial_reward_claimed_in_the_world_is_still_on_the_account_after_the_next_
     const double starsBefore = before->stars;  // the login's daily star included
 
     client.claimTrialReward(1);
+    // Check whether the trial reward arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialReward().known; }, 200));
     CHECK(client.trialReward().ok);
@@ -859,6 +929,7 @@ TEST(a_trial_reward_claimed_in_the_world_is_still_on_the_account_after_the_next_
     CHECK_NEAR(client.view().self().totalXp, 1000.0 + xp, 1e-6);
 }
 
+// Check that nothing a trial chamber makes of itself drops loot or fills the bag.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(nothing_a_trial_chamber_makes_of_itself_drops_loot_or_fills_the_bag) {
     using namespace flix::testsupport;
@@ -867,6 +938,7 @@ TEST(nothing_a_trial_chamber_makes_of_itself_drops_loot_or_fills_the_bag) {
     // mob. Everything in a trial realm is the chamber's now: no drop is made
     // there, any lying there is destroyed, and the bag takes nothing.
     Harness h("trial-no-loot",
+              // Create the test account.
               // Callback time O(log fields + T), space O(S).
               [](const std::string& path) {
                   seedUser(path, "looter", "password7");
@@ -884,6 +956,7 @@ TEST(nothing_a_trial_chamber_makes_of_itself_drops_loot_or_fills_the_bag) {
     NetClient client;
     CHECK(loginAs(h, client, "looter", "password7"));
     client.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":1", "looter", false);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                       200));
@@ -895,6 +968,7 @@ TEST(nothing_a_trial_chamber_makes_of_itself_drops_loot_or_fills_the_bag) {
     }
     if (run == nullptr) { CHECK(false); return; }
     client.startTrialChamber();
+    // Check the expected phase.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return run->phase == TrialPhase::Active; }, 200));
     CHECK(session->inTrial());
@@ -904,6 +978,7 @@ TEST(nothing_a_trial_chamber_makes_of_itself_drops_loot_or_fills_the_bag) {
     const Entity flower = session->entity;
     const Vec2 here = world.get<Transform>(flower).position;
     const std::uint16_t basic = content().petalIndex("basic");
+    // Check whether the player received the reward.
     // Callback time O(bytes + log fields), space O(bytes).
     const auto bagged = [&] {
         const PlayerRecord* record = h.server.database().findProgress(session->userId);
@@ -943,6 +1018,7 @@ TEST(nothing_a_trial_chamber_makes_of_itself_drops_loot_or_fills_the_bag) {
     // A divider's pieces of a chamber mob are the chamber's too.
     Entity chamberMob = NULL_ENTITY;
     Query<TrialMob> roster{world};
+    // Check the matching roster.
     // Callback time O(1), space O(1).
     roster.each([&](Entity e, TrialMob&) { if (chamberMob == NULL_ENTITY) chamberMob = e; });
     CHECK(chamberMob != NULL_ENTITY);
@@ -953,6 +1029,7 @@ TEST(nothing_a_trial_chamber_makes_of_itself_drops_loot_or_fills_the_bag) {
                                                      h.probeRng)) {
         int pieces = 0;
         Query<DividedMob> divided{world};
+        // Count matching divided.
         // Callback time O(1), space O(1).
         divided.each([&](Entity e, DividedMob&) {
             ++pieces;
@@ -965,6 +1042,7 @@ TEST(nothing_a_trial_chamber_makes_of_itself_drops_loot_or_fills_the_bag) {
     CHECK(!world.isAlive(stray));
     int lying = 0;
     Query<DropTag, Transform> drops{world};
+    // Count matching drops.
     // Callback time O(1), space O(1).
     drops.each([&](Entity, DropTag&, Transform& at) {
         if (at.realm == realm) ++lying;
@@ -976,9 +1054,11 @@ TEST(nothing_a_trial_chamber_makes_of_itself_drops_loot_or_fills_the_bag) {
     CHECK(run->phase == TrialPhase::Active);
 }
 
+// Check that a trial in progress picks up exactly where a server restart left it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_trial_in_progress_picks_up_exactly_where_a_server_restart_left_it) {
     using namespace flix::testsupport;
+    // Create the test account.
     // Callback time O(log fields + T), space O(S).
     const auto unlockedTo2 = [](const std::string& path) {
         seedUser(path, "resumer", "password7");
@@ -1004,8 +1084,10 @@ TEST(a_trial_in_progress_picks_up_exactly_where_a_server_restart_left_it) {
         NetClient client;
         CHECK(loginAs(h, client, "resumer", "password7"));
         client.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":2", "resumer", false);
+        // Wait the phase.
         // Callback time O(T), space O(S) (including stepUntil()).
         const auto waitPhase = [&](TrialPhase phase, int chamber) {
+            // Check whether the trial has reached the expected state.
             // Callback time O(1), space O(1).
             return h.stepUntil({&client}, [&] {
                 return client.trial().phase == phase && client.trial().chamber == chamber;
@@ -1015,10 +1097,12 @@ TEST(a_trial_in_progress_picks_up_exactly_where_a_server_restart_left_it) {
         if (!waitPhase(TrialPhase::Preparing, 1) || session == nullptr) { CHECK(false); return; }
         auto& run = GameServerPeer::trials(h.server)[trialRealmIndex(session->trialRealm)];
         World& world = h.server.world();
+        // Get the living.
         // Callback time O(mobs), space O(1).
         const auto living = [&] {
             std::vector<Entity> heads;
             Query<TrialMob> mobs{world};
+            // Collect matching mobs.
             // Callback time O(1), space O(1) (amortized).
             mobs.each([&](Entity mob, TrialMob&) {
                 const auto* link = world.tryGet<BodySegment>(mob);
@@ -1031,6 +1115,7 @@ TEST(a_trial_in_progress_picks_up_exactly_where_a_server_restart_left_it) {
             client.startTrialChamber();
             CHECK(waitPhase(TrialPhase::Active, chamber));
             for (int wave = 1; wave <= trialWaveCount(2, chamber); ++wave) {
+                // Check whether the wave has reached the expected state.
                 // Callback time O(1), space O(1).
                 CHECK(h.stepUntil({&client}, [&] { return run.wave == wave && !run.awaitingWave; },
                                   200));
@@ -1040,6 +1125,7 @@ TEST(a_trial_in_progress_picks_up_exactly_where_a_server_restart_left_it) {
         if (!waitPhase(TrialPhase::Preparing, 3)) { CHECK(false); return; }
         client.startTrialChamber();
         CHECK(waitPhase(TrialPhase::Active, 3));
+        // Check whether the count matches.
         // Callback time O(mobs), space O(1).
         CHECK(h.stepUntil({&client}, [&] { return living().size() == 3; }, 200));
         // Part way into the first wave of the last room: one mob down, one
@@ -1071,6 +1157,7 @@ TEST(a_trial_in_progress_picks_up_exactly_where_a_server_restart_left_it) {
     CHECK(!savedDb.empty());
 
     Harness h("trial-resume-after",
+              // Prepare the test database.
               // Callback time O(bytes), space O(bytes).
               [&](const std::string& path) {
                   writeText(path, savedDb);
@@ -1080,12 +1167,14 @@ TEST(a_trial_in_progress_picks_up_exactly_where_a_server_restart_left_it) {
     if (!h.ready) { CHECK(false); return; }
     NetClient client;
     CHECK(loginAs(h, client, "resumer", "password7"));
+    // Check whether trial progress has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialProgress().known; }));
     CHECK_EQ(client.trialProgress().parkedFloor, 2);
     CHECK_EQ(client.trialProgress().parkedChamber, 3);
 
     client.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":2", "resumer", false);
+    // Check whether the trial has reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.trial().phase == TrialPhase::Active && client.trial().chamber == 3;
@@ -1111,6 +1200,7 @@ TEST(a_trial_in_progress_picks_up_exactly_where_a_server_restart_left_it) {
 
     std::vector<std::pair<Vec2, double>> mobsAfter;
     Query<TrialMob> mobs{world};
+    // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity mob, TrialMob&) {
         const auto* link = world.tryGet<BodySegment>(mob);
@@ -1129,6 +1219,7 @@ TEST(a_trial_in_progress_picks_up_exactly_where_a_server_restart_left_it) {
         CHECK(matched);
     }
     // Taken by the start: a second start is a fresh run.
+    // Check whether trial progress has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.trialProgress().parkedFloor == 0; }));
 }

@@ -36,6 +36,7 @@ using flix::testsupport::seedUser;
 
 } // namespace
 
+// Check that a client connects registers and joins.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_client_connects_registers_and_joins) {
     Harness h("join");
@@ -45,12 +46,14 @@ TEST(a_client_connects_registers_and_joins) {
     CHECK(connectClient(h, client));
 
     client.requestRegister("alice", "hunter2!");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     CHECK(!client.sessionToken().empty());
     CHECK_EQ(client.profile().username, std::string("alice"));
 
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -60,6 +63,7 @@ TEST(a_client_connects_registers_and_joins) {
                      client.terrain().tiles() + client.terrain().tileCount(),
                      h.server.terrain().tiles()));
 
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().netId != 0; }));
     CHECK(client.view().self().maxHealth > 0);
@@ -67,6 +71,7 @@ TEST(a_client_connects_registers_and_joins) {
     CHECK_EQ(client.view().self().level, 1);
 }
 
+// Check that a wrong password is refused and a right one is not.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wrong_password_is_refused_and_a_right_one_is_not) {
     Harness h("auth");
@@ -75,6 +80,7 @@ TEST(a_wrong_password_is_refused_and_a_right_one_is_not) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("bob", "correct-horse");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
 
@@ -82,6 +88,7 @@ TEST(a_wrong_password_is_refused_and_a_right_one_is_not) {
     CHECK(connectClient(h, wrong));
     wrong.authAnswered = false;
     wrong.requestLogin("bob", "wrong");
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&wrong}, [&] { return wrong.authAnswered; }));
     CHECK_EQ(static_cast<int>(wrong.authStatus), static_cast<int>(net::AuthStatus::BadCredentials));
@@ -91,11 +98,13 @@ TEST(a_wrong_password_is_refused_and_a_right_one_is_not) {
     CHECK(connectClient(h, right));
     right.authAnswered = false;
     right.requestLogin("bob", "correct-horse");
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&right}, [&] { return right.authAnswered; }));
     CHECK_EQ(static_cast<int>(right.authStatus), static_cast<int>(net::AuthStatus::Ok));
 }
 
+// Check that a refused registration says which rule it broke.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_refused_registration_says_which_rule_it_broke) {
     // Every refusal createUser made used to reach the client as UsernameTaken,
@@ -107,12 +116,14 @@ TEST(a_refused_registration_says_which_rule_it_broke) {
     Harness h("register-refusals");
     if (!h.ready) { CHECK(false); return; }
 
+    // Get the answer.
     // Callback time O(T), space O(S) (including connectClient() and requestRegister()).
     const auto answer = [&](const std::string& name, const std::string& password) {
         NetClient client;
         CHECK(connectClient(h, client));
         client.authAnswered = false;
         client.requestRegister(name, password);
+        // Check whether the server replied to the sign-in request.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client}, [&] { return client.authAnswered; }));
         CHECK(client.status() != NetClient::Status::LoggedIn);
@@ -140,6 +151,7 @@ TEST(a_refused_registration_says_which_rule_it_broke) {
     CHECK_EQ(answer("Claimed", "password7"), static_cast<int>(net::AuthStatus::UsernameTaken));
 }
 
+// Check that an account made under an older rule still signs in.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_account_made_under_an_older_rule_still_signs_in) {
     // The rules are asked at registration and nowhere else. An account made
@@ -148,6 +160,7 @@ TEST(an_account_made_under_an_older_rule_still_signs_in) {
     // login must still let them in.
     const std::string name = "9-lives-of-a-flowers";
     const std::string password = "abc123";
+    // Prepare the test database.
     // Callback time O(bytes + rounds + passwordBytes), space O(bytes).
     Harness h("register-legacy", [&](const std::string& path) {
         const std::string hash = crypto::bcryptHash(password, crypto::kBcryptMinCost);
@@ -161,12 +174,14 @@ TEST(an_account_made_under_an_older_rule_still_signs_in) {
     CHECK(connectClient(h, client));
     client.authAnswered = false;
     client.requestLogin(name, password);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.authAnswered; }));
     CHECK_EQ(static_cast<int>(client.authStatus), static_cast<int>(net::AuthStatus::Ok));
     CHECK_EQ(client.profile().username, name);
 }
 
+// Check that a changed password replaces the old one.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_changed_password_replaces_the_old_one) {
     Harness h("changepw");
@@ -176,6 +191,7 @@ TEST(a_changed_password_replaces_the_old_one) {
     CHECK(loginNew(h, client, "changer", "first-password"));
 
     client.requestChangePassword("first-password", "second-password");
+    // Check whether the password request has a result.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.passwordOutcome().pending; }));
     CHECK(client.passwordOutcome().ok);
@@ -187,6 +203,7 @@ TEST(a_changed_password_replaces_the_old_one) {
     CHECK(connectClient(h, stale));
     stale.authAnswered = false;
     stale.requestLogin("changer", "first-password");
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&stale}, [&] { return stale.authAnswered; }));
     CHECK_EQ(static_cast<int>(stale.authStatus), static_cast<int>(net::AuthStatus::BadCredentials));
@@ -195,13 +212,16 @@ TEST(a_changed_password_replaces_the_old_one) {
     CHECK(connectClient(h, fresh));
     fresh.authAnswered = false;
     fresh.requestLogin("changer", "second-password");
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&fresh}, [&] { return fresh.authAnswered; }));
     CHECK_EQ(static_cast<int>(fresh.authStatus), static_cast<int>(net::AuthStatus::Ok));
 }
 
+// Check that an admins password cannot be changed at any tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_admins_password_cannot_be_changed_at_any_tier) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("changepw-admin", [](const std::string& path) {
         seedUser(path, "boss", "password7", true, 1);
@@ -213,6 +233,7 @@ TEST(an_admins_password_cannot_be_changed_at_any_tier) {
         NetClient client;
         CHECK(loginAs(h, client, name, "password7"));
         client.requestChangePassword("password7", "a-new-password8");
+        // Check whether the password request has a result.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client}, [&] { return client.passwordOutcome().pending; }));
         CHECK(!client.passwordOutcome().ok);
@@ -226,6 +247,7 @@ TEST(an_admins_password_cannot_be_changed_at_any_tier) {
         CHECK(connectClient(h, wrong));
         wrong.authAnswered = false;
         wrong.requestLogin(name, "a-new-password8");
+        // Check whether the server replied to the sign-in request.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&wrong}, [&] { return wrong.authAnswered; }));
         CHECK_EQ(static_cast<int>(wrong.authStatus),
@@ -233,6 +255,7 @@ TEST(an_admins_password_cannot_be_changed_at_any_tier) {
     }
 }
 
+// Check that a change password needs the current one.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_change_password_needs_the_current_one) {
     Harness h("changepw-wrong");
@@ -242,6 +265,7 @@ TEST(a_change_password_needs_the_current_one) {
     CHECK(loginNew(h, client, "guard", "right-password"));
 
     client.requestChangePassword("not-the-password", "brand-new-password");
+    // Check whether the password request has a result.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.passwordOutcome().pending; }));
     CHECK(!client.passwordOutcome().ok);
@@ -254,11 +278,13 @@ TEST(a_change_password_needs_the_current_one) {
     CHECK(connectClient(h, again));
     again.authAnswered = false;
     again.requestLogin("guard", "right-password");
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&again}, [&] { return again.authAnswered; }));
     CHECK_EQ(static_cast<int>(again.authStatus), static_cast<int>(net::AuthStatus::Ok));
 }
 
+// Check that a new password the rules refuse never reaches the account.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_new_password_the_rules_refuse_never_reaches_the_account) {
     Harness h("changepw-rules");
@@ -270,6 +296,7 @@ TEST(a_new_password_the_rules_refuse_never_reaches_the_account) {
     // Under Database::validPassword's eight characters. The client's own form
     // catches this first; the server is what makes it true.
     client.requestChangePassword("long-enough-password", "short");
+    // Check whether the password request has a result.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.passwordOutcome().pending; }));
     CHECK(!client.passwordOutcome().ok);
@@ -279,11 +306,13 @@ TEST(a_new_password_the_rules_refuse_never_reaches_the_account) {
     CHECK(connectClient(h, again));
     again.authAnswered = false;
     again.requestLogin("hasty", "long-enough-password");
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&again}, [&] { return again.authAnswered; }));
     CHECK_EQ(static_cast<int>(again.authStatus), static_cast<int>(net::AuthStatus::Ok));
 }
 
+// Check that changing a password revokes the tokens it replaces.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(changing_a_password_revokes_the_tokens_it_replaces) {
     Harness h("changepw-tokens");
@@ -295,6 +324,7 @@ TEST(changing_a_password_revokes_the_tokens_it_replaces) {
     CHECK(!before.empty());
 
     client.requestChangePassword("old-password1", "new-password2");
+    // Check whether the password request has a result.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.passwordOutcome().pending; }));
     CHECK(client.passwordOutcome().ok);
@@ -312,6 +342,7 @@ TEST(changing_a_password_revokes_the_tokens_it_replaces) {
     CHECK(connectClient(h, stolen));
     stolen.authAnswered = false;
     stolen.resumeSession(before);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&stolen}, [&] { return stolen.authAnswered; }));
     CHECK_EQ(static_cast<int>(stolen.authStatus),
@@ -322,11 +353,13 @@ TEST(changing_a_password_revokes_the_tokens_it_replaces) {
     CHECK(connectClient(h, resumed));
     resumed.authAnswered = false;
     resumed.resumeSession(after);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&resumed}, [&] { return resumed.authAnswered; }));
     CHECK_EQ(static_cast<int>(resumed.authStatus), static_cast<int>(net::AuthStatus::Ok));
 }
 
+// Check that a content mismatch is reported rather than misparsed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_content_mismatch_is_reported_rather_than_misparsed) {
     Harness h("proto");
@@ -337,11 +370,13 @@ TEST(a_content_mismatch_is_reported_rather_than_misparsed) {
     // instead of letting the two sides disagree about every stat all session.
     client.contentHash = 0xDEADBEEF;
     CHECK(client.connect("127.0.0.1", h.port));
+    // Check whether the client is in a failed state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Failed; }));
     CHECK(!client.lastError().empty());
 }
 
+// Check that a refused handshake is not redialled.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_refused_handshake_is_not_redialled) {
     Harness h("proto-noretry");
@@ -350,6 +385,7 @@ TEST(a_refused_handshake_is_not_redialled) {
     NetClient client;
     client.contentHash = 0xDEADBEEF;
     CHECK(client.connect("127.0.0.1", h.port));
+    // Check whether the client is in a failed state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Failed; }));
 
@@ -359,8 +395,10 @@ TEST(a_refused_handshake_is_not_redialled) {
     CHECK(client.staleBuild);
 }
 
+// Check that a client redials a server that restarted.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_client_redials_a_server_that_restarted) {
+    // Set up the test database.
     // Callback time O(T), space O(S) (including load() and createUser()).
     const auto seed = [](const std::string& path) {
         Database db;
@@ -381,6 +419,7 @@ TEST(a_client_redials_a_server_that_restarted) {
         CHECK(connectClient(first, client));
         client.requestLogin("returner", "password7");
         CHECK(first.stepUntil({&client},
+                              // Check whether the client is signed in.
                               // Callback time O(1), space O(1).
                               [&] { return client.status() == NetClient::Status::LoggedIn; }));
     }
@@ -396,6 +435,7 @@ TEST(a_client_redials_a_server_that_restarted) {
     // The reconnect must reach the same address even if another test
     // freed a lower port while the first server was running.
     Harness second("restart-b", seed, flix::testsupport::dataDir(), -1,
+                   // Prepare the test database.
                    // Callback time O(1), space O(1).
                    [port](ServerConfig& config) { config.port = port; });
     if (!second.ready) { CHECK(false); return; }
@@ -425,10 +465,12 @@ TEST(a_client_redials_a_server_that_restarted) {
     // token resumes, which is what App::onReconnected presents.
     client.requestLogin("returner", "password7");
     CHECK(second.stepUntil({&client},
+                           // Check whether the client is signed in.
                            // Callback time O(1), space O(1).
                            [&] { return client.status() == NetClient::Status::LoggedIn; }));
 }
 
+// Check that two players see each other move.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(two_players_see_each_other_move) {
     Harness h("twoplayers");
@@ -440,6 +482,7 @@ TEST(two_players_see_each_other_move) {
 
     alice.requestRegister("alice", "password1");
     bob.requestRegister("bob", "password2");
+    // Check whether both clients are signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::LoggedIn &&
@@ -450,6 +493,7 @@ TEST(two_players_see_each_other_move) {
     // bodies are told apart below by the name sent here.
     alice.joinGame(1280, 720, {}, "alice");
     bob.joinGame(1280, 720, {}, "bob");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::Playing &&
@@ -464,6 +508,7 @@ TEST(two_players_see_each_other_move) {
     Entity bobBody = NULL_ENTITY;
     Vec2 aliceAt{};
     Query<PlayerTag, PlayerAccount, Transform> bodies{world};
+    // Find the player by account.
     // Callback time O(1), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account, Transform& transform) {
         if (account.username == "alice") aliceAt = transform.position;
@@ -479,12 +524,14 @@ TEST(two_players_see_each_other_move) {
     // fault, and not what this test measures.
     std::vector<Entity> bystanders;
     Query<MobTag, Transform> mobs{world};
+    // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, Transform& transform) {
         if (distanceSq(transform.position, aliceAt) < 4000.0 * 4000.0) bystanders.push_back(e);
     });
     for (Entity e : bystanders) world.destroy(e);
 
+    // Check the player state.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return playersVisibleTo(alice) >= 2 && playersVisibleTo(bob) >= 2;
@@ -514,6 +561,7 @@ TEST(two_players_see_each_other_move) {
     CHECK_NEAR(after.y, before.y, 60.0);
 }
 
+// Check that chat reaches the other player.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(chat_reaches_the_other_player) {
     Harness h("chat");
@@ -524,6 +572,7 @@ TEST(chat_reaches_the_other_player) {
     CHECK(connectClient(h, bob));
     alice.requestRegister("alice", "password1");
     bob.requestRegister("bob", "password2");
+    // Check whether both clients are signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::LoggedIn &&
@@ -532,6 +581,7 @@ TEST(chat_reaches_the_other_player) {
 
     const std::size_t before = bob.chat().size();
     alice.sendChat("hello bob");
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return bob.chat().size() > before; }));
 
@@ -542,6 +592,7 @@ TEST(chat_reaches_the_other_player) {
     CHECK(found);
 }
 
+// Check that chat images from unlisted hosts never reach the other player.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(chat_images_from_unlisted_hosts_never_reach_the_other_player) {
     Harness h("chat-images");
@@ -552,6 +603,7 @@ TEST(chat_images_from_unlisted_hosts_never_reach_the_other_player) {
     CHECK(connectClient(h, bob));
     alice.requestRegister("alice", "password1");
     bob.requestRegister("bob", "password2");
+    // Check whether both clients are signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::LoggedIn &&
@@ -562,10 +614,12 @@ TEST(chat_images_from_unlisted_hosts_never_reach_the_other_player) {
     // the sender hears why.
     alice.sendChat("look <img src=\"https://evil.example/a.png\"> and "
                    "<img src=\"https://media.tenor.com/b.gif\">");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return sawText(bob, "look"); }));
     CHECK(sawText(bob, "media.tenor.com/b.gif"));
     CHECK(!sawText(bob, "evil.example"));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return sawText(alice, "known image host"); }));
     CHECK(!sawText(bob, "known image host"));
@@ -575,11 +629,13 @@ TEST(chat_images_from_unlisted_hosts_never_reach_the_other_player) {
     alice.sendChat("<img src=\"https://evil.example/c.png\">");
     h.step(16, {&alice, &bob}); // Respect the cooldown after the last delivered line.
     alice.sendChat("after");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return sawText(bob, "after"); }));
     CHECK_EQ(bob.chat().size(), before + 1);
 }
 
+// Check that a new session opens on the conversation already in progress.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_new_session_opens_on_the_conversation_already_in_progress) {
     // A client that has just loaded sits on the title screen with an empty
@@ -590,26 +646,32 @@ TEST(a_new_session_opens_on_the_conversation_already_in_progress) {
     NetClient alice;
     CHECK(connectClient(h, alice));
     alice.requestRegister("alice", "password1");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::LoggedIn; }));
     alice.sendChat("said before carol came");
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return !alice.chat().empty(); }));
 
     NetClient carol;
     CHECK(connectClient(h, carol));
     carol.requestRegister("carol", "password3");
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &carol}, [&] { return !carol.chat().empty(); }));
     h.step(16, {&alice, &carol}); // Separate delivered chat lines by the server cooldown.
     alice.sendChat("said after");
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &carol}, [&] { return carol.chat().size() >= 2; }));
 
     // Once each, backlog first: the replay and the live stream meet exactly.
+    // Count the matches.
     // Callback time O(items * bytes), space O(1).
     const auto count = [&](const std::string& text) {
         return std::count_if(carol.chat().begin(), carol.chat().end(),
+                             // Read the latest chat result.
                              // Callback time O(bytes), space O(1).
                              [&](const ChatLine& line) { return line.text == text; });
     };
@@ -627,6 +689,7 @@ TEST(a_new_session_opens_on_the_conversation_already_in_progress) {
     // and a client that already holds it must not print it twice.
     carol.authAnswered = false;
     carol.resumeSession(carol.sessionToken());
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &carol}, [&] { return carol.authAnswered; }));
     h.step(5, {&alice, &carol});
@@ -634,6 +697,7 @@ TEST(a_new_session_opens_on_the_conversation_already_in_progress) {
     CHECK_EQ(count("said after"), 1);
 }
 
+// Check that a spoken line is anchored to the speakers body.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_spoken_line_is_anchored_to_the_speakers_body) {
     // The whole point of the speaker id on the wire: a listener has to be able
@@ -647,6 +711,7 @@ TEST(a_spoken_line_is_anchored_to_the_speakers_body) {
     CHECK(connectClient(h, bob));
     alice.requestRegister("alice", "password1");
     bob.requestRegister("bob", "password2");
+    // Check whether both clients are signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::LoggedIn &&
@@ -654,6 +719,7 @@ TEST(a_spoken_line_is_anchored_to_the_speakers_body) {
     }));
     alice.joinGame(1280, 720, {}, "alice");
     bob.joinGame(1280, 720, {}, "bob");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::Playing &&
@@ -663,6 +729,7 @@ TEST(a_spoken_line_is_anchored_to_the_speakers_body) {
 
     const std::size_t before = bob.chat().size();
     alice.sendChat("over my head");
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return bob.chat().size() > before; }));
 
@@ -687,6 +754,7 @@ TEST(a_spoken_line_is_anchored_to_the_speakers_body) {
     CHECK_EQ(bob.chatBubbles().all().size(), bubblesBefore);
 }
 
+// Check that chat flooding is rate limited.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(chat_flooding_is_rate_limited) {
     Harness h("flood");
@@ -697,6 +765,7 @@ TEST(chat_flooding_is_rate_limited) {
     CHECK(connectClient(h, bob));
     alice.requestRegister("alice", "password1");
     bob.requestRegister("bob", "password2");
+    // Check whether both clients are signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::LoggedIn &&
@@ -712,6 +781,7 @@ TEST(chat_flooding_is_rate_limited) {
     CHECK(bob.chat().size() - before < 20);
 }
 
+// Check that the drawn flower tracks the server without ever stepping backwards.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_drawn_flower_tracks_the_server_without_ever_stepping_backwards) {
     // The property that makes the world look still while you run through it.
@@ -726,11 +796,14 @@ TEST(the_drawn_flower_tracks_the_server_without_ever_stepping_backwards) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("carol", "password3");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().netId != 0; }));
 
@@ -759,6 +832,7 @@ TEST(the_drawn_flower_tracks_the_server_without_ever_stepping_backwards) {
         }
         world.get<Transform>(body).position = open;
     }
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return distance(client.view().self().position, world.get<Transform>(body).position) < 1.0;
@@ -767,12 +841,14 @@ TEST(the_drawn_flower_tracks_the_server_without_ever_stepping_backwards) {
     // A mob touching the flower bounces it back (gardn's contact bounce, a
     // kick to its velocity), which is a real server-side reversal and not what
     // this measures. Sweep the lane.
+    // Clear the lane.
     // Callback time O(entities + mobs), space O(1).
     const auto clearLane = [&] {
         if (body == NULL_ENTITY) return;
         const Vec2 at = world.get<Transform>(body).position;
         std::vector<Entity> doomed;
         Query<MobTag, Transform> mobs{world};
+        // Collect matching mobs.
         // Callback time O(1), space O(1) (amortized).
         mobs.each([&](Entity e, MobTag&, Transform& transform) {
             if (distance(transform.position, at) < 2000.0) doomed.push_back(e);
@@ -784,6 +860,7 @@ TEST(the_drawn_flower_tracks_the_server_without_ever_stepping_backwards) {
     WorldView& view = client.view();
     view.snapAll();
     const Vec2 forward = Vec2::fromAngle(input.moveAngle, 1.0);
+    // Get the along.
     // Callback time O(1), space O(1).
     const auto along = [&forward](Vec2 p) { return p.x * forward.x + p.y * forward.y; };
     double previousAlong = along(view.selfDrawnPosition());
@@ -821,6 +898,7 @@ TEST(the_drawn_flower_tracks_the_server_without_ever_stepping_backwards) {
     CHECK(worstLag < kPlayerMaxSpeed * 0.5);
 }
 
+// Check that a disconnect removes the player from everyone else.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disconnect_removes_the_player_from_everyone_else) {
     // No bots: a bot can be born in the same door a joining player is put
@@ -837,6 +915,7 @@ TEST(a_disconnect_removes_the_player_from_everyone_else) {
         CHECK(connectClient(h, bob));
         alice.requestRegister("alice", "password1");
         bob.requestRegister("bob", "password2");
+        // Check whether both clients are signed in.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&alice, &bob}, [&] {
             return alice.status() == NetClient::Status::LoggedIn &&
@@ -844,6 +923,7 @@ TEST(a_disconnect_removes_the_player_from_everyone_else) {
         }));
         alice.joinGame(1280, 720, {}, "alice");
         bob.joinGame(1280, 720, {}, "bob");
+        // Check whether both clients are in the game.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&alice, &bob}, [&] {
             return alice.status() == NetClient::Status::Playing &&
@@ -855,6 +935,7 @@ TEST(a_disconnect_removes_the_player_from_everyone_else) {
         Vec2 aliceAt{};
         Entity bobBody = NULL_ENTITY;
         Query<PlayerTag, PlayerAccount, Transform> bodies{world};
+        // Find the player by account.
         // Callback time O(1), space O(1).
         bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account, Transform& transform) {
             if (account.username == "alice") aliceAt = transform.position;
@@ -862,6 +943,7 @@ TEST(a_disconnect_removes_the_player_from_everyone_else) {
         });
         if (bobBody != NULL_ENTITY) world.get<Transform>(bobBody).position = aliceAt + Vec2{60, 0};
 
+        // Check the player state.
         // Callback time O(entities), space O(1).
         CHECK(h.stepUntil({&alice, &bob}, [&] { return playersVisibleTo(alice) >= 2; }));
         aliceNetId = alice.view().self().netId;
@@ -871,6 +953,7 @@ TEST(a_disconnect_removes_the_player_from_everyone_else) {
 
     // Bob's socket is gone. The server must drop his body and tell Alice,
     // rather than leaving a ghost standing there forever.
+    // Check the expected state of the first player.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return playersVisibleTo(alice) == 1; }));
 }
@@ -879,15 +962,18 @@ namespace {
 
 /// Registers `name`, joins the world and returns the session token, with the
 /// client Playing.
+/// Register and join.
 /// Time O(bytes + T), space O(bytes + S).
 std::string registerAndJoin(Harness& h, NetClient& client, const std::string& name) {
     if (!connectClient(h, client)) return {};
     client.requestRegister(name, "password9");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
         return {};
     }
     client.joinGame(1280, 720, {}, name);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; })) {
         return {};
@@ -896,10 +982,12 @@ std::string registerAndJoin(Harness& h, NetClient& client, const std::string& na
 }
 
 /// How many flowers in the world carry this nameplate.
+/// Get the bodies named.
 /// Time O(players * bytes), space O(1).
 int bodiesNamed(World& world, const std::string& name) {
     int count = 0;
     Query<PlayerTag, PlayerAccount> players{world};
+    // Count matching players.
     // Callback time O(bytes), space O(1).
     players.each([&](Entity, PlayerTag&, PlayerAccount& account) {
         if (account.username == name) ++count;
@@ -909,9 +997,11 @@ int bodiesNamed(World& world, const std::string& name) {
 
 } // namespace
 
+// Check that a player who reconnects within ten seconds is back in the same flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_player_who_reconnects_within_ten_seconds_is_back_in_the_same_flower) {
     Harness h("reconnect-grace", {}, flix::testsupport::dataDir(), 0,
+              // Prepare the test database.
               // Callback time O(1), space O(1).
               [](ServerConfig& c) { c.reconnectGraceMillis = 10000.0; });
     if (!h.ready) { CHECK(false); return; }
@@ -940,6 +1030,7 @@ TEST(a_player_who_reconnects_within_ten_seconds_is_back_in_the_same_flower) {
     CHECK(connectClient(h, back));
     back.resumeSession(token);
     // Straight into the world: no join, the same body.
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&back}, [&] { return back.status() == NetClient::Status::Playing; }));
     CHECK(world.isAlive(body));
@@ -953,9 +1044,11 @@ TEST(a_player_who_reconnects_within_ten_seconds_is_back_in_the_same_flower) {
     CHECK_EQ(back.status(), NetClient::Status::Playing);
 }
 
+// Check that a dropped players flower is taken out once ten seconds pass.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dropped_players_flower_is_taken_out_once_ten_seconds_pass) {
     Harness h("reconnect-expire", {}, flix::testsupport::dataDir(), 0,
+              // Prepare the test database.
               // Callback time O(1), space O(1).
               [](ServerConfig& c) { c.reconnectGraceMillis = 10000.0; });
     if (!h.ready) { CHECK(false); return; }
@@ -980,6 +1073,7 @@ TEST(a_dropped_players_flower_is_taken_out_once_ten_seconds_pass) {
     CHECK(connectClient(h, back));
     back.authAnswered = false;
     back.resumeSession(token);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&back, &watcher}, [&] { return back.authAnswered; }));
     h.step(20, {&back, &watcher});
@@ -987,6 +1081,7 @@ TEST(a_dropped_players_flower_is_taken_out_once_ten_seconds_pass) {
     CHECK_EQ(bodiesNamed(world, "lapsed"), 0);
 }
 
+// Check that a flower taken out leaves no petal of its own behind.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_taken_out_leaves_no_petal_of_its_own_behind) {
     // The ghost petals: a body is reaped at the end of the tick it is taken
@@ -1005,6 +1100,7 @@ TEST(a_flower_taken_out_leaves_no_petal_of_its_own_behind) {
         NetClient leaving;
         CHECK(!registerAndJoin(h, leaving, "leaving").empty());
         Query<PlayerTag, PlayerAccount> players{world};
+        // Find the player by account.
         // Callback time O(1), space O(1).
         players.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
             if (account.username == "leaving") body = e;
@@ -1026,6 +1122,7 @@ TEST(a_flower_taken_out_leaves_no_petal_of_its_own_behind) {
     CHECK(!world.isAlive(body));
     int orphans = 0;
     Query<PetalInstance> petals{world};
+    // Count matching petals.
     // Callback time O(1), space O(1).
     petals.each([&](Entity, PetalInstance& petal) {
         if (!world.isAlive(petal.owner)) ++orphans;
@@ -1033,9 +1130,11 @@ TEST(a_flower_taken_out_leaves_no_petal_of_its_own_behind) {
     CHECK_EQ(orphans, 0);
 }
 
+// Check that a held flower can still die and then is not waited for.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_held_flower_can_still_die_and_then_is_not_waited_for) {
     Harness h("reconnect-death", {}, flix::testsupport::dataDir(), 0,
+              // Prepare the test database.
               // Callback time O(1), space O(1).
               [](ServerConfig& c) { c.reconnectGraceMillis = 10000.0; });
     if (!h.ready) { CHECK(false); return; }
@@ -1066,12 +1165,14 @@ TEST(a_held_flower_can_still_die_and_then_is_not_waited_for) {
     CHECK(connectClient(h, back));
     back.authAnswered = false;
     back.resumeSession(token);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&back, &watcher}, [&] { return back.authAnswered; }));
     h.step(20, {&back, &watcher});
     CHECK(back.status() != NetClient::Status::Playing);
 }
 
+// Check that a session token lets a returning player back in.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_session_token_lets_a_returning_player_back_in) {
     Harness h("persist");
@@ -1082,6 +1183,7 @@ TEST(a_session_token_lets_a_returning_player_back_in) {
         NetClient client;
         CHECK(connectClient(h, client));
         client.requestRegister("dave", "password4");
+        // Check whether the client is signed in.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
         token = client.sessionToken();
@@ -1094,6 +1196,7 @@ TEST(a_session_token_lets_a_returning_player_back_in) {
     CHECK(connectClient(h, returning));
     returning.authAnswered = false;
     returning.resumeSession(token);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&returning}, [&] { return returning.authAnswered; }));
     CHECK_EQ(static_cast<int>(returning.authStatus), static_cast<int>(net::AuthStatus::Ok));
@@ -1104,11 +1207,13 @@ TEST(a_session_token_lets_a_returning_player_back_in) {
     CHECK(connectClient(h, forged));
     forged.authAnswered = false;
     forged.resumeSession("not-a-real-token");
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&forged}, [&] { return forged.authAnswered; }));
     CHECK_EQ(static_cast<int>(forged.authStatus), static_cast<int>(net::AuthStatus::SessionExpired));
 }
 
+// Check that mobs spawn and are replicated to a player.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(mobs_spawn_and_are_replicated_to_a_player) {
     Harness h("mobs");
@@ -1117,14 +1222,17 @@ TEST(mobs_spawn_and_are_replicated_to_a_player) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("erin", "password5");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     // Use the largest accepted viewport so newly spawned ring mobs enter the
     // replication prefetch region without relying on random AI movement.
     client.joinGame(2600, 2600);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
+    // Check the state of the entity.
     // Callback time O(entities), space O(1).
     const bool sawMobs = h.stepUntil({&client}, [&] {
         for (const auto& e : client.view().entities()) {
@@ -1143,6 +1251,7 @@ TEST(mobs_spawn_and_are_replicated_to_a_player) {
     }
 }
 
+// Check that a camera petal lets its wearer claim the world it draws.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_camera_petal_lets_its_wearer_claim_the_world_it_draws) {
     // The reported viewport is what replication streams and what wakes the
@@ -1156,10 +1265,12 @@ TEST(a_camera_petal_lets_its_wearer_claim_the_world_it_draws) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("hazel", "password9");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     const Vec2 drawn{kViewportWidth * 10.0, kViewportHeight * 10.0};
     client.joinGame(static_cast<int>(drawn.x), static_cast<int>(drawn.y));
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -1167,12 +1278,14 @@ TEST(a_camera_petal_lets_its_wearer_claim_the_world_it_draws) {
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> bodies{world};
     // The one body with a connection: the rest are bots.
+    // Find the matching body.
     // Callback time O(1), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.connection != 0) body = e;
     });
     CHECK(body != NULL_ENTITY);
     if (body == NULL_ENTITY) return;
+    // Check whether the reward has been claimed.
     // Callback time O(1), space O(1).
     const auto claimed = [&] { return world.get<PlayerLocation>(body).viewport; };
 
@@ -1181,6 +1294,7 @@ TEST(a_camera_petal_lets_its_wearer_claim_the_world_it_draws) {
     CHECK(claimed().y <= 2600.0);
 
     std::uint32_t sequence = 0;
+    // Send an input frame with the test report.
     // Callback time O(n^2), space O(bytes + S) (including sendInput() and step()).
     const auto report = [&](Vec2 viewport) {
         net::InputFrame input;
@@ -1226,6 +1340,7 @@ TEST(a_camera_petal_lets_its_wearer_claim_the_world_it_draws) {
     CHECK(claimed().y <= 2600.0);
 }
 
+// Check that a player who leaves to the menu keeps their account.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_player_who_leaves_to_the_menu_keeps_their_account) {
     Harness h("leave");
@@ -1234,9 +1349,11 @@ TEST(a_player_who_leaves_to_the_menu_keeps_their_account) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("frank", "password6");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -1248,10 +1365,12 @@ TEST(a_player_who_leaves_to_the_menu_keeps_their_account) {
     CHECK_EQ(client.profile().username, std::string("frank"));
 
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 }
 
+// Check that logging out ends the session at both ends.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(logging_out_ends_the_session_at_both_ends) {
     Harness h("logout");
@@ -1260,14 +1379,17 @@ TEST(logging_out_ends_the_session_at_both_ends) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("grace", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     const std::string token = client.sessionToken();
     CHECK(!token.empty());
 
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().netId != 0; }));
 
@@ -1293,6 +1415,7 @@ TEST(logging_out_ends_the_session_at_both_ends) {
     CHECK(connectClient(h, stale));
     stale.authAnswered = false;
     stale.resumeSession(token);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&stale}, [&] { return stale.authAnswered; }));
     CHECK_EQ(static_cast<int>(stale.authStatus), static_cast<int>(net::AuthStatus::SessionExpired));
@@ -1301,6 +1424,7 @@ TEST(logging_out_ends_the_session_at_both_ends) {
     // behind the Log Out button expects: no reconnect between the two.
     client.authAnswered = false;
     client.requestLogin("grace", "password7");
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.authAnswered; }));
     CHECK_EQ(static_cast<int>(client.authStatus), static_cast<int>(net::AuthStatus::Ok));
@@ -1308,6 +1432,7 @@ TEST(logging_out_ends_the_session_at_both_ends) {
     CHECK(client.sessionToken() != token);
 }
 
+// Check that logging out ends every session the account has.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(logging_out_ends_every_session_the_account_has) {
     Harness h("logout-all");
@@ -1320,6 +1445,7 @@ TEST(logging_out_ends_every_session_the_account_has) {
     NetClient parked;
     CHECK(connectClient(h, parked));
     parked.requestRegister("heidi", "password8");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&parked}, [&] { return parked.status() == NetClient::Status::LoggedIn; }));
     const std::string parkedToken = parked.sessionToken();
@@ -1328,16 +1454,19 @@ TEST(logging_out_ends_every_session_the_account_has) {
     NetClient there;
     CHECK(connectClient(h, there));
     there.requestLogin("heidi", "password8");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&there}, [&] { return there.status() == NetClient::Status::LoggedIn; }));
     const std::string thereToken = there.sessionToken();
     there.joinGame(1280, 720);
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&there}, [&] { return there.view().self().netId != 0; }));
 
     NetClient here;
     CHECK(connectClient(h, here));
     here.requestLogin("heidi", "password8");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&here, &there}, [&] {
         return here.status() == NetClient::Status::LoggedIn && there.sessionReplaced;
@@ -1348,6 +1477,7 @@ TEST(logging_out_ends_every_session_the_account_has) {
     CHECK(connectClient(h, bystander));
     bystander.requestRegister("ivan", "password9");
     CHECK(h.stepUntil({&bystander},
+                      // Check whether the client is signed in.
                       // Callback time O(1), space O(1).
                       [&] { return bystander.status() == NetClient::Status::LoggedIn; }));
 
@@ -1366,6 +1496,7 @@ TEST(logging_out_ends_every_session_the_account_has) {
         CHECK(connectClient(h, stale));
         stale.authAnswered = false;
         stale.resumeSession(token);
+        // Check whether the server replied to the sign-in request.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&stale}, [&] { return stale.authAnswered; }));
         CHECK_EQ(static_cast<int>(stale.authStatus),
@@ -1377,6 +1508,7 @@ TEST(logging_out_ends_every_session_the_account_has) {
     CHECK_EQ(bystander.profile().username, std::string("ivan"));
 }
 
+// Check that signing in elsewhere replaces the session and the first tab can take it back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(signing_in_elsewhere_replaces_the_session_and_the_first_tab_can_take_it_back) {
     Harness h("replaced", {}, flix::testsupport::dataDir(), 0);
@@ -1386,9 +1518,11 @@ TEST(signing_in_elsewhere_replaces_the_session_and_the_first_tab_can_take_it_bac
     NetClient first;
     CHECK(connectClient(h, first));
     first.requestRegister("jules", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&first}, [&] { return first.status() == NetClient::Status::LoggedIn; }));
     first.joinGame(1280, 720);
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&first}, [&] { return first.view().self().netId != 0; }));
     CHECK_EQ(h.server.playerCount(), std::size_t(1));
@@ -1398,6 +1532,7 @@ TEST(signing_in_elsewhere_replaces_the_session_and_the_first_tab_can_take_it_bac
     CHECK(connectClient(h, bystander));
     bystander.requestRegister("kim", "password8");
     CHECK(h.stepUntil({&bystander},
+                      // Check whether the client is signed in.
                       // Callback time O(1), space O(1).
                       [&] { return bystander.status() == NetClient::Status::LoggedIn; }));
 
@@ -1406,6 +1541,7 @@ TEST(signing_in_elsewhere_replaces_the_session_and_the_first_tab_can_take_it_bac
     NetClient second;
     CHECK(connectClient(h, second));
     second.requestLogin("jules", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&first, &second, &bystander}, [&] {
         return second.status() == NetClient::Status::LoggedIn && first.sessionReplaced;
@@ -1431,6 +1567,7 @@ TEST(signing_in_elsewhere_replaces_the_session_and_the_first_tab_can_take_it_bac
     CHECK(second.status() == NetClient::Status::LoggedIn);
 
     second.joinGame(1280, 720);
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&second}, [&] { return second.view().self().netId != 0; }));
     CHECK_EQ(h.server.playerCount(), std::size_t(1));
@@ -1439,10 +1576,12 @@ TEST(signing_in_elsewhere_replaces_the_session_and_the_first_tab_can_take_it_bac
     // what App::onReconnected does when that handshake lands. Now the SECOND
     // tab is the one replaced, and its body goes.
     first.redial();
+    // Check whether the first client reconnected.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&first, &second, &bystander}, [&] { return first.reconnected; }));
     first.reconnected = false;
     first.resumeSession(first.sessionToken());
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&first, &second, &bystander}, [&] {
         return first.status() == NetClient::Status::LoggedIn && second.sessionReplaced;
@@ -1457,6 +1596,7 @@ TEST(signing_in_elsewhere_replaces_the_session_and_the_first_tab_can_take_it_bac
     CHECK(bystander.status() == NetClient::Status::LoggedIn);
 }
 
+// Check that a hornets missile reaches the client at the size it was fired at.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hornets_missile_reaches_the_client_at_the_size_it_was_fired_at) {
     // No bots: they join at the same door this flower does now, and a farming
@@ -1467,6 +1607,7 @@ TEST(a_hornets_missile_reaches_the_client_at_the_size_it_was_fired_at) {
     NetClient client;
     CHECK(loginNew(h, client, "hornetwatch", "password9"));
     client.joinGame(2600, 2600);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -1481,6 +1622,7 @@ TEST(a_hornets_missile_reaches_the_client_at_the_size_it_was_fired_at) {
     Query<PlayerTag, NetId, Transform> flowers(world);
     Vec2 at{0, 0};
     bool found = false;
+    // Find the matching flower.
     // Callback time O(1), space O(1).
     flowers.each([&](Entity, PlayerTag&, NetId& id, Transform& transform) {
         if (id.value == selfNetId) { at = transform.position; found = true; }
@@ -1523,9 +1665,11 @@ TEST(a_hornets_missile_reaches_the_client_at_the_size_it_was_fired_at) {
     double seenRadius = -1.0;
     std::uint16_t seenType = 0xFFFF;
     Query<Projectile, NetId> shots(world);
+    // Check for the entity in the client view.
     // Callback time O(shots), space O(1).
     const bool sawShot = h.stepUntil({&client}, [&] {
         bool seen = false;
+        // Inspect each shot.
         // Callback time O(1), space O(1) (expected).
         shots.each([&](Entity, Projectile& shot, NetId& id) {
             if (seen || shot.owner != hornet) return;
@@ -1549,6 +1693,7 @@ TEST(a_hornets_missile_reaches_the_client_at_the_size_it_was_fired_at) {
     CHECK(seenRadius < ammoStats.radius);
 }
 
+// Check that a mantis bursts its peas through the real server loop.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mantis_bursts_its_peas_through_the_real_server_loop) {
     // The AI tests drive MobAiSystem directly. This one goes through the whole
@@ -1561,6 +1706,7 @@ TEST(a_mantis_bursts_its_peas_through_the_real_server_loop) {
     NetClient client;
     CHECK(loginNew(h, client, "mantiswatch", "password9"));
     client.joinGame(2600, 2600);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -1569,6 +1715,7 @@ TEST(a_mantis_bursts_its_peas_through_the_real_server_loop) {
     Query<PlayerTag, NetId, Transform> flowers(world);
     Vec2 at{0, 0};
     bool found = false;
+    // Find the matching flower.
     // Callback time O(1), space O(1).
     flowers.each([&](Entity, PlayerTag&, NetId& id, Transform& transform) {
         if (id.value == selfNetId) { at = transform.position; found = true; }
@@ -1601,8 +1748,10 @@ TEST(a_mantis_bursts_its_peas_through_the_real_server_loop) {
     std::vector<std::uint32_t> seen;
     bool reachedClient = false;
     Query<Projectile, NetId> shots(world);
+    // Check for the entity in the client view.
     // Callback time O(shots * items), space O(1).
     h.stepUntil({&client}, [&] {
+        // Collect matching shots.
         // Callback time O(items), space O(1) (expected, amortized).
         shots.each([&](Entity, Projectile& shot, NetId& id) {
             if (shot.owner != mantis) return;
@@ -1637,6 +1786,7 @@ TEST(a_mantis_bursts_its_peas_through_the_real_server_loop) {
     CHECK(firedAt[1] - firedAt[0] < firedAt[3] - firedAt[2]);
 }
 
+// Check that persist all writes the database and keeps serving.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(persist_all_writes_the_database_and_keeps_serving) {
     Harness h("persist-all");
@@ -1662,11 +1812,13 @@ TEST(persist_all_writes_the_database_and_keeps_serving) {
     CHECK(connectClient(h, second));
 
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     CHECK_EQ(h.server.persistAll(), std::size_t{1});
 }
 
+// Check that a yggdrasil revival takes the death screen back down.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_yggdrasil_revival_takes_the_death_screen_back_down) {
     // Bots are off: they carry yggdrasil for each other and path to any corpse
@@ -1680,6 +1832,7 @@ TEST(a_yggdrasil_revival_takes_the_death_screen_back_down) {
     CHECK(flix::testsupport::loginNew(h, bob, "bob", "password2"));
     alice.joinGame(1280, 720, {}, "alice");
     bob.joinGame(1280, 720, {}, "bob");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::Playing &&
@@ -1690,6 +1843,7 @@ TEST(a_yggdrasil_revival_takes_the_death_screen_back_down) {
     Entity aliceBody = NULL_ENTITY;
     Entity bobBody = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount, Transform> bodies{world};
+    // Find the player by account.
     // Callback time O(1), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account, Transform&) {
         if (account.username == "alice") aliceBody = e;
@@ -1703,6 +1857,7 @@ TEST(a_yggdrasil_revival_takes_the_death_screen_back_down) {
     // card is up and nothing she presses moves the body.
     world.get<Health>(aliceBody).current = 0;
     world.add<Dead>(aliceBody, Dead{NULL_ENTITY});
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return alice.dead(); }));
     CHECK(!alice.revived);
@@ -1723,6 +1878,7 @@ TEST(a_yggdrasil_revival_takes_the_death_screen_back_down) {
     world.get<Loadout>(bobBody).slots[0].broken = false;
     world.get<Loadout>(bobBody).slots[0].reloadReadyAtMillis = 0;
 
+    // Check whether the player is alive.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return !alice.dead(); }, 200));
     // The world half really happened, and not by the corpse being replaced:
@@ -1755,6 +1911,7 @@ TEST(a_yggdrasil_revival_takes_the_death_screen_back_down) {
     CHECK(distance(world.get<Transform>(aliceBody).position, before) > 50.0);
 }
 
+// Check that a flower its bandage let die stays down until the lock runs out.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_its_bandage_let_die_stays_down_until_the_lock_runs_out) {
     // Bots off, as for the yggdrasil test above: the revive under test must
@@ -1767,6 +1924,7 @@ TEST(a_flower_its_bandage_let_die_stays_down_until_the_lock_runs_out) {
     CHECK(flix::testsupport::loginNew(h, bob, "bob", "password2"));
     alice.joinGame(1280, 720, {}, "alice");
     bob.joinGame(1280, 720, {}, "bob");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::Playing &&
@@ -1777,6 +1935,7 @@ TEST(a_flower_its_bandage_let_die_stays_down_until_the_lock_runs_out) {
     Entity aliceBody = NULL_ENTITY;
     Entity bobBody = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount, Transform> bodies{world};
+    // Find the player by account.
     // Callback time O(1), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account, Transform&) {
         if (account.username == "alice") aliceBody = e;
@@ -1790,6 +1949,7 @@ TEST(a_flower_its_bandage_let_die_stays_down_until_the_lock_runs_out) {
     // second. Her own client sees her wrapped.
     world.get<Health>(aliceBody).current = 1.0;
     world.add<Undead>(aliceBody, Undead{h.clock + 1000.0, NULL_ENTITY, 30000.0, 0.25});
+    // Check the local player in the client view.
     // Callback time O(1), space O(1) (expected).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         const auto mine = alice.view().entities().find(alice.view().self().netId);
@@ -1798,6 +1958,7 @@ TEST(a_flower_its_bandage_let_die_stays_down_until_the_lock_runs_out) {
     CHECK(!alice.dead());
 
     // Then the time is up, and she goes down.
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return alice.dead(); }));
     CHECK(world.has<Dead>(aliceBody));
@@ -1816,6 +1977,7 @@ TEST(a_flower_its_bandage_let_die_stays_down_until_the_lock_runs_out) {
     // Bob is kept standing and his yggdrasil kept out through the wait: a
     // wild mob wandering by may break it, which would put it on its 512 s
     // reload and prove nothing about the lock.
+    // Keep the bob ready.
     // Callback time O(1), space O(1).
     const auto keepBobReady = [&] {
         world.get<Health>(bobBody).invulnerableUntilMillis = h.clock + 1000.0;
@@ -1825,6 +1987,7 @@ TEST(a_flower_its_bandage_let_die_stays_down_until_the_lock_runs_out) {
     };
     h.step(1, {&alice, &bob});
     keepBobReady();
+    // Check whether the player's body has revived.
     // Callback time O(1), space O(1).
     CHECK(!h.stepUntil({&alice, &bob}, [&] {
         keepBobReady();
@@ -1833,6 +1996,7 @@ TEST(a_flower_its_bandage_let_die_stays_down_until_the_lock_runs_out) {
     CHECK(alice.dead());
 
     // Once it has run out, the same petal raises her.
+    // Check whether the player is alive.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         keepBobReady();
@@ -1842,6 +2006,7 @@ TEST(a_flower_its_bandage_let_die_stays_down_until_the_lock_runs_out) {
     CHECK(!world.has<Dead>(aliceBody));
 }
 
+// Check that a sponge prints its stored damage on the owners bar.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sponge_prints_its_stored_damage_on_the_owners_bar) {
     // The whole path the loadout bar's number takes: a sponge in a real
@@ -1854,12 +2019,14 @@ TEST(a_sponge_prints_its_stored_damage_on_the_owners_bar) {
     NetClient alice;
     CHECK(flix::testsupport::loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> bodies{world};
+    // Find the player by account.
     // Callback time O(1), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.username == "alice") body = e;
@@ -1873,6 +2040,7 @@ TEST(a_sponge_prints_its_stored_damage_on_the_owners_bar) {
 
     // Nothing absorbed yet: an idle sponge stands at zero, and the petals
     // beside it -- which have no number of their own -- print nothing.
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().slotCounter[0] == 0; }));
     CHECK_EQ(alice.view().self().slotCounter[1], -1);
@@ -1884,20 +2052,24 @@ TEST(a_sponge_prints_its_stored_damage_on_the_owners_bar) {
     stored.damagePerSecond = 0.0;
     world.ensure<SpongeDamageState>(body).effects.push_back(stored);
 
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().slotCounter[0] == 12; }));
 
     // Paid back: the gauge falls to zero and stays on the tile.
     world.get<SpongeDamageState>(body).effects.clear();
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().slotCounter[0] == 0; }));
 
     // Unequipped: now there is no number at all.
     world.get<Loadout>(body).slots[0] = LoadoutSlot{};
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().slotCounter[0] == -1; }));
 }
 
+// Check that a root prints its armour stacks on the owners bar.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_root_prints_its_armour_stacks_on_the_owners_bar) {
     // The whole path the number takes for the other petal that has one: a
@@ -1910,12 +2082,14 @@ TEST(a_root_prints_its_armour_stacks_on_the_owners_bar) {
     NetClient alice;
     CHECK(flix::testsupport::loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> bodies{world};
+    // Find the player by account.
     // Callback time O(1), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.username == "alice") body = e;
@@ -1930,11 +2104,13 @@ TEST(a_root_prints_its_armour_stacks_on_the_owners_bar) {
 
     // An empty bank still prints, and the petal beside it -- which has no
     // number of its own -- prints nothing.
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().slotCounter[0] == 0; }));
     CHECK_EQ(alice.view().self().slotCounter[1], -1);
 
     // Banked on the server's own clock, so the bar counts up on its own.
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().slotCounter[0] >= 1; }));
 
@@ -1942,18 +2118,22 @@ TEST(a_root_prints_its_armour_stacks_on_the_owners_bar) {
     const int banked = alice.view().self().slotCounter[0];
     world.get<ArmorStackState>(body).stacks = banked + 4;
     CHECK(h.stepUntil(
+        // Check the local player in the client view.
         // Callback time O(1), space O(1).
         {&alice}, [&] { return alice.view().self().slotCounter[0] == banked + 4; }));
     world.get<ArmorStackState>(body).stacks = 0;
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().slotCounter[0] == 0; }));
 
     // Unequipped: now there is no number at all.
     world.get<Loadout>(body).slots[0] = LoadoutSlot{};
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().slotCounter[0] == -1; }));
 }
 
+// Check that a dandelion sheds a seed through the real server loop.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dandelion_sheds_a_seed_through_the_real_server_loop) {
     // The unit tests drive each link on its own -- combat books the seed, the
@@ -1966,6 +2146,7 @@ TEST(a_dandelion_sheds_a_seed_through_the_real_server_loop) {
     NetClient client;
     CHECK(flix::testsupport::loginNew(h, client, "seedwatch", "password9"));
     client.joinGame(2600, 2600);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -1975,6 +2156,7 @@ TEST(a_dandelion_sheds_a_seed_through_the_real_server_loop) {
     Vec2 at{0, 0};
     Realm realm = Realm::Overworld;
     bool found = false;
+    // Find the matching flower.
     // Callback time O(1), space O(1).
     flowers.each([&](Entity, PlayerTag&, NetId& id, Transform& transform) {
         if (id.value != selfNetId) return;
@@ -1991,8 +2173,10 @@ TEST(a_dandelion_sheds_a_seed_through_the_real_server_loop) {
     Entity dandelion = NULL_ENTITY;
     const std::uint16_t dandelionIndex = content().mobIndex("dandelion");
     Query<MobTag, MobType, Transform> mobs(world);
+    // Check the expected dandelion.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
+        // Check the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, MobType& type, Transform&) {
             if (dandelion == NULL_ENTITY && type.configIndex == dandelionIndex) dandelion = e;
@@ -2033,6 +2217,7 @@ TEST(a_dandelion_sheds_a_seed_through_the_real_server_loop) {
     // ever drawn from: one petal entity per seat, anchored to this mob, and
     // one fewer of them once a seed has gone.
     const std::uint32_t mobNetId = world.get<NetId>(dandelion).value;
+    // Get the seats seen.
     // Callback time O(entities), space O(1).
     const auto seatsSeen = [&] {
         std::size_t seen = 0;
@@ -2043,16 +2228,19 @@ TEST(a_dandelion_sheds_a_seed_through_the_real_server_loop) {
         }
         return seen;
     };
+    // Check the expected seats seen.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return seatsSeen() == 10; }, 200));
     // Now into the flower's ring, where the petals will chew on it.
     if (Transform* transform = world.tryGet<Transform>(dandelion)) transform->position = at;
+    // Check whether a seat became available.
     // Callback time O(entities), space O(1).
     const bool shed = h.stepUntil({&client}, [&] { return seatsSeen() < 10; }, 400);
     CHECK(shed);
 
     // And the seed itself reached the wire as a dandelion petal.
     const std::uint16_t seedType = content().petalIndex("dandelion");
+    // Get the shots in flight.
     // Callback time O(entities), space O(1).
     const auto shotsInFlight = [&] {
         std::size_t seen = 0;
@@ -2086,10 +2274,12 @@ TEST(a_dandelion_sheds_a_seed_through_the_real_server_loop) {
     if (Transform* transform = world.tryGet<Transform>(dandelion)) {
         transform->position = at + Vec2{6000.0, 0.0};
     }
+    // Check the expected shots in flight.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return shotsInFlight() == 0; }, budget));
 }
 
+// Check that a loadout edit keeps the XP earned since the last save.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_loadout_edit_keeps_the_xp_earned_since_the_last_save) {
     // A kill pays the live body; the account record only catches up on the
@@ -2103,15 +2293,18 @@ TEST(a_loadout_edit_keeps_the_xp_earned_since_the_last_save) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("grinder", "hunter2!");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1280, 720);
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().netId != 0; }));
 
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, NetId> people{world};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, NetId& id) {
         if (id.value == client.view().self().netId) body = e;
@@ -2125,6 +2318,7 @@ TEST(a_loadout_edit_keeps_the_xp_earned_since_the_last_save) {
     CHECK_EQ(level, 3);
     world.get<PlayerProgress>(body).totalXp = earned;
     world.get<PlayerProgress>(body).level = level;
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().totalXp == earned; }));
 
@@ -2143,6 +2337,7 @@ TEST(a_loadout_edit_keeps_the_xp_earned_since_the_last_save) {
 
     // And the XP is still there to be saved when the flower leaves.
     client.leaveGame();
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     const Account* account = h.server.database().findUser("grinder");
@@ -2153,6 +2348,7 @@ TEST(a_loadout_edit_keeps_the_xp_earned_since_the_last_save) {
     if (saved != nullptr) CHECK_NEAR(saved->totalXp, earned, 1e-9);
 }
 
+// Check that a wax is put down through the real server loop and arrives loose.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wax_is_put_down_through_the_real_server_loop_and_arrives_loose) {
     // No bots: a bot standing on the join point would walk into the slab.
@@ -2161,12 +2357,14 @@ TEST(a_wax_is_put_down_through_the_real_server_loop_and_arrives_loose) {
     NetClient client;
     CHECK(loginNew(h, client, "chandler", "long-enough-password"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     World& world = h.server.world();
     Entity player = NULL_ENTITY;
     Query<PlayerTag> players{world};
+    // Inspect each player.
     // Callback time O(1), space O(1).
     players.each([&](Entity e, PlayerTag&) { player = e; });
     CHECK(player != NULL_ENTITY);
@@ -2179,9 +2377,11 @@ TEST(a_wax_is_put_down_through_the_real_server_loop_and_arrives_loose) {
     slot.rarity = Rarity::Rare;
 
     Entity wax = NULL_ENTITY;
+    // Check the loose petals.
     // Callback time O(petals), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         Query<LoosePetal> loose{world};
+        // Inspect each loose.
         // Callback time O(1), space O(1).
         loose.each([&](Entity e, LoosePetal&) { wax = e; });
         return wax != NULL_ENTITY;
@@ -2193,6 +2393,7 @@ TEST(a_wax_is_put_down_through_the_real_server_loop_and_arrives_loose) {
     // On the wire it is a loose petal at its full radius, which is what the
     // client sizes, layers and smooths it by.
     const RemoteEntity* seen = nullptr;
+    // Check the expected seen.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         for (const auto& entry : client.view().entities()) {
@@ -2207,6 +2408,7 @@ TEST(a_wax_is_put_down_through_the_real_server_loop_and_arrives_loose) {
     CHECK_NEAR(seen->radius, 90.0, 0.01);
 }
 
+// Check that spaceship shots bring at most three glitch flowers through the real server loop.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(spaceship_shots_bring_at_most_three_glitch_flowers_through_the_real_server_loop) {
     // The unit tests drive each half on its own -- combat books the landing,
@@ -2226,6 +2428,7 @@ TEST(spaceship_shots_bring_at_most_three_glitch_flowers_through_the_real_server_
     // Removed on every way out, and only after the server reading it is gone.
     struct Cleanup {
         std::string dir;
+        // Clean up after the test.
         // Time O(bytes), space O(bytes).
         ~Cleanup() { flix::testsupport::removeDataDir(dir); }
     } cleanup{dir};
@@ -2234,12 +2437,14 @@ TEST(spaceship_shots_bring_at_most_three_glitch_flowers_through_the_real_server_
     NetClient client;
     CHECK(flix::testsupport::loginNew(h, client, "astronaut", "long-enough-password"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     World& world = h.server.world();
     Entity player = NULL_ENTITY;
     Query<PlayerTag> players{world};
+    // Inspect each player.
     // Callback time O(1), space O(1).
     players.each([&](Entity e, PlayerTag&) { player = e; });
     CHECK(player != NULL_ENTITY);
@@ -2261,11 +2466,13 @@ TEST(spaceship_shots_bring_at_most_three_glitch_flowers_through_the_real_server_
     // inside a shot's reach, so whichever way a spaceship faces when it fires
     // there is one ahead of it. Too tough to die, so none runs out.
     std::vector<Entity> targets;
+    // Check whether the count matches.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         targets.clear();
         Query<MobTag, Transform, Health> mobs{world};
         mobs.without<Pet, BodySegment, Intangible>();
+        // Collect matching mobs.
         // Callback time O(1), space O(1) (amortized).
         mobs.each([&](Entity e, MobTag&, Transform& transform, Health&) {
             // Plain bodies only: a dandelion's seed ring stands between it and
@@ -2284,6 +2491,7 @@ TEST(spaceship_shots_bring_at_most_three_glitch_flowers_through_the_real_server_
         world.get<Health>(target) = Health{1e15, 1e15, 0.0, 0.0};
         if (Armor* armor = world.tryGet<Armor>(target)) armor->amount = 0.0;
     }
+    // Hold the target at the center of the test area.
     // Callback time O(targets), space O(1).
     const auto pin = [&] {
         const Vec2 centre = world.get<Transform>(player).position;
@@ -2298,10 +2506,12 @@ TEST(spaceship_shots_bring_at_most_three_glitch_flowers_through_the_real_server_
 
     const std::uint16_t glitchFlower = content().mobIndex("glitch_flower");
     int most = 0;
+    // Get the summoned.
     // Callback time O(pets), space O(1).
     const auto summoned = [&] {
         int count = 0;
         Query<Pet, MobType> pets{world};
+        // Count matching pets.
         // Callback time O(1), space O(1).
         pets.each([&](Entity, Pet& pet, MobType& type) {
             if (pet.owner == player && type.configIndex == glitchFlower) ++count;
@@ -2309,6 +2519,7 @@ TEST(spaceship_shots_bring_at_most_three_glitch_flowers_through_the_real_server_
         most = std::max(most, count);
         return count;
     };
+    // Check the expected summoned.
     // Callback time O(targets + pets), space O(1).
     CHECK(h.stepUntil({&client}, [&] { pin(); return summoned() == 3; }, 1500));
     const std::vector<Entity> firstThree = world.get<PetalSlotState>(player).shotSummons;
@@ -2318,6 +2529,7 @@ TEST(spaceship_shots_bring_at_most_three_glitch_flowers_through_the_real_server_
     // Landings at the cap bring no fourth: they move the oldest out to where
     // they hit, which sends it, still standing, to the back of the line.
     const Entity oldest = firstThree.front();
+    // Check whether the entity is still alive.
     // Callback time O(targets + pets), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         pin();
@@ -2328,6 +2540,7 @@ TEST(spaceship_shots_bring_at_most_three_glitch_flowers_through_the_real_server_
     CHECK_EQ(most, 3);
 }
 
+// Check that a totem kill earns a heal stack through the real server loop.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_totem_kill_earns_a_heal_stack_through_the_real_server_loop) {
     // The unit tests hand out stacks themselves. This kills a mob through the
@@ -2342,6 +2555,7 @@ TEST(a_totem_kill_earns_a_heal_stack_through_the_real_server_loop) {
     // Removed on every way out, and only after the server reading it is gone.
     struct Cleanup {
         std::string dir;
+        // Clean up after the test.
         // Time O(bytes), space O(bytes).
         ~Cleanup() { flix::testsupport::removeDataDir(dir); }
     } cleanup{dir};
@@ -2350,12 +2564,14 @@ TEST(a_totem_kill_earns_a_heal_stack_through_the_real_server_loop) {
     NetClient client;
     CHECK(flix::testsupport::loginNew(h, client, "shaman", "long-enough-password"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     World& world = h.server.world();
     Entity player = NULL_ENTITY;
     Query<PlayerTag> players{world};
+    // Inspect each player.
     // Callback time O(1), space O(1).
     players.each([&](Entity e, PlayerTag&) { player = e; });
     CHECK(player != NULL_ENTITY);
@@ -2367,10 +2583,12 @@ TEST(a_totem_kill_earns_a_heal_stack_through_the_real_server_loop) {
     slot.rarity = Rarity::Rare;
 
     Entity mob = NULL_ENTITY;
+    // Check the matching mob.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         Query<MobTag, Transform> mobs{world};
         mobs.without<Pet, BodySegment, Intangible, NpcTag, RisesUndead>();
+        // Find the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, Transform& at) {
             if (mob == NULL_ENTITY && at.realm == realm) mob = e;
@@ -2381,6 +2599,7 @@ TEST(a_totem_kill_earns_a_heal_stack_through_the_real_server_loop) {
     CHECK(world.get<PetalSlotState>(player).killHealStacks.empty());
 
     // Parked on the flower one hit from death, as the kill-ledger test does.
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         if (!world.get<PetalSlotState>(player).killHealStacks.empty()) return true;
@@ -2395,6 +2614,7 @@ TEST(a_totem_kill_earns_a_heal_stack_through_the_real_server_loop) {
     CHECK(!world.isAlive(mob) || world.has<Dead>(mob));
 }
 
+// Check that a yin yang turns a cpp into a cminus through the real server loop.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_yin_yang_turns_a_cpp_into_a_cminus_through_the_real_server_loop) {
     // Combat books the hit and the spawner makes the swap, each tested on its
@@ -2405,12 +2625,14 @@ TEST(a_yin_yang_turns_a_cpp_into_a_cminus_through_the_real_server_loop) {
     NetClient client;
     CHECK(flix::testsupport::loginNew(h, client, "taijitu", "long-enough-password"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     World& world = h.server.world();
     Entity player = NULL_ENTITY;
     Query<PlayerTag> players{world};
+    // Inspect each player.
     // Callback time O(1), space O(1).
     players.each([&](Entity e, PlayerTag&) { player = e; });
     CHECK(player != NULL_ENTITY);
@@ -2431,10 +2653,12 @@ TEST(a_yin_yang_turns_a_cpp_into_a_cminus_through_the_real_server_loop) {
     const std::uint16_t cMinus = content().mobIndex("c--");
     CHECK(cpp != kInvalidIndex && cMinus != kInvalidIndex);
     Entity mob = NULL_ENTITY;
+    // Check the matching mob.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         Query<MobTag, Transform, AmbientMob> mobs{world};
         mobs.without<Pet, BodySegment, Intangible, MobPetalRing, Spawner, NestWaves>();
+        // Find the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, Transform& transform, AmbientMob&) {
             if (mob == NULL_ENTITY && transform.realm == realm) mob = e;
@@ -2449,6 +2673,7 @@ TEST(a_yin_yang_turns_a_cpp_into_a_cminus_through_the_real_server_loop) {
     const std::uint32_t cppNetId = world.get<NetId>(mob).value;
 
     Vec2 last;
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         if (!world.isAlive(mob)) return true;
@@ -2462,6 +2687,7 @@ TEST(a_yin_yang_turns_a_cpp_into_a_cminus_through_the_real_server_loop) {
     // A C-- stands where the C++ was, owing the flower that hit it.
     Entity turned = NULL_ENTITY;
     Query<MobTag, MobType, Transform> mobs{world};
+    // Check the matching mob.
     // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& transform) {
         if (type.configIndex == cMinus && distance(transform.position, last) < 100.0) turned = e;
@@ -2475,6 +2701,7 @@ TEST(a_yin_yang_turns_a_cpp_into_a_cminus_through_the_real_server_loop) {
 
     // And the client sees the swap: the C++ gone, a C-- in its place.
     const std::uint32_t turnedNetId = world.get<NetId>(turned).value;
+    // Check for the entity in the client view.
     // Callback time O(1), space O(1) (expected).
     CHECK(h.stepUntil({&client}, [&] {
         const auto& seen = client.view().entities();
@@ -2484,6 +2711,7 @@ TEST(a_yin_yang_turns_a_cpp_into_a_cminus_through_the_real_server_loop) {
     }, 30));
 }
 
+// Check that a divider splits a mob through the real server loop.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
     // Combat books the hit and the spawner makes the pieces, each tested on
@@ -2498,10 +2726,12 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
     if (dir.empty()) { CHECK(false); return; }
     struct Cleanup {
         std::string dir;
+        // Clean up after the test.
         // Time O(bytes), space O(bytes).
         ~Cleanup() { flix::testsupport::removeDataDir(dir); }
     } cleanup{dir};
 
+    // Run the test with the divider in place.
     // Callback time O(pieces + players + T), space O(pieces + S) (amortized).
     const auto run = [&](const char* user, Rarity tier, int expected) {
         Harness h("divider", {}, dir, 0);
@@ -2509,12 +2739,14 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
         NetClient client;
         CHECK(flix::testsupport::loginNew(h, client, user, "long-enough-password"));
         client.joinGame(1280, 720);
+        // Check whether the client is in the game.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
         World& world = h.server.world();
         Entity player = NULL_ENTITY;
         Query<PlayerTag> players{world};
+        // Inspect each player.
         // Callback time O(1), space O(1).
         players.each([&](Entity e, PlayerTag&) { player = e; });
         CHECK(player != NULL_ENTITY);
@@ -2529,10 +2761,12 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
         }
 
         Entity mob = NULL_ENTITY;
+        // Check the matching mob.
         // Callback time O(mobs), space O(1).
         CHECK(h.stepUntil({&client}, [&] {
             Query<MobTag, MobType, Transform, AmbientMob> mobs{world};
             mobs.without<Pet, BodySegment, Intangible, MobPetalRing, Spawner, NestWaves>();
+            // Find the matching mob.
             // Callback time O(1), space O(1).
             mobs.each([&](Entity e, MobTag&, MobType& type, Transform& transform, AmbientMob&) {
                 if (mob == NULL_ENTITY && transform.realm == realm &&
@@ -2553,12 +2787,14 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
         // divider's hit comes of it: the petal has no damage to swing with.
         std::array<std::uint32_t, kLoadoutActiveSlots> petalIds{};
         std::vector<std::uint32_t> cues;
+        // Note the cues.
         // Callback time O(events), space O(1) (amortized).
         const auto noteCues = [&] {
             for (const ViewEvent& e : client.view().events()) {
                 if (e.kind == net::EventKind::Killed) cues.push_back(e.netId);
             }
         };
+        // Check the updated position.
         // Callback time O(slots + events), space O(1).
         CHECK(h.stepUntil({&client}, [&] {
             noteCues();
@@ -2586,16 +2822,19 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
         if (spent < 0) return;
         // And the client is told, so it plays the petal's death.
         const std::uint32_t brokenId = petalIds[static_cast<std::size_t>(spent)];
+        // Check the expected broken ID.
         // Callback time O(items + events), space O(1).
         CHECK(h.stepUntil({&client}, [&] {
             noteCues();
             return std::find(cues.begin(), cues.end(), brokenId) != cues.end();
         }, 30));
 
+        // Get the pieces of it.
         // Callback time O(entities), space O(1).
         const auto piecesOfIt = [&] {
             std::vector<Entity> pieces;
             Query<MobTag, DividedMob, Health> all{world};
+            // Collect matching mobs.
             // Callback time O(1), space O(1) (amortized).
             all.each([&](Entity e, MobTag&, DividedMob&, Health& health) {
                 if (health.max == toughness / expected) pieces.push_back(e);
@@ -2611,6 +2850,7 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
         // landing on a piece must not leave them stacked.
         const Vec2 flower = world.get<Transform>(player).position;
         std::vector<Vec2> holds;
+        // Check the position of the player.
         // Callback time O(pieces^2), space O(1).
         const auto stood = [&] {
             for (std::size_t i = 0; i < pieces.size(); ++i) {
@@ -2631,6 +2871,7 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
         }
 
         // And the client sees every one of them, at the size it now is.
+        // Check whether the entity was removed.
         // Callback time O(pieces), space O(1) (expected).
         CHECK(h.stepUntil({&client}, [&] {
             const auto& seen = client.view().entities();
@@ -2644,6 +2885,7 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
 
         // The slot comes back after its reload, and the pieces stay as they
         // are with the whole ring still on them.
+        // Check whether the entity was removed.
         // Callback time O(pieces), space O(1).
         CHECK(h.stepUntil({&client}, [&] {
             for (std::size_t i = 0; i < pieces.size(); ++i) {
@@ -2659,6 +2901,7 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
     run("quarterer", Rarity::Apex, 4);
 }
 
+// Check that a divider leaves a mob above its own rarity whole.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_divider_leaves_a_mob_above_its_own_rarity_whole) {
     const std::string dir = flix::testsupport::stageDataDirWithPetals("divider-cap", R"JSON({
@@ -2668,6 +2911,7 @@ TEST(a_divider_leaves_a_mob_above_its_own_rarity_whole) {
     if (dir.empty()) { CHECK(false); return; }
     struct Cleanup {
         std::string dir;
+        // Clean up after the test.
         // Time O(bytes), space O(bytes).
         ~Cleanup() { flix::testsupport::removeDataDir(dir); }
     } cleanup{dir};
@@ -2676,12 +2920,14 @@ TEST(a_divider_leaves_a_mob_above_its_own_rarity_whole) {
     NetClient client;
     CHECK(flix::testsupport::loginNew(h, client, "undersized", "long-enough-password"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     World& world = h.server.world();
     Entity player = NULL_ENTITY;
     Query<PlayerTag> players{world};
+    // Inspect each player.
     // Callback time O(1), space O(1).
     players.each([&](Entity e, PlayerTag&) { player = e; });
     CHECK(player != NULL_ENTITY);
@@ -2696,11 +2942,13 @@ TEST(a_divider_leaves_a_mob_above_its_own_rarity_whole) {
     }
 
     Entity mob = NULL_ENTITY;
+    // Check the matching mob.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         Query<MobTag, Transform, AmbientMob> mobs{world};
         mobs.without<Pet, BodySegment, Intangible, MobPetalRing, Spawner, NestWaves, AmbushNest,
                      DungeonEntrance>();
+        // Find the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, Transform& transform, AmbientMob&) {
             if (mob == NULL_ENTITY && transform.realm == realm) mob = e;
@@ -2710,6 +2958,7 @@ TEST(a_divider_leaves_a_mob_above_its_own_rarity_whole) {
     if (mob == NULL_ENTITY) return;
     world.get<MobType>(mob).rarity = Rarity::Uncommon;
     const double max = world.get<Health>(mob).max;
+    // Keep the mob at its assigned position.
     // Callback time O(1), space O(1).
     const auto hold = [&] {
         world.get<Transform>(mob).position =
@@ -2730,6 +2979,7 @@ TEST(a_divider_leaves_a_mob_above_its_own_rarity_whole) {
     // The same ring on the same mob, now within its reach: it was only ever
     // the tier that stood in the way.
     world.get<MobType>(mob).rarity = Rarity::Common;
+    // Check the mob state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         hold();
@@ -2737,6 +2987,7 @@ TEST(a_divider_leaves_a_mob_above_its_own_rarity_whole) {
     }, 300));
 }
 
+// Check that inventory packet flood shares a budget across opcodes and recovers.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(inventory_packet_flood_shares_a_budget_across_opcodes_and_recovers) {
     Harness h("inventory-flood");
@@ -2744,6 +2995,7 @@ TEST(inventory_packet_flood_shares_a_budget_across_opcodes_and_recovers) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister("flooder", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     CHECK(!client.profile().loadout[0].empty());
@@ -2763,11 +3015,13 @@ TEST(inventory_packet_flood_shares_a_budget_across_opcodes_and_recovers) {
     h.step(30, {&client});
     CHECK(record->loadout[0].has_value());
     client.setLoadoutSlot(0, kNoPetal, Rarity::Common);
+    // Check the updated loadout.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.profile().loadout[0].empty(); }));
     CHECK(!record->loadout[0].has_value());
 }
 
+// Check that admin yggdrasil bypasses and clears the bandage revive lock.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_yggdrasil_bypasses_and_clears_the_bandage_revive_lock) {
     // Bots off, as for the yggdrasil test above: the revive under test must
@@ -2780,6 +3034,7 @@ TEST(admin_yggdrasil_bypasses_and_clears_the_bandage_revive_lock) {
     CHECK(flix::testsupport::loginNew(h, bob, "bob", "password2"));
     alice.joinGame(1280, 720, {}, "alice");
     bob.joinGame(1280, 720, {}, "bob");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         return alice.status() == NetClient::Status::Playing &&
@@ -2790,6 +3045,7 @@ TEST(admin_yggdrasil_bypasses_and_clears_the_bandage_revive_lock) {
     Entity aliceBody = NULL_ENTITY;
     Entity bobBody = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount, Transform> bodies{world};
+    // Find the player by account.
     // Callback time O(1), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account, Transform&) {
         if (account.username == "alice") aliceBody = e;
@@ -2803,6 +3059,7 @@ TEST(admin_yggdrasil_bypasses_and_clears_the_bandage_revive_lock) {
     // second. Her own client sees her wrapped.
     world.get<Health>(aliceBody).current = 1.0;
     world.add<Undead>(aliceBody, Undead{h.clock + 1000.0, NULL_ENTITY, 30000.0, 0.25});
+    // Check the local player in the client view.
     // Callback time O(1), space O(1) (expected).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         const auto mine = alice.view().entities().find(alice.view().self().netId);
@@ -2811,6 +3068,7 @@ TEST(admin_yggdrasil_bypasses_and_clears_the_bandage_revive_lock) {
     CHECK(!alice.dead());
 
     // Then the time is up, and she goes down.
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return alice.dead(); }));
     CHECK(world.has<Dead>(aliceBody));
@@ -2829,6 +3087,7 @@ TEST(admin_yggdrasil_bypasses_and_clears_the_bandage_revive_lock) {
     // Bob is kept standing and his yggdrasil kept out through the wait: a
     // wild mob wandering by may break it, which would put it on its 512 s
     // reload and prove nothing about the lock.
+    // Keep the bob ready.
     // Callback time O(1), space O(1).
     const auto keepBobReady = [&] {
         world.get<Health>(bobBody).invulnerableUntilMillis = h.clock + 1000.0;
@@ -2841,6 +3100,7 @@ TEST(admin_yggdrasil_bypasses_and_clears_the_bandage_revive_lock) {
     // Admin rarity can raise a bandage-locked corpse immediately.
     world.get<Loadout>(bobBody).slots[0].rarity = Rarity::Admin;
     // Once it has run out, the same petal raises her.
+    // Check whether the player is alive.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] {
         keepBobReady();

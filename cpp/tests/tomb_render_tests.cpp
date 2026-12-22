@@ -24,6 +24,7 @@ constexpr int kFrameSize = 200;
 constexpr Vec2 kAt{1000.0, 1000.0};
 
 /// One opened tomb in the middle of the frame, as the server streams it.
+/// Open the tomb frame.
 /// Time O(bytes^2 + T), space O(S).
 std::vector<std::uint8_t> openTombFrame() {
     WorldView view;
@@ -54,6 +55,7 @@ std::vector<std::uint8_t> openTombFrame() {
     return frame;
 }
 
+// Get the pixels.
 // Time O(items), space O(1).
 int pixelsNear(const std::vector<std::uint8_t>& rgba, std::uint32_t rgb, int tolerance = 2) {
     const int want[3] = {static_cast<int>((rgb >> 16) & 0xFF), static_cast<int>((rgb >> 8) & 0xFF),
@@ -69,6 +71,7 @@ int pixelsNear(const std::vector<std::uint8_t>& rgba, std::uint32_t rgb, int tol
 
 } // namespace
 
+// Check that an opened tomb lies on the ground empty.
 // Time O(T), space O(S) (including openTombFrame() and pixelsNear()).
 TEST(an_opened_tomb_lies_on_the_ground_empty) {
     // What a broken tomb leaves (GroundEffectKind::OpenTomb): florr's opened

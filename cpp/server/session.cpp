@@ -35,6 +35,7 @@ constexpr std::size_t kMaxChatLength = 200;
 
 } // namespace
 
+// Refill the allowances.
 // Time O(1), space O(1).
 void refillAllowances(Session& session, double nowMillis) {
     if (session.lastRefillMillis == 0) {
@@ -59,6 +60,7 @@ void refillAllowances(Session& session, double nowMillis) {
         std::min(kMaxCommandAllowance, session.commandAllowance + elapsed * kCommandRefillPerSecond);
 }
 
+// Claim the chat cooldown.
 // Time O(1), space O(1).
 bool claimChatCooldown(Session& session, double nowMillis) {
     if (nowMillis < session.nextChatMillis) return false;
@@ -66,6 +68,7 @@ bool claimChatCooldown(Session& session, double nowMillis) {
     return true;
 }
 
+// Spend the session.
 // Time O(1), space O(1).
 bool spend(double& allowance, double cost) {
     if (allowance < cost) return false;
@@ -73,6 +76,7 @@ bool spend(double& allowance, double cost) {
     return true;
 }
 
+// Sanitize the chat.
 // Time O(bytes), space O(bytes).
 std::string sanitizeChat(const std::string& text) {
     std::string out;
@@ -94,6 +98,7 @@ std::string sanitizeChat(const std::string& text) {
     return out.substr(first, last - first + 1);
 }
 
+// Sanitize the player name.
 // Time O(bytes), space O(bytes).
 std::string sanitizePlayerName(const std::string& name) {
     // Twenty characters is the browser build's cap (`playerName.slice(0, 20)`),

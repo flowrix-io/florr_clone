@@ -31,6 +31,7 @@ struct Forms {
     MarketFeedback feedback;
     Field filter{}, rarityFilter{}, item{"basic"}, quantity{"1"}, price{"1"};
 } forms;
+// Look up the account.
 // Time O(bytes), space O(bytes).
 void account(MenuContext& ctx) {
     if (forms.account != ctx.net.profile().username) {
@@ -38,6 +39,7 @@ void account(MenuContext& ctx) {
         forms.account = ctx.net.profile().username;
     }
 }
+// Get the style.
 // Time O(1), space O(1).
 TextStyle style(double size = 13, unsigned color = 0xFFFFFF) {
     TextStyle t;
@@ -46,6 +48,7 @@ TextStyle style(double size = 13, unsigned color = 0xFFFFFF) {
     t.baseline = Baseline::Middle;
     return t;
 }
+// Build the field.
 // Time O(T), space O(S) (including inputField() and trackTextMouse()).
 void field(MenuContext& ctx, Field& f, Rect r, const std::string& placeholder, std::size_t max = 32) {
     inputField(ctx.canvas, r, f.text, placeholder, f.state.focused, ctx.timeSeconds, &f.state);
@@ -61,11 +64,13 @@ void field(MenuContext& ctx, Field& f, Rect r, const std::string& placeholder, s
         editText(ctx.window, f.text, f.state, ctx.timeSeconds, options);
     }
 }
+// Render a button.
 // Time O(bytes + pixels), space O(bytes + pixels).
 bool button(MenuContext& ctx, Rect r, const std::string& label, std::uint32_t fill = 0x7473B0u) {
     chip(ctx.canvas, r, label, r.contains(ctx.mouse()), ChipStyle{fill});
     return ctx.clicked(r);
 }
+// Get the number.
 // Time O(bytes), space O(1).
 double number(const std::string& s) {
     if (s.empty() || s.size() > 13 || s.find_first_not_of("0123456789") != std::string::npos) return -1;
@@ -76,6 +81,7 @@ double number(const std::string& s) {
         return -1;
     }
 }
+// Send the message.
 // Time O(log fields + T), space O(S).
 void send(MenuContext& ctx, const char* kind, const char* action, Json q = Json::object()) {
     q["kind"] = kind;
@@ -84,6 +90,7 @@ void send(MenuContext& ctx, const char* kind, const char* action, Json q = Json:
 }
 
 }
+// Update the market feedback.
 // Time O(log fields + bytes), space O(bytes).
 void MarketFeedback::update(const Json& reply, double now) {
     const double next = reply["revision"].asDouble(-1);
@@ -95,6 +102,7 @@ void MarketFeedback::update(const Json& reply, double now) {
         until = now + 5;
     }
 }
+// Get the market number.
 // Time O(items + bytes), space O(bytes) (amortized).
 std::string marketNumber(double value, bool exact) {
     if (!std::isfinite(value) || (!exact && std::fabs(value) >= 1e6)) return ui::abbreviate(value);
@@ -111,8 +119,10 @@ std::string marketNumber(double value, bool exact) {
     }
     return out;
 }
+// Get the market petal suggestions.
 // Time O(n^2), space O(bytes + items + matches) (amortized).
 std::vector<std::uint16_t> marketPetalSuggestions(std::string query) {
+    // Convert the character to lowercase.
     // Callback time O(bytes), space O(1).
     const auto lower = [](std::string s) {
         for (char& c : s)
@@ -138,6 +148,7 @@ std::vector<std::uint16_t> marketPetalSuggestions(std::string query) {
         matches.emplace_back(rank, static_cast<std::uint16_t>(i));
     }
     std::stable_sort(matches.begin(), matches.end(),
+                     // Compare matches by key.
                      // Callback time O(1), space O(1).
                      [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<std::uint16_t> out;
@@ -145,6 +156,7 @@ std::vector<std::uint16_t> marketPetalSuggestions(std::string query) {
         out.push_back(matches[i].second);
     return out;
 }
+// Render the market petal suggestions.
 // Time O(choices * bytes + T), space O(bytes + S).
 std::optional<std::uint16_t> renderMarketPetalSuggestions(MenuContext& ctx, Rect picker,
                                                           const std::vector<std::uint16_t>& choices) {
@@ -158,6 +170,7 @@ std::optional<std::uint16_t> renderMarketPetalSuggestions(MenuContext& ctx, Rect
     }
     return {};
 }
+// Render the market confirmation.
 // Time O(lines + T), space O(S).
 MarketConfirmResult renderMarketConfirmation(MenuContext& ctx, Rect p, const std::string& title,
                                              const std::vector<std::string>& lines) {
@@ -175,6 +188,7 @@ MarketConfirmResult renderMarketConfirmation(MenuContext& ctx, Rect p, const std
         return MarketConfirmResult::Confirm;
     return MarketConfirmResult::Pending;
 }
+// Refresh the market UI.
 // Time O(1), space O(1).
 void refreshMarketUi() {
     forms.marketLoaded = false;
@@ -182,12 +196,15 @@ void refreshMarketUi() {
     forms.validation.clear();
     forms.feedback.clear();
 }
+// Render the market.
 // Time O(n^2 + T), space O(n + S) (amortized).
 void renderMarket(MenuContext& ctx, Rect p, bool orders) {
     account(ctx);
+    // Get the money.
     // Callback time O(items + bytes), space O(bytes).
     const auto money = [&](double value) { return marketNumber(value, ctx.window.altHeld()); };
     int& sorting = orders ? ctx.settings.marketOrderSort : ctx.settings.marketListingSort;
+    // Get the browse.
     // Callback time O(n + T), space O(bytes + nodes + S) (including collectionRarityFilter() and send()).
     const auto browse = [&](const char* action = "browse", Json q = Json::object()) {
         forms.feedback.clear();
@@ -203,6 +220,7 @@ void renderMarket(MenuContext& ctx, Rect p, bool orders) {
         int low, high;
         std::string saved = forms.rarityFilter.text;
         saved.erase(
+            // Choose which saved to remove.
             // Callback time O(1), space O(1).
             std::remove_if(saved.begin(), saved.end(), [](unsigned char c) { return std::isspace(c); }),
             saved.end());
@@ -232,6 +250,7 @@ void renderMarket(MenuContext& ctx, Rect p, bool orders) {
     MenuContext controls = ctx;
     controls.pointerBlocked = ctx.pointerBlocked || !forms.pendingAction.empty() ||
                               (pickerOpen && picker.contains(ctx.mouse()));
+    // Confirm the market order with the chosen settings.
     // Callback time O(keys * log fields + bytes), space O(bytes).
     const auto confirm = [&](const char* action, Json q, const std::string& title,
                              std::vector<std::string> lines) {
@@ -334,6 +353,7 @@ void renderMarket(MenuContext& ctx, Rect p, bool orders) {
     text(ctx.canvas, "Stars each", p.x + 430, formY, style(12));
     field(controls, forms.item, {p.x, formY + 12, 160, 30}, "Name or ID", 64);
     ctx.wantsText = ctx.wantsText || controls.wantsText;
+    // Choose the next candidate.
     // Callback time O(bytes), space O(bytes).
     const auto choose = [&](std::uint16_t index) {
         forms.item.text = content().petal(index).id;

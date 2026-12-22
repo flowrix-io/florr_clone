@@ -61,11 +61,13 @@ constexpr double kRefusalSeconds = 3.0;
 
 } // namespace
 
+// Get the size of the oracle panel.
 // Time O(stacks * items), space O(items).
 Vec2 OraclePanel::size(const Profile& profile) {
     return {slotCardWidth(false), slotCardHeight(SlotGrid::rows(profile, false))};
 }
 
+// Reset the oracle panel.
 // Time O(items), space O(1).
 void OraclePanel::reset() {
     grid_.reset();
@@ -77,6 +79,7 @@ void OraclePanel::reset() {
     refusal_.clear();
 }
 
+// Prepare the oracle panel.
 // Time O(1), space O(1).
 void OraclePanel::stage(const Profile& profile, std::uint16_t petalIndex, Rarity rarity) {
     const int cost = oracleCraftCost(rarity);
@@ -91,6 +94,7 @@ void OraclePanel::stage(const Profile& profile, std::uint16_t petalIndex, Rarity
     refusal_.clear();
 }
 
+// Render the oracle panel.
 // Time O(bytes + T), space O(bytes + S).
 bool OraclePanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
@@ -99,6 +103,7 @@ bool OraclePanel::render(MenuContext& ctx) {
     const double now = ctx.timeSeconds;
     const double dtMs = std::max(0.0, ctx.dt) * 1000.0;
 
+    // Remove the craft.
     // Callback time O(1), space O(1).
     const auto removeCraft = [this]() {
         crafts_ = 0;
@@ -108,6 +113,7 @@ bool OraclePanel::render(MenuContext& ctx) {
     // clock from what the last profile said.
     const double cooldown = ctx.net.oracleCooldownRemainingMillis();
     const bool waiting = cooldown > 0.0;
+    // Reveal the oracle result.
     // Callback time O(1), space O(1).
     const auto land = [this]() {
         phase_ = Phase::Result;
@@ -195,6 +201,7 @@ bool OraclePanel::render(MenuContext& ctx) {
     upgradeTile.rarity = resultRarity_;
     if (resultCount_ > 1) upgradeTile.badge = "x" + std::to_string(resultCount_);
     upgradeTile.timeSeconds = now;
+    // Get the key.
     // Callback time O(1), space O(1).
     const auto key = [](std::uint16_t petal, Rarity rarity) {
         return (static_cast<std::uint32_t>(petal) << 8) |
@@ -245,6 +252,7 @@ bool OraclePanel::render(MenuContext& ctx) {
                                    : 0u;
     const std::optional<SlotGrid::Pick> hovered =
         grid_.render(ctx, card, kOracleSkin, false,
+                     // Render the selected item.
                      // Callback time O(bytes), space O(bytes).
                      [&](std::uint16_t petalIndex, Rarity rarity, std::uint32_t owned) {
                          SlotCell cell;

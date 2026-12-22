@@ -111,11 +111,13 @@ struct PetalModel {
     double poisonDurationMillis = 0;
 };
 
+// Get the number.
 // Time O(1), space O(1).
 double num(const Json& j, double fallback = 0) {
     return j.isNumber() ? j.asDouble() : fallback;
 }
 
+// Get the model.
 // Time O(log fields + bytes * log strings), space O(bytes).
 PetalModel modelOf(const Json& petal) {
     PetalModel m;
@@ -129,6 +131,7 @@ PetalModel modelOf(const Json& petal) {
     return m;
 }
 
+// Serialize the model as JSON.
 // Time O(bytes * log strings + log fields), space O(bytes).
 Json modelToJson(const PetalModel& m) {
     Json out = Json::object();
@@ -143,6 +146,7 @@ Json modelToJson(const PetalModel& m) {
     return out;
 }
 
+// Read the model from JSON.
 // Time O(log fields + bytes * log strings), space O(bytes).
 PetalModel modelFromJson(const Json& j) {
     PetalModel m;
@@ -156,12 +160,14 @@ PetalModel modelFromJson(const Json& j) {
     return m;
 }
 
+// Get the magnitude.
 // Time O(bytes * log strings), space O(1).
 double magnitude(const PetalModel& m, const char* field) {
     auto it = m.magnitude.find(field);
     return it == m.magnitude.end() ? 0.0 : std::max(0.0, it->second);
 }
 
+// Get the power.
 // Time O(bytes * log strings), space O(1).
 double power(const PetalModel& m) {
     const double perPetal = magnitude(m, "damage") + magnitude(m, "bodyDamage") +
@@ -175,6 +181,7 @@ double power(const PetalModel& m) {
 
 /// A row reachable only on mobs of `tier` and up is as much rarer as the drop
 /// ladder says that tier is.
+/// Get the mob tier reach.
 /// Time O(bytes), space O(1).
 double mobTierReach(const std::string& minMobRarity) {
     Rarity tier = Rarity::Common;
@@ -189,6 +196,7 @@ struct DropModel {
     Json drops = Json::object();
 };
 
+// Get the drop model.
 // Time O(n^3), space O(bytes + nodes).
 DropModel dropModelOf(const Json& mobs, const Json& mobDrops) {
     DropModel d;
@@ -210,6 +218,7 @@ DropModel dropModelOf(const Json& mobs, const Json& mobDrops) {
     return d;
 }
 
+// Get the availability.
 // Time O(n^3 + T), space O(bytes) (including mobTierReach()).
 std::map<std::string, double> availability(const DropModel& d, const char* which,
                                            std::vector<std::string>& warnings) {
@@ -231,6 +240,7 @@ std::map<std::string, double> availability(const DropModel& d, const char* which
     return out;
 }
 
+// Read the JSON.
 // Time O(bytes * log fields), space O(bytes + depth).
 bool readJson(const std::string& path, Json& out) {
     std::string error;
@@ -241,6 +251,7 @@ bool readJson(const std::string& path, Json& out) {
     return true;
 }
 
+// Get the snapshot.
 // Time O(n log n + T), space O(S).
 int snapshot(const std::string& petalsPath, const std::string& mobsPath, const std::string& dropsPath,
              const std::string& outPath) {
@@ -283,10 +294,12 @@ struct Span {
 
 class LiteralScanner {
   public:
+    // Initialize the literal scanner.
     // Time O(1), space O(1).
     explicit LiteralScanner(const std::string& text) : s_(text) {}
 
     /// Fills `out[id][field]` for every numeric member at depth 2.
+    /// Scan the literal scanner.
     /// Time O(T), space O(S) (including skipWs()).
     bool scan(std::map<std::string, std::map<std::string, Span>>& out) {
         out_ = &out;
@@ -302,11 +315,13 @@ class LiteralScanner {
     std::map<std::string, std::map<std::string, Span>>* out_ = nullptr;
     std::string petal_;
 
+    // Skip the WebSocket.
     // Time O(iterations + bytes), space O(1).
     void skipWs() {
         while (i_ < s_.size() && std::strchr(" \t\r\n", s_[i_]) != nullptr)
             ++i_;
     }
+    // Check for a string value.
     // Time O(iterations + bytes), space O(bytes).
     bool string(std::string* text) {
         if (i_ >= s_.size() || s_[i_] != '"') return false;
@@ -318,6 +333,7 @@ class LiteralScanner {
         ++i_;
         return true;
     }
+    // Read the stored value.
     // Time O(n^2 + T), space O(bytes + depth + S).
     bool value(int depth, const std::string& key) {
         skipWs();
@@ -362,6 +378,7 @@ class LiteralScanner {
 /// The new literal for `original` scaled by `factor`: an integer stays an
 /// integer (and a positive one stays at least 1), anything else keeps four
 /// significant figures.
+/// Get the scaled literal.
 /// Time O(bytes), space O(bytes).
 std::string scaledLiteral(const std::string& original, double factor) {
     const double value = std::strtod(original.c_str(), nullptr) * factor;
@@ -411,6 +428,7 @@ struct Row {
 };
 
 /// A baseline figure, printed the way a person would have authored it.
+/// Get the figure.
 /// Time O(bytes), space O(bytes).
 std::string figure(const Json& value) {
     if (!value.isNumber()) return "-";
@@ -419,6 +437,7 @@ std::string figure(const Json& value) {
     return buffer;
 }
 
+// Get the median.
 // Time O(items log items), space O(log items).
 double median(std::vector<double> v) {
     if (v.empty()) return 0;
@@ -427,6 +446,7 @@ double median(std::vector<double> v) {
     return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
 }
 
+// Print command-line help.
 // Time O(1), space O(1).
 int usage() {
     std::fprintf(stderr, "usage: petal_balance [--data DIR] [--baseline FILE] [--elasticity E]\n"
@@ -436,6 +456,7 @@ int usage() {
     return 2;
 }
 
+// Get the balance.
 // Time O(n^2 log n + T), space O(n + S) (amortized).
 int balance(const Options& opt) {
     Json baseline, petals, mobs, drops;
@@ -458,6 +479,7 @@ int balance(const Options& opt) {
         std::fprintf(stderr, "petal_balance: could not scan %s\n", petalsPath.c_str());
         return 1;
     }
+    // Look up the literal.
     // Callback time O(bytes * log strings), space O(1).
     auto literalOf = [&](const std::string& id, const char* field) -> const Span* {
         auto petal = literals.find(id);
@@ -465,6 +487,7 @@ int balance(const Options& opt) {
         auto lit = petal->second.find(field);
         return lit == petal->second.end() ? nullptr : &lit->second;
     };
+    // Format the span text.
     // Callback time O(bytes), space O(bytes).
     auto spanText = [&](const Span& span) { return text.substr(span.begin, span.end - span.begin); };
 
@@ -572,6 +595,7 @@ int balance(const Options& opt) {
             r.nowHp = r.newHp = "none";
     }
 
+    // Compare rows by status and multiplier.
     // Callback time O(1), space O(1).
     std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
         if (a.status.empty() != b.status.empty()) return a.status.empty();
@@ -623,6 +647,7 @@ int balance(const Options& opt) {
     }
 
     std::sort(edits.begin(), edits.end(),
+              // Compare edits by key.
               // Callback time O(1), space O(1).
               [](const auto& a, const auto& b) { return a.first.begin > b.first.begin; });
     for (const auto& [span, literal] : edits)
@@ -648,6 +673,7 @@ int balance(const Options& opt) {
 
 } // namespace
 
+// Run the petal balance tool.
 // Time O(arguments * bytes + T), space O(bytes + arguments + S) (amortized).
 int main(int argc, char** argv) {
     Options opt;
@@ -655,6 +681,7 @@ int main(int argc, char** argv) {
     std::string snapshotOut;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
+        // Read the next value.
         // Callback time O(bytes), space O(1).
         auto next = [&](const char* what) -> const char* {
             if (i + 1 >= argc) {
@@ -663,6 +690,7 @@ int main(int argc, char** argv) {
             }
             return argv[++i];
         };
+        // Get the positive.
         // Callback time O(bytes), space O(1).
         auto positive = [&](const char* what) {
             const double v = std::atof(next(what));

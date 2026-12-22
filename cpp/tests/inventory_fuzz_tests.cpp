@@ -46,6 +46,7 @@ constexpr const char* kPassword = "hunter2!";
 const char* const kSeedPetals[] = {"basic", "rose",   "stinger", "light",    "rock",
                                    "clover", "splitter", "magnet", "egg",    "dandelion"};
 
+// Get the worth.
 // Time O(n^2 log n), space O(1).
 double worth(const PlayerRecord& record) {
     double total = 0;
@@ -68,28 +69,34 @@ struct Fuzzer {
     std::vector<std::uint16_t> petals;
     std::string userId;
 
+    // Pick a random value below the limit.
     // Time O(1), space O(1).
     std::uint32_t below(std::uint32_t n) { return static_cast<std::uint32_t>(rng.next() % n); }
+    // Check the coin balance.
     // Time O(1), space O(1).
     bool coin(double p) { return rng.unit() < p; }
 
     // Half of every value is what the shipping client could send -- a petal
     // the account owns, a tier it has, a count it can afford -- so requests
     // land and move the account; the rest is what only a modified one sends.
+    // Look up the petal.
     // Time O(1), space O(1).
     std::uint16_t petal() {
         if (coin(0.05)) return kNoPetal;
         if (coin(0.05)) return static_cast<std::uint16_t>(rng.next());
         return petals[below(static_cast<std::uint32_t>(petals.size()))];
     }
+    // Look up the rarity.
     // Time O(1), space O(1).
     Rarity rarity() {
         if (coin(0.5)) return static_cast<Rarity>(below(rarityIndex(Rarity::Apex)));
         if (coin(0.05)) return static_cast<Rarity>(static_cast<std::uint8_t>(rng.next()));
         return static_cast<Rarity>(below(kRarityCount));
     }
+    // Look up the slot.
     // Time O(1), space O(1).
     int slot() { return coin(0.05) ? static_cast<int>(below(256)) : static_cast<int>(below(22)); }
+    // Count the entries in the fuzzer.
     // Time O(1), space O(1).
     std::uint32_t count() {
         if (coin(0.5)) return 5 + below(10);
@@ -98,8 +105,10 @@ struct Fuzzer {
         return coin(0.5) ? edges[below(sizeof edges / sizeof edges[0])] : below(60);
     }
 
+    // Record the fuzzer.
     // Time O(bytes), space O(1).
     const PlayerRecord& record() const { return *h.server.database().findProgress(userId); }
+    // Check whether the player is in an arena.
     // Time O(sessions * bytes), space O(bytes).
     bool inArena() {
         const Session* session = GameServerPeer::sessionOf(h.server, kName);
@@ -113,6 +122,7 @@ struct Fuzzer {
     /// counts: an idle tick runs no loot pass and leaves the last list there.
     double picked = 0;
     NetClient* clients[2] = {nullptr, nullptr};
+    // Advance the fuzzer by one tick.
     // Time O(n^2), space O(bytes + S) (including step() and sessionOf()).
     void tick() {
         h.step(1, {clients[0], clients[1]});
@@ -123,6 +133,7 @@ struct Fuzzer {
             picked += std::pow(5.0, rarityIndex(pickup.rarity));
         }
     }
+    // Run the test until the expected condition holds.
     // Time O(ticks + T), space O(S) (including tick()).
     template <class F>
     bool until(F done, int maxTicks = 400) {
@@ -132,23 +143,28 @@ struct Fuzzer {
         }
         return false;
     }
+    // Get the take.
     // Time O(1), space O(1).
     double take() {
         const double was = picked;
         picked = 0;
         return was;
     }
+    // Open a network connection.
     // Time O(T), space O(S) (including connect() and until()).
     bool connect(NetClient& c) {
         c.contentHash = content().contentHash();
         if (!c.connect("127.0.0.1", h.port)) return false;
+        // Check whether the client is ready.
         // Callback time O(1), space O(1).
         return until([&] { return c.status() == NetClient::Status::Ready; });
     }
+    // Sign in to the game.
     // Time O(bytes + T), space O(bytes + S).
     bool login(NetClient& c) {
         if (!connect(c)) return false;
         c.requestLogin(kName, kPassword);
+        // Check whether the client is signed in.
         // Callback time O(1), space O(1).
         return until([&] { return c.status() == NetClient::Status::LoggedIn; });
     }
@@ -156,6 +172,7 @@ struct Fuzzer {
 
 } // namespace
 
+// Check that no stream of requests mints a petal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(no_stream_of_requests_mints_a_petal) {
     const char* steps = std::getenv("FLIX_FUZZ_STEPS");
@@ -163,6 +180,7 @@ TEST(no_stream_of_requests_mints_a_petal) {
     const char* seedText = std::getenv("FLIX_FUZZ_SEED");
     const std::uint64_t seed = seedText != nullptr ? std::strtoull(seedText, nullptr, 10) : 7;
 
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("inventory-fuzz", [](const std::string& path) {
         flix::testsupport::seedUser(path, kName, kPassword);
@@ -287,10 +305,12 @@ TEST(no_stream_of_requests_mints_a_petal) {
             // Drop the socket mid-whatever and come back on the token.
             const std::string token = c.sessionToken();
             c.disconnect();
+            // Check whether the test should keep running.
             // Callback time O(1), space O(1).
             f.until([] { return false; }, 2);
             if (f.connect(c)) {
                 c.resumeSession(token);
+                // Check whether the client has a session.
                 // Callback time O(1), space O(1).
                 f.until([&] { return c.haveSession(); }, 60);
             }
@@ -316,6 +336,7 @@ TEST(no_stream_of_requests_mints_a_petal) {
             what = "save+reload";
         }
 
+        // Check whether the test should keep running.
         // Callback time O(1), space O(1).
         f.until([] { return false; }, 4);
         const double picked = f.take();

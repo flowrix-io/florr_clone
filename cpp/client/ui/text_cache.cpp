@@ -54,12 +54,14 @@ struct Cache {
     std::uint64_t clock = 0;
 };
 
+// Get the cache.
 // Time O(1), space O(1).
 Cache& cache() {
     static Cache instance;
     return instance;
 }
 
+// Free old entries until the cache fits.
 // Time O(entries^2), space O(1) (expected).
 void evictIfNeeded() {
     Cache& c = cache();
@@ -89,6 +91,7 @@ void evictIfNeeded() {
 
 } // namespace
 
+// Render the run direct.
 // Time O(bytes + points), space O(points + bytes).
 void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double baseline,
                     const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
@@ -97,6 +100,7 @@ void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double ba
     appendGlyphs(glyphs, s, penX, baseline, style.size);
     if (glyphs.empty()) return;
 
+    // Stroke the pass.
     // Callback time O(bytes), space O(bytes).
     const auto strokePass = [&] {
         if (strokeWidth <= 0) return;
@@ -108,6 +112,7 @@ void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double ba
         canvas.stroke(glyphs);
         canvas.restore();
     };
+    // Fill the pass.
     // Callback time O(1), space O(1).
     const auto fillPass = [&] {
         setFill(canvas, style.fill, fillAlpha);
@@ -124,6 +129,7 @@ void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double ba
     }
 }
 
+// Render the run cached.
 // Time O(n^2), space O(bytes + points) (expected).
 bool paintRunCached(Canvas& canvas, const std::string& s, double penX, double baseline,
                     const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
@@ -229,12 +235,14 @@ bool paintRunCached(Canvas& canvas, const std::string& s, double penX, double ba
     return true;
 }
 
+// Clear the text cache.
 // Time O(entries), space O(1).
 void clearTextCache() {
     cache().entries.clear();
     cache().bytes = 0;
 }
 
+// Update the text cache stats.
 // Time O(1), space O(1).
 void textCacheStats(std::size_t& entries, std::size_t& bytes) {
     entries = cache().entries.size();

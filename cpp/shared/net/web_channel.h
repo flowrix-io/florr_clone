@@ -64,6 +64,7 @@ enum class State : int {
 /// WebSocket, which that port takes even when it speaks https (see listen());
 /// /reach, the gateway's check of a server's domain, over TLS (`secure`) as a
 /// player's page would reach it.
+/// Open a network channel.
 /// Time O(bytes), space O(bytes).
 int connect(const std::string& host, std::uint16_t port, const std::string& path = {},
             bool secure = false);
@@ -91,14 +92,17 @@ int connect(const std::string& host, std::uint16_t port, const std::string& path
 ///
 /// Returns a listener handle, or kInvalid when the port is already listened
 /// on in this runtime.
+/// Listen for incoming connections.
 /// Time O(bytes), space O(bytes).
 int listen(std::uint16_t port, const std::string& bindHost, const std::string& certPath,
            const std::string& keyPath, const std::string& webRoot);
 
 /// The next accepted channel, or kInvalid when none is waiting.
+/// Accept the next incoming connection.
 /// Time O(pending), space O(1).
 int accept(int listener);
 
+// Read the channel's connection state.
 // Time O(1), space O(1).
 State state(int channel);
 
@@ -106,37 +110,45 @@ State state(int channel);
 /// yet read -- never from two at once -- and sets `ageMillis` to how long ago
 /// that delivery landed. Returns the count, 0 when nothing has arrived, and -1
 /// when the channel is closed and drained.
+/// Read the next network message.
 /// Time O(bytes + queued), space O(bytes).
 int recv(int channel, void* buffer, int capacity, double& ageMillis);
 
 /// Queues `size` bytes. False when the channel is not open.
+/// Send the message.
 /// Time O(bytes), space O(bytes).
 bool send(int channel, const void* data, int size);
 
 /// Bytes handed to the transport that are not yet on the wire. This is the
 /// backpressure signal: the caller stops feeding a channel whose transport is
 /// already behind, exactly as a native socket's EAGAIN makes it stop.
+/// Count bytes waiting to be sent.
 /// Time O(1), space O(1).
 std::size_t buffered(int channel);
 
+// Close the network channel.
 // Time O(connections), space O(1).
 void close(int channel);
 
 /// The peer as the transport saw it, for logging. Never client-supplied.
+/// Get the remote peer address.
 /// Time O(bytes), space O(bytes).
 std::string peer(int channel);
 
 /// The forwarding headers of the WebSocket upgrade that opened `channel`, as
 /// the client (or a proxy) sent them. Empty for every other kind of channel.
+/// Read the forwarded address information.
 /// Time O(bytes), space O(bytes).
 ForwardedHeaders forwarded(int channel);
 
 /// The path the WebSocket that opened `channel` asked for ("/ws", "/link"), or
 /// empty for every other kind of channel.
+/// Get the requested channel path.
 /// Time O(bytes), space O(bytes).
 std::string path(int channel);
 
 /// Why a channel closed, when it closed for a reason worth reporting.
+/// Read the last channel error.
 /// Time O(bytes), space O(bytes).
 std::string error(int channel);
 

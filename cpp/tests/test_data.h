@@ -33,6 +33,7 @@ namespace flix::testsupport {
 namespace detail {
 
 /// cpp/tests, found from this file's own path.
+/// Get the tests directory.
 /// Time O(bytes), space O(bytes).
 inline std::string testsDir() {
     const std::string here = __FILE__;
@@ -40,6 +41,7 @@ inline std::string testsDir() {
     return slash == std::string::npos ? std::string(".") : here.substr(0, slash);
 }
 
+// Check whether data is ready to read.
 // Time O(1), space O(1).
 inline bool readable(const std::string& path) {
     std::ifstream probe(path, std::ios::binary);
@@ -60,8 +62,10 @@ inline bool readable(const std::string& path) {
 /// harness server on a world with no map in it. When nothing qualifies it says
 /// so once and answers `data`, and every harness server then fails to start
 /// with the loader's own reason rather than on a world with nothing in it.
+/// Locate the game data directory.
 /// Time O(bytes), space O(bytes).
 inline const std::string& dataDir() {
+    // Get the resolved.
     // Callback time O(bytes), space O(bytes).
     static const std::string resolved = [] {
 #ifdef FLIX_TEST_DATA_DIR
@@ -92,6 +96,7 @@ inline const std::string& dataDir() {
 /// CMake stages it from, which holds the same content -- though not the same
 /// bytes, since the staged copy is minified (tools/json_minify.cpp), so a hash
 /// of the one is not a hash of the other.
+/// Find a file in the game data directory.
 /// Time O(bytes), space O(bytes).
 inline std::string dataFile(const std::string& name) {
     const std::string staged = dataDir() + "/" + name;
@@ -102,6 +107,7 @@ inline std::string dataFile(const std::string& name) {
 /// One of the repository's own maps -- `repoMap("garden.tmj")` is
 /// maps/garden.tmj -- for a test about the AUTHORED file rather than the staged
 /// copy a server boots on.
+/// Get the repo map.
 /// Time O(bytes), space O(bytes).
 inline std::string repoMap(const std::string& name) {
     return detail::testsDir() + "/../../maps/" + name;
@@ -112,8 +118,10 @@ inline std::string repoMap(const std::string& name) {
 /// something to repeat per test case, and unlike content() -- which every
 /// harness server reloads -- nothing replaces it under a test. A failed load is
 /// printed once and leaves the registry empty, which loaded() reports.
+/// Get the shared test copy of the shipped content.
 /// Time O(bytes + T), space O(bytes + S) (constant after the first load).
 inline const ContentRegistry& shippedContent() {
+    // Load the shared content registry.
     // Callback time O(bytes + T), space O(S) (including loadFiles() and dataFile()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
@@ -134,6 +142,7 @@ inline const ContentRegistry& shippedContent() {
 /// test was last updated. Parsed once per process and file. One that does not
 /// parse is printed once and reads as an empty document, so every figure taken
 /// off it comes out as its type's default and the checks fail loudly.
+/// Load the shipped JSON.
 /// Time O(n log n), space O(bytes + depth).
 inline const Json& shippedJson(const std::string& name) {
     static std::map<std::string, Json> parsed;
@@ -166,8 +175,10 @@ inline const Json& shippedJson(const std::string& name) {
 /// for a run started there, which is exactly where the real db_backups/ sits.
 /// Settled once, against the directory the run started in, so a later change
 /// of directory cannot move it either.
+/// Get the temporary root.
 /// Time O(bytes + iterations), space O(bytes).
 inline std::string tempRoot() {
+    // Get the root.
     // Callback time O(iterations + bytes), space O(bytes).
     static const std::string root = [] {
         const char* env = std::getenv("TMPDIR");
@@ -185,6 +196,7 @@ inline std::string tempRoot() {
 /// `tempRoot()/<name>`, created if it is not there yet. Already there is fine:
 /// every test file names a directory of its own and writes the same fixtures
 /// into it on every run.
+/// Get the temporary directory.
 /// Time O(bytes + iterations), space O(bytes).
 inline std::string tempDir(const std::string& name) {
     const std::string dir = tempRoot() + "/" + name;
@@ -195,6 +207,7 @@ inline std::string tempDir(const std::string& name) {
 /// `tempRoot()/<stem>-<pid><extension>`: a name no other test process can be
 /// using at the same moment, for a file two runs must not share -- a
 /// database a server is writing, say.
+/// Get the temporary unique.
 /// Time O(bytes + iterations), space O(bytes).
 inline std::string tempUnique(const std::string& stem, const std::string& extension = {}) {
     return tempRoot() + "/" + stem + "-" + std::to_string(::getpid()) + extension;
@@ -202,6 +215,7 @@ inline std::string tempUnique(const std::string& stem, const std::string& extens
 
 /// Writes `text` to `path` byte for byte, replacing whatever was there. The
 /// directory must exist.
+/// Save text to a file.
 /// Time O(bytes), space O(1).
 inline bool writeText(const std::string& path, const std::string& text) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -212,9 +226,11 @@ inline bool writeText(const std::string& path, const std::string& text) {
 
 /// All of `path`, byte for byte; false, with `out` untouched, when it cannot be
 /// opened.
+/// Read the text from a file.
 /// Time O(bytes), space O(bytes).
 inline bool readText(const std::string& path, std::string& out) { return readFile(path, out); }
 
+// Copy the file.
 // Time O(bytes), space O(bytes).
 inline bool copyFile(const std::string& from, const std::string& to) {
     std::string text;

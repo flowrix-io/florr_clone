@@ -31,6 +31,7 @@ namespace {
 
 /// The rung a database tier key names, or -1. Takes the old "unique" key the
 /// file still files eternals under (kRaritySaveKeys).
+/// Get the tier of save key.
 /// Time O(bytes), space O(1).
 int tierOfSaveKey(const std::string& key) {
     for (int i = 0; i < kRarityCount; ++i) {
@@ -41,6 +42,7 @@ int tierOfSaveKey(const std::string& key) {
 
 /// A kill or item count as the file holds it: anything that is not a positive
 /// number counts as nothing.
+/// Get the number of positives.
 /// Time O(1), space O(1).
 double positiveCount(const Json& value) {
     const double n = value.asDouble(0);
@@ -49,6 +51,7 @@ double positiveCount(const Json& value) {
 
 /// Floors whose clear the Trial Grounds' save records. Its `cleared` field is
 /// a bitmask (writeProgress); a save from before that wrote an array of flags.
+/// Get the trial floors cleared.
 /// Time O(items + log fields), space O(1).
 int trialFloorsCleared(const PlayerRecord& record) {
     const Json& cleared = record.extra["trialGrounds"]["cleared"];
@@ -68,6 +71,7 @@ int trialFloorsCleared(const PlayerRecord& record) {
 
 } // namespace
 
+// Get the achievement stats.
 // Time O(n^3 + T), space O(members + bytes + slots) (expected).
 AchievementStats achievementStats(const PlayerRecord& record) {
     AchievementStats stats;
@@ -138,6 +142,7 @@ AchievementStats achievementStats(const PlayerRecord& record) {
     return stats;
 }
 
+// Record the craft.
 // Time O(log fields + bytes), space O(bytes).
 void recordCraft(PlayerRecord& record, Rarity made) {
     const int tier = rarityIndex(made);
@@ -147,8 +152,10 @@ void recordCraft(PlayerRecord& record, Rarity made) {
     record.extra[kBestCraftKey] = std::string(kRaritySaveKeys[static_cast<std::size_t>(tier)]);
 }
 
+// Get the achievement progress.
 // Time O(bytes), space O(1) (expected).
 double achievementProgress(const AchievementDef& def, const AchievementStats& stats) {
+    // Read the value from tier.
     // Callback time O(1), space O(1).
     const auto fromTier = [](const std::array<double, kRarityCount>& tiers, Rarity lowest) {
         double total = 0;
@@ -212,12 +219,14 @@ double achievementProgress(const AchievementDef& def, const AchievementStats& st
     return std::min(value, def.target);
 }
 
+// Check the achievement claimed.
 // Time O(log fields + bytes), space O(bytes).
 bool achievementClaimed(const PlayerRecord& record, const AchievementDef& def) {
     const Json& claims = record.extra[kAchievementsKey];
     return claims.isObject() && claims.contains(def.id);
 }
 
+// Get the worn name style.
 // Time O(log fields + bytes + iterations), space O(bytes).
 std::uint8_t wornNameStyle(const PlayerRecord& record) {
     const Json& worn = record.extra[kNameStyleKey];
@@ -232,6 +241,7 @@ std::uint8_t wornNameStyle(const PlayerRecord& record) {
 // GameServer
 // ---------------------------------------------------------------------------
 
+// Send the achievements.
 // Time O(T), space O(S) (including findProgress() and achievementStats()).
 void GameServer::sendAchievements(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;
@@ -257,6 +267,7 @@ void GameServer::sendAchievements(Session& session, net::Connection& connection)
     connection.send(w);
 }
 
+// Handle the request for the achievement reward.
 // Time O(bytes + log fields + T), space O(bytes + S).
 void GameServer::handleClaimAchievement(Session& session, net::Connection& connection,
                                         ByteReader& reader) {
@@ -302,6 +313,7 @@ void GameServer::handleClaimAchievement(Session& session, net::Connection& conne
     sendAchievements(session, connection);
 }
 
+// Change how the player's name appears.
 // Time O(bytes + log fields + T), space O(bytes + S).
 void GameServer::handleSetNameStyle(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t index = reader.u16();
@@ -333,6 +345,7 @@ void GameServer::handleSetNameStyle(Session& session, net::Connection& connectio
     sendAchievements(session, connection);
 }
 
+// Apply the name style.
 // Time O(1), space O(1).
 void GameServer::applyNameStyle(Session& session, std::uint8_t worn) {
     // Onto the live bodies too, or the change waits for the next respawn:

@@ -10,12 +10,14 @@ namespace flix {
 
 namespace {
 
+// Get the console mutex.
 // Time O(1), space O(1).
 std::mutex& consoleMutex() {
     static std::mutex m;
     return m;
 }
 
+// Get the console store.
 // Time O(1), space O(1).
 std::deque<ConsoleLine>& consoleStore() {
     static std::deque<ConsoleLine> lines;
@@ -24,6 +26,7 @@ std::deque<ConsoleLine>& consoleStore() {
 
 } // namespace
 
+// Update the client log.
 // Time O(lines + bytes), space O(bytes) (amortized).
 void clientLog(LogLevel level, const char* format, ...) {
     char buffer[1024];
@@ -40,6 +43,7 @@ void clientLog(LogLevel level, const char* format, ...) {
         lines.pop_front();
 }
 
+// Get the console lines.
 // Time O(1), space O(1).
 std::vector<ConsoleLine> consoleLines() {
     std::lock_guard<std::mutex> lock(consoleMutex());

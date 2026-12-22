@@ -53,6 +53,7 @@ inline constexpr std::array<AdminArenaTheme, 5> kAdminArenaThemes{
      {"desert", "desert_c_0.svg", "dirt_c_0.svg", 0xD9CFA4u},
      {"computer", "computer_ground_black.svg", "computer_ground_green.svg", 0x0F3D2Au},
      {"jungle", "grass2_c_0.svg", "dirt_c_0.svg", 0x15A12Fu}}};
+// Get the admin arena theme.
 // Time O(bytes), space O(1).
 inline int adminArenaTheme(const std::string& name) {
     for (std::size_t i = 0; i < kAdminArenaThemes.size(); ++i)
@@ -80,6 +81,7 @@ struct AdminArenaLayout {
     std::uint8_t wall = 0;
     std::vector<std::uint8_t> edits; ///< cols*rows AdminArenaEdit, row-major
 
+    // Check whether the admin arena layout is valid.
     // Time O(1), space O(1).
     bool valid() const {
         return cols >= kAdminArenaMinSize && rows >= kAdminArenaMinSize && cols <= kAdminArenaMaxSize &&
@@ -97,13 +99,16 @@ inline constexpr const char* kAdminArenaMapId = "admin_arena";
 /// path it was loaded as. False, with the reason, for a layout that is not
 /// valid(), a base that is not staged or is another size, or a theme tile the
 /// tileset lacks; the caller then has no arena map and keeps the coarse grid.
+/// Build the admin arena map.
 /// Time O(n^2 + T), space O(bytes + nodes + S).
 bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, TiledMap& out,
                         std::string& pathOut, std::string& errorOut);
 
 /// The edit grid as saved in the `adminArena` table: one digit per cell.
+/// Serialize the admin arena edits as text.
 /// Time O(items + bytes), space O(bytes) (amortized).
 std::string adminArenaEditsToText(const std::vector<std::uint8_t>& edits);
+// Read the admin arena edits from text.
 // Time O(bytes + items), space O(items + bytes) (amortized).
 bool adminArenaEditsFromText(const std::string& text, std::size_t expected,
                              std::vector<std::uint8_t>& out);

@@ -27,6 +27,7 @@ namespace {
 // orders them. The offline page has no `process` and no `os`: it answers
 // empty rather than throwing on the first `require` it reaches.
 // clang-format off
+// Get the address for database administration.
 // Time O(bytes), space O(bytes).
 EM_JS(void, flix_admin_db_address, (char* out, int capacity), {
   let found = '';
@@ -61,6 +62,7 @@ EM_JS(void, flix_admin_db_address, (char* out, int capacity), {
 
 } // namespace
 
+// Find the key file.
 // Time O(bytes), space O(bytes).
 std::string keyFileFor(const std::string& databasePath) {
     const std::size_t slash = databasePath.find_last_of('/');
@@ -68,6 +70,7 @@ std::string keyFileFor(const std::string& databasePath) {
     return databasePath.substr(0, slash + 1) + kKeyFileName;
 }
 
+// Read the key file.
 // Time O(bytes), space O(bytes) (the read is capped).
 bool readKeyFile(const std::string& path, std::string& keyOut, std::string& errorOut) {
     keyOut.clear();
@@ -116,12 +119,14 @@ bool readKeyFile(const std::string& path, std::string& keyOut, std::string& erro
     return true;
 }
 
+// Check the key file exists.
 // Time O(1), space O(1).
 bool keyFileExists(const std::string& path) {
     struct stat info{};
     return ::stat(path.c_str(), &info) == 0;
 }
 
+// Create the key file.
 // Time O(bytes), space O(bytes).
 bool createKeyFile(const std::string& path, const std::string& key, std::string& errorOut) {
     // O_EXCL: an operator's own key is never overwritten, even by a second
@@ -143,6 +148,7 @@ bool createKeyFile(const std::string& path, const std::string& key, std::string&
     return true;
 }
 
+// Check for a private IPv4.
 // Time O(1), space O(1).
 bool isPrivateIPv4(const std::string& address) {
     unsigned a = 0, b = 0, c = 0, d = 0;
@@ -152,6 +158,7 @@ bool isPrivateIPv4(const std::string& address) {
     return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
 }
 
+// Get the private address.
 // Time O(bytes), space O(bytes).
 std::string privateAddress() {
 #ifdef __EMSCRIPTEN__
@@ -181,6 +188,7 @@ std::string privateAddress() {
 #endif
 }
 
+// Derive the key.
 // Time O(bytes), space O(bytes).
 std::string deriveKey(const std::string& secret, const std::string& address) {
     // Its own prefix, so the same secret salting the per-address registration
@@ -188,6 +196,7 @@ std::string deriveKey(const std::string& secret, const std::string& address) {
     return crypto::sha256Hex("admin-db-key|" + secret + "|" + address).substr(0, 16);
 }
 
+// Check the key matches.
 // Time O(bytes), space O(1).
 bool keyMatches(const std::string& typed, const std::string& key) {
     if (key.empty()) return false;

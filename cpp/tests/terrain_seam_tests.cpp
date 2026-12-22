@@ -41,6 +41,7 @@ constexpr int kDesignHeight = 1080;
 
 /// The longest run of rows (or columns) of the frame that are at least 90%
 /// near-black, counted along `columns`.
+/// Get the black lines.
 /// Time O(lines * items), space O(1).
 int blackLines(const std::vector<std::uint8_t>& pixels, bool columns) {
     const int lines = columns ? kPixelWidth : kPixelHeight;
@@ -67,6 +68,7 @@ struct TerrainScene {
     WorldRenderer renderer;
     WorldView view;
 
+    // Load the terrain scene.
     // Time O(T), space O(S) (including loadContent() and dataDir()).
     bool load() {
         std::string error;
@@ -79,6 +81,7 @@ struct TerrainScene {
         return true;
     }
 
+    // Advance the terrain scene by one frame.
     // Time O(T), space O(S) (including draw()).
     std::vector<std::uint8_t> frame(Vec2 centre, double zoom) {
         Canvas canvas = Canvas::createVirtual(kPixelWidth, kPixelHeight);
@@ -103,6 +106,7 @@ constexpr int kFramesToBakeAll = 40;
 
 } // namespace
 
+// Check that terrain chunks look the same before and after their bitmap arrives.
 // Time O(T), space O(S) (including load() and frame()).
 TEST(terrain_chunks_look_the_same_before_and_after_their_bitmap_arrives) {
     // The first frame at a new view bakes a few chunks and paints the rest
@@ -138,6 +142,7 @@ TEST(terrain_chunks_look_the_same_before_and_after_their_bitmap_arrives) {
     }
 }
 
+// Check that terrain chunks leave no seam when antennae zoom the camera far out.
 // Time O(T), space O(S) (including load() and frame()).
 TEST(terrain_chunks_leave_no_seam_when_antennae_zoom_the_camera_far_out) {
     // The chunk cache's own version of the seam check below: chunks meet on
@@ -157,6 +162,7 @@ TEST(terrain_chunks_leave_no_seam_when_antennae_zoom_the_camera_far_out) {
     }
 }
 
+// Check that terrain chunks ease the antennae zoom without a seam and end exact.
 // Time O(T), space O(S) (including load() and frame()).
 TEST(terrain_chunks_ease_the_antennae_zoom_without_a_seam_and_end_exact) {
     // Antennae going on or off ease the zoom over most of a second, so every
@@ -189,6 +195,7 @@ TEST(terrain_chunks_ease_the_antennae_zoom_without_a_seam_and_end_exact) {
     }
 }
 
+// Check that terrain baked ahead for the other row makes the antennae ease bake nothing.
 // Time O(T), space O(S) (including load() and frame()).
 TEST(terrain_baked_ahead_for_the_other_row_makes_the_antennae_ease_bake_nothing) {
     // With antennae in the other loadout row the terrain at their zoom is
@@ -236,6 +243,7 @@ TEST(terrain_baked_ahead_for_the_other_row_makes_the_antennae_ease_bake_nothing)
     }
 }
 
+// Check that terrain baked ahead does not change the picture on screen.
 // Time O(T), space O(S) (including load() and frame()).
 TEST(terrain_baked_ahead_does_not_change_the_picture_on_screen) {
     // Baking ahead fills a generation the frame does not draw from: the view
@@ -254,6 +262,7 @@ TEST(terrain_baked_ahead_does_not_change_the_picture_on_screen) {
     }
 }
 
+// Check that terrain chunks follow the camera without changing the picture.
 // Time O(T), space O(S) (including load() and frame()).
 TEST(terrain_chunks_follow_the_camera_without_changing_the_picture) {
     // Moving the camera moves where the chunks are blitted and nothing else:
@@ -279,6 +288,7 @@ TEST(terrain_chunks_follow_the_camera_without_changing_the_picture) {
     CHECK(differingPixels(arrived, painted, 0) == 0);
 }
 
+// Check that terrain chunks are given back in a realm without a map.
 // Time O(T), space O(S) (including load() and frame()).
 TEST(terrain_chunks_are_given_back_in_a_realm_without_a_map) {
     TerrainScene scene;
@@ -296,6 +306,7 @@ TEST(terrain_chunks_are_given_back_in_a_realm_without_a_map) {
     CHECK(bytes == 0);
 }
 
+// Check that terrain chunks bake the same picture again after a gpu crash drops them.
 // Time O(T), space O(S) (including load() and frame()).
 TEST(terrain_chunks_bake_the_same_picture_again_after_a_gpu_crash_drops_them) {
     // A GPU process dying empties every canvas, so App::dropCanvasCaches hands
@@ -324,6 +335,7 @@ TEST(terrain_chunks_bake_the_same_picture_again_after_a_gpu_crash_drops_them) {
     CHECK(differingPixels(before, after, 0) == 0);
 }
 
+// Check that map tiles leave no seam when antennae zoom the camera far out.
 // Time O(T), space O(S) (including load() and frame()).
 TEST(map_tiles_leave_no_seam_when_antennae_zoom_the_camera_far_out) {
     // High-tier antennae take the camera to 0.1, where the 1.5-unit overlap
@@ -357,6 +369,7 @@ namespace {
 /// by cell. A veil over paper is ONE grey wherever exactly one veil covers a
 /// pixel: darker where two do (tiles painted into each other), lighter or
 /// darker again where none does or the backdrop shows through (a seam).
+/// Get the veil data directory.
 /// Time O(bytes + iterations), space O(bytes).
 std::string veilDataDir() {
     const std::string dir = testsupport::tempDir("flix_terrain_veil");
@@ -409,6 +422,7 @@ std::string veilDataDir() {
 
 /// The pixels of `frame` (RGBA, `width` wide) more than one level off the
 /// frame's centre pixel in any channel.
+/// Get the off centre pixels.
 /// Time O(bytes), space O(1).
 int offCentrePixels(const std::vector<std::uint8_t>& frame, int width, int height) {
     const std::size_t mid = (static_cast<std::size_t>(height / 2) * width + width / 2) * 4;
@@ -426,6 +440,7 @@ int offCentrePixels(const std::vector<std::uint8_t>& frame, int width, int heigh
 
 } // namespace
 
+// Check that map tiles meet without overlapping at any zoom or display scale.
 // Time O(items^2 + items * bytes + T), space O(S).
 TEST(map_tiles_meet_without_overlapping_at_any_zoom_or_display_scale) {
     // Every tile is painted into exactly its own cell, both edges on whole
@@ -495,6 +510,7 @@ TEST(map_tiles_meet_without_overlapping_at_any_zoom_or_display_scale) {
     }
 }
 
+// Check that the infinite is drawn through the chunk cache and looks the same.
 // Time O(T), space O(S) (including load() and realmOfId()).
 TEST(the_infinite_is_drawn_through_the_chunk_cache_and_looks_the_same) {
     // The generated realm used to repaint every tile of every world chunk on

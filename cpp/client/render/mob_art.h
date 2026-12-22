@@ -204,6 +204,7 @@ inline constexpr double kGaitRadiansPerUnitWalked = 0.015 * 4.0;
 /// reason: `image` is the one field that says what a mob LOOKS like, so a mob
 /// drawn by code should say so there rather than in a table somewhere else
 /// that a new mob has to be added to twice.
+/// Find the mob art.
 /// Time O(bytes), space O(bytes).
 MobArt mobArtFor(const std::string& image);
 
@@ -309,12 +310,14 @@ struct MobMotion {
 
 /// True for the arts whose picture the world renderer paints
 /// (SpriteCache::RendererPainter) rather than paintMobArt.
+/// Check the renderer drawn.
 /// Time O(1), space O(1).
 inline bool rendererDrawn(MobArt art) {
     return art == MobArt::Flower || art == MobArt::Garbage;
 }
 
 /// Paints `art` about the origin. `None` draws nothing.
+/// Render the mob art.
 /// Time O(n^2), space O(bytes).
 void paintMobArt(Canvas&, MobArt art, const MobArtAttributes&);
 
@@ -335,6 +338,7 @@ using GarbagePetalPainter =
 /// it is shoved. A picture passes 0 and gets the same pile every time.
 /// `petals` is the droppable-petal list (WorldRenderer::droppablePetals);
 /// empty draws nothing.
+/// Render the garbage pile.
 /// Time O(pixels), space O(1).
 void paintGarbagePile(Canvas&, std::uint32_t seed, double diameter,
                       const std::vector<std::uint16_t>& petals, const GarbagePetalPainter& paintPetal);
@@ -342,6 +346,7 @@ void paintGarbagePile(Canvas&, std::uint32_t seed, double diameter,
 /// The outline every gardn body wears: its own fill at 0.8 HSV value, which
 /// for an opaque colour is the channels scaled. Also what a petal's
 /// `rarityFills` repaint derives its strokes from.
+/// Get the outline.
 /// Time O(1), space O(1).
 std::uint32_t outlineOf(std::uint32_t rgb);
 
@@ -356,6 +361,7 @@ inline constexpr double kFlowerEyeTravelY = 4.4;
 /// the white pupils `eyeX`, `eyeY` off the sockets' middles and clipped to
 /// them, and a hairline rim over the pupils' edge. The one drawing of them --
 /// every flower the world renderer draws, and the trader, come through here.
+/// Render the flower eyes.
 /// Time O(1), space O(1).
 void paintFlowerEyes(Canvas&, double eyeX, double eyeY);
 

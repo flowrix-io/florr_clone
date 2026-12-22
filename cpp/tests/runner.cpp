@@ -2,5 +2,6 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
+// Run the test suite.
 // Time O(tests + T), space O(S) (including test bodies).
 int main() { return testing::runAll(); }

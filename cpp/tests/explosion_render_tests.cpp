@@ -38,6 +38,7 @@ struct Shot {
 
 /// The frame `seconds` after a blast reaching `kReach` went off at kAt, or
 /// with no blast at all for `seconds` < 0.
+/// Get the explosion frame.
 /// Time O(ticks + items * bytes + T), space O(bytes + S) (amortized).
 Shot explosionFrame(double seconds) {
     Shot shot{{}, testsupport::frameCamera(kFrameSize, kAt)};
@@ -79,6 +80,7 @@ struct Census {
     double farthest = 0;   ///< world distance of the farthest changed pixel
 };
 
+// Get the census.
 // Time O(1), space O(1).
 Census census(const Shot& bare, const Shot& blast) {
     Census out;
@@ -103,6 +105,7 @@ Census census(const Shot& bare, const Shot& blast) {
 
 } // namespace
 
+// Check that an explosion throws grey smoke and hot sparks out from its centre.
 // Time O(T), space O(S) (including explosionFrame()).
 TEST(an_explosion_throws_grey_smoke_and_hot_sparks_out_from_its_centre) {
     const Shot bare = explosionFrame(-1.0);

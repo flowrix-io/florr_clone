@@ -24,6 +24,7 @@ constexpr std::size_t kHeaderBytes = 8;
 /// kMaxCommandBytes. A length past it is damage, not a record.
 constexpr std::uint32_t kMaxBodyBytes = 16 * 1024;
 
+// Hash the input with FNV-1a.
 // Time O(bytes), space O(1).
 std::uint32_t fnv1a(const std::string& bytes) {
     std::uint32_t hash = 2166136261u;
@@ -34,12 +35,14 @@ std::uint32_t fnv1a(const std::string& bytes) {
     return hash;
 }
 
+// Read the value as a string.
 // Time O(bytes), space O(bytes).
 std::string asString(const ByteWriter& w) {
     return std::string(reinterpret_cast<const char*>(w.data()), w.size());
 }
 
 /// `text` cut to at most `max` bytes without splitting a UTF-8 sequence.
+/// Get the capped.
 /// Time O(bytes), space O(bytes).
 std::string capped(const std::string& text, std::size_t max) {
     if (text.size() <= max) return text;
@@ -49,6 +52,7 @@ std::string capped(const std::string& text, std::size_t max) {
     return text.substr(0, end);
 }
 
+// Read the whole.
 // Time O(bytes^2), space O(bytes).
 bool readWhole(const std::string& path, std::string& out, bool& missing) {
     out.clear();
@@ -68,6 +72,7 @@ bool readWhole(const std::string& path, std::string& out, bool& missing) {
 
 } // namespace
 
+// Get the admin command for log.
 // Time O(words * bytes + bytes^2), space O(bytes).
 std::string adminCommandForLog(const std::string& command) {
     const std::vector<std::string> words = splitWords(command);
@@ -88,11 +93,13 @@ std::string adminCommandForLog(const std::string& command) {
     return command;
 }
 
+// Release resources held by the admin log.
 // Time O(1), space O(1).
 AdminLog::~AdminLog() {
     close();
 }
 
+// Find the corresponding file.
 // Time O(bytes), space O(bytes).
 std::string AdminLog::fileFor(const std::string& databasePath) {
     const std::size_t slash = databasePath.find_last_of('/');
@@ -100,6 +107,7 @@ std::string AdminLog::fileFor(const std::string& databasePath) {
     return databasePath.substr(0, slash + 1) + kFileName;
 }
 
+// Get the header.
 // Time O(bytes), space O(bytes).
 std::string AdminLog::header() {
     ByteWriter w;
@@ -109,6 +117,7 @@ std::string AdminLog::header() {
     return asString(w);
 }
 
+// Encode the body.
 // Time O(bytes), space O(bytes).
 std::string AdminLog::encodeBody(const AdminLogEntry& entry) {
     ByteWriter w;
@@ -120,6 +129,7 @@ std::string AdminLog::encodeBody(const AdminLogEntry& entry) {
     return asString(w);
 }
 
+// Encode the record.
 // Time O(bytes), space O(bytes).
 std::string AdminLog::encodeRecord(const AdminLogEntry& entry) {
     const std::string body = encodeBody(entry);
@@ -130,6 +140,7 @@ std::string AdminLog::encodeRecord(const AdminLogEntry& entry) {
     return asString(w);
 }
 
+// Keep the admin log.
 // Time O(entries), space O(1) (amortized).
 void AdminLog::keep(AdminLogEntry entry) {
     entries_.push_back(std::move(entry));
@@ -137,6 +148,7 @@ void AdminLog::keep(AdminLogEntry entry) {
         entries_.pop_front();
 }
 
+// Open the admin log.
 // Time O(bytes^2 + bytes * entries), space O(bytes).
 bool AdminLog::open(const std::string& path, std::string& noteOut) {
     close();
@@ -230,6 +242,7 @@ bool AdminLog::open(const std::string& path, std::string& noteOut) {
     return true;
 }
 
+// Close the admin log.
 // Time O(1), space O(1).
 void AdminLog::close() {
     if (fd_ >= 0) ::close(fd_);
@@ -237,6 +250,7 @@ void AdminLog::close() {
     length_ = 0;
 }
 
+// Append the admin log.
 // Time O(entries + bytes^2), space O(bytes).
 bool AdminLog::append(AdminLogEntry entry) {
     entry.command = capped(entry.command, kMaxCommandBytes);

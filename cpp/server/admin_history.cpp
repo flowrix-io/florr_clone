@@ -22,6 +22,7 @@ constexpr int kHistoryPage = 50;
 /// A filter longer than this is cut: nothing it could match is longer.
 constexpr std::size_t kMaxFilterBytes = 64;
 
+// Check for a matching admin history.
 // Time O(bytes), space O(bytes).
 bool matches(const AdminLogEntry& entry, const std::string& filter) {
     if (filter.empty()) return true;
@@ -32,6 +33,7 @@ bool matches(const AdminLogEntry& entry, const std::string& filter) {
 
 } // namespace
 
+// Record the admin command.
 // Time O(words * bytes + bytes^2 + entries), space O(bytes) (expected).
 void GameServer::recordAdminCommand(const Session& session, const std::string& command) {
     // A shard runs what its gateway forwarded, and the gateway wrote it.
@@ -51,6 +53,7 @@ void GameServer::recordAdminCommand(const Session& session, const std::string& c
     }
 }
 
+// Send the admin history.
 // Time O(n^2 + T), space O(bytes + nodes + S) (including matches() and sendAdminTools()).
 void GameServer::sendAdminHistory(Session& session, net::Connection& connection, int offset,
                                   const std::string& rawFilter, bool open) {

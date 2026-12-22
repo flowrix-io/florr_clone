@@ -72,6 +72,7 @@ struct MinimapFit {
     /// the box (or in its letterbox bars), which is what the callers clip
     /// against -- this does no clamping of its own, because a dot just off the
     /// edge and a dot far away have to be told apart.
+    /// Convert the value to box.
     /// Time O(1), space O(1).
     Vec2 toBox(Vec2 world) const { return {offsetX + world.x * scale, offsetY + world.y * scale}; }
 };
@@ -82,6 +83,7 @@ struct MinimapFit {
 /// through Terrain but can through a hand-built one -- is treated as a square
 /// box's worth, so the caller gets a finite transform rather than an infinity
 /// that paints the whole screen.
+/// Get the minimap fit.
 /// Time O(1), space O(1).
 inline MinimapFit minimapFit(Vec2 extent, double box) {
     MinimapFit fit;
@@ -131,6 +133,7 @@ struct MinimapSolid {
 ///
 /// The cells walked are the realm's, or the window of `cols` x `rows` of them
 /// from (x0, y0) -- an endless realm's minimap is a window round the flower.
+/// Visit each solid shape on the minimap.
 /// Time O(tiles + rings + solids + T), space O(S) (including callbacks).
 template <typename Fn>
 void eachMinimapSolid(const Terrain& terrain, Realm realm, Fn&& emit, int x0 = 0, int y0 = 0,
@@ -139,6 +142,7 @@ void eachMinimapSolid(const Terrain& terrain, Realm realm, Fn&& emit, int x0 = 0
     if (rows < 0) rows = terrain.tileRows(realm);
     // layer * 2 + kind, so a stable sort by it is layer order with water
     // ahead of wall inside a layer.
+    // Get the order.
     // Callback time O(1), space O(1).
     const auto order = [](int layer, bool water) {
         return static_cast<std::uint16_t>(layer * 2 + (water ? 0 : 1));
@@ -176,6 +180,7 @@ void eachMinimapSolid(const Terrain& terrain, Realm realm, Fn&& emit, int x0 = 0
         }
     }
     std::stable_sort(solids.begin(), solids.end(),
+                     // Compare solids by key.
                      // Callback time O(1), space O(1).
                      [](const std::pair<std::uint16_t, MinimapSolid>& a,
                         const std::pair<std::uint16_t, MinimapSolid>& b) { return a.first < b.first; });

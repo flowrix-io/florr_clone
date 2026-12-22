@@ -31,6 +31,7 @@ using flix::testsupport::stageDataDir;
 namespace {
 
 /// Writes an account holding `coins` kill coins straight into the database.
+/// Set up the coins.
 /// Time O(T), space O(S) (including load() and createUser()).
 void seedCoins(const std::string& path, const std::string& username, double coins) {
     Database db;
@@ -44,8 +45,10 @@ void seedCoins(const std::string& path, const std::string& username, double coin
     db.save();
 }
 
+// Wait for the shop answer.
 // Time O(T), space O(S) (including stepUntil()).
 bool awaitShopAnswer(Harness& h, NetClient& client, ShopOutcome& out) {
+    // Check the shop transaction result.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.shopOutcome().pending; }, 200)) return false;
     out = client.shopOutcome();
@@ -55,6 +58,7 @@ bool awaitShopAnswer(Harness& h, NetClient& client, ShopOutcome& out) {
 
 /// A 24x24 walled field with one door and the Bounty Keeper a cell and a
 /// half east of it.
+/// Get the keeper world.
 /// Time O(T), space O(S) (including fixtureMap() and fixtureDoor()).
 std::string keeperWorld(const std::string& name) {
     const double cell = kTileSize;
@@ -66,10 +70,12 @@ std::string keeperWorld(const std::string& name) {
 }
 
 /// The Bounty Keeper standing in `world`, or NULL_ENTITY.
+/// Find the keeper in the selected area.
 /// Time O(entities), space O(1).
 Entity keeperIn(World& world) {
     Entity found = NULL_ENTITY;
     Query<NpcTag, Npc> npcs{world};
+    // Find the matching NPC.
     // Callback time O(1), space O(1).
     npcs.each([&](Entity e, NpcTag&, Npc& npc) {
         if (npc.service == NpcService::KillCoins) found = e;
@@ -79,6 +85,7 @@ Entity keeperIn(World& world) {
 
 /// Puts the one flower `gap` off the Bounty Keeper's skin, wherever its
 /// cruise has taken it, and lets the server see it there.
+/// Set up the stand off.
 /// Time O(n^2), space O(S) (including keeperIn() and onlyPlayer()).
 void standOff(Harness& h, NetClient& client, double gap) {
     World& world = h.server.world();
@@ -90,21 +97,25 @@ void standOff(Harness& h, NetClient& client, double gap) {
     h.step(1, {&client});
 }
 
+// Make sure the shipped game data is loaded.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 bool ensureShippedContent() {
     std::string error;
     return loadContent(dataDir(), error);
 }
 
+// Join the game as the selected player.
 // Time O(bytes + T), space O(bytes + S).
 bool joinAs(Harness& h, NetClient& client, const char* name) {
     if (!connectClient(h, client)) return false;
     client.requestLogin(name, "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
         return false;
     }
     client.joinGame(1920, 1080, {}, name);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                        200);
@@ -112,6 +123,7 @@ bool joinAs(Harness& h, NetClient& client, const char* name) {
 
 } // namespace
 
+// Check that only eternal and better kills pay kill coins.
 // Time O(1), space O(1).
 TEST(only_eternal_and_better_kills_pay_kill_coins) {
     CHECK_EQ(killCoinsForKill(Rarity::Common), 0);
@@ -121,6 +133,7 @@ TEST(only_eternal_and_better_kills_pay_kill_coins) {
     CHECK(killCoinsForKill(Rarity::Universal) > killCoinsForKill(Rarity::Apex));
 }
 
+// Check that kill coin odds fall with every tier and sum to a hundred.
 // Time O(1), space O(1).
 TEST(kill_coin_odds_fall_with_every_tier_and_sum_to_a_hundred) {
     double total = 0.0;
@@ -132,6 +145,7 @@ TEST(kill_coin_odds_fall_with_every_tier_and_sum_to_a_hundred) {
     CHECK_NEAR(total, 100.0, 1e-9);
 }
 
+// Check that a kill coin roll lands on a sellable petal at a tier it comes at.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 TEST(a_kill_coin_roll_lands_on_a_sellable_petal_at_a_tier_it_comes_at) {
     // The shipped petals, whatever an earlier case left in content().
@@ -157,6 +171,7 @@ TEST(a_kill_coin_roll_lands_on_a_sellable_petal_at_a_tier_it_comes_at) {
     CHECK(byTier.back() < byTier.front() / 20);
 }
 
+// Check that kill coins round trip through the database.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(kill_coins_round_trip_through_the_database) {
     const std::string path = flix::testsupport::tempPath("kill-coins-json");
@@ -173,6 +188,7 @@ TEST(kill_coins_round_trip_through_the_database) {
     if (record != nullptr) CHECK_EQ(record->killCoins, 42.0);
 }
 
+// Check that the shipped bounty keeper rolls kill coins at the garden spawn.
 // Time O(sites * maps + bytes + T), space O(bytes + S).
 TEST(the_shipped_bounty_keeper_rolls_kill_coins_at_the_garden_spawn) {
     CHECK(ensureShippedContent());
@@ -209,9 +225,11 @@ TEST(the_shipped_bounty_keeper_rolls_kill_coins_at_the_garden_spawn) {
     CHECK_EQ(keepers, 1);
 }
 
+// Check that a kill coin roll spends five and gives the petal it names.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_kill_coin_roll_spends_five_and_gives_the_petal_it_names) {
     const std::string dir = keeperWorld("kill-coin-roll");
+    // Prepare the test database.
     // Callback time O(T), space O(S) (including seedCoins()).
     Harness h("kill-coin-roll", [](const std::string& path) { seedCoins(path, "roller", 12); }, dir,
               0);
@@ -219,6 +237,7 @@ TEST(a_kill_coin_roll_spends_five_and_gives_the_petal_it_names) {
 
     NetClient client;
     CHECK(joinAs(h, client, "roller"));
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) { return p.killCoins == 12; }));
 
@@ -231,6 +250,7 @@ TEST(a_kill_coin_roll_spends_five_and_gives_the_petal_it_names) {
         CHECK(answer.ok);
         CHECK(answer.petalIndex != kNoPetal);
         if (!answer.ok || answer.petalIndex == kNoPetal) return;
+        // Check whether the item count matches.
         // Callback time O(1), space O(1).
         CHECK(awaitProfile(h, client, [&](const Profile& p) {
             return p.killCoins == left && p.stackCount(answer.petalIndex, answer.rarity) > 0;
@@ -250,9 +270,11 @@ TEST(a_kill_coin_roll_spends_five_and_gives_the_petal_it_names) {
     removeDataDir(dir);
 }
 
+// Check that kill coins roll only for a flower standing at the bounty keeper.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(kill_coins_roll_only_for_a_flower_standing_at_the_bounty_keeper) {
     const std::string dir = keeperWorld("kill-coin-far");
+    // Prepare the test database.
     // Callback time O(T), space O(S) (including seedCoins()).
     Harness h("kill-coin-far", [](const std::string& path) { seedCoins(path, "roamer", 10); }, dir,
               0);
@@ -261,6 +283,7 @@ TEST(kill_coins_roll_only_for_a_flower_standing_at_the_bounty_keeper) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("roamer", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
 
@@ -272,6 +295,7 @@ TEST(kill_coins_roll_only_for_a_flower_standing_at_the_bounty_keeper) {
     CHECK(!answer.ok);
 
     client.joinGame(1920, 1080, {}, "roamer");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                       200));
@@ -292,11 +316,13 @@ TEST(kill_coins_roll_only_for_a_flower_standing_at_the_bounty_keeper) {
     client.requestRollKillCoins();
     CHECK(awaitShopAnswer(h, client, answer));
     CHECK(answer.ok);
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) { return p.killCoins == 5; }));
     removeDataDir(dir);
 }
 
+// Check that killing an eternal mob pays kill coins.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(killing_an_eternal_mob_pays_kill_coins) {
     Harness h("kill-coin-credit");
@@ -305,6 +331,7 @@ TEST(killing_an_eternal_mob_pays_kill_coins) {
     NetClient client;
     CHECK(loginNew(h, client, "coinhunter", "password7"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -318,14 +345,17 @@ TEST(killing_an_eternal_mob_pays_kill_coins) {
     Entity mob = NULL_ENTITY;
     Query<MobTag, MobType, Transform> mobs{world};
     Query<PetalInstance, Transform> petals{world};
+    // Check the matching mob.
     // Callback time O(mobs + petals), space O(1).
     const bool armed = h.stepUntil({&client}, [&] {
         mob = NULL_ENTITY;
+        // Find the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, MobType&, Transform& at) {
             if (mob == NULL_ENTITY && at.realm == realm) mob = e;
         });
         bool anyPetal = false;
+        // Inspect each petal.
         // Callback time O(1), space O(1).
         petals.each([&](Entity, PetalInstance&, Transform&) { anyPetal = true; });
         return mob != NULL_ENTITY && anyPetal;
@@ -337,6 +367,7 @@ TEST(killing_an_eternal_mob_pays_kill_coins) {
     world.get<MobType>(mob).rarity = Rarity::Eternal;
     if (world.has<Armor>(mob)) world.get<Armor>(mob).amount = 0.0;
 
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     const bool credited = h.stepUntil({&client}, [&] {
         if (client.profile().killCount(mobIndex, Rarity::Eternal) > 0) return true;

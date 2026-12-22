@@ -12,12 +12,14 @@
 namespace flix {
 using namespace command;
 
+// Run an administrator command.
 // Time O(commandBytes + T), space O(commandBytes + S) (including the selected handler).
 void GameServer::runAdminCommand(Session& session, net::Connection& connection,
                                  const std::string& command) {
     AdminCommand(*this, session, connection, command).run();
 }
 
+// Initialize the admin command.
 // Time O(bytes^2), space O(bytes).
 GameServer::AdminCommand::AdminCommand(GameServer& game, Session& sender, net::Connection& peer,
                                        const std::string& input)
@@ -25,6 +27,7 @@ GameServer::AdminCommand::AdminCommand(GameServer& game, Session& sender, net::C
       verb(words.empty() ? "" : lowerCase(words.front())), rest(argumentOf(trimmed(input))) {
 }
 
+// Dispatch the administrator command.
 // Time O(commandBytes + T), space O(commandBytes + S) (including the selected handler).
 void GameServer::AdminCommand::run() {
     if (words.empty()) return;
@@ -155,12 +158,14 @@ void GameServer::AdminCommand::run() {
     if (route != routes.end()) (this->*route->second)();
 }
 
+// Send a reply to the administrator.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::AdminCommand::out(const std::string& text) {
     // Command arguments often contain angle brackets. Display them literally.
     server.sendSystem(connection, escapedMarkup(text));
 }
 
+// Check whether the caller lacks the required privileges.
 // Time O(bytes + frames), space O(bytes).
 bool GameServer::AdminCommand::lacks(AdminPower power) {
     if (server.adminMay(session, power)) return false;
@@ -168,6 +173,7 @@ bool GameServer::AdminCommand::lacks(AdminPower power) {
     return true;
 }
 
+// Show the admin audit log.
 // Time O(bytes), space O(bytes) (expected).
 void GameServer::AdminCommand::audit(const std::string& what) {
     std::string standing = "tier " + std::to_string(server.adminTier(session));
@@ -179,6 +185,7 @@ void GameServer::AdminCommand::audit(const std::string& what) {
 }
 
 // For bulk edits, show who will be affected and wait for --confirm.
+// Resolve the command's targets.
 // Time O(items * bytes + T), space O(bytes + S).
 bool GameServer::AdminCommand::targets(std::size_t from, const std::string& action,
                                        CommandAccounts& found, const Preview& detail) {
@@ -206,6 +213,7 @@ bool GameServer::AdminCommand::targets(std::size_t from, const std::string& acti
     return false;
 }
 
+// Send the command output one line at a time.
 // Time O(lines + bytes + T), space O(bytes + S) (including out()).
 void GameServer::AdminCommand::outEach(const std::vector<std::string>& lines) {
     constexpr std::size_t kShown = 10;

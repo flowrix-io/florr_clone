@@ -18,6 +18,7 @@
 
 namespace flix {
 
+// Get the outline.
 // Time O(1), space O(1).
 std::uint32_t outlineOf(std::uint32_t rgb) {
     return ui::shade(rgb, 0.8);
@@ -33,10 +34,12 @@ namespace {
 /// for as long as it lives rather than shimmering into a new one every frame.
 class SeedGenerator {
   public:
+    // Initialize the seed generator.
     // Time O(1), space O(1).
     explicit SeedGenerator(std::uint32_t seed) : seed_(seed) {}
 
     /// [0, 1).
+    /// Get the next value.
     /// Time O(1), space O(1).
     double next() {
         seed_ *= 167436543u;
@@ -47,6 +50,7 @@ class SeedGenerator {
     }
 
     /// (-1, 1).
+    /// Get the binext.
     /// Time O(1), space O(1).
     double binext() { return next() * 2.0 - 1.0; }
 
@@ -57,6 +61,7 @@ class SeedGenerator {
 /// One step of libc++'s linear congruential engines, mod 2^31 - 1:
 /// minstd_rand0 multiplies by 16807, minstd_rand by 48271. florr scatters a
 /// mob's random details from one seeded off its id.
+/// Get the minstd step.
 /// Time O(1), space O(1).
 std::uint32_t minstdStep(std::uint32_t x, std::uint32_t multiplier) {
     return static_cast<std::uint32_t>((static_cast<std::uint64_t>(x) * multiplier) % 2147483647u);
@@ -64,6 +69,7 @@ std::uint32_t minstdStep(std::uint32_t x, std::uint32_t multiplier) {
 
 /// uniform_real_distribution<float>'s [0, 1) from one draw of those engines,
 /// as libc++ computes it: (x - 1) / 2^31, in float.
+/// Get the minstd unit.
 /// Time O(1), space O(1).
 float minstdUnit(std::uint32_t x) {
     return static_cast<float>(x - 1u) * 4.656612873077393e-10f;
@@ -79,6 +85,7 @@ float minstdUnit(std::uint32_t x) {
 /// it is gardn's own number.
 constexpr int kMaxFacets = 64;
 
+// Get the number of facets.
 // Time O(1), space O(1).
 int facetCount(double radius, int base) {
     // Clamped before the conversion, not after: a radius large enough to
@@ -88,6 +95,7 @@ int facetCount(double radius, int base) {
     return std::clamp(static_cast<int>(n), base, kMaxFacets);
 }
 
+// Round the strokes.
 // Time O(1), space O(1).
 void roundStrokes(Canvas& canvas, double width) {
     canvas.setLineWidth(static_cast<float>(width));
@@ -98,6 +106,7 @@ void roundStrokes(Canvas& canvas, double width) {
 /// florr's colour scale: each channel times `f` in square-root space, which is
 /// `c * f * f`, rounded half up. florr cuts every shade of a mob from one base
 /// colour this way; a part it fills at 0.9 of the base is `shadeOf(base, 0.9)`.
+/// Get the shade.
 /// Time O(1), space O(1).
 constexpr std::uint32_t shadeOf(std::uint32_t rgb, double f) {
     return ui::shade(rgb, f * f);
@@ -113,12 +122,14 @@ constexpr std::uint32_t shadeOf(std::uint32_t rgb, double f) {
 /// grid jittered by +-300 (gaps of 250-1450 ms), and the ease is replayed
 /// from four aims back -- by then what came before has decayed below a
 /// thousandth of a turn.
+/// Get the assembler needle.
 /// Time O(iterations + items), space O(1).
 double assemblerNeedle(std::uint32_t seed, int dial, double clockMs) {
     constexpr double kPitch = 850.0;
     constexpr double kJitter = 600.0;
     constexpr double kKeepPerFrame = 0.85;
     constexpr double kFrameMs = 1000.0 / 60.0;
+    // Convert to unit scale.
     // Callback time O(1), space O(1).
     const auto unit = [&](long long k, std::uint32_t salt) {
         std::uint64_t x = (static_cast<std::uint64_t>(seed) << 32) ^
@@ -131,10 +142,13 @@ double assemblerNeedle(std::uint32_t seed, int dial, double clockMs) {
         x ^= x >> 31;
         return static_cast<double>(x >> 11) * (1.0 / 9007199254740992.0);
     };
+    // Offset the start of the pattern.
     // Callback time O(1), space O(1).
     const auto start = [&](long long k) { return k * kPitch + (unit(k, 1u) - 0.5) * kJitter; };
+    // Pick a direction for this part of the pattern.
     // Callback time O(1), space O(1).
     const auto aim = [&](long long k) { return (unit(k, 2u) * 2.0 - 1.0) * kTau; };
+    // Smooth the animation between poses.
     // Callback time O(1), space O(1).
     const auto eased = [&](double from, double to, double ms) {
         return to + (from - to) * std::pow(kKeepPerFrame, std::max(0.0, ms) / kFrameMs);
@@ -155,6 +169,7 @@ double assemblerNeedle(std::uint32_t seed, int dial, double clockMs) {
 /// cycle on the mob's clock, cross-faded by `aggro` into one three times as
 /// fast -- a mob that has locked on snaps and buzzes, one that is wandering
 /// flexes.
+/// Get the claw beat.
 /// Time O(1), space O(1).
 double clawBeat(const MobArtAttributes& attr) {
     const double idle = 0.5 - 0.5 * std::cos(attr.clockMs * 0.01);
@@ -168,6 +183,7 @@ double clawBeat(const MobArtAttributes& attr) {
 /// its 60 fps, plus 0.05625 for every unit the body moved that frame -- so a
 /// gardn bug's mandibles and wings keep time and hurry as it runs. That is the
 /// mob's clock and the ground it has covered.
+/// Get the gardn phase.
 /// Time O(1), space O(1).
 double gardnPhase(const MobArtAttributes& attr) {
     return attr.clockMs * 0.0045 + attr.distance * 0.05625;
@@ -177,6 +193,7 @@ double gardnPhase(const MobArtAttributes& attr) {
 /// mob and the flower's yellow on a summon. Every shade a painter cuts from
 /// it -- outlines, marks, a dark ladybug's spots -- is cut from the yellow
 /// then too.
+/// Get the body color.
 /// Time O(1), space O(1).
 std::uint32_t bodyColor(const MobArtAttributes& attr, std::uint32_t own) {
     return attr.pet ? kPetBodyColor : own;
@@ -185,6 +202,7 @@ std::uint32_t bodyColor(const MobArtAttributes& attr, std::uint32_t own) {
 /// A rim florr writes down as its own literal rather than cutting from the
 /// body. A summon's is the yellow's gardn outline, as every rim gardn derives
 /// from a base is.
+/// Get the rim color.
 /// Time O(1), space O(1).
 std::uint32_t rimColor(const MobArtAttributes& attr, std::uint32_t own) {
     return attr.pet ? outlineOf(kPetBodyColor) : own;
@@ -196,6 +214,7 @@ struct Pt {
     double x, y;
 };
 
+// Look up the quad at the given position.
 // Time O(1), space O(1).
 Pt quadAt(Pt p0, Pt p1, Pt p2, double t) {
     const double u = 1.0 - t;
@@ -205,6 +224,7 @@ Pt quadAt(Pt p0, Pt p1, Pt p2, double t) {
 
 /// The control point of the piece of a quadratic between parameters a and b
 /// (its blossom at (a, b)).
+/// Get the quad control.
 /// Time O(1), space O(1).
 Pt quadControl(Pt p0, Pt p1, Pt p2, double a, double b) {
     const double w0 = (1 - a) * (1 - b), w1 = (1 - a) * b + a * (1 - b), w2 = a * b;
@@ -212,6 +232,7 @@ Pt quadControl(Pt p0, Pt p1, Pt p2, double a, double b) {
 }
 
 /// The parameter in [0, 1] at which a quadratic monotone in y reaches `y`.
+/// Get the quad param at y.
 /// Time O(1), space O(1).
 double quadParamAtY(Pt p0, Pt p1, Pt p2, double y) {
     double lo = 0.0, hi = 1.0;
@@ -228,6 +249,7 @@ double quadParamAtY(Pt p0, Pt p1, Pt p2, double y) {
 
 } // namespace
 
+// Render the flower eyes.
 // Time O(1), space O(1).
 void paintFlowerEyes(Canvas& canvas, double eyeX, double eyeY) {
     canvas.save();
@@ -256,6 +278,7 @@ void paintFlowerEyes(Canvas& canvas, double eyeX, double eyeY) {
     canvas.restore();
 }
 
+// Find the mob art.
 // Time O(bytes), space O(bytes).
 MobArt mobArtFor(const std::string& image) {
     if (image.empty() || image[0] != '$') return MobArt::None;
@@ -384,6 +407,7 @@ MobArt mobArtFor(const std::string& image) {
 // cactus, rock, centipedes, spider, sandstorm, scorpion, ant hole -- and
 // every other case is that rule carried over to its body and rim.
 
+// Render the mob art.
 // Time O(n^2), space O(bytes).
 void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
     if (attr.radius <= 0.0) return;
@@ -391,6 +415,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
     // The bee's feelers, which the bumble bee and the moth share outright: a
     // stalk hooked out from the front of the head on each side with a ball on
     // its tip. The -y one first, as florr lays them.
+    // Update the clubbed feelers.
     // Callback time O(1), space O(1).
     const auto clubbedFeelers = [&canvas]() {
         ui::setStroke(canvas, 0x333333u);
@@ -411,6 +436,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
     // tenth of a turn from the shoulders, each beating a tenth of a turn about
     // the body's centre on the claw beat, at half opacity. Two fills, not one
     // path: where the wings cross they are twice as dense, as florr's are.
+    // Update the beating wings.
     // Callback time O(1), space O(1).
     const auto beatingWings = [&canvas, &attr](std::uint32_t color) {
         constexpr double kSweep = kPi / 10.0;
@@ -442,15 +468,18 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
         bool roundJoin;
         bool strokeFirst;
     };
+    // Render the SVG parts.
     // Callback time O(parts * bytes), space O(bytes).
     const auto paintSvgParts = [&canvas](std::initializer_list<SvgPart> parts) {
         for (const SvgPart& part : parts) {
+            // Fill the current shape.
             // Callback time O(1), space O(1).
             const auto fill = [&] {
                 if (part.fill == kNoPaint) return;
                 ui::setFill(canvas, part.fill);
                 canvas.fill(*part.path);
             };
+            // Stroke the current path.
             // Callback time O(bytes), space O(bytes).
             const auto stroke = [&] {
                 if (part.stroke == kNoPaint) return;
@@ -787,10 +816,12 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
                     // Hip at the origin, knee 25 down the leg, foot 10 past the bend.
                     const double footX = -10.0 * std::sin(knee);
                     const double footY = 25.0 + 10.0 * std::cos(knee);
+                    // Get the pixels.
                     // Callback time O(1), space O(1).
                     const auto px = [&](double x, double y) {
                         return static_cast<float>(x * cosHip - y * sinHip + hipX);
                     };
+                    // Rotate the point into the local y coordinate.
                     // Callback time O(1), space O(1).
                     const auto py = [&](double x, double y) {
                         return static_cast<float>((x * sinHip + y * cosHip) * flank);
@@ -1088,6 +1119,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
 
             const double radius = attr.radius;
             const double s = radius / kArtRadius;
+            // Draw a circle.
             // Callback time O(1), space O(1).
             const auto circle = [&canvas](double r, std::uint32_t color, Vec2 at = {}) {
                 ui::setFill(canvas, color);
@@ -1242,6 +1274,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
                                       : art == MobArt::LadybugShiny ? 0xEBEB34u
                                                                     : 0xEB4034u;
             const std::uint32_t base = bodyColor(attr, own);
+            // Get the shell.
             // Callback time O(1), space O(1).
             static const Path2D shell = [] {
                 Path2D path;
@@ -1266,6 +1299,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
                 return path;
             }();
             // The rim: the shell's outline 3.5 out, and back round 3.5 in.
+            // Get the rim.
             // Callback time O(1), space O(1).
             static const Path2D rim = [] {
                 Path2D path;
@@ -1481,6 +1515,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             canvas.save();
             const double s = attr.radius / 40.0;
             canvas.scale(static_cast<float>(s), static_cast<float>(s));
+            // Draw a disc.
             // Callback time O(1), space O(1).
             const auto disc = [&canvas](std::uint32_t color, float x, float r) {
                 ui::setFill(canvas, color);
@@ -1528,6 +1563,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             // two thirds and one third of it, each a darker earth.
             const std::uint32_t base =
                 bodyColor(attr, art == MobArt::FireAntBurrow ? 0xB52D00u : 0xB58500u);
+            // Draw a disc.
             // Callback time O(1), space O(1).
             const auto disc = [&canvas](std::uint32_t color, double r) {
                 ui::setFill(canvas, color);
@@ -1629,19 +1665,23 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             // has no path arithmetic, so the shape is rebuilt from the two
             // contours: the shell's front quads are cut where the bite's edge
             // crosses them, and the bite's edge between those points closes it.
+            // Get the bitten.
             // Callback time O(1), space O(1).
             static const Path2D bitten = [] {
                 const Pt top{0, -30}, nose{40, 0}, bottom{0, 30}, tail{-40, 0};
                 const Pt cUpper{40, -30}, cLower{40, 30}, cLowerBack{-40, 30}, cUpperBack{-40, -30};
                 const Pt b0{33, -22}, bc{19, 0}, b2{34, 23};
+                // Get the shell front x.
                 // Callback time O(1), space O(1).
                 const auto shellFrontX = [&](double y) {
                     return y < 0
                                ? quadAt(top, cUpper, nose, quadParamAtY(top, cUpper, nose, y)).x
                                : quadAt(nose, cLower, bottom, quadParamAtY(nose, cLower, bottom, y)).x;
                 };
+                // Get the crossing.
                 // Callback time O(1), space O(1).
                 const auto crossing = [&](double lo, double hi) {
+                    // Check whether the point is inside the boundary.
                     // Callback time O(1), space O(1).
                     const auto inside = [&](double t) {
                         const Pt p = quadAt(b0, bc, b2, t);
@@ -1664,6 +1704,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
                 const double tUpper = quadParamAtY(top, cUpper, nose, enter.y);
                 const double tLower = quadParamAtY(nose, cLower, bottom, leave.y);
 
+                // Convert the coordinate to a float.
                 // Callback time O(1), space O(1).
                 const auto f = [](double v) { return static_cast<float>(v); };
                 Path2D path;
@@ -1802,6 +1843,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             // lives in mobs.json's visual_scale for both, as the hornet's must
             // (gardn's painter has no 1.3), so the same numbers draw the two
             // the same size.
+            // Find the player's body.
             // Callback time O(1), space O(1).
             static const Path2D body = [] {
                 Path2D oval;
@@ -1810,9 +1852,11 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             }();
             static const Path2D sting = svgPathData("M11 0-11-10-11 10Z");
             static const Path2D feeler = svgPathData("M0 0Q15 5 33 14 15 0 0 0Z");
+            // Get the stripes.
             // Callback time O(1), space O(1).
             static const Path2D stripes = [] {
                 Path2D bands;
+                // Build the band.
                 // Callback time O(1), space O(1).
                 const auto band = [&bands](float left, float width) {
                     const float right = left + width;
@@ -1891,6 +1935,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             // florr draws the body 1.3 times its radius, as it does the
             // wasp's; that lives in mobs.json's visual_scale, as the wasp's
             // does, so the numbers below are florr's with the 1.3 taken out.
+            // Get the oval.
             // Callback time O(1), space O(1).
             static const Path2D oval = [] {
                 Path2D path;
@@ -1901,6 +1946,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             // disc of 20 about (30, 0) reaching back to x = 10, and the box
             // ahead of it -- from the oval. Filled even-odd inside a clip to
             // the oval, the two contours leave exactly that difference.
+            // Get the bitten.
             // Callback time O(1), space O(1).
             static const Path2D bitten = [] {
                 Path2D path;
@@ -2060,6 +2106,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             // Drawn for a radius of 27.5: the bee's plan on a rounder body, no
             // sting, and a golden rim. Its bands are plain rectangles the full
             // height of the body, trimmed to it by a clip. Nothing on it moves.
+            // Find the player's body.
             // Callback time O(1), space O(1).
             static const Path2D body = [] {
                 Path2D oval;
@@ -2135,6 +2182,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
 
             // The ridges, each its own stroke, outermost first.
             canvas.setLineWidth(4.0f);
+            // Build the ridge.
             // Callback time O(1), space O(1).
             const auto ridge = [&](float x0, float y0, float cy, float x1, float y1) {
                 canvas.beginPath();
@@ -2646,6 +2694,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
                 "M108.096 102.613c-.46-.112-.784-.511-.71-.978.074-.466.506-.746.978-.71l6.935"
                 ".527c.782.06 1.302.85 1.18 1.624-.123.774-.862 1.364-1.624 1.179z",
             };
+            // Get the veins.
             // Callback time O(bytes), space O(bytes) (amortized).
             static const std::vector<Path2D> veins = [] {
                 std::vector<Path2D> out;
@@ -2945,6 +2994,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             const std::uint32_t rim = rimColor(attr, 0xA1822Du);
             const std::uint32_t fill = bodyColor(attr, 0xC7A138u);
             const bool baby = art == MobArt::TermiteBaby;
+            // Build the segment.
             // Callback time O(1), space O(1).
             const auto segment = [&canvas, rim, fill](float x, float r) {
                 ui::setFill(canvas, fill);
@@ -3033,6 +3083,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             // ant's a pinker pair. A summoned one is the yellow: a mound
             // ringed as gardn's ant hole cuts its rings from its base, an egg
             // a yellow yolk in that yellow's outline.
+            // Draw a disc.
             // Callback time O(1), space O(1).
             const auto disc = [&canvas](std::uint32_t color, double r) {
                 ui::setFill(canvas, color);
@@ -3558,6 +3609,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             int face = 4;
             double spin = 0.0;
             if (attr.inWorld) {
+                // Choose a repeatable variation for this frame.
                 // Callback time O(1), space O(1).
                 const auto roll = [&](std::int64_t window) {
                     std::uint64_t h = static_cast<std::uint64_t>(window) * 0x9E3779B97F4A7C15ull ^
@@ -3762,6 +3814,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             constexpr std::uint32_t kNeedle = 0xFF0000u;
             constexpr double kGearRate = 0.003;
 
+            // Build the part.
             // Callback time O(1), space O(1).
             const auto part = [&canvas](const Path2D& path, std::uint32_t fill, std::uint32_t edge,
                                         double width) {
@@ -3771,6 +3824,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
                 roundStrokes(canvas, width);
                 canvas.stroke(path);
             };
+            // Update the edge only.
             // Callback time O(1), space O(1).
             const auto edgeOnly = [&canvas](const Path2D& path, std::uint32_t edge, double width) {
                 ui::setStroke(canvas, edge);
@@ -3856,6 +3910,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
     }
 }
 
+// Render the garbage pile.
 // Time O(pixels), space O(1).
 void paintGarbagePile(Canvas& canvas, std::uint32_t seed, double diameter,
                       const std::vector<std::uint16_t>& petals, const GarbagePetalPainter& paintPetal) {

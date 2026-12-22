@@ -22,6 +22,7 @@ using namespace flix;
 namespace {
 constexpr Vec2 origin{30000, 30000};
 
+// Load the Hel content.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 bool loadHelContent() {
     std::string error;
@@ -39,11 +40,13 @@ struct HelSim {
     Rng rng{71};
     double now = 10000;
 
+    // Look up the mob.
     // Time O(bytes + T), space O(bytes + S) (including spawnMob() and mobIndex()).
     Entity mob(const char* id, Vec2 at = origin, Rarity rarity = Rarity::Common) {
         return spawner.spawnMob(world, terrain, content(), content().mobIndex(id), rarity,
                                 at, Realm::Overworld, now, rng, false, 0.0);
     }
+    // Look up the player.
     // Time O(1), space O(1).
     Entity player(Vec2 at) {
         const Entity e = world.create();
@@ -56,15 +59,18 @@ struct HelSim {
         world.add<Faction>(e, Faction{Team::Players});
         return e;
     }
+    // Set up the grid now.
     // Time O(bodies + T), space O(S).
     void gridNow() {
         grid.clear();
         Query<Transform, Body> bodies{world};
+        // Add the body to the spatial grid.
         // Callback time O(cells + newSlots), space O(S) (including insert()).
         bodies.each([&](Entity e, Transform& at, Body& b) {
             if (!world.has<Dead>(e)) grid.insert(e, at.realm, at.position, b.radius);
         });
     }
+    // Build the intent.
     // Time O(T), space O(S) (including gridNow() and run()).
     void intent() {
         gridNow();
@@ -74,12 +80,14 @@ struct HelSim {
         commands.flush();
         now += net::kTickMillis;
     }
+    // Look up the ring at the given position.
     // Time O(T), space O(S) (including tickPetalRings() and flush()).
     void ringAt(double time) {
         CommandBuffer commands{world};
         ai.tickPetalRings(world, commands, time);
         commands.flush();
     }
+    // Build the contact.
     // Time O(T), space O(S) (including gridNow() and run()).
     void contact() {
         gridNow();
@@ -90,6 +98,7 @@ struct HelSim {
 };
 }
 
+// Check that Hel new mobs are reachable through the shipped Hel spawn group.
 // Time O(n log n + T), space O(sites + bytes + S).
 TEST(hel_new_mobs_are_reachable_through_the_shipped_hel_spawn_group) {
     CHECK(loadHelContent());
@@ -111,6 +120,7 @@ TEST(hel_new_mobs_are_reachable_through_the_shipped_hel_spawn_group) {
     std::set<std::uint16_t> seen;
     for (const auto& site : sites) seen.insert(site.mobIndex);
     Query<MobTag, MobType, Transform> live{sim.world};
+    // Check the matching mob.
     // Callback time O(log items), space O(1).
     live.each([&](Entity, MobTag&, MobType& type, Transform& at) {
         if (at.realm == realm) seen.insert(type.configIndex);
@@ -134,6 +144,7 @@ TEST(hel_new_mobs_are_reachable_through_the_shipped_hel_spawn_group) {
         CHECK(seen.count(content().mobIndex(id)) != 0);
 }
 
+// Check that Hel centipede spawns a linked chain with independent health and correct stats.
 // Time O(mobs + T), space O(S).
 TEST(hel_centipede_spawns_a_linked_chain_with_independent_health_and_correct_stats) {
     CHECK(loadHelContent());
@@ -145,6 +156,7 @@ TEST(hel_centipede_spawns_a_linked_chain_with_independent_health_and_correct_sta
     CHECK(sim.world.get<BodySegment>(head).head);
     int bodies = 0;
     Query<BodySegment, MobType, Health> chain{sim.world};
+    // Check the health of the chain.
     // Callback time O(bytes), space O(bytes).
     chain.each([&](Entity e, BodySegment& segment, MobType& type, Health& hp) {
         ++bodies;
@@ -164,6 +176,7 @@ TEST(hel_centipede_spawns_a_linked_chain_with_independent_health_and_correct_sta
     CHECK_NEAR(spider.poisonDurationMillis, 2670, .001);
 }
 
+// Check that Hel wasp fires five straight half strength missiles and recoils.
 // Time O(archetypes + entities + T), space O(S).
 TEST(hel_wasp_fires_five_straight_half_strength_missiles_and_recoils) {
     CHECK(loadHelContent());
@@ -180,6 +193,7 @@ TEST(hel_wasp_fires_five_straight_half_strength_missiles_and_recoils) {
     int shots = 0;
     std::set<double> directions;
     Query<Projectile, Health, Motion> flying{sim.world};
+    // Check each flying against the expected state.
     // Callback time O(log items + bytes), space O(bytes).
     flying.each([&](Entity, Projectile& shot, Health& hp, Motion& motion) {
         ++shots;
@@ -195,6 +209,7 @@ TEST(hel_wasp_fires_five_straight_half_strength_missiles_and_recoils) {
     CHECK(sim.world.get<Transform>(wasp).position.x < origin.x);
 }
 
+// Check that Hel spider web fields begin at super and keep their authored cadence.
 // Time O(fields + archetypes + T), space O(S).
 TEST(hel_spider_web_fields_begin_at_super_and_keep_their_authored_cadence) {
     CHECK(loadHelContent());
@@ -206,6 +221,7 @@ TEST(hel_spider_web_fields_begin_at_super_and_keep_their_authored_cadence) {
         sim.intent();
         int count = 0;
         Query<GroundEffect> fields{sim.world};
+        // Count matching fields.
         // Callback time O(1), space O(1).
         fields.each([&](Entity, GroundEffect& field) {
             ++count;
@@ -221,6 +237,7 @@ TEST(hel_spider_web_fields_begin_at_super_and_keep_their_authored_cadence) {
     }
 }
 
+// Check that Hel gambler petals rotate break reload and do not hurt their owner.
 // Time O(n + T), space O(items + S).
 TEST(hel_gambler_petals_rotate_break_reload_and_do_not_hurt_their_owner) {
     CHECK(loadHelContent());
@@ -255,6 +272,7 @@ TEST(hel_gambler_petals_rotate_break_reload_and_do_not_hurt_their_owner) {
     for (Entity petal : remaining) CHECK(!sim.world.isAlive(petal));
 }
 
+// Check that Hel gambler acquires other mobs and exchanges real contact damage.
 // Time O(T), space O(S) (including loadHelContent() and mob()).
 TEST(hel_gambler_acquires_other_mobs_and_exchanges_real_contact_damage) {
     CHECK(loadHelContent());
@@ -281,6 +299,7 @@ TEST(hel_gambler_acquires_other_mobs_and_exchanges_real_contact_damage) {
     CHECK(sim.world.has<Dead>(petal) || sim.world.get<Health>(petal).current < sim.world.get<Health>(petal).max);
 }
 
+// Check that Hel mob art and gambler gallery loadout render for visual review.
 // Time O(bytes + T), space O(bytes + S).
 TEST(hel_mob_art_and_gambler_gallery_loadout_render_for_visual_review) {
     CHECK(loadHelContent()); CHECK(testsupport::fontsReady());
@@ -308,6 +327,7 @@ TEST(hel_mob_art_and_gambler_gallery_loadout_render_for_visual_review) {
         sheet.savePPM(std::string(output) + "/hel-mobs.ppm");
 }
 
+// Check that lurker creeps as a bush until a hit lands then runs as a leafy flower.
 // Time O(T), space O(S) (including loadHelContent() and mobIndex()).
 TEST(lurker_creeps_as_a_bush_until_a_hit_lands_then_runs_as_a_leafy_flower) {
     CHECK(loadHelContent());
@@ -358,6 +378,7 @@ TEST(lurker_creeps_as_a_bush_until_a_hit_lands_then_runs_as_a_leafy_flower) {
     CHECK(!sim.world.get<MobAi>(mob).disguised);
 }
 
+// Check that lurker picture is a flower covered in leaves.
 // Time O(bytes + T), space O(bytes + S).
 TEST(lurker_picture_is_a_flower_covered_in_leaves) {
     CHECK(loadHelContent());
@@ -365,6 +386,7 @@ TEST(lurker_picture_is_a_flower_covered_in_leaves) {
     CHECK(sprites.build(content(), testsupport::dataDir()));
     WorldRenderer renderer;
     renderer.setContent(&content()); renderer.setSprites(&sprites);
+    // Get the green.
     // Callback time O(items), space O(1).
     const auto green = [](const std::vector<std::uint8_t>& px) {
         int n = 0;
@@ -372,6 +394,7 @@ TEST(lurker_picture_is_a_flower_covered_in_leaves) {
             if (px[i + 1] > 120 && px[i] < 90 && px[i + 2] < 110) ++n;
         return n;
     };
+    // Get the yellow.
     // Callback time O(items), space O(1).
     const auto yellow = [](const std::vector<std::uint8_t>& px) {
         int n = 0;
@@ -399,6 +422,7 @@ TEST(lurker_picture_is_a_flower_covered_in_leaves) {
         sheet.savePPM(std::string(output) + "/lurker.ppm");
 }
 
+// Check that a disguise is refused on a mob that shoots.
 // Time O(items + T), space O(S) (including loadHelContent()).
 TEST(a_disguise_is_refused_on_a_mob_that_shoots) {
     CHECK(loadHelContent());

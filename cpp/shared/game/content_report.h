@@ -26,6 +26,7 @@ inline constexpr bool kContentReports = false;
 #endif
 
 /// What the content resolved to, on stdout.
+/// Update the content note.
 /// Time O(bytes), space O(1) (for formatted diagnostics).
 [[gnu::format(printf, 1, 2)]] inline void contentNote(const char* format, ...) {
     if (!kContentReports) return;
@@ -36,6 +37,7 @@ inline constexpr bool kContentReports = false;
 }
 
 /// Something wrong with the content that the load worked around, on stderr.
+/// Update the content warning.
 /// Time O(bytes), space O(1) (for formatted diagnostics).
 [[gnu::format(printf, 1, 2)]] inline void contentWarning(const char* format, ...) {
     if (!kContentReports) return;

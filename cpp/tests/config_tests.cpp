@@ -23,8 +23,10 @@ using namespace flix;
 namespace {
 
 // The shipped files, as the build staged them (see test_data.h).
+// Get the mobs path.
 // Time O(bytes), space O(bytes).
 std::string mobsPath() { return testsupport::dataFile("mobs.json"); }
+// Get the petals path.
 // Time O(bytes), space O(bytes).
 std::string petalsPath() { return testsupport::dataFile("petals.json"); }
 
@@ -36,8 +38,10 @@ struct Shipped {
     std::string error;
 };
 
+// Load the shipped game data.
 // Time O(T), space O(S).
 const Shipped& shipped() {
+    // Read the current state.
     // Callback time O(T), space O(S) (including loadFiles() and mobsPath()).
     static const Shipped state = [] {
         Shipped s;
@@ -48,8 +52,10 @@ const Shipped& shipped() {
 }
 
 // This file's scratch directory, and the shared file helpers (test_data.h).
+// Get the temporary directory.
 // Time O(bytes + iterations), space O(bytes).
 std::string tempDir() { return testsupport::tempDir("flix_config_tests"); }
+// Choose a temporary path for the test.
 // Time O(bytes + iterations), space O(bytes).
 std::string tempPath(const char* name) { return tempDir() + "/" + name; }
 using testsupport::readText;
@@ -61,6 +67,7 @@ using testsupport::writeText;
 /// not something that lays an egg -- and has no hand-written egg in
 /// petals.json, which wins over a generated one. The rule src/petals.ts
 /// applied when it appended the eggs to BASE_PETAL_CONFIGS.
+/// Get the generated egg mobs.
 /// Time O(n^2), space O(bytes + keys + depth) (amortized).
 std::vector<std::string> generatedEggMobs() {
     const Json& petals = shippedJson("petals.json");
@@ -73,6 +80,7 @@ std::vector<std::string> generatedEggMobs() {
     return out;
 }
 
+// Check whether a warning was issued.
 // Time O(n^3), space O(1).
 bool warned(const ContentRegistry& r, const std::string& needle) {
     for (const std::string& w : r.warnings()) {
@@ -81,6 +89,7 @@ bool warned(const ContentRegistry& r, const std::string& needle) {
     return false;
 }
 
+// Check whether the value is finite.
 // Time O(1), space O(1).
 bool finite(const MobStats& s) {
     return std::isfinite(s.health) && std::isfinite(s.damage) && std::isfinite(s.radius) &&
@@ -90,6 +99,7 @@ bool finite(const MobStats& s) {
            std::isfinite(s.visualScale) && std::isfinite(s.spawnWeight);
 }
 
+// Check whether the value is finite.
 // Time O(1), space O(1).
 bool finite(const PetalStats& s) {
     return std::isfinite(s.damage) && std::isfinite(s.health) && std::isfinite(s.reloadMillis) &&
@@ -121,6 +131,7 @@ struct Synthetic {
 /// The mandatory `xp` and `price` fields are filled in for any entry that
 /// did not name one -- see fixture_content.h. A case that is ABOUT those
 /// fields writes them, and is passed through untouched.
+/// Load the synthetic.
 /// Time O(T), space O(S) (including loadFixtureContent() and tempDir()).
 bool loadSynthetic(ContentRegistry& out, const Synthetic& files, std::string& error) {
     return test::loadFixtureContent(out, testsupport::tempDir("flix_config_synthetic"), files.mobs,
@@ -129,6 +140,7 @@ bool loadSynthetic(ContentRegistry& out, const Synthetic& files, std::string& er
 
 /// The same, written EXACTLY as given. For the cases that are about a
 /// mandatory field being missing, which the filler above would supply.
+/// Load the synthetic raw.
 /// Time O(T), space O(S) (including tempPath() and writeText()).
 bool loadSyntheticRaw(ContentRegistry& out, const Synthetic& files, std::string& error) {
     const std::string mobs = tempPath("raw_mobs.json");
@@ -145,6 +157,7 @@ bool loadSyntheticRaw(ContentRegistry& out, const Synthetic& files, std::string&
 /// is about it. The shipped petals.json is the author's to rebalance, so a
 /// case about the loader writes the entry it reads rather than borrowing one
 /// whose numbers can change under it.
+/// Load the petals.
 /// Time O(bytes + T), space O(bytes + S) (including loadSynthetic()).
 bool loadPetals(ContentRegistry& out, const char* petals) {
     Synthetic files;
@@ -162,6 +175,7 @@ bool loadPetals(ContentRegistry& out, const char* petals) {
 // Loading the shipped content
 // ---------------------------------------------------------------------------
 
+// Check that the whole custom namespace is reserved for designs.
 // Time O(bytes + T), space O(bytes + S) (including loadSyntheticRaw()).
 TEST(the_whole_custom_namespace_is_reserved_for_designs) {
     for (const std::string id : {"custom_mob:bug", "custom_petal:zap", "custom_other", "custom_"}) {
@@ -175,6 +189,7 @@ TEST(the_whole_custom_namespace_is_reserved_for_designs) {
     }
 }
 
+// Check that shipped content loads.
 // Time O(bytes + T), space O(S).
 TEST(shipped_content_loads) {
     const Shipped& s = shipped();
@@ -194,6 +209,7 @@ TEST(shipped_content_loads) {
     CHECK(s.registry.contentHash() != 0u);
 }
 
+// Check that the catalogue is the files own order with the eggs appended.
 // Time O(n^2 + T), space O(bytes + S).
 TEST(the_catalogue_is_the_files_own_order_with_the_eggs_appended) {
     const ContentRegistry& r = shipped().registry;
@@ -301,6 +317,7 @@ TEST(the_catalogue_is_the_files_own_order_with_the_eggs_appended) {
     }
 }
 
+// Check that light and pollen gain petals with rarity.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(light_and_pollen_gain_petals_with_rarity) {
     ContentRegistry r;
@@ -332,6 +349,7 @@ TEST(light_and_pollen_gain_petals_with_rarity) {
     CHECK_EQ(r.petalStats(plain, Rarity::Apex).count, 2);
 }
 
+// Check that a glitch light gains petals with rarity as a light does.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(a_glitch_light_gains_petals_with_rarity_as_a_light_does) {
     ContentRegistry r;
@@ -352,6 +370,7 @@ TEST(a_glitch_light_gains_petals_with_rarity_as_a_light_does) {
     CHECK(r.petalStats(glitch, Rarity::Mythic).count > r.petalStats(glitch, Rarity::Common).count);
 }
 
+// Check that every shipped entry parses into something usable.
 // Time O(items * groups + T), space O(S).
 TEST(every_shipped_entry_parses_into_something_usable) {
     const ContentRegistry& r = shipped().registry;
@@ -381,6 +400,7 @@ TEST(every_shipped_entry_parses_into_something_usable) {
     }
 }
 
+// Check that no derived stat is ever nan or infinite.
 // Time O(items + T), space O(S) (including shipped()).
 TEST(no_derived_stat_is_ever_nan_or_infinite) {
     // The whole point of sanitising on load: one infinity reaching a position
@@ -398,6 +418,7 @@ TEST(no_derived_stat_is_ever_nan_or_infinite) {
     }
 }
 
+// Check that indices are sorted dense and stable across loads.
 // Time O(items * bytes + T), space O(S).
 TEST(indices_are_sorted_dense_and_stable_across_loads) {
     const ContentRegistry& first = shipped().registry;
@@ -425,6 +446,7 @@ TEST(indices_are_sorted_dense_and_stable_across_loads) {
     }
 }
 
+// Check that unknown IDs and out of range indices are safe.
 // Time O(bytes + T), space O(bytes + S).
 TEST(unknown_ids_and_out_of_range_indices_are_safe) {
     const ContentRegistry& r = shipped().registry;
@@ -447,6 +469,7 @@ TEST(unknown_ids_and_out_of_range_indices_are_safe) {
 // Rarity scaling
 // ---------------------------------------------------------------------------
 
+// Check that mob stats scale across rarities.
 // Time O(T), space O(S) (including shipped() and mobIndex()).
 TEST(mob_stats_scale_across_rarities) {
     const ContentRegistry& r = shipped().registry;
@@ -478,6 +501,7 @@ TEST(mob_stats_scale_across_rarities) {
     }
 }
 
+// Check that mob speed is converted to units per second.
 // Time O(log fields + T), space O(S).
 TEST(mob_speed_is_converted_to_units_per_second) {
     const ContentRegistry& r = shipped().registry;
@@ -510,6 +534,7 @@ TEST(mob_speed_is_converted_to_units_per_second) {
     CHECK_NEAR(hole.chaseSpeed, 0.0, 1e-9);
 }
 
+// Check that petal stats scale across rarities.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(petal_stats_scale_across_rarities) {
     // What is under test is the ladder the common figures are run up, not the
@@ -540,6 +565,7 @@ TEST(petal_stats_scale_across_rarities) {
     CHECK(r.petal(healer).defendOnly);
 }
 
+// Check that petal damage from mob body is explicit and defaults off.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(petal_damage_from_mob_body_is_explicit_and_defaults_off) {
     ContentRegistry r;
@@ -555,6 +581,7 @@ TEST(petal_damage_from_mob_body_is_explicit_and_defaults_off) {
     CHECK(!warned(r, "unknown key 'damageFromMobBody'"));
 }
 
+// Check that projectile reflection speed and reload improve at every rarity.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(projectile_reflection_speed_and_reload_improve_at_every_rarity) {
     ContentRegistry r;
@@ -597,6 +624,7 @@ TEST(projectile_reflection_speed_and_reload_improve_at_every_rarity) {
     CHECK(!warned(r, "projectileReflection"));
 }
 
+// Check that projectile reflection exact rarity shares override only damage.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(projectile_reflection_exact_rarity_shares_override_only_damage) {
     ContentRegistry r;
@@ -625,6 +653,7 @@ TEST(projectile_reflection_exact_rarity_shares_override_only_damage) {
     CHECK(!warned(r, "damageMultiplierByRarity"));
 }
 
+// Check that projectile reflection rarity overrides allow amplification and sanitize extremes.
 // Time O(T), space O(S) (including loadPetals() and warned()).
 TEST(projectile_reflection_rarity_overrides_allow_amplification_and_sanitize_extremes) {
     ContentRegistry r;
@@ -658,6 +687,7 @@ TEST(projectile_reflection_rarity_overrides_allow_amplification_and_sanitize_ext
                0.0, 1e-9);
 }
 
+// Check that projectile reflection damage cap climbs the petal damage ladder.
 // Time O(T), space O(S) (including loadPetals() and shipped()).
 TEST(projectile_reflection_damage_cap_climbs_the_petal_damage_ladder) {
     ContentRegistry r;
@@ -692,6 +722,7 @@ TEST(projectile_reflection_damage_cap_climbs_the_petal_damage_ladder) {
     CHECK(!warned(r, "damageCap"));
 }
 
+// Check that projectile reflection prism reload reduces only super eternal and apex by 100ms.
 // Time O(T), space O(S) (including shipped() and petalIndex()).
 TEST(projectile_reflection_prism_reload_reduces_only_super_eternal_and_apex_by_100ms) {
     const ContentRegistry& r = shipped().registry;
@@ -719,6 +750,7 @@ TEST(projectile_reflection_prism_reload_reduces_only_super_eternal_and_apex_by_1
     CHECK(!warned(r, "reloadReductionMillisByRarity"));
 }
 
+// Check that projectile reflection reload reductions are sanitized and do not inherit.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(projectile_reflection_reload_reductions_are_sanitized_and_do_not_inherit) {
     ContentRegistry r;
@@ -750,6 +782,7 @@ TEST(projectile_reflection_reload_reductions_are_sanitized_and_do_not_inherit) {
                (3000.0 / std::pow(1.35, 11) - 10.0) * .5, 1e-9);
 }
 
+// Check that projectile reflection invalid settings are sanitized.
 // Time O(bytes + T), space O(bytes + S).
 TEST(projectile_reflection_invalid_settings_are_sanitized) {
     ContentRegistry r;
@@ -793,10 +826,12 @@ TEST(projectile_reflection_invalid_settings_are_sanitized) {
     }
 }
 
+// Check that universal slots triple apex health and damage across all pieces.
 // Time O(items * buffs + items * bytes + T), space O(S).
 TEST(universal_slots_triple_apex_health_and_damage_across_all_pieces) {
     const ContentRegistry& r = shipped().registry;
     const double boost = 3.0;
+    // Check whether the values are close enough.
     // Callback time O(1), space O(1).
     const auto near = [](double universal, double expected) {
         return std::fabs(universal - expected) <= std::max(1e-9, std::fabs(expected) * 1e-12);
@@ -898,6 +933,7 @@ TEST(universal_slots_triple_apex_health_and_damage_across_all_pieces) {
     CHECK_NEAR(plain.health, 196830.0 * boost, 1e-6);
 }
 
+// Check that no mob is universal.
 // Time O(items + T), space O(S) (including shipped()).
 TEST(no_mob_is_universal) {
     // Asked for a universal mob's numbers, the registry answers with apex's:
@@ -913,6 +949,7 @@ TEST(no_mob_is_universal) {
     }
 }
 
+// Check that player modifiers scale by kind.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(player_modifiers_scale_by_kind) {
     ContentRegistry r;
@@ -952,6 +989,7 @@ TEST(player_modifiers_scale_by_kind) {
     CHECK_NEAR(basic.modifiers.aggroRange, 1.0, 1e-12);
 }
 
+// Check that poo cuts mob aggro range on its balanced table and extrapolates to apex.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(poo_cuts_mob_aggro_range_on_its_balanced_table_and_extrapolates_to_apex) {
     // The table was balanced against an authored 0.75, which is written here.
@@ -974,6 +1012,7 @@ TEST(poo_cuts_mob_aggro_range_on_its_balanced_table_and_extrapolates_to_apex) {
     }
 }
 
+// Check that bulb grows mob aggro range on the same compounding curve poo cuts on.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(bulb_grows_mob_aggro_range_on_the_same_compounding_curve_poo_cuts_on) {
     ContentRegistry r;
@@ -993,6 +1032,7 @@ TEST(bulb_grows_mob_aggro_range_on_the_same_compounding_curve_poo_cuts_on) {
     }
 }
 
+// Check that talisman evasion steps three percent a tier and the fly dodges nine in ten.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(talisman_evasion_steps_three_percent_a_tier_and_the_fly_dodges_nine_in_ten) {
     ContentRegistry petals;
@@ -1027,6 +1067,7 @@ TEST(talisman_evasion_steps_three_percent_a_tier_and_the_fly_dodges_nine_in_ten)
     CHECK_NEAR(r.mobStats(r.mobIndex("bee"), Rarity::Common).evasion, 0.0, 1e-12);
 }
 
+// Check that salt reflects all of a same tier hit and climbs the ladder from there.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(salt_reflects_all_of_a_same_tier_hit_and_climbs_the_ladder_from_there) {
     ContentRegistry r;
@@ -1059,6 +1100,7 @@ TEST(salt_reflects_all_of_a_same_tier_hit_and_climbs_the_ladder_from_there) {
     CHECK_NEAR(reflectionScale(Rarity::Apex, Rarity::Common), 19683.0, 1e-9);
 }
 
+// Check that special petal geometry and timers follow rarity overrides.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(special_petal_geometry_and_timers_follow_rarity_overrides) {
     ContentRegistry r;
@@ -1084,6 +1126,7 @@ TEST(special_petal_geometry_and_timers_follow_rarity_overrides) {
     CHECK_NEAR(r.petalStats(lentil, Rarity::Apex).modifiers.petalAttractionRadius, 100.0, 1e-12);
 }
 
+// Check that a kill heal rides the heal ladder and its duration is flat.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(a_kill_heal_rides_the_heal_ladder_and_its_duration_is_flat) {
     // florr's totem builder: Heal on the heal ladder -- 243 at mythic and
@@ -1110,6 +1153,7 @@ TEST(a_kill_heal_rides_the_heal_ladder_and_its_duration_is_flat) {
     CHECK_NEAR(r.petalStats(r.petalIndex("plain"), Rarity::Apex).killHealPerSecond, 0.0, 1e-12);
 }
 
+// Check that basil boosts healing by a fifth and five percent more a tier.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(basil_boosts_healing_by_a_fifth_and_five_percent_more_a_tier) {
     // florr's Heal Bonus, 20% at common and 5% more a tier: 45% at mythic and
@@ -1135,6 +1179,7 @@ TEST(basil_boosts_healing_by_a_fifth_and_five_percent_more_a_tier) {
     CHECK_NEAR(r.petalStats(r.petalIndex("plain"), Rarity::Apex).healBonus, 0.0, 1e-12);
 }
 
+// Check that every chain head links to its own body.
 // Time O(bytes + T), space O(bytes + S) (including shipped() and mobIndex()).
 TEST(every_chain_head_links_to_its_own_body) {
     const ContentRegistry& r = shipped().registry;
@@ -1164,6 +1209,7 @@ TEST(every_chain_head_links_to_its_own_body) {
     }
 }
 
+// Check that the ocean group holds every ocean mob.
 // Time O(groups + bytes + T), space O(bytes + S).
 TEST(the_ocean_group_holds_every_ocean_mob) {
     const ContentRegistry& r = shipped().registry;
@@ -1192,6 +1238,7 @@ TEST(the_ocean_group_holds_every_ocean_mob) {
     CHECK_NEAR(body.groups[0].weight, 0.0, 1e-12);
 }
 
+// Check that min rarity makes a mob unspawnable below its tier.
 // Time O(bytes + T), space O(bytes + S).
 TEST(min_rarity_makes_a_mob_unspawnable_below_its_tier) {
     // A mob that belongs to a group but may only exist from some tier up. No
@@ -1230,6 +1277,7 @@ TEST(min_rarity_makes_a_mob_unspawnable_below_its_tier) {
     CHECK(!shippedRegistry.mobStats(spawner, Rarity::Apex).spawnable());
 }
 
+// Check that mob XP comes off the mob and apex is derived.
 // Time O(items + T), space O(S) (including shipped() and mobIndex()).
 TEST(mob_xp_comes_off_the_mob_and_apex_is_derived) {
     const ContentRegistry& r = shipped().registry;
@@ -1255,6 +1303,7 @@ TEST(mob_xp_comes_off_the_mob_and_apex_is_derived) {
     }
 }
 
+// Check that cross references resolve to indices.
 // Time O(n^3 + T), space O(bytes + S).
 TEST(cross_references_resolve_to_indices) {
     const ContentRegistry& r = shipped().registry;
@@ -1342,6 +1391,7 @@ TEST(cross_references_resolve_to_indices) {
     CHECK_EQ(rarityIndex(egg.petMobRarity), rarityIndex(Rarity::Rare));
 }
 
+// Check that a rolled summon reads its count as a range.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(a_rolled_summon_reads_its_count_as_a_range) {
     ContentRegistry fixture;
@@ -1367,6 +1417,7 @@ TEST(a_rolled_summon_reads_its_count_as_a_range) {
     CHECK(!egg.petMobRandom);
 }
 
+// Check that a rolled summon draws every mob whose egg can drop.
 // Time O(items * bytes + items^2 + T), space O(bytes + S) (including shipped() and petalIndex()).
 TEST(a_rolled_summon_draws_every_mob_whose_egg_can_drop) {
     const ContentRegistry& r = shipped().registry;
@@ -1389,6 +1440,7 @@ TEST(a_rolled_summon_draws_every_mob_whose_egg_can_drop) {
     }
 }
 
+// Check that bee AI is read from the config not the mob name.
 // Time O(bytes + T), space O(bytes + S) (including shipped() and mobIndex()).
 TEST(bee_ai_is_read_from_the_config_not_the_mob_name) {
     const ContentRegistry& r = shipped().registry;
@@ -1409,6 +1461,7 @@ TEST(bee_ai_is_read_from_the_config_not_the_mob_name) {
     CHECK(!r.mob(r.mobIndex("ladybug")).beeChaseWeave);
 }
 
+// Check that enums and colours are parsed not stored as text.
 // Time O(bytes + T), space O(bytes + S).
 TEST(enums_and_colours_are_parsed_not_stored_as_text) {
     const ContentRegistry& r = shipped().registry;
@@ -1488,6 +1541,7 @@ TEST(enums_and_colours_are_parsed_not_stored_as_text) {
 // the author cleans the file up whenever they like, and a case about how the
 // loader copes must not stop testing anything the day an entry is fixed.
 
+// Check that dirty absurd visual offset is caught.
 // Time O(bytes + T), space O(bytes + S).
 TEST(dirty_absurd_visual_offset_is_caught) {
     ContentRegistry r;
@@ -1506,6 +1560,7 @@ TEST(dirty_absurd_visual_offset_is_caught) {
     CHECK(warned(r, "petal 'third_eye': visualOffsetY -1e+100"));
 }
 
+// Check that dirty null damage and health are caught.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(dirty_null_damage_and_health_are_caught) {
     ContentRegistry r;
@@ -1533,6 +1588,7 @@ TEST(dirty_null_damage_and_health_are_caught) {
     CHECK(r.petal(r.petalIndex("basic")).breakable);
 }
 
+// Check that finite negative damage keeps typescript semantics.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(finite_negative_damage_keeps_typescript_semantics) {
     ContentRegistry r;
@@ -1547,6 +1603,7 @@ TEST(finite_negative_damage_keeps_typescript_semantics) {
     }
 }
 
+// Check that dirty enormous cooldown is caught.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(dirty_enormous_cooldown_is_caught) {
     ContentRegistry r;
@@ -1568,6 +1625,7 @@ TEST(dirty_enormous_cooldown_is_caught) {
     CHECK(warned(r, "petal 'yggdrasil': cooldown is 2.048e+06"));
 }
 
+// Check that dirty negative speed is caught.
 // Time O(T), space O(S) (including shipped() and mobIndex()).
 TEST(dirty_negative_speed_is_caught) {
     const ContentRegistry& r = shipped().registry;
@@ -1578,6 +1636,7 @@ TEST(dirty_negative_speed_is_caught) {
     CHECK(warned(r, "mob 'moth': speed is -0.48"));
 }
 
+// Check that finite enormous damage keeps typescript semantics.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(finite_enormous_damage_keeps_typescript_semantics) {
     ContentRegistry r;
@@ -1588,6 +1647,7 @@ TEST(finite_enormous_damage_keeps_typescript_semantics) {
     CHECK_NEAR(r.petal(r.petalIndex("huge")).damage, 9999999999.0, 1e-9);
 }
 
+// Check that mob visual offset is read.
 // Time O(keys * log fields + T), space O(S).
 TEST(mob_visual_offset_is_read) {
     // Every shipped mob, along both axes: the offset is exactly what its entry
@@ -1611,6 +1671,7 @@ TEST(mob_visual_offset_is_read) {
     CHECK(stated > 0);
 }
 
+// Check that a finite zero size health or visual scale keeps typescript semantics.
 // Time O(bytes + T), space O(bytes + S) (including loadSynthetic() and mobIndex()).
 TEST(a_finite_zero_size_health_or_visual_scale_keeps_typescript_semantics) {
     // The TypeScript build read these as `value ?? default` (src/mobs.ts), not
@@ -1639,6 +1700,7 @@ TEST(a_finite_zero_size_health_or_visual_scale_keeps_typescript_semantics) {
     CHECK_NEAR(r.mobStats(placeholder, Rarity::Common).radius, 0.0, 1e-12);
 }
 
+// Check that the shipped content states the armor exceptions.
 // Time O(T), space O(S) (including shipped() and mobIndex()).
 TEST(the_shipped_content_states_the_armor_exceptions) {
     const ContentRegistry& r = shipped().registry;
@@ -1650,6 +1712,7 @@ TEST(the_shipped_content_states_the_armor_exceptions) {
     CHECK_NEAR(r.mobStats(r.mobIndex("leafbug"), Rarity::Mythic).armor, 2430.0, 1e-9);
 }
 
+// Check that armor reduction rides the plain ladder and is nothing unless written.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(armor_reduction_rides_the_plain_ladder_and_is_nothing_unless_written) {
     // A bur written at 1.5 takes, at its own tier, 1.5x what a mob of that
@@ -1666,6 +1729,7 @@ TEST(armor_reduction_rides_the_plain_ladder_and_is_nothing_unless_written) {
     CHECK_NEAR(r.petalStats(r.petalIndex("plain"), Rarity::Apex).armorReduction, 0.0, 1e-12);
 }
 
+// Check that a spread angle is read as radians however odd the number looks.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(a_spread_angle_is_read_as_radians_however_odd_the_number_looks) {
     ContentRegistry r;
@@ -1702,6 +1766,7 @@ TEST(a_spread_angle_is_read_as_radians_however_odd_the_number_looks) {
     CHECK_NEAR(r.petal(r.petalIndex("peas")).projectile.spreadAngle, 1.5708, 1e-9);
 }
 
+// Check that a magic form is found by its ID and runs on the mana ladder.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(a_magic_form_is_found_by_its_id_and_runs_on_the_mana_ladder) {
     // Peas' magic form is what a pea drops as for a flower wearing an orb, and
@@ -1732,6 +1797,7 @@ TEST(a_magic_form_is_found_by_its_id_and_runs_on_the_mana_ladder) {
     }
 }
 
+// Check that poison without a duration remains inert like typescript.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(poison_without_a_duration_remains_inert_like_typescript) {
     ContentRegistry r;
@@ -1756,6 +1822,7 @@ TEST(poison_without_a_duration_remains_inert_like_typescript) {
 // Failure modes the shipped data does not contain
 // ---------------------------------------------------------------------------
 
+// Check that the shipped spider lays gardns web.
 // Time O(T), space O(S) (including shipped() and mobIndex()).
 TEST(the_shipped_spider_lays_gardns_web) {
     const ContentRegistry& r = shipped().registry;
@@ -1770,6 +1837,7 @@ TEST(the_shipped_spider_lays_gardns_web) {
     CHECK(!r.mob(r.mobIndex("soldier_ant")).web.present);
 }
 
+// Check that a web that catches nothing is not laid.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_web_that_catches_nothing_is_not_laid) {
     ContentRegistry r;
@@ -1808,6 +1876,7 @@ TEST(a_web_that_catches_nothing_is_not_laid) {
     CHECK(fine.minRarity == Rarity::Common);
 }
 
+// Check that a shot names the mob it summons and how many where it lands.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(a_shot_names_the_mob_it_summons_and_how_many_where_it_lands) {
     ContentRegistry r;
@@ -1824,6 +1893,7 @@ TEST(a_shot_names_the_mob_it_summons_and_how_many_where_it_lands) {
     CHECK_EQ(r.petal(r.petalIndex("spaceship")).petMobIndex, kInvalidIndex);
 }
 
+// Check that a shot summoning an unknown mob is a plain shot.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_shot_summoning_an_unknown_mob_is_a_plain_shot) {
     ContentRegistry r;
@@ -1854,6 +1924,7 @@ TEST(a_shot_summoning_an_unknown_mob_is_a_plain_shot) {
     CHECK_EQ(summoner.summonMax, 1);
 }
 
+// Check that the shipped bumble bee drops pollen and out cruises a bee.
 // Time O(bytes + log fields + T), space O(bytes + S).
 TEST(the_shipped_bumble_bee_drops_pollen_and_out_cruises_a_bee) {
     const ContentRegistry& r = shipped().registry;
@@ -1874,6 +1945,7 @@ TEST(the_shipped_bumble_bee_drops_pollen_and_out_cruises_a_bee) {
 /// The user's third eye: nothing below its floor, the authored reach there,
 /// +50 a tier, and a universal one reads apex's. On the attacking ring only
 /// (PetalSystem).
+/// Check that a third eye reaches its authored range at its floor and 50 more a tier.
 /// Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(a_third_eye_reaches_its_authored_range_at_its_floor_and_50_more_a_tier) {
     ContentRegistry r;
@@ -1885,6 +1957,7 @@ TEST(a_third_eye_reaches_its_authored_range_at_its_floor_and_50_more_a_tier) {
     const std::uint16_t eye = r.petalIndex("third_eye");
     CHECK(eye != kInvalidIndex);
     if (eye == kInvalidIndex) return;
+    // Check whether the target can be reached.
     // Callback time O(1), space O(1).
     const auto reach = [&](Rarity tier) { return r.petalStats(eye, tier).modifiers.attackRange; };
     for (const Rarity low : {Rarity::Common, Rarity::Uncommon, Rarity::Rare, Rarity::Epic}) {
@@ -1899,6 +1972,7 @@ TEST(a_third_eye_reaches_its_authored_range_at_its_floor_and_50_more_a_tier) {
     CHECK_NEAR(reach(Rarity::Universal), 290.0, 1e-9);
 }
 
+// Check that the shipped square stands in for one mob in 100000 and one super in 10000.
 // Time O(items + T), space O(S).
 TEST(the_shipped_square_stands_in_for_one_mob_in_100000_and_one_super_in_10000) {
     const ContentRegistry& r = shipped().registry;
@@ -1926,6 +2000,7 @@ TEST(the_shipped_square_stands_in_for_one_mob_in_100000_and_one_super_in_10000) 
     CHECK(r.petalIndex("square") != kInvalidIndex);
 }
 
+// Check that a replace chance carries up to the next tier that names one.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_replace_chance_carries_up_to_the_next_tier_that_names_one) {
     ContentRegistry r;
@@ -1961,6 +2036,7 @@ TEST(a_replace_chance_carries_up_to_the_next_tier_that_names_one) {
     CHECK(r.standInMobs() == std::vector<std::uint16_t>{r.mobIndex("late")});
 }
 
+// Check that the shipped magician stands in for one super in twenty in its three biomes.
 // Time O(n^2 + T), space O(bytes + items + S) (amortized).
 TEST(the_shipped_magician_stands_in_for_one_super_in_twenty_in_its_three_biomes) {
     const ContentRegistry& r = shipped().registry;
@@ -2008,6 +2084,7 @@ TEST(the_shipped_magician_stands_in_for_one_super_in_twenty_in_its_three_biomes)
     CHECK(items == (std::vector<std::string>{"divider", "magic_wand", "elemental_stick"}));
 }
 
+// Check that a replace biomes list says where a stand in may replace.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_replace_biomes_list_says_where_a_stand_in_may_replace) {
     ContentRegistry r;
@@ -2038,6 +2115,7 @@ TEST(a_replace_biomes_list_says_where_a_stand_in_may_replace) {
     CHECK(warned(r, "replace_biomes is"));
 }
 
+// Check that a rings face defaults to the glitch flowers and can name its own.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_rings_face_defaults_to_the_glitch_flowers_and_can_name_its_own) {
     ContentRegistry r;
@@ -2067,6 +2145,7 @@ TEST(a_rings_face_defaults_to_the_glitch_flowers_and_can_name_its_own) {
     CHECK(warned(r, "faceColor 'puce' is not a colour"));
 }
 
+// Check that a drop with nothing to drop is not dropped.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_drop_with_nothing_to_drop_is_not_dropped) {
     ContentRegistry r;
@@ -2108,6 +2187,7 @@ TEST(a_drop_with_nothing_to_drop_is_not_dropped) {
                1e-9);
 }
 
+// Check that synthetic dirty values are sanitised.
 // Time O(items + bytes + T), space O(bytes + S).
 TEST(synthetic_dirty_values_are_sanitised) {
     Synthetic files;
@@ -2248,6 +2328,7 @@ TEST(synthetic_dirty_values_are_sanitised) {
     }
 }
 
+// Check that a missing file fails without losing the loaded content.
 // Time O(T), space O(S) (including loadFiles() and mobsPath()).
 TEST(a_missing_file_fails_without_losing_the_loaded_content) {
     ContentRegistry r;
@@ -2269,6 +2350,7 @@ TEST(a_missing_file_fails_without_losing_the_loaded_content) {
     CHECK_EQ(r.mobCount(), before);
 }
 
+// Check that malformed or empty content fails cleanly.
 // Time O(bytes + T), space O(bytes + S) (including loadSynthetic()).
 TEST(malformed_or_empty_content_fails_cleanly) {
     ContentRegistry r;
@@ -2320,6 +2402,7 @@ TEST(malformed_or_empty_content_fails_cleanly) {
 namespace {
 
 /// A mob and a petal with every OTHER field a load needs.
+/// Get the mandatory fixture.
 /// Time O(bytes), space O(bytes).
 Synthetic mandatoryFixture(const std::string& mobExtra, const std::string& petalExtra) {
     Synthetic files;
@@ -2338,6 +2421,7 @@ const char* kFullXp = R"JSON(, "xp": {"common": 1, "uncommon": 2, "rare": 3, "ep
 
 } // namespace
 
+// Check that a mob with no XP table is refused.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_mob_with_no_xp_table_is_refused) {
     ContentRegistry r;
@@ -2376,6 +2460,7 @@ TEST(a_mob_with_no_xp_table_is_refused) {
     CHECK(!error.empty());
 }
 
+// Check that a petal with no price is refused.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_petal_with_no_price_is_refused) {
     ContentRegistry r;
@@ -2397,6 +2482,7 @@ TEST(a_petal_with_no_price_is_refused) {
     CHECK_NEAR(r.petal(r.petalIndex("p")).price, 0.0, 1e-12);   // free is a choice
 }
 
+// Check that an egg is priced from the mob it hatches.
 // Time O(items * bytes + T), space O(bytes + S) (including shipped() and petalIndex()).
 TEST(an_egg_is_priced_from_the_mob_it_hatches) {
     const ContentRegistry& r = shipped().registry;
@@ -2416,6 +2502,7 @@ TEST(an_egg_is_priced_from_the_mob_it_hatches) {
     CHECK_NEAR(r.petal(r.petalIndex("queen_ant_egg")).price, 150.0, 1e-9);
 }
 
+// Check that an egg hatches half a second after it reaches the ring.
 // Time O(items + bytes + T), space O(bytes + S) (including shipped() and petalIndex()).
 TEST(an_egg_hatches_half_a_second_after_it_reaches_the_ring) {
     const ContentRegistry& r = shipped().registry;
@@ -2438,6 +2525,7 @@ TEST(an_egg_hatches_half_a_second_after_it_reaches_the_ring) {
     }
 }
 
+// Check that soil and cactus double their extra health each tier.
 // Time O(T), space O(S) (including shipped() and petalIndex()).
 TEST(soil_and_cactus_double_their_extra_health_each_tier) {
     const ContentRegistry& r = shipped().registry;
@@ -2456,6 +2544,7 @@ TEST(soil_and_cactus_double_their_extra_health_each_tier) {
     }
 }
 
+// Check that content hash follows the bytes.
 // Time O(bytes + T), space O(bytes + S).
 TEST(content_hash_follows_the_bytes) {
     ContentRegistry a;
@@ -2477,6 +2566,7 @@ TEST(content_hash_follows_the_bytes) {
     CHECK_EQ(c.petalCount(), a.petalCount());   // same content, different bytes
 }
 
+// Check that global content registry loads from one directory.
 // Time O(bytes + T), space O(bytes + S).
 TEST(global_content_registry_loads_from_one_directory) {
     // load() takes a directory; the build stages both files into one.
@@ -2509,6 +2599,7 @@ TEST(global_content_registry_loads_from_one_directory) {
     CHECK_EQ(content().mobCount(), files.mobCount());
 }
 
+// Check that the content hash covers the staged maps.
 // Time O(bytes + T), space O(bytes + S).
 TEST(the_content_hash_covers_the_staged_maps) {
     // The handshake compares one number, and the client now draws pads, bands
@@ -2600,6 +2691,7 @@ TEST(the_content_hash_covers_the_staged_maps) {
     std::remove((dir + "/tiny.tsj").c_str());
 }
 
+// Check that a stinger clump splits its slots damage rather than multiplying it.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(a_stinger_clump_splits_its_slots_damage_rather_than_multiplying_it) {
     ContentRegistry r;
@@ -2608,6 +2700,7 @@ TEST(a_stinger_clump_splits_its_slots_damage_rather_than_multiplying_it) {
         "count": 1, "clumped": true}
     })JSON"));
     const std::uint16_t stinger = r.petalIndex("stinger");
+    // Read the stinger's damage at this rarity.
     // Callback time O(1), space O(1).
     const auto damage = [&](Rarity t) { return r.petalStats(stinger, t).damage; };
     // One stinger to three holds each where it was; three to five spreads the
@@ -2623,6 +2716,7 @@ TEST(a_stinger_clump_splits_its_slots_damage_rather_than_multiplying_it) {
     }
 }
 
+// Check that a per piece petal keeps its authored damage and health on every piece.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(a_per_piece_petal_keeps_its_authored_damage_and_health_on_every_piece) {
     ContentRegistry r;
@@ -2656,6 +2750,7 @@ TEST(a_per_piece_petal_keeps_its_authored_damage_and_health_on_every_piece) {
     CHECK(rareWhole.health > commonWhole.health);
 }
 
+// Check that only the best copy counts names worn petals and the moon.
 // Time O(items + bytes + T), space O(bytes + S).
 TEST(only_the_best_copy_counts_names_worn_petals_and_the_moon) {
     // The bar draws every copy but the best as not loaded, so each petal named
@@ -2700,9 +2795,11 @@ TEST(only_the_best_copy_counts_names_worn_petals_and_the_moon) {
     CHECK(!petalOnlyBestCopyCounts(r.petal(r.petalIndex("basic"))));
 }
 
+// Check that the best copy is the highest tier and the leftmost of equals.
 // Time O(1), space O(1).
 TEST(the_best_copy_is_the_highest_tier_and_the_leftmost_of_equals) {
     std::array<EquippedPetal, kLoadoutActiveSlots> bar{};
+    // Look up the entry at these coordinates.
     // Callback time O(1), space O(1).
     const auto at = [&](int i) { return bar[static_cast<std::size_t>(i)]; };
     CHECK_EQ(bestCopySlot(7, at), -1);
@@ -2720,6 +2817,7 @@ TEST(the_best_copy_is_the_highest_tier_and_the_leftmost_of_equals) {
     CHECK_EQ(bestCopySlot(7, at), 5);
 }
 
+// Check that admin petals boost universal combat and utility effects.
 // Time O(items + T), space O(S).
 TEST(admin_petals_boost_universal_combat_and_utility_effects) {
     const ContentRegistry& r = shipped().registry;
@@ -2768,6 +2866,7 @@ TEST(admin_petals_boost_universal_combat_and_utility_effects) {
                kWorldSize * 0.2, 1e-9);
 }
 
+// Check that the icosahedron has rarity scaled petal armor.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(icosahedron_has_rarity_scaled_petal_armor) {
     ContentRegistry r;
@@ -2785,6 +2884,7 @@ TEST(icosahedron_has_rarity_scaled_petal_armor) {
     }
 }
 
+// Check that admin golden leaf stacks cannot erase reload times.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(admin_golden_leaf_stacks_cannot_erase_reload_times) {
     ContentRegistry registry;
@@ -2794,12 +2894,14 @@ TEST(admin_golden_leaf_stacks_cannot_erase_reload_times) {
     })JSON"));
     const auto leaf = registry.petalIndex("golden_leaf");
     CHECK_NEAR(registry.petalStats(leaf, Rarity::Admin).reloadCut, 0.5, 1e-9);
+    // Supply the equipped leaf for the reload calculation.
     // Callback time O(1), space O(1).
     CHECK_NEAR(barReloadCut(registry, [&](int) {
         return EquippedPetal{leaf, Rarity::Admin, Rarity::Admin};
     }), 0.5, 1e-9);
 }
 
+// Check that admin secondary effects are stronger without changing ordinary petals.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(admin_secondary_effects_are_stronger_without_changing_ordinary_petals) {
     ContentRegistry registry;
@@ -2825,6 +2927,7 @@ TEST(admin_secondary_effects_are_stronger_without_changing_ordinary_petals) {
     CHECK_NEAR(registry.petalStats(ico, Rarity::Apex).petalArmor, 196830.0, 1e-9);
 }
 
+// Check that admin sparkle has two to 64 health damage and armor.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(admin_sparkle_has_two_to_64_health_damage_and_armor) {
     ContentRegistry registry;

@@ -37,26 +37,32 @@ struct Membership {
 
     /// Reads `path`. A missing file is a server that has never been linked; a
     /// file that cannot be read is said in `note` and taken for one too.
+    /// Load the membership.
     /// Time O(bytes^2 + bytes * log fields), space O(bytes + depth).
     static Membership load(const std::string& path, std::string& note);
+    // Save the membership.
     // Time O(bytes + nodes * log fields), space O(bytes + depth).
     bool save(const std::string& path, std::string& errorOut) const;
 };
 
 /// Where a server keeps it, and where it keeps the copy of the cluster's
 /// database that it is sent -- beside its own, never over it.
+/// Find the membership path.
 /// Time O(bytes), space O(bytes).
 std::string membershipPathFor(const std::string& databasePath);
+// Find the copy path.
 // Time O(bytes), space O(bytes).
 std::string copyPathFor(const std::string& databasePath);
 
 /// "host", "host:port" into its parts. False for neither.
+/// Parse the address.
 /// Time O(bytes), space O(bytes).
 bool parseAddress(const std::string& text, std::string& host, std::uint16_t& port);
 /// A server's name as an admin types it in `/admin shards`: letters, digits,
 /// '.', '_' and '-', a space made a '-', at most kMaxServerName bytes. A
 /// player's name is cut at 20, which no hostname-like server name fits.
 inline constexpr std::size_t kMaxServerName = 48;
+// Get the server name.
 // Time O(bytes + iterations), space O(bytes).
 std::string serverName(const std::string& name);
 
@@ -65,12 +71,14 @@ std::string serverName(const std::string& name);
 /// journal take its place, and the membership is rewritten. For when the
 /// gateway is not coming back. False, with nothing moved, when there is no
 /// whole copy here to do it with.
+/// Promote the membership.
 /// Time O(bytes + T), space O(bytes + S).
 bool promote(const std::string& databasePath, std::string& note);
 
 /// Makes the server whose database is at `databasePath` a server of one again,
 /// its key kept: for a linked server whose gateway is gone, and which nobody
 /// can therefore sign in to and tell. False, with why, when it is not linked.
+/// Unlink the membership.
 /// Time O(n^2), space O(bytes + depth).
 bool unlink(const std::string& databasePath, std::string& note);
 
@@ -79,18 +87,22 @@ bool unlink(const std::string& databasePath, std::string& note);
 /// already, `database_independent-2.json` and so on, since that is a database
 /// too. Empty, with nothing moved, when it could not be. What anything about to
 /// put another database at `path` does first.
+/// Set the aside.
 /// Time O(items * bytes), space O(bytes).
 std::string setAside(const std::string& path);
 
 /// Whether the file at `path`, if there is one, is an earlier state of the
 /// database known by `lineage`, kept here by this server: the one thing a copy
 /// of that database may be saved over. `<path>.of` says so.
+/// Check whether the database is a copy of the original.
 /// Time O(bytes), space O(bytes).
 bool isCopyOf(const std::string& path, const std::string& lineage);
+// Get the mark copy.
 // Time O(bytes), space O(bytes).
 bool markCopyOf(const std::string& path, const std::string& lineage);
 /// Says the copy is of a cluster this server has left, so that no promotion
 /// takes it for the one it is joining's.
+/// Retire the copy.
 /// Time O(bytes), space O(bytes).
 void retireCopy(const std::string& databasePath);
 

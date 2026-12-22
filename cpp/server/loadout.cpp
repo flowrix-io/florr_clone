@@ -34,6 +34,7 @@ struct PresetLoad {
 /// step down could take the very petal a later slot was saved with, and the
 /// later slot would step down too. A petal owned at no rarity at or below its
 /// saved one leaves its slot empty.
+/// Equip the preset.
 /// Time O(slots + items * bytes + T), space O(items + slots + S) (amortized).
 PresetLoad equipPreset(PlayerRecord& record, const std::vector<std::optional<StoredItem>>& preset) {
     if (record.loadout.size() < kLoadoutSlots) record.loadout.resize(kLoadoutSlots);
@@ -89,6 +90,7 @@ PresetLoad equipPreset(PlayerRecord& record, const std::vector<std::optional<Sto
 
 } // namespace
 
+// Get the editable loadout.
 // Time O(1), space O(1).
 PlayerRecord& GameServer::editableLoadout(Session& session) {
     PlayerRecord& record = liveRecord(session);
@@ -96,6 +98,7 @@ PlayerRecord& GameServer::editableLoadout(Session& session) {
     return record;
 }
 
+// Record the edited.
 // Time O(T), space O(S) (including applyAccountToSession() and sendProfile()).
 void GameServer::recordEdited(Session& session, net::Connection& connection) {
     // An event's kit is the event's: there is nothing of the account's to save.
@@ -104,6 +107,7 @@ void GameServer::recordEdited(Session& session, net::Connection& connection) {
     sendProfile(session, connection);
 }
 
+// Check the loadout locked in maze.
 // Time O(log fields + bytes + frames), space O(bytes).
 bool GameServer::loadoutLockedInMaze(Session& session, net::Connection& connection) {
     if (session.eventKit && hostedArenaRules_["lockLoadout"].asBool()) {
@@ -118,6 +122,7 @@ bool GameServer::loadoutLockedInMaze(Session& session, net::Connection& connecti
     return true;
 }
 
+// Check whether the presets are closed.
 // Time O(bytes + frames), space O(bytes).
 bool GameServer::presetsClosed(const Session& session, net::Connection& connection) {
     // Custom event kits and public arena kits stay isolated from the
@@ -128,6 +133,7 @@ bool GameServer::presetsClosed(const Session& session, net::Connection& connecti
     return true;
 }
 
+// Update the player's loadout.
 // Time O(T), space O(S) (including petalAllowedIn() and loadoutLockedInMaze()).
 void GameServer::handleSetLoadout(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t slot = reader.u8();
@@ -168,6 +174,7 @@ void GameServer::handleSetLoadout(Session& session, net::Connection& connection,
     recordEdited(session, connection);
 }
 
+// Handle a request to swap a loadout.
 // Time O(T), space O(S) (including loadoutLockedInMaze() and recordEdited()).
 void GameServer::handleSwapLoadout(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t a = reader.u8();
@@ -181,6 +188,7 @@ void GameServer::handleSwapLoadout(Session& session, net::Connection& connection
     recordEdited(session, connection);
 }
 
+// Handle a request to swap loadout rows.
 // Time O(T), space O(S) (including loadoutLockedInMaze() and recordEdited()).
 void GameServer::handleSwapLoadoutRows(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;
@@ -193,6 +201,7 @@ void GameServer::handleSwapLoadoutRows(Session& session, net::Connection& connec
     recordEdited(session, connection);
 }
 
+// Save a loadout preset.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::handleSaveLoadoutPreset(Session& session, net::Connection& connection,
                                          ByteReader& reader) {
@@ -208,6 +217,7 @@ void GameServer::handleSaveLoadoutPreset(Session& session, net::Connection& conn
                "Saved loadout " + loadoutPresetName(preset) + " with talents.");
 }
 
+// Load the preset talents.
 // Time O(bytes * log skills + tiers + items), space O(1).
 GameServer::TalentLoad GameServer::loadPresetTalents(Session& session, PlayerRecord& record,
                                                      const std::string& name) {
@@ -251,6 +261,7 @@ GameServer::TalentLoad GameServer::loadPresetTalents(Session& session, PlayerRec
     return TalentLoad::Loaded;
 }
 
+// Store the loadout preset.
 // Time O(bytes * log strings + slots * bytes), space O(bytes).
 void GameServer::storeLoadoutPreset(Session& session, int preset) {
     // Saving in the maze is allowed: nothing is edited, and the account's own
@@ -275,6 +286,7 @@ void GameServer::storeLoadoutPreset(Session& session, int preset) {
     database_.markDirty();
 }
 
+// Restore a loadout preset.
 // Time O(bytes * log slots + items + T), space O(bytes + items + S).
 void GameServer::handleLoadLoadoutPreset(Session& session, net::Connection& connection,
                                          ByteReader& reader) {
@@ -322,6 +334,7 @@ void GameServer::handleLoadLoadoutPreset(Session& session, net::Connection& conn
 
     text += "Loaded loadout " + name;
     if (result.downgraded > 0 || result.missing > 0) {
+        // Check the equipped petals.
         // Callback time O(bytes), space O(bytes).
         const auto petals = [](int n) { return std::to_string(n) + (n == 1 ? " petal" : " petals"); };
         text += " (";

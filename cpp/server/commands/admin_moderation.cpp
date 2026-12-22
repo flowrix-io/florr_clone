@@ -11,6 +11,7 @@
 namespace flix {
 using namespace command;
 
+// Mute or unmute a player.
 // Time O(names + bytes + T), space O(bytes + names + S) (amortized).
 void GameServer::AdminCommand::changeMute() {
     const bool muting = verb == "mute";
@@ -37,6 +38,7 @@ void GameServer::AdminCommand::changeMute() {
         plural(static_cast<int>(lines.size()), "account", "accounts") + ".");
 }
 
+// Update moderator access.
 // Time O(n^3 + T), space O(bytes + ids + S) (amortized).
 void GameServer::AdminCommand::changeModerator() {
     const bool granting = verb == "grant_mod";
@@ -110,6 +112,7 @@ void GameServer::AdminCommand::changeModerator() {
                    plural(static_cast<int>(lines.size()), "account", "accounts") + "."));
 }
 
+// List the moderators.
 // Time O(strings * bytes + rows * bytes + T), space O(strings + bytes + S) (amortized).
 void GameServer::AdminCommand::listMods() {
     std::vector<std::string> rows;
@@ -131,6 +134,7 @@ void GameServer::AdminCommand::listMods() {
         out("  " + row);
 }
 
+// Remove all active mutes.
 // Time O(strings + bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::unmuteAll() {
     // Every account, online or not: the flag lives on the account and a
@@ -162,6 +166,7 @@ void GameServer::AdminCommand::unmuteAll() {
     out("Unmuted " + plural(lifted, "account", "accounts") + ".");
 }
 
+// Show the player's mute history.
 // Time O(n^3 + T), space O(n^2 + S) (amortized).
 void GameServer::AdminCommand::muteHistory() {
     // Who muted and unmuted whom, and when: tier 1's and the owner's, as
@@ -174,6 +179,7 @@ void GameServer::AdminCommand::muteHistory() {
     }
     const std::int64_t now = server.database_.nowMillis();
     // "boss (tier 2)", with the name it goes by now if it has changed.
+    // Look up the actor.
     // Callback time O(bytes), space O(bytes).
     const auto actor = [&](const Account::MuteEvent& event) {
         std::string name = event.by.empty() ? std::string("Unknown") : event.by;
@@ -187,6 +193,7 @@ void GameServer::AdminCommand::muteHistory() {
         if (event.all) standing += standing.empty() ? "unmute_all" : ", unmute_all";
         return standing.empty() ? name : name + " (" + standing + ")";
     };
+    // Read the event time.
     // Callback time O(bytes), space O(bytes).
     const auto when = [&](std::int64_t at) {
         return at != 0 ? utcTimestamp(at) + " (" + agoLabel(now - at) + ")"
@@ -240,6 +247,7 @@ void GameServer::AdminCommand::muteHistory() {
         out("No mutes or unmutes have been recorded.");
         return;
     }
+    // Compare rows for sorting.
     // Callback time O(1), space O(1).
     std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.at < b.at; });
     out("Recent mutes and unmutes, oldest first (mute_history <username> for one account):");

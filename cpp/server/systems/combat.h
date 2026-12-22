@@ -174,6 +174,7 @@ enum class DamageKind : std::uint8_t {
 
 /// Whether this kind is a landed hit rather than a drip. Everything in
 /// applyDamage that used to ask `kind == Direct` asks this.
+/// Check for a direct hit.
 /// Time O(1), space O(1).
 inline constexpr bool isDirectHit(DamageKind kind) {
     return kind == DamageKind::Direct || kind == DamageKind::Lightning || kind == DamageKind::Glitch ||
@@ -183,6 +184,7 @@ inline constexpr bool isDirectHit(DamageKind kind) {
 /// Whether the victim's Armor comes off this kind. Every landed hit, and the
 /// recoil a petal pays for one; never a drip, where a flat subtraction from
 /// each sliver would be immunity rather than a tax.
+/// Check the armor blunts.
 /// Time O(1), space O(1).
 inline constexpr bool armorBlunts(DamageKind kind) {
     return isDirectHit(kind) || kind == DamageKind::Recoil;
@@ -198,6 +200,7 @@ inline constexpr double kGlitchStrongChance = 0.40;
 inline constexpr double kGlitchStrongScale = 1.7625;
 
 /// What a glitch hit's damage is multiplied by, for a roll in [0, 1).
+/// Calculate the glitch damage scale.
 /// Time O(1), space O(1).
 inline constexpr double glitchDamageScale(double roll) {
     if (roll < kGlitchWeakChance) return kGlitchWeakScale;
@@ -250,13 +253,16 @@ struct MobDivision {
 /// A shot's velocity after bouncing off a round body, mirror-fashion: the
 /// part into the body turned round, the part along it kept. `toBody` points
 /// from where the shot met it to the body's centre. A carrot's.
+/// Get the bounce off body.
 /// Time O(1), space O(1).
 Vec2 bounceOffBody(Vec2 velocity, Vec2 toBody);
 
 class CombatSystem {
   public:
+    // Initialize the combat system.
     // Time O(1), space O(1).
     CombatSystem();
+    // Release resources held by the combat system.
     // Time O(1), space O(1).
     ~CombatSystem();
     CombatSystem(const CombatSystem&) = delete;
@@ -290,16 +296,19 @@ class CombatSystem {
     /// One complete combat tick. Kept for focused simulations; GameServer uses
     /// the three phase methods below so flower/petal contact can happen before
     /// mob movement while projectiles and ground effects happen after it.
+    /// Resolve combat for this tick.
     /// Time O(entities + candidates + T), space O(entities + S) (including hit checks and effects).
     void run(World& world, const SpatialGrid& grid, const ContentRegistry& content, double nowMillis,
              double dt, CommandBuffer& commands, EventQueue& events);
 
     /// Opens a combat tick and applies poison/status expiry. Call exactly once.
+    /// Start the tick.
     /// Time O(n + T), space O(S).
     void beginTick(World& world, double nowMillis, double dt, EventQueue& events);
 
     /// Resolves body and petal contact from the pre-mob-movement world, which
     /// is where the TypeScript player pipeline performs those collisions.
+    /// Run the contact phase.
     /// Time O(entities + candidates + T), space O(entities + S) (including hit checks and effects).
     void runContactPhase(World& world, const SpatialGrid& grid, const ContentRegistry& content,
                          double nowMillis);
@@ -310,6 +319,7 @@ class CombatSystem {
     /// phase -- projectiles, clouds, lightning -- instead of one "combat".
     /// The name must be a string literal: it is kept by pointer.
     std::function<void(const char*)> onPhase;
+    // Run the world phase.
     // Time O(entities + candidates + T), space O(entities + S) (including hit checks and effects).
     void runWorldPhase(World& world, const SpatialGrid& grid, const ContentRegistry& content,
                        double nowMillis, double dt);
@@ -322,6 +332,7 @@ class CombatSystem {
     /// environment, which no faction rule protects anyone from.
     ///
     /// Not const-safe against iteration: see the structural trap above.
+    /// Apply damage and trigger hit effects.
     /// Time O(targets + T), space O(depth + S) (including triggered effects).
     DamageResult applyDamage(World& world, Entity victim, Entity source, double amount,
                              double nowMillis, DamageKind kind = DamageKind::Direct,
@@ -329,10 +340,12 @@ class CombatSystem {
 
     /// The phase-three entry wave: one lethal hit to each flower in this
     /// realm and radius. Called after beginTick so deaths and cues are kept.
+    /// Update the universal domain wave.
     /// Time O(entities + players + T), space O(S) (including applyDamage()).
     void universalDomainWave(World& world, Entity root, Vec2 centre, Realm realm, double radius,
                              double nowMillis);
 
+    // Update the universal lasers.
     // Time O(entities + targets + T), space O(S) (including applyDamage()).
     void universalLasers(World& world, Entity root, double visualScale, double fromMillis,
                          double nowMillis);
@@ -350,6 +363,7 @@ class CombatSystem {
     /// would mean a second victim rule inside a loop that already carries one.
     ///
     /// Public because it is a weapon, and tests fire weapons directly.
+    /// Strike the lightning.
     /// Time O(n + T), space O(items + S) (amortized).
     void strikeLightning(World& world, const SpatialGrid& grid, Entity source, Vec2 at, Realm realm,
                          double radius, double damage, double nowMillis);
@@ -357,6 +371,7 @@ class CombatSystem {
     /// Queue the TypeScript petal/projectile mob push: direction times
     /// `strength / victimMass`. This REPLACES a prior queued push, matching
     /// `setMobKnockback()` rather than accumulating momentum.
+    /// Apply the knockback.
     /// Time O(1), space O(1).
     void applyKnockback(World& world, Entity victim, Vec2 offset, double strength);
 
@@ -367,6 +382,7 @@ class CombatSystem {
     /// Flowers are excluded: a shot moves them through applyKnockback, which
     /// movement drains. A mob takes this INSTEAD of a queued knockback, so the
     /// momentum is the whole of the shove and is not replaced by the next hit.
+    /// Push from impact.
     /// Time O(items), space O(items).
     void pushFromImpact(World& world, Entity victim, Vec2 offset, double shotMass, double shotSpeed);
 
@@ -379,6 +395,7 @@ class CombatSystem {
     ///
     /// A flower is different on purpose: it carries exactly one bite, replaced
     /// outright by the next one even when that shortens it.
+    /// Apply the poison.
     /// Time O(items + stacks), space O(stacks) (amortized).
     void applyPoison(World& world, Entity victim, Entity source, double perSecond,
                      double durationMillis, double nowMillis, ElementalHit elemental = {});
@@ -389,6 +406,7 @@ class CombatSystem {
     /// flower's poison on the same mob is theirs to drip. The poison's length
     /// is untouched. Nothing of theirs live, nothing happens -- this never
     /// poisons. Each hit pays again, so privets stack.
+    /// Apply the extra poison.
     /// Time O(stacks + items + T), space O(stacks + S) (including applyDamage()).
     void applyExtraPoison(World& world, Entity victim, Entity source, double millis, double nowMillis);
 
@@ -401,6 +419,7 @@ class CombatSystem {
     /// -- and it opens by refusing anything that is not a mob, so no web, honey
     /// petal or pincer has ever taken a flower's speed away. A MOB's web is the
     /// exception, and reaches a flower through slowFlower() below instead.
+    /// Apply the slow.
     /// Time O(1), space O(1).
     void applySlow(World& world, Entity victim, double factor, double durationMillis,
                    Rarity sourceRarity, double nowMillis);
@@ -409,6 +428,7 @@ class CombatSystem {
     /// Same deepest-wins, never-shortened rule as applySlow(), written to
     /// Afflictions::webbedFactor -- the field player movement reads -- and
     /// refused for anything that is not a flower, which applySlow() covers.
+    /// Slow the flower.
     /// Time O(1), space O(1).
     void slowFlower(World& world, Entity victim, double factor, double durationMillis,
                     double nowMillis);
@@ -421,6 +441,7 @@ class CombatSystem {
     /// happens to be carrying cannot wipe the mythic strip already on the mob.
     ///
     /// Only a mob can be stripped -- a flower has no armour to take.
+    /// Apply the armor shred.
     /// Time O(1), space O(1).
     void applyArmorShred(World& world, Entity victim, double amount, double nowMillis);
 
@@ -435,6 +456,7 @@ class CombatSystem {
     /// Flowers AND mobs, unlike the slow above: gardn keeps `dandy_ticks` on
     /// the entity rather than on the flower, and a lifesteal leech that could
     /// not be stopped from healing is the whole point of the petal.
+    /// Apply the no heal.
     /// Time O(1), space O(1).
     void applyNoHeal(World& world, Entity victim, double durationMillis, double nowMillis);
 
@@ -444,6 +466,7 @@ class CombatSystem {
     /// and most of them live in the petal system rather than here. One
     /// function so that a new heal cannot quietly become the one the lockout
     /// does not cover.
+    /// Check whether the healing is blocked.
     /// Time O(1), space O(1).
     static bool healingBlocked(const World& world, Entity entity, double nowMillis);
 
@@ -451,6 +474,7 @@ class CombatSystem {
     /// mob does reaches it and no mob picks it as a target, and nothing it
     /// owns -- ring, shots, pets' work credited to it -- deals or takes
     /// damage until it comes back up.
+    /// Check whether the mob is underground.
     /// Time O(1), space O(1).
     static bool burrowed(const World& world, Entity player);
 
@@ -461,6 +485,7 @@ class CombatSystem {
     /// max health as a shell's is. Every heal lands through here, for
     /// the reason healingBlocked is one function. Asks no gate itself: the
     /// caller has already decided the heal is allowed.
+    /// Land the heal.
     /// Time O(1), space O(1).
     static void landHeal(World& world, Entity entity, Health& health, double amount);
 
@@ -468,11 +493,13 @@ class CombatSystem {
     /// less whatever a bur has stripped. Negative means the strip out-ran the
     /// armour and the victim takes EXTRA, which is bur's whole purpose. A mob
     /// in the Custom mode wears none: there only the strip counts.
+    /// Get the effective armor.
     /// Time O(1), space O(1).
     static double effectiveArmor(const World& world, Entity victim, double nowMillis);
 
     /// The chance, 0..1, that a direct hit on `victim` misses: a mob's Evasion,
     /// or what a flower's worn talismans add up to.
+    /// Get the evasion.
     /// Time O(1), space O(1).
     static double evasionOf(const World& world, Entity victim);
 
@@ -480,6 +507,7 @@ class CombatSystem {
     /// `base_entity` -- the mob behind a shot, the flower behind a petal, the
     /// owner behind a pet. NULL_ENTITY when that is nobody who can be hurt: the
     /// environment, or a shot whose mob is already gone.
+    /// Get the reflection target.
     /// Time O(1), space O(1).
     static Entity reflectionTarget(const World& world, Entity source);
 
@@ -487,6 +515,7 @@ class CombatSystem {
     /// creditTo, Pet::owner, PetalInstance::owner and GroundEffect::owner,
     /// transitively. NULL_ENTITY when nothing player-owned is behind it, which
     /// is the normal answer for a wild mob.
+    /// Get the credited player.
     /// Time O(1), space O(1).
     static Entity creditedPlayer(const World& world, Entity source);
 
@@ -494,18 +523,21 @@ class CombatSystem {
     /// or the same side with friendly fire on. Two things resolving to the
     /// same player never hurt each other, which is what stops a flower's own
     /// petals and pets from killing it the moment PvP is enabled.
+    /// Check whether the attacker can damage the target.
     /// Time O(1), space O(1).
     static bool canDamage(const World& world, Entity source, Entity victim);
 
     /// canDamage() plus the victim's own state: alive, not already Dead, and
     /// past its respawn invulnerability. Shared with the contact path so that
     /// a refused hit consumes no cooldown and lands no poison either.
+    /// Check whether the target can be hit.
     /// Time O(T), space O(1) (including universalDefenses()).
     static bool canHit(const World& world, Entity victim, Entity source, double nowMillis,
                        DamageKind kind = DamageKind::Direct);
 
     /// Keep a valid held target, or select the closest unvisited enemy within
     /// bounce range. Shared by flight steering and the first-hit survival gate.
+    /// Get the ricochet target.
     /// Time O(mobs + T), space O(1).
     static Entity ricochetTarget(World& world, Entity petal, double nowMillis);
 
@@ -525,26 +557,31 @@ class CombatSystem {
         /// struck kills only.
         bool struck = false;
     };
+    // Get the deaths.
     // Time O(1), space O(1).
     const std::vector<DeathRecord>& deaths() const { return deaths_; }
 
     /// Summoning shots that landed on a mob during the last run(), in the
     /// order they landed.
+    /// Get the shot landings.
     /// Time O(1), space O(1).
     const std::vector<ShotLanding>& shotLandings() const { return shotLandings_; }
 
     /// Mobs a petal turned into another during the last run(), each once, in
     /// the order they were hit.
+    /// Get the conversions.
     /// Time O(1), space O(1).
     const std::vector<MobConversion>& conversions() const { return conversions_; }
 
     /// Mobs a divider landed on during the last run(), once per petal and mob,
     /// in the order they were hit. More than one may name the same petal or the
     /// same mob: which of them comes to anything is the spawner's to say.
+    /// Get the divisions.
     /// Time O(1), space O(1).
     const std::vector<MobDivision>& divisions() const { return divisions_; }
     /// How many times unthrottled contact bites on the tick begun last
     /// (kContactBitesPerSecond): one or two at a 20 Hz tick.
+    /// Get the contact bites.
     /// Time O(1), space O(1).
     int contactBites() const { return contactClock_.bites(); }
 
@@ -553,6 +590,7 @@ class CombatSystem {
     /// body damage. Every XP the world pays goes through here -- a kill's,
     /// and an absorb's -- so a level gained either way lands the same.
     /// False, and nothing paid, for an entity with no PlayerProgress.
+    /// Grant the XP.
     /// Time O(items), space O(1).
     static bool grantXp(World& world, Entity player, double xp);
 
@@ -563,6 +601,7 @@ class CombatSystem {
     ///
     /// `struck` when the death is a blow's that was put off, as an Undead
     /// body's is (DeathRecord::struck).
+    /// Build the fell.
     /// Time O(T), space O(S) (including awardBounty()).
     void fell(World& world, Entity victim, Entity killer, bool struck = false);
 
@@ -797,6 +836,7 @@ class CombatSystem {
         ElementalDamage reaction;
     };
     std::vector<ReactionTick> reactionTicks_;
+    // Update the elemental reactions.
     // Time O(ticks + targets + T), space O(S).
     void tickElementalReactions(World&, double nowMillis);
 
@@ -805,27 +845,34 @@ class CombatSystem {
     /// Queries cache the archetypes they match, so they are built once and
     /// reused. The world is not known until the first run(), and a test may
     /// hand over a different one, hence the rebind rather than a member.
+    /// Bind the combat system to the world.
     /// Time O(1), space O(1).
     void bind(World& world);
 
+    // Update the afflictions.
     // Time O(items + entities + T), space O(S).
     void tickAfflictions(World& world, double nowMillis, double dt);
+    // Update the sponge damage.
     // Time O(ticks + entities + T), space O(S).
     void tickSpongeDamage(World& world, double nowMillis, double dt);
     /// Every living flower in a map with a glitchDamagePerSecond loses that
     /// much a second -- times mobDamageScale of the realm's rarity, when it
     /// has one -- as a green drip with no source.
+    /// Update the realm damage.
     /// Time O(ticks + flowers + T), space O(S).
     void tickRealmDamage(World& world, double nowMillis, double dt);
     /// Every shield shrinks by the same share of itself each second.
+    /// Update the shield decay.
     /// Time O(entities), space O(1).
     void tickShieldDecay(World& world, double dt);
     /// Ends every Undead whose time is up: the flower dies to the blow it was
     /// spared, and cannot be revived for the bandage's while.
+    /// Update the undead.
     /// Time O(entities + T), space O(S).
     void tickUndead(World& world, double nowMillis);
     /// Takes the registry because a pollen puff reaches for the victim's
     /// CONFIG radius rather than the body it actually spawned with.
+    /// Apply active ground effects.
     /// Time O(effects + cells + candidates + T), space O(peakCandidates + S) (totals across area queries).
     void tickGroundEffects(World& world, const SpatialGrid& grid, const ContentRegistry& content,
                            double nowMillis, double dt);
@@ -833,47 +880,59 @@ class CombatSystem {
     /// the flower's own side could never hurt it; and it never weakens a
     /// stronger live bite, since a flower carries only one and a common
     /// uranium must not be a cure for a mythic mob's poison.
+    /// Update the poison field owner.
     /// Time O(items + stacks), space O(stacks).
     void poisonFieldOwner(World& world, const FieldSource& field, double nowMillis);
     /// The strongest equipped raindrop on every live flower, and the mobs its
     /// field chips. Split in two for the usual reason: resolving a hit can
     /// mark a mob Dead, which relocates the row the gather is walking.
+    /// Gather the auras.
     /// Time O(n^3), space O(bytes).
     void gatherAuras(World& world, const ContentRegistry& content);
+    // Apply auras to nearby targets.
     // Time O(effects + cells + candidates + T), space O(peakCandidates + S) (totals across area queries).
     void resolveAuras(World& world, const SpatialGrid& grid, double nowMillis);
+    // Gather the contact.
     // Time O(archetypes + chunks * rows), space O(1).
     void gatherContact(World& world, const ContentRegistry& content);
     /// One pass of lightning at RANGE: which mobs are charged and have somebody
     /// in reach, and the strikes they throw. Runs in the world phase, after
     /// movement. The CONTACT trigger is not here -- it fires inside
     /// resolveMelee, where the collision it needs has just been resolved.
+    /// Update the mob lightning.
     /// Time O(T), space O(S) (including gatherMobLightning() and resolveMobLightning()).
     void tickMobLightning(World& world, const SpatialGrid& grid, const ContentRegistry& content,
                           double nowMillis);
     /// The two halves of it. Split for the reason the header of LightningSource
     /// gives.
+    /// Gather the mob lightning.
     /// Time O(items + mobs), space O(1).
     void gatherMobLightning(World& world, const ContentRegistry& content);
+    // Resolve the mob lightning.
     // Time O(items + T), space O(S) (including targetWithin() and strikeLightning()).
     void resolveMobLightning(World& world, const SpatialGrid& grid, double nowMillis);
     /// Whether anything this mob could actually hurt is inside `range` -- a
     /// flower, or for a pet a wild mob (strikesAt). The trigger for a strike
     /// at range, kept apart from the strike itself so a mob with nobody near
     /// it costs one broadphase query and no bolt.
+    /// Check the target within.
     /// Time O(candidates + T), space O(S) (including query() and canHit()).
     bool targetWithin(World& world, const SpatialGrid& grid, Entity mob, Vec2 at, Realm realm,
                       double range, double nowMillis);
     /// What a mob's shock is aimed at: a wild mob's at flowers, a pet's at
     /// wild mobs, never at its owner or another pet.
+    /// Look up the strikes at the given position.
     /// Time O(1), space O(1).
     static bool strikesAt(World& world, Entity source, Entity victim);
     /// A contact striker's (the firefly's) shock, on its cooldown.
+    /// Discharge on contact.
     /// Time O(T), space O(S) (including strikeLightning()).
     void dischargeOnContact(World& world, const SpatialGrid& grid, const MeleeSource& source,
                             double nowMillis);
+    // Gather the petals.
     // Time O(entities + petals + T), space O(S).
     void gatherPetals(World& world, const ContentRegistry& content, double nowMillis);
+    // Resolve close-range hits.
     // Time O(sources + cells + candidates + T), space O(peakCandidates + S) (totals across melee queries).
     void resolveMelee(World& world, const SpatialGrid& grid, const ContentRegistry& content,
                       double nowMillis);
@@ -882,15 +941,18 @@ class CombatSystem {
     /// rather than by the faction alone, throttled per victim, costing the
     /// petal a flat point, and shoving the victim away from the FLOWER rather
     /// than away from the petal. It carries neither poison nor slow.
+    /// Resolve the petal PvP.
     /// Time O(petals + candidates + T), space O(peakCandidates + S) (including contact checks).
     void resolvePetalPvp(World& world, const MeleeSource& source, Entity victim, Vec2 victimPosition,
                          double victimRadius, double nowMillis);
+    // Advance projectiles and resolve hits.
     // Time O(shots + cells + candidates log candidates + T), space O(peakCandidates + S).
     // Totals across shot queries.
     void tickProjectiles(World& world, const SpatialGrid& grid, const ContentRegistry& content,
                          double nowMillis);
     /// Transfers the existing shot and spends the mirror's ordinary reload.
     /// The returned shot deals at most `damageCap` (zero: uncapped).
+    /// Check the reflect projectile.
     /// Time O(T), space O(S) (including fileShots()).
     bool reflectProjectile(World& world, Entity mirror, Entity shot, double speedMultiplier,
                            double damageMultiplier, double damageCap, Vec2 at, bool swept);
@@ -898,16 +960,20 @@ class CombatSystem {
     /// Files every projectile in the shot index, and resolves the flower each
     /// one is answerable to. Run at the top of both phases, at the same points the
     /// server rebuilds its main grid, so the two describe the same world.
+    /// File the shots.
     /// Time O(n + T), space O(items + cells + S).
     void fileShots(World& world);
     struct FiledShot;
     /// `e`'s entry if it is a projectile fileShots() filed this phase.
+    /// Get the filed shot.
     /// Time O(1), space O(1).
     const FiledShot* filedShot(Entity e) const;
+    // Check for a filed shot.
     // Time O(1), space O(1).
     bool isFiledShot(Entity e) const { return filedShot(e) != nullptr; }
     /// The flower a filed shot is answerable to, or NULL_ENTITY for a shot
     /// with none (a wild mob's) and for anything that is not a filed shot.
+    /// Get the filed shot player.
     /// Time O(1), space O(1).
     Entity filedShotPlayer(Entity e) const;
     /// creditedPlayer() of any entity, worked out once a phase and then read
@@ -916,6 +982,7 @@ class CombatSystem {
     /// share of a heavy volley's hit tests. Exact for the same reason the
     /// filed shots' answers are: nothing in a combat phase destroys an entity,
     /// tags a flower or hands anything to a new owner.
+    /// Get the phase credit.
     /// Time O(items), space O(items).
     Entity phaseCredit(const World& world, Entity e);
     /// Whether canDamage(source, victim) is certain to refuse on its side
@@ -925,6 +992,7 @@ class CombatSystem {
     /// here is a refusal canDamage() would give; `false` decides nothing.
     /// The memo is exact for phaseCredit()'s reason, and a side changes only
     /// on an admin command or a respawn, neither of which runs inside a phase.
+    /// Check the phase sides refuse.
     /// Time O(items), space O(items).
     bool phaseSidesRefuse(const World& world, Entity source, Entity victim);
     /// Every body a pass that may hit a PROJECTILE has to consider: the main
@@ -942,6 +1010,7 @@ class CombatSystem {
     /// not a field, whose reach is not the filed radius and which spends
     /// itself in candidate order.
     struct ShotSkip;
+    // Query the bodies.
     // Time O(n^2), space O(hits + newRefs + rows * iterations).
     void queryBodies(const SpatialGrid& grid, Realm realm, Vec2 center, double radius,
                      std::vector<Entity>& out, const ShotSkip* skip = nullptr,
@@ -950,6 +1019,7 @@ class CombatSystem {
     /// as a grid query returns, for the caller's exact test -- less those
     /// `skip` names. What it does append comes in the order it would without
     /// the skip.
+    /// Query the shots.
     /// Time O(rows * iterations), space O(rows * iterations) (amortized).
     void queryShots(Realm realm, Vec2 center, double radius, std::vector<Entity>& out,
                     const ShotSkip* skip = nullptr) const;
@@ -966,18 +1036,22 @@ class CombatSystem {
         /// Every shot in the realm is one to skip: nothing to read at all.
         bool everything = false;
     };
+    // Get the shot skip.
     // Time O(T), space O(S) (including prepareShotTrades()).
     ShotSkip shotSkip(World& world, const FiledShot& shot);
     /// Works out, once a phase, the sides of every shot in `realm` (ShotSide).
+    /// Group projectiles by the sides they fight for.
     /// Time O(shotRefs * sides), space O(sides) (constant once prepared).
     void prepareShotSides(World& world, std::size_t realm);
     /// Works out, once a phase, which of `realm`'s groups can trade hits. See
     /// ShotRealm.
+    /// Determine which projectile groups can hit each other.
     /// Time O(groups^2 * sides + groups * sides^2 + T), space O(groups^2 + sides + S).
     /// Including side preparation and damage checks.
     void prepareShotTrades(World& world, std::size_t realm);
     /// Whether `attacker` can damage any shot of `group` in `realm`:
     /// canDamage() asked of one shot for each of the group's sides.
+    /// Check whether the attacker can hit this group of projectiles.
     /// Time O(shotRefs * sides), space O(sides).
     bool canDamageShotGroup(World& world, Entity attacker, std::size_t realm, std::uint32_t group);
     /// Spread a shared chain's pool across the bodies that draw on it: every
@@ -990,6 +1064,7 @@ class CombatSystem {
     /// shared chain.
     ///
     /// Not const-safe against iteration: it adds Dead.
+    /// Mirror the shared chain.
     /// Time O(entities), space O(1) (amortized).
     void mirrorSharedChain(World& world, Entity owner, bool fatal, Entity killer);
 
@@ -997,6 +1072,7 @@ class CombatSystem {
     /// them standing, the nest dies too, credited to `killer`, and pays out
     /// off the ledger its brood's swings were forwarded to. No-op for anything
     /// else. Adds Dead, so not safe against iteration either.
+    /// Update the collapse cleared nest.
     /// Time O(entities + T), space O(S) (including awardBounty()).
     void collapseClearedNest(World& world, Entity fallen, Entity killer);
 
@@ -1004,9 +1080,11 @@ class CombatSystem {
     /// every flower and mob within kBubblePopReach of it away, at full
     /// strength, divided by mass (kBubbleMobPopDistance for a flower).
     /// Run once the tick's deaths are all in.
+    /// Update the pop bubbles.
     /// Time O(n^2 + T), space O(deaths + S) (including query()).
     void popBubbles(World& world, const SpatialGrid& grid, const ContentRegistry& content);
 
+    // Award the bounty.
     // Time O(recipients + T), space O(S).
     void awardBounty(World& world, Entity victim);
 
@@ -1015,6 +1093,7 @@ class CombatSystem {
     /// that body contact, a petal ring, a poison tick and a sponge repayment
     /// are all covered by one lookup rather than by five call sites that each
     /// have to remember.
+    /// Try to trigger a second chance.
     /// Time O(1), space O(1).
     bool trySecondChance(World& world, Entity victim, double nowMillis);
 
@@ -1022,11 +1101,13 @@ class CombatSystem {
     /// held until the bandage's time runs out -- the first such blow starts
     /// the clock, every later one is held too -- or leaves it lethal. Behind
     /// applyDamage for the reason Second Chance is, and asked after it.
+    /// Try to trigger the undead effect.
     /// Time O(1), space O(1).
     bool tryUndead(World& world, Entity victim, Entity source, double nowMillis);
 
     /// Each encounter allows one use of each worn/ready save per life.
     /// Returns false after both are spent, including while already Undead.
+    /// Try to activate the Universal defense.
     /// Time O(T), space O(1) (including universalDefenses() and storeUniversalDefenses()).
     bool tryUniversalDefense(World& world, Entity victim, Entity root, double nowMillis);
 
@@ -1034,15 +1115,18 @@ class CombatSystem {
     /// a flower that dodges is given the post-hit window a landed hit buys.
     /// Behind applyDamage, and asked directly only for a swing of zero, which
     /// applyDamage refuses before it would roll.
+    /// Roll for the dodge.
     /// Time O(1), space O(1).
     bool rollDodge(World& world, Entity victim, double nowMillis);
     /// `amount` after a glitch petal's roll (glitchDamageScale). Rolled once per
     /// swing by whoever makes the swing, never inside applyDamage: a colony or a
     /// relic squad re-enters applyDamage once per share, and each share rolling
     /// for itself would break one hit into different amounts.
+    /// Get the roll glitch damage.
     /// Time O(1), space O(1).
     double rollGlitchDamage(double amount);
     /// A dice's 35x, drawn only when `chance` is above zero.
+    /// Get the roll dice damage.
     /// Time O(1), space O(1).
     double rollDiceDamage(double amount, double chance);
 
@@ -1051,6 +1135,7 @@ class CombatSystem {
     /// own hit while `guard` is raised, so no share is shared again. Sums what
     /// landed, is refused only when every share was, and carries the struck
     /// victim's own death and dodge.
+    /// Get the share hit.
     /// Time O(entities + T), space O(S) (including applyDamage()).
     DamageResult shareHit(World& world, std::vector<Entity> group, Entity victim, Entity source,
                           double amount, double nowMillis, DamageKind kind, bool& guard,
@@ -1058,6 +1143,7 @@ class CombatSystem {
 
     /// Spends one charge off the first nazar on `flower`'s ring that has any.
     /// False when none does, and the hit lands whole.
+    /// Spend the ward charge.
     /// Time O(slots), space O(1).
     bool spendWardCharge(World& world, Entity flower);
 
@@ -1070,6 +1156,7 @@ class CombatSystem {
     /// Behind applyDamage, and through it: each cotton takes its share as an
     /// ordinary hit, so it flashes, it breaks, and the slot reloads by the one
     /// path every other petal does. Not const-safe against iteration.
+    /// Get the soak into cotton.
     /// Time O(slots + entities + T), space O(S) (including applyDamage()).
     double soakIntoCotton(World& world, Entity flower, Entity source, double amount, double nowMillis,
                           DamageKind kind);
@@ -1082,6 +1169,7 @@ class CombatSystem {
     /// tile, and only to its wearer: a broken petal or a spent shot vanishes
     /// on the next snapshot, and a flash on it would be bytes for nothing.
     /// No-op for a body with no net id, or with no queue to report to.
+    /// Flash the struck.
     /// Time O(1), space O(1).
     void flashStruck(World& world, Entity body, double amount, double share, bool fatal);
 
@@ -1094,6 +1182,7 @@ class CombatSystem {
     /// view), asked only for a flower wearing a bean and kept for
     /// the rest of the gather. Cleared at the top of gatherPetals.
     std::vector<std::pair<Entity, bool>> standsAlone_;
+    // Check the stands alone.
     // Time O(entities + flowers), space O(1) (amortized).
     bool standsAlone(World& world, Entity flower);
     std::vector<AuraSource> auras_;
@@ -1268,8 +1357,10 @@ class CombatSystem {
         bool known = false;
         bool sided = false;
     };
+    // Get the phase entry.
     // Time O(items), space O(items).
     PhaseCredit& phaseEntry(const World& world, Entity e);
+    // Get the phase side.
     // Time O(items), space O(items).
     const PhaseCredit& phaseSide(const World& world, Entity e);
     std::vector<PhaseCredit> phaseCredits_;
@@ -1304,6 +1395,7 @@ class CombatSystem {
     /// every body NOT stamped here, whose filed circle is still where it is.
     std::vector<std::uint32_t> movedStamp_;
     std::uint32_t movedEpoch_ = 0;
+    // Mark the moved.
     // Time O(items), space O(items).
     void markMoved(Entity e) {
         if (e == NULL_ENTITY) return;
@@ -1312,6 +1404,7 @@ class CombatSystem {
             movedStamp_.resize(std::max<std::size_t>(idx + 1, movedStamp_.size() * 2), 0);
         movedStamp_[idx] = movedEpoch_;
     }
+    // Check the moved this phase.
     // Time O(1), space O(1).
     bool movedThisPhase(Entity e) const {
         const std::uint32_t idx = entityIndex(e);

@@ -14,9 +14,11 @@
 namespace flix {
 using namespace command;
 
+// Handle the info command.
 // Time O(n^2 + T), space O(n + S) (expected).
 bool GameServer::handleInfoCommand(Session& session, net::Connection& connection,
                                    const std::string& verb, const std::string& argument) {
+    // Append the next result.
     // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, text); };
     if (verb == "/biome") {
@@ -32,6 +34,7 @@ bool GameServer::handleInfoCommand(Session& session, net::Connection& connection
         std::unordered_map<std::string, int> population;
         int total = 0;
         Query<PlayerTag, Transform> flowers{world_};
+        // Count matching flowers.
         // Callback time O(bytes + T), space O(S) (including biomeOfEntity() and biomeLabel()).
         flowers.each([&](Entity entity, PlayerTag&, Transform&) {
             if (world_.has<Dead>(entity)) return;
@@ -48,6 +51,7 @@ bool GameServer::handleInfoCommand(Session& session, net::Connection& connection
             return true;
         }
         std::vector<std::pair<std::string, int>> counts(population.begin(), population.end());
+        // Compare counts by value.
         // Callback time O(1), space O(1).
         std::sort(counts.begin(), counts.end(), [](const auto& a, const auto& b) {
             if (a.second != b.second) return a.second > b.second;

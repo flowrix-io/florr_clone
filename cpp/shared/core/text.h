@@ -24,6 +24,7 @@
 namespace flix {
 
 /// One byte of lowerCase(std::string): A-Z folded, every other byte left alone.
+/// Convert ASCII letters to lowercase.
 /// Time O(1), space O(1).
 inline char lowerCase(char c) {
     return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -33,6 +34,7 @@ inline char lowerCase(char c) {
 /// and command targets are all case-insensitive in the reference -- a player
 /// invited as "Bob" answers as "bob" -- so nothing that matches a name may
 /// compare raw bytes.
+/// Convert ASCII letters to lowercase.
 /// Time O(bytes), space O(bytes).
 inline std::string lowerCase(std::string s) {
     for (char& c : s)
@@ -43,6 +45,7 @@ inline std::string lowerCase(std::string s) {
 /// `s` without its leading and trailing spaces, tabs, CRs and LFs. Exactly
 /// those four: a trim that also takes the other control bytes is a different
 /// rule, not this one.
+/// Trim whitespace from both ends.
 /// Time O(bytes), space O(bytes).
 inline std::string trimmed(const std::string& s) {
     const std::size_t first = s.find_first_not_of(" \t\r\n");
@@ -52,6 +55,7 @@ inline std::string trimmed(const std::string& s) {
 }
 
 /// The value of one hex digit, either case, or -1 for anything that is not one.
+/// Decode a hexadecimal digit.
 /// Time O(1), space O(1).
 inline int hexDigit(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -72,6 +76,7 @@ inline int hexDigit(char c) {
 /// surrogate and every out-of-range number into U+FFFD first
 /// (shared/game/html_entities.cpp), which is what any caller holding an
 /// untrusted number should do.
+/// Append one code point as UTF-8.
 /// Time O(1), space O(1) (amortized).
 inline void appendUtf8(std::string& out, std::uint32_t cp) {
     if (cp > 0x10FFFF) return;

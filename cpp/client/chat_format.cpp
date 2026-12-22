@@ -7,6 +7,7 @@ namespace flix {
 
 namespace {
 
+// Check whether the character is a letter.
 // Time O(1), space O(1).
 bool isLetter(char c) {
     return std::isalpha(static_cast<unsigned char>(c)) != 0;
@@ -14,6 +15,7 @@ bool isLetter(char c) {
 
 /// The end (one past '>') of the tag opening at `at`, or npos when the '<'
 /// there starts no tag. The same test stripChatTags applies.
+/// Get the tag end.
 /// Time O(bytes), space O(1).
 std::size_t tagEnd(const std::string& s, std::size_t at) {
     if (at >= s.size() || s[at] != '<') return std::string::npos;
@@ -25,6 +27,7 @@ std::size_t tagEnd(const std::string& s, std::size_t at) {
 }
 
 /// The start of an OPENING tag that ends exactly at `end`, or npos.
+/// Look up the open tag ending at the given position.
 /// Time O(bytes), space O(1).
 std::size_t openTagEndingAt(const std::string& s, std::size_t end) {
     if (end == 0 || s[end - 1] != '>') return std::string::npos;
@@ -36,17 +39,20 @@ std::size_t openTagEndingAt(const std::string& s, std::size_t end) {
 }
 
 /// The end of a CLOSING tag that starts exactly at `at`, or npos.
+/// Look up the close tag at the given position.
 /// Time O(bytes), space O(1).
 std::size_t closeTagAt(const std::string& s, std::size_t at) {
     if (at + 1 >= s.size() || s[at] != '<' || s[at + 1] != '/') return std::string::npos;
     return tagEnd(s, at);
 }
 
+// Check for the expected prefix.
 // Time O(bytes), space O(1).
 bool startsWithAt(const std::string& s, std::size_t at, const std::string& prefix) {
     return at <= s.size() && s.compare(at, prefix.size(), prefix) == 0;
 }
 
+// Select the chat format.
 // Time O(1), space O(1).
 void select(ui::TextSelection& selection, std::size_t begin, std::size_t end) {
     selection.anchor = begin;
@@ -55,6 +61,7 @@ void select(ui::TextSelection& selection, std::size_t begin, std::size_t end) {
 
 /// Wraps [begin, end) in open..close, or unwraps it when it is already wrapped
 /// in exactly that pair.
+/// Wrap the chat format.
 /// Time O(bytes), space O(1) (amortized).
 bool wrap(std::string& value, ui::TextSelection& selection, const std::string& open,
           const std::string& close, std::size_t maxBytes) {
@@ -74,6 +81,7 @@ bool wrap(std::string& value, ui::TextSelection& selection, const std::string& o
     return true;
 }
 
+// Check the text color.
 // Time O(bytes), space O(bytes).
 bool colour(std::string& value, ui::TextSelection& selection, std::uint32_t rgb, std::size_t maxBytes) {
     const std::string open = "<font color=" + chatColourCode(rgb) + ">";
@@ -95,6 +103,7 @@ bool colour(std::string& value, ui::TextSelection& selection, std::uint32_t rgb,
     return wrap(value, selection, open, close, maxBytes);
 }
 
+// Trim whitespace from both ends.
 // Time O(bytes), space O(bytes).
 std::string trimmed(const std::string& s) {
     std::size_t first = 0;
@@ -106,6 +115,7 @@ std::string trimmed(const std::string& s) {
     return s.substr(first, last - first);
 }
 
+// Check for an image.
 // Time O(bytes), space O(bytes).
 bool image(std::string& value, ui::TextSelection& selection, std::size_t maxBytes) {
     static const std::string kOpen = "<img src=\"";
@@ -124,6 +134,7 @@ bool image(std::string& value, ui::TextSelection& selection, std::size_t maxByte
     return true;
 }
 
+// Clear the chat format.
 // Time O(items * bytes + bytes^2), space O(bytes).
 bool clear(std::string& value, ui::TextSelection& selection) {
     std::size_t begin = selection.begin();
@@ -155,6 +166,7 @@ bool clear(std::string& value, ui::TextSelection& selection) {
 
 } // namespace
 
+// Get the chat colour code.
 // Time O(bytes), space O(bytes) (amortized).
 std::string chatColourCode(std::uint32_t rgb) {
     static const char kHex[] = "0123456789abcdef";
@@ -170,6 +182,7 @@ std::string chatColourCode(std::uint32_t rgb) {
     return out;
 }
 
+// Apply the chat format.
 // Time O(items * bytes + bytes^2), space O(bytes).
 bool applyChatFormat(std::string& value, ui::TextSelection& selection, ChatFormat format,
                      std::uint32_t rgb, std::size_t maxBytes) {
@@ -198,6 +211,7 @@ bool applyChatFormat(std::string& value, ui::TextSelection& selection, ChatForma
     return false;
 }
 
+// Remove markup from chat text.
 // Time O(bytes^2), space O(bytes) (amortized).
 std::string stripChatTags(const std::string& text) {
     std::string out;

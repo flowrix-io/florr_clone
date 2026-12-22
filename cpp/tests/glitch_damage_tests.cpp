@@ -46,8 +46,10 @@ struct GlitchContent {
     std::uint16_t glitchedBolt = kInvalidIndex;
 };
 
+// Get the glitch content.
 // Time O(T), space O(S).
 const GlitchContent& glitchContent() {
+    // Read the current state.
     // Callback time O(T), space O(S) (including loadFixtureContent() and tempDir()).
     static const GlitchContent state = [] {
         GlitchContent c;
@@ -82,6 +84,7 @@ struct Sim {
     std::uint32_t nextNetId = 1;
     double now = 10000.0;
 
+    // Look up the actor.
     // Time O(1), space O(1).
     Entity actor(Vec2 at, double radius, double health, Team team) {
         const Entity e = world.create();
@@ -94,6 +97,7 @@ struct Sim {
         return e;
     }
 
+    // Look up the player.
     // Time O(1), space O(1).
     Entity player(Vec2 at) {
         const Entity e = actor(at, 20.0, 1e9, Team::Players);
@@ -103,6 +107,7 @@ struct Sim {
     }
 
     /// Enough health that a long run of hits never kills it.
+    /// Look up the mob.
     /// Time O(T), space O(S) (including glitchContent()).
     Entity mob(Vec2 at) {
         const Entity e = actor(at, 20.0, 1e9, Team::Hostiles);
@@ -113,6 +118,7 @@ struct Sim {
     }
 
     /// A petal of `owner`'s sitting on `at`, with enough health to outlast a test.
+    /// Look up the petal.
     /// Time O(1), space O(1).
     Entity petal(Entity owner, Vec2 at, std::uint16_t configIndex) {
         const Entity e = world.create();
@@ -129,6 +135,7 @@ struct Sim {
 
     /// The one-tick field a lightning petal's strike leaves at `at`, as
     /// PetalSystem::emitDamageBurst lays it: `glitch` is a glitch lightning's.
+    /// Get the strike.
     /// Time O(1), space O(1).
     Entity strike(Entity owner, Vec2 at, bool glitch) {
         const Entity e = world.create();
@@ -142,11 +149,13 @@ struct Sim {
     }
 
     /// One tick, far enough after the last that no hit window is still shut.
+    /// Advance the simulation by one step.
     /// Time O(entities + T), space O(S).
     void step() {
         now += 1000.0;
         events.clear();
         grid.clear();
+        // Add the body to the spatial grid.
         // Callback time O(cells + newSlots), space O(S) (including insert()).
         collidable.each([&](Entity e, Transform& transform, Body& body) {
             grid.insert(e, Realm::Overworld, transform.position, body.radius);
@@ -155,6 +164,7 @@ struct Sim {
     }
 
     /// This tick's numbers on `e`.
+    /// Find the numbers on the target.
     /// Time O(events), space O(events) (amortized).
     std::vector<WireEvent> numbersOn(Entity e) {
         std::vector<WireEvent> out;
@@ -166,6 +176,7 @@ struct Sim {
     }
 };
 
+// Check for a green pixel.
 // Time O(1), space O(1).
 bool isGreen(const WireEvent& event) { return (event.flag & net::DamageGlitch) != 0; }
 
@@ -178,6 +189,7 @@ struct Tally {
     int other = 0;
     double sum = 0;
 
+    // Add an entry to the tally.
     // Time O(1), space O(1).
     void add(double amount) {
         sum += amount;
@@ -186,6 +198,7 @@ struct Tally {
         else if (std::fabs(amount - kPetalDamage) < 1e-6) ++regular;
         else ++other;
     }
+    // Get the total.
     // Time O(1), space O(1).
     int total() const { return weak + strong + regular + other; }
 };
@@ -194,6 +207,7 @@ struct Tally {
 /// The stream is seeded, so a run is the same every time; the bands are wide
 /// enough to survive a change of seed (more than 4 sigma at this many hits) and
 /// narrow enough to catch a percentage being wrong.
+/// Check the shares.
 /// Time O(1), space O(1).
 void checkShares(const Tally& tally) {
     CHECK_EQ(tally.other, 0);
@@ -219,6 +233,7 @@ struct Ink {
 };
 
 /// Sums the channels of every pixel that is not black.
+/// Get the ink.
 /// Time O(items), space O(1).
 Ink inkOf(const std::vector<std::uint8_t>& rgba) {
     Ink ink;
@@ -234,8 +249,10 @@ Ink inkOf(const std::vector<std::uint8_t>& rgba) {
 
 /// A frame of one lightning strike with `flags` on its event, minus a frame of
 /// the bare ground, channel by channel: what the bolts alone added.
+/// Render the bolts.
 /// Time O(T), space O(S).
 Ink renderBolts(std::uint8_t flags) {
+    // Render the next frame.
     // Callback time O(T), space O(S) (including setRealm() and ingestEvents()).
     const auto frame = [&](bool strike) {
         Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
@@ -262,6 +279,7 @@ Ink renderBolts(std::uint8_t flags) {
     return Ink{bolts.r - ground.r, bolts.g - ground.g, bolts.b - ground.b, 0};
 }
 
+// Render the number.
 // Time O(T), space O(S) (including fontsReady() and setRealm()).
 Ink renderNumber(std::uint8_t flags) {
     CHECK(testsupport::fontsReady());
@@ -288,6 +306,7 @@ Ink renderNumber(std::uint8_t flags) {
 
 } // namespace
 
+// Check that a glitch roll is 25 percent weak then 40 percent strong then regular.
 // Time O(1), space O(1).
 TEST(a_glitch_roll_is_25_percent_weak_then_40_percent_strong_then_regular) {
     CHECK_NEAR(glitchDamageScale(0.0), 0.5, 1e-12);
@@ -298,6 +317,7 @@ TEST(a_glitch_roll_is_25_percent_weak_then_40_percent_strong_then_regular) {
     CHECK_NEAR(glitchDamageScale(0.999), 1.0, 1e-12);
 }
 
+// Check that a glitch hit averages 118 percent of the petals damage.
 // Time O(1), space O(1).
 TEST(a_glitch_hit_averages_118_percent_of_the_petals_damage) {
     // Over evenly spaced rolls, so this is the table's own average and owes
@@ -308,6 +328,7 @@ TEST(a_glitch_hit_averages_118_percent_of_the_petals_damage) {
     CHECK_NEAR(sum / kRolls, 1.18, 1e-4);
 }
 
+// Check that a glitch petals hits are green and come at the three rolled amounts.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_petals_hits_are_green_and_come_at_the_three_rolled_amounts) {
     const GlitchContent& content = glitchContent();
@@ -339,6 +360,7 @@ TEST(a_glitch_petals_hits_are_green_and_come_at_the_three_rolled_amounts) {
     checkShares(tally);
 }
 
+// Check that an ordinary petals hits are never green and never rolled.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_ordinary_petals_hits_are_never_green_and_never_rolled) {
     const GlitchContent& content = glitchContent();
@@ -360,6 +382,7 @@ TEST(an_ordinary_petals_hits_are_never_green_and_never_rolled) {
     }
 }
 
+// Check that a glitch petals shot is rolled and green like its body.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_petals_shot_is_rolled_and_green_like_its_body) {
     const GlitchContent& content = glitchContent();
@@ -397,6 +420,7 @@ TEST(a_glitch_petals_shot_is_rolled_and_green_like_its_body) {
     checkShares(tally);
 }
 
+// Check that a glitch form is green even when it copied a lightning petal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_form_is_green_even_when_it_copied_a_lightning_petal) {
     const GlitchContent& content = glitchContent();
@@ -415,6 +439,7 @@ TEST(a_glitch_form_is_green_even_when_it_copied_a_lightning_petal) {
     }
 }
 
+// Check that a glitch lightnings strike rolls each mob on its own and is green.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_lightnings_strike_rolls_each_mob_on_its_own_and_is_green) {
     const GlitchContent& content = glitchContent();
@@ -451,6 +476,7 @@ TEST(a_glitch_lightnings_strike_rolls_each_mob_on_its_own_and_is_green) {
     CHECK_NEAR(differed / 4000.0, 0.655, 0.03);
 }
 
+// Check that a plain lightning strike stays cyan and unrolled.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_plain_lightning_strike_stays_cyan_and_unrolled) {
     const GlitchContent& content = glitchContent();
@@ -473,6 +499,7 @@ TEST(a_plain_lightning_strike_stays_cyan_and_unrolled) {
     }
 }
 
+// Check that a glitch petal hitting a duellist is rolled and green.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_petal_hitting_a_duellist_is_rolled_and_green) {
     const GlitchContent& content = glitchContent();
@@ -497,6 +524,7 @@ TEST(a_glitch_petal_hitting_a_duellist_is_rolled_and_green) {
     checkShares(tally);
 }
 
+// Check that a colony shares one glitch roll rather than rolling per termite.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_colony_shares_one_glitch_roll_rather_than_rolling_per_termite) {
     const GlitchContent& content = glitchContent();
@@ -540,6 +568,7 @@ TEST(a_colony_shares_one_glitch_roll_rather_than_rolling_per_termite) {
     checkShares(tally);
 }
 
+// Check that a glitch number is painted green and the others keep their colours.
 // Time O(T), space O(S) (including renderNumber()).
 TEST(a_glitch_number_is_painted_green_and_the_others_keep_their_colours) {
     // #00ff00: green is the whole of it. The near-black outline adds a little to
@@ -560,6 +589,7 @@ TEST(a_glitch_number_is_painted_green_and_the_others_keep_their_colours) {
     CHECK(hit.r > hit.g * 1.5);
 }
 
+// Check that a glitch lightnings bolts are green and a plain strikes stay white.
 // Time O(T), space O(S) (including renderBolts()).
 TEST(a_glitch_lightnings_bolts_are_green_and_a_plain_strikes_stay_white) {
     // What the bolts add over the bare ground, whatever colour that is. White
@@ -579,6 +609,7 @@ namespace {
 
 /// A one-cell fixture map, with `properties` as its map properties, adopted as
 /// the overworld.
+/// Drain the world.
 /// Time O(bytes + T), space O(bytes + S).
 bool drainWorld(WorldMaps& out, const std::string& name, const std::string& properties) {
     const std::string dir = testsupport::tempDir("flix-glitch-drain-" + name);
@@ -601,6 +632,7 @@ bool drainWorld(WorldMaps& out, const std::string& name, const std::string& prop
 
 }  // namespace
 
+// Check that a map with glitch damage drains every flower in it green.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_map_with_glitch_damage_drains_every_flower_in_it_green) {
     CHECK(glitchContent().ok);
@@ -631,6 +663,7 @@ TEST(a_map_with_glitch_damage_drains_every_flower_in_it_green) {
                1e-3);
 }
 
+// Check that a map without glitch damage drains nobody.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_map_without_glitch_damage_drains_nobody) {
     CHECK(glitchContent().ok);
@@ -647,6 +680,7 @@ TEST(a_map_without_glitch_damage_drains_nobody) {
     CHECK_EQ(sim.world.get<Health>(flower).current, before);
 }
 
+// Check that a glitch drain scales with the realms rarity like a mob's damage.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_drain_scales_with_the_realms_rarity_like_a_mobs_damage) {
     CHECK(glitchContent().ok);
@@ -658,6 +692,7 @@ TEST(a_glitch_drain_scales_with_the_realms_rarity_like_a_mobs_damage) {
     for (const auto& [rarity, perSecond] : cases) {
         Sim sim;
         sim.combat.worldMaps = &maps;
+        // Check the realm rarity.
         // Callback time O(1), space O(1).
         sim.combat.realmRarity = [rarity = rarity](Realm, Rarity& out) {
             out = rarity;

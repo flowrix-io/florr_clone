@@ -111,10 +111,12 @@ struct GeneratedMapSpec {
 
 /// Reads a manifest entry. False, with the reason, for an entry that is not a
 /// generated one or that names no usable id.
+/// Parse the generated map entry.
 /// Time O(bytes + log fields), space O(bytes).
 bool parseGeneratedMapEntry(const Json& entry, GeneratedMapSpec& out, std::string& errorOut);
 
 /// True when a manifest entry is a generated realm rather than a file.
+/// Check for a generated map entry.
 /// Time O(log fields), space O(1).
 inline bool isGeneratedMapEntry(const Json& entry) {
     return entry.isObject() && entry.contains("generated");
@@ -136,15 +138,18 @@ static_assert(kEndlessReachTiles <= (1 << 30) && kEndlessTiles > 0);
 
 /// The chunk a tile is in, and the tile's place inside it, for negative
 /// tiles too.
+/// Get the endless chunk.
 /// Time O(1), space O(1).
 inline constexpr int endlessChunkOf(int tile) {
     return tile >= 0 ? tile / kEndlessChunkTiles : -((-tile - 1) / kEndlessChunkTiles) - 1;
 }
+// Get the endless in chunk.
 // Time O(1), space O(1).
 inline constexpr int endlessInChunk(int tile) {
     return tile - endlessChunkOf(tile) * kEndlessChunkTiles;
 }
 /// Whether chunk index `c` (on either axis) is inside the realm.
+/// Check the endless chunk in realm.
 /// Time O(1), space O(1).
 inline constexpr bool endlessChunkInRealm(int c) {
     return c >= -kEndlessReachChunks && c < kEndlessReachChunks;
@@ -173,6 +178,7 @@ struct GeneratedCorners {
     std::vector<std::uint8_t> kind;   ///< worldgen::Kind, on walls
     std::vector<std::uint8_t> bridge; ///< kBridge* bits
 
+    // Look up an entry by index.
     // Time O(1), space O(1).
     std::size_t at(int x, int y) const { return static_cast<std::size_t>(y) * side + x; }
 };
@@ -207,6 +213,7 @@ inline constexpr int kSectionZoneTiles = 32;
 template <typename T>
 class GeneratedLru {
   public:
+    // Find the matching entry in the generated lru.
     // Time O(1), space O(1).
     T* find(std::uint64_t key) {
         const auto it = map_.find(key);
@@ -214,17 +221,20 @@ class GeneratedLru {
         order_.splice(order_.begin(), order_, it->second.second);
         return &it->second.first;
     }
+    // Get the peek.
     // Time O(1), space O(1).
     const T* peek(std::uint64_t key) const {
         const auto it = map_.find(key);
         return it == map_.end() ? nullptr : &it->second.first;
     }
+    // Store the generated value in the cache.
     // Time O(1), space O(1) (amortized).
     T& put(std::uint64_t key, T value) {
         if (T* had = find(key)) return *had = std::move(value);
         order_.push_front(key);
         return map_.emplace(key, std::make_pair(std::move(value), order_.begin())).first->second.first;
     }
+    // Strip whitespace from both ends.
     // Time O(iterations), space O(1).
     void trim(std::size_t keep) {
         while (order_.size() > keep) {
@@ -232,6 +242,7 @@ class GeneratedLru {
             order_.pop_back();
         }
     }
+    // Get the size of the generated lru.
     // Time O(1), space O(1).
     std::size_t size() const { return map_.size(); }
 
@@ -247,45 +258,56 @@ class GeneratedWorld {
     /// Reads the tileset from `dataDir` and finds the door. Null, with the
     /// reason, when the tileset lacks a tile the world paints with or the seed
     /// leaves no open ground near its origin.
+    /// Create a world from the generation settings.
     /// Time O(n^2 + T), space O(bytes + S) (expected).
     static std::shared_ptr<GeneratedWorld> create(const GeneratedMapSpec& spec,
                                                   const std::string& dataDir, std::string& errorOut);
+    // Release resources held by the generated world.
     // Time O(1), space O(1).
     ~GeneratedWorld();
     GeneratedWorld(const GeneratedWorld&) = delete;
     GeneratedWorld& operator=(const GeneratedWorld&) = delete;
 
+    // Get the spec.
     // Time O(1), space O(1).
     const GeneratedMapSpec& spec() const { return spec_; }
 
     /// The realm chunk (cx, cy) -- tiles [cx*48, cx*48+48) on each axis -- as a
     /// loaded 48x48 Tiled map, or null outside the realm. Baked on first ask.
+    /// Get the chunk.
     /// Time O(bytes + T), space O(S) (including bakeChunk()).
     std::shared_ptr<const TiledMap> chunk(int cx, int cy);
     /// The chunk only if it is already baked.
+    /// Get the baked chunk.
     /// Time O(1), space O(1).
     std::shared_ptr<const TiledMap> bakedChunk(int cx, int cy) const;
     /// The bake of one chunk, without the cache: what chunk() keeps.
+    /// Cache the chunk.
     /// Time O(n + T), space O(nodes + bytes + S).
     bool bakeChunk(int cx, int cy, TiledMap& out, std::string& errorOut);
 
     /// The door: where a flower walking in stands, in realm coordinates.
+    /// Look up the door.
     /// Time O(1), space O(1).
     Vec2 door() const { return door_; }
 
     /// Every section whose zone seed lies within `radius` of `at` (realm
     /// coordinates), whole -- a section is never cut at the radius.
+    /// Get the sections.
     /// Time O(chunks + sections + T), space O(sections + S) (including section generation).
     std::vector<GeneratedSection> sectionsNear(Vec2 at, double radius);
     /// The section holding `at`; key 0 off the realm.
+    /// Look up the section at the given position.
     /// Time O(sections + T), space O(S).
     GeneratedSection sectionAt(Vec2 at);
     /// Every section of zone (i, j) (see kSectionZoneTiles), whole. The
     /// reference is good until the next call that bakes or trims.
+    /// Get the zone sections.
     /// Time O(n^2 + T), space O(bytes + S) (amortized).
     const std::vector<GeneratedSection>& zoneSections(int i, int j);
 
     /// A chunk's corners, as bakeChunk reads them (realm chunk coordinates).
+    /// Get the corners.
     /// Time O(rows * columns + items + T), space O(items + S).
     GeneratedCorners corners(int cx, int cy);
 
@@ -299,17 +321,21 @@ class GeneratedWorld {
         std::uint8_t biome = 0; ///< worldgen::Biome
         std::uint8_t kind = 0;  ///< worldgen::Kind; meaningful on walls
     };
+    // Build the ground.
     // Time O(chunks + cells + T), space O(cells + S) (including chunk generation).
     void ground(int x0, int y0, int w, int h, std::vector<Ground>& out);
 
     /// Forgets all but the `keepChunks` most recently used baked chunks (and a
     /// proportionate share of the generator's chunks and the sections).
+    /// Strip whitespace from both ends.
     /// Time O(iterations), space O(1).
     void trim(std::size_t keepChunks);
+    // Get the number of baked chunks.
     // Time O(1), space O(1).
     std::size_t bakedChunkCount() const { return baked_.size(); }
 
   private:
+    // Initialize the generated world.
     // Time O(1), space O(1).
     GeneratedWorld();
     struct Palette;
@@ -319,25 +345,32 @@ class GeneratedWorld {
         std::uint8_t kind = 0;
     };
     /// One generator cell, generator coordinates.
+    /// Get the cell.
     /// Time O(T), space O(S) (including genChunk()).
     Cell cell(int gx, int gy);
+    // Get the gen chunk.
     // Time O(T), space O(S) (including chunk()).
     const worldgen::Chunk& genChunk(int gcx, int gcy);
     /// The majority biome of section-lattice block (bx, by), generator blocks.
+    /// Block the biome.
     /// Time O(n^2), space O(bytes + cells).
     int blockBiome(int bx, int by);
     /// The zone seed (i, j) block (bx, by) belongs to.
+    /// Get the zone.
     /// Time O(items^2), space O(1).
     void zoneOf(int bx, int by, int& i, int& j) const;
     /// Seed (i, j)'s position, in blocks.
+    /// Get the zone seed.
     /// Time O(1), space O(1).
     Vec2 zoneSeed(int i, int j) const;
     /// The difficulty of biome `biome`'s section of zone (i, j): the realm's
     /// smooth field at the zone's seed, eased in round the door.
+    /// Get the zone difficulty.
     /// Time O(1), space O(1).
     double zoneDifficulty(int i, int j, int biome) const;
     /// The mob density of zone (i, j)'s sections: a second, independent
     /// Perlin field at the zone's seed, 0.8 to 2, the top rare.
+    /// Get the zone density.
     /// Time O(1), space O(1).
     double zoneDensity(int i, int j) const;
 

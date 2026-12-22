@@ -20,15 +20,18 @@ namespace {
 /// The members of a row that are amounts: everything under them is added
 /// rather than set. The rest -- the ring, the talents, the streak date -- are
 /// values, and the last to set one wins.
+/// Check for an amount.
 /// Time O(items * bytes), space O(1).
 bool isAmount(const std::string& member) {
     static constexpr std::array<const char*, 7> kAmounts = {
         {"totalXP", "mazeTotalXP", "stars", "casinoChips", "killCoins", "inventory", "mobKills"}};
     return std::any_of(kAmounts.begin(), kAmounts.end(),
+                       // Check whether the entry matches.
                        // Callback time O(bytes), space O(1).
                        [&](const char* name) { return member == name; });
 }
 
+// Get the edit.
 // Time O(bytes), space O(bytes).
 Json edit(const char* kind) {
     Json e = Json::array();
@@ -36,6 +39,7 @@ Json edit(const char* kind) {
     return e;
 }
 
+// Check whether the values match.
 // Time O(bytes + nodes * log fields), space O(depth) (recursive comparison).
 bool same(const Json& a, const Json& b) {
     if (a.type() != b.type()) return false;
@@ -66,9 +70,11 @@ bool same(const Json& a, const Json& b) {
     return false;
 }
 
+// Get the difference.
 // Time O(keys * log fields + nodes + T), space O(nodes + S).
 Json difference(const Json& from, const Json& to, bool amounts, bool top) {
     Json out = Json::object();
+    // Compare the candidate values.
     // Callback time O(log fields + nodes + T), space O(nodes + S).
     const auto compare = [&](const std::string& key) {
         const Json& a = from[key];
@@ -113,11 +119,13 @@ Json difference(const Json& from, const Json& to, bool amounts, bool top) {
 
 } // namespace
 
+// Get the row difference.
 // Time O(T), space O(S) (including difference()).
 Json rowDifference(const Json& from, const Json& to) {
     return difference(from, to, false, true);
 }
 
+// Apply the row difference.
 // Time O(bytes + nodes * log fields), space O(depth + bytes) (including copied values).
 void applyRowDifference(Json& row, const Json& change) {
     if (!change.isObject()) return;

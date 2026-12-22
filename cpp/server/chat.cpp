@@ -30,6 +30,7 @@ namespace {
 /// both go out.
 constexpr double kChatRepeatWindowMillis = 30000.0;
 
+// Remember the chat.
 // Time O(1), space O(1) (amortized).
 void rememberChat(Session& session, std::uint64_t messageId) {
     if (messageId == 0) return;
@@ -47,9 +48,11 @@ constexpr const char* kBlockedWordNotice =
 /// whole point: "supercell" is not a raid call, and neither is a name that
 /// happens to contain the letters. Ultra is deliberately absent -- bots treat
 /// an ultra as a mob to fight, not as a rally point.
+/// Get the mentions raid tier.
 /// Time O(bytes * items), space O(1).
 bool mentionsRaidTier(const std::string& text) {
     static const char* const kWords[] = {"super", "eternal", "unique"};
+    // Check the word character.
     // Callback time O(1), space O(1).
     const auto wordChar = [](unsigned char c) { return std::isalnum(c) != 0 || c == '_'; };
     for (const char* word : kWords) {
@@ -72,6 +75,7 @@ bool mentionsRaidTier(const std::string& text) {
 
 } // namespace
 
+// Get the chat message.
 // Time O(bytes), space O(bytes).
 ByteWriter chatMessage(net::ChatChannel channel, const std::string& author, const std::string& text,
                        std::uint32_t speakerNetId, std::uint64_t messageId) {
@@ -85,6 +89,7 @@ ByteWriter chatMessage(net::ChatChannel channel, const std::string& author, cons
     return w;
 }
 
+// Deliver the chat.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::deliverChat(net::Connection& connection, const ByteWriter& message,
                              std::uint64_t messageId) {
@@ -94,6 +99,7 @@ void GameServer::deliverChat(net::Connection& connection, const ByteWriter& mess
     connection.send(message);
 }
 
+// Broadcast the chat.
 // Time O(lines + bytes + T), space O(bytes + S) (amortized).
 void GameServer::broadcastChat(net::ChatChannel channel, const std::string& author,
                                const std::string& text, std::uint32_t speakerNetId) {
@@ -104,6 +110,7 @@ void GameServer::broadcastChat(net::ChatChannel channel, const std::string& auth
     // The server's notices and the admin banner are never moderation targets.
     const std::uint64_t id = channel == net::ChatChannel::Global ? nextChatId_++ : 0;
     const ByteWriter message = chatMessage(channel, author, text, speakerNetId, id);
+    // Process each connection.
     // Callback time O(bytes + frames), space O(bytes).
     listener_.each([&](net::Connection& peer) { deliverChat(peer, message, id); });
 
@@ -112,6 +119,7 @@ void GameServer::broadcastChat(net::ChatChannel channel, const std::string& auth
         chatHistory_.pop_front();
 }
 
+// Send the group chat.
 // Time O(recipients + T), space O(S).
 void GameServer::sendGroupChat(net::ChatChannel channel, const std::string& author,
                                const std::string& text, std::uint32_t speakerNetId,
@@ -129,6 +137,7 @@ void GameServer::sendGroupChat(net::ChatChannel channel, const std::string& auth
     }
 }
 
+// Send the chat history.
 // Time O(entries * bytes + frames), space O(bytes).
 void GameServer::sendChatHistory(Session& session, net::Connection& connection) {
     // Reauthenticating the same account on the same socket keeps its transcript.
@@ -148,6 +157,7 @@ void GameServer::sendChatHistory(Session& session, net::Connection& connection) 
     connection.send(w);
 }
 
+// Choose the destination for the send chat.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::sendChatTo(net::Connection& connection, net::ChatChannel channel,
                             const std::string& author, const std::string& text) {
@@ -155,6 +165,7 @@ void GameServer::sendChatTo(net::Connection& connection, net::ChatChannel channe
     connection.send(chatMessage(channel, author, text, 0));
 }
 
+// Handle a request to delete a chat.
 // Time O(n^2 + T), space O(S).
 void GameServer::handleDeleteChat(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint64_t id = reader.u64();
@@ -170,6 +181,7 @@ void GameServer::handleDeleteChat(Session& session, net::Connection& connection,
         return;
     }
     const auto entry = std::find_if(chatHistory_.begin(), chatHistory_.end(),
+                                    // Check the entry against the requested message ID.
                                     // Callback time O(1), space O(1).
                                     [id](const ChatHistoryLine& line) { return line.messageId == id; });
     if (entry != chatHistory_.end()) chatHistory_.erase(entry);
@@ -188,6 +200,7 @@ void GameServer::handleDeleteChat(Session& session, net::Connection& connection,
                 static_cast<unsigned long long>(id));
 }
 
+// Route a chat message.
 // Time O(T), space O(S) (including sanitizeChat() and sendNotice()).
 void GameServer::handleChat(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string raw = reader.str();
@@ -218,6 +231,7 @@ void GameServer::handleChat(Session& session, net::Connection& connection, ByteR
     sayInPublic(session, connection, net::ChatChannel::Global, text);
 }
 
+// Update the say in public.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::sayInPublic(Session& session, net::Connection& connection, net::ChatChannel channel,
                              const std::string& text) {
@@ -269,6 +283,7 @@ void GameServer::sayInPublic(Session& session, net::Connection& connection, net:
     }
 }
 
+// Get the screen chat line.
 // Time O(iterations + sessions * bytes + T), space O(bytes + S) (amortized).
 bool GameServer::screenChatLine(Session& session, net::Connection& speaker, net::ChatChannel channel,
                                 const std::string& to, std::string& text) {
@@ -348,6 +363,7 @@ bool GameServer::screenChatLine(Session& session, net::Connection& speaker, net:
     return true;
 }
 
+// Send the local chat.
 // Time O(sessions + T), space O(sessions + S) (including sendGroupChat()).
 void GameServer::sendLocalChat(const Session& speaker, const std::string& text,
                                std::uint32_t speakerNetId) {

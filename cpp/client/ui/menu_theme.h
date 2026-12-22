@@ -22,10 +22,13 @@ struct PanelSkin {
     /// which is what makes both read as part of the frame rather than content.
     std::uint32_t accent = kPanelDark;
 
+    // Get the panel skin.
     // Time O(1), space O(1).
     constexpr PanelSkin() = default;
+    // Initialize the panel skin.
     // Time O(1), space O(1).
     constexpr explicit PanelSkin(std::uint32_t f) : fill(f), border(borderOf(f)), accent(borderOf(f)) {}
+    // Initialize the panel skin.
     // Time O(1), space O(1).
     constexpr PanelSkin(std::uint32_t f, std::uint32_t a) : fill(f), border(borderOf(f)), accent(a) {}
 };

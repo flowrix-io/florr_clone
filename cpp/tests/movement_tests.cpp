@@ -28,6 +28,7 @@ struct Fixture {
     MovementSystem movement;
     double nowMillis = 0;
 
+    // Spawn the player.
     // Time O(1), space O(1).
     Entity spawnPlayer(Vec2 at) {
         const Entity e = world.create();
@@ -44,6 +45,7 @@ struct Fixture {
         return e;
     }
 
+    // Spawn the mob.
     // Time O(1), space O(1).
     Entity spawnMob(Vec2 at, double radius = 20.0, double mass = 1.0) {
         const Entity e = world.create();
@@ -58,6 +60,7 @@ struct Fixture {
         return e;
     }
 
+    // Spawn the projectile.
     // Time O(1), space O(1).
     Entity spawnProjectile(Vec2 at, Vec2 velocity, double range,
                            double seekRange = 0, double seekCone = 0) {
@@ -76,6 +79,7 @@ struct Fixture {
     }
 
     /// The same shot with a weave on it -- what a wasp throws.
+    /// Spawn the weaving projectile.
     /// Time O(1), space O(1).
     Entity spawnWeavingProjectile(Vec2 at, Vec2 velocity, double range, double amplitude,
                                   double frequency) {
@@ -88,6 +92,7 @@ struct Fixture {
 
     /// A loose petal as the petal system puts one down: solid, on the ground,
     /// with the mass its radius buys and no Motion of its own.
+    /// Spawn the loose.
     /// Time O(1), space O(1).
     Entity spawnLoose(Vec2 at, double radius) {
         const Entity e = world.create();
@@ -98,6 +103,7 @@ struct Fixture {
         return e;
     }
 
+    // Drive the test fixture.
     // Time O(1), space O(1).
     void drive(Entity e, double angle, double strength) {
         PlayerInput& input = world.get<PlayerInput>(e);
@@ -105,6 +111,7 @@ struct Fixture {
         input.current.moveStrength = strength;
     }
 
+    // Advance the test fixture by one step.
     // Time O(ticks + T), space O(S) (including run()).
     void step(int ticks = 1, double dt = net::kTickSeconds) {
         for (int i = 0; i < ticks; ++i) {
@@ -113,13 +120,16 @@ struct Fixture {
         }
     }
 
+    // Get the position.
     // Time O(1), space O(1).
     Vec2 positionOf(Entity e) { return world.get<Transform>(e).position; }
+    // Get the velocity.
     // Time O(1), space O(1).
     Vec2 velocityOf(Entity e) { return world.get<Motion>(e).velocity; }
 
     /// A full-height wall at tile column `tx`, i.e. x in
     /// [tx*kTileSize, (tx+1)*kTileSize).
+    /// Set up the wall column.
     /// Time O(rows), space O(1).
     void wallColumn(int tx) {
         for (int ty = 0; ty < terrain.tileRows(); ++ty) terrain.setTile(tx, ty, Tile::Solid);
@@ -139,6 +149,7 @@ constexpr double kWallMid = (kWallWest + kWallEast) * 0.5;
 // Players
 // ---------------------------------------------------------------------------
 
+// Check that player accelerates to terminal velocity and coasts to rest.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(player_accelerates_to_terminal_velocity_and_coasts_to_rest) {
     Fixture fx;
@@ -162,6 +173,7 @@ TEST(player_accelerates_to_terminal_velocity_and_coasts_to_rest) {
     CHECK(fx.positionOf(player).x > released.x);
 }
 
+// Check that partial move strength walks instead of sprinting.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(partial_move_strength_walks_instead_of_sprinting) {
     Fixture fx;
@@ -171,6 +183,7 @@ TEST(partial_move_strength_walks_instead_of_sprinting) {
     CHECK_NEAR(fx.velocityOf(player).x, kPlayerMaxSpeed * 0.5, 0.5);
 }
 
+// Check that movement velocity is frame rate independent.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(movement_velocity_is_frame_rate_independent) {
     Fixture coarse, fine;
@@ -195,6 +208,7 @@ TEST(movement_velocity_is_frame_rate_independent) {
     CHECK_NEAR(coarse.positionOf(a).x - coarseStart, fine.positionOf(b).x - fineStart, 0.5);
 }
 
+// Check that speed modifier scales the target not the momentum.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(speed_modifier_scales_the_target_not_the_momentum) {
     Fixture fx;
@@ -211,6 +225,7 @@ TEST(speed_modifier_scales_the_target_not_the_momentum) {
     CHECK(fx.velocityOf(player).length() <= kPlayerMaxSpeed * 8.0 + 1.0);
 }
 
+// Check that an unset or corrupt speed modifier means unmodified.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_unset_or_corrupt_speed_modifier_means_unmodified) {
     Fixture fx;
@@ -232,6 +247,7 @@ TEST(an_unset_or_corrupt_speed_modifier_means_unmodified) {
     CHECK(std::isfinite(fx.positionOf(broken).x));
 }
 
+// Check that a slow never reaches a flower's top speed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_slow_never_reaches_a_flowers_top_speed) {
     Fixture fx;
@@ -253,6 +269,7 @@ TEST(a_slow_never_reaches_a_flowers_top_speed) {
     CHECK_NEAR(fx.velocityOf(player).x, kPlayerMaxSpeed, 0.5);
 }
 
+// Check that a mob's web holds a flower to its slow and then lets go.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mobs_web_holds_a_flower_to_its_slow_and_then_lets_go) {
     Fixture fx;
@@ -271,6 +288,7 @@ TEST(a_mobs_web_holds_a_flower_to_its_slow_and_then_lets_go) {
     CHECK_NEAR(fx.velocityOf(player).x, kPlayerMaxSpeed, 0.5);
 }
 
+// Check that the aim angle is the aim and the walk heading is the facing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_aim_angle_is_the_aim_and_the_walk_heading_is_the_facing) {
     Fixture fx;
@@ -295,6 +313,7 @@ TEST(the_aim_angle_is_the_aim_and_the_walk_heading_is_the_facing) {
     CHECK_NEAR(fx.world.get<Transform>(player).angle, kPi * 0.5, 1e-12);
 }
 
+// Check that the afk clock counts untouched movement not a still body.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_afk_clock_counts_untouched_movement_not_a_still_body) {
     Fixture fx;
@@ -339,6 +358,7 @@ TEST(the_afk_clock_counts_untouched_movement_not_a_still_body) {
 // Knockback
 // ---------------------------------------------------------------------------
 
+// Check that a flower's knockback is spent as momentum over the same distance.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flowers_knockback_is_spent_as_momentum_over_the_same_distance) {
     Fixture fx;
@@ -362,6 +382,7 @@ TEST(a_flowers_knockback_is_spent_as_momentum_over_the_same_distance) {
     CHECK_NEAR(fx.velocityOf(player).x, 0.0, 0.01);
 }
 
+// Check that a mob's knockback is spent as a recoil and leaves its velocity alone.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mobs_knockback_is_spent_as_a_recoil_and_leaves_its_velocity_alone) {
     Fixture fx;
@@ -394,6 +415,7 @@ TEST(a_mobs_knockback_is_spent_as_a_recoil_and_leaves_its_velocity_alone) {
     CHECK_NEAR(fx.positionOf(light).x, settled, 1e-12);
 }
 
+// Check that a stationary mob is not moved by knockback.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_stationary_mob_is_not_moved_by_knockback) {
     Fixture fx;
@@ -409,6 +431,7 @@ TEST(a_stationary_mob_is_not_moved_by_knockback) {
     CHECK_NEAR(fx.world.get<Knockback>(nest).impulse.x, 0.0, 1e-12);
 }
 
+// Check that knockback cannot put a mob through a wall.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(knockback_cannot_put_a_mob_through_a_wall) {
     Fixture fx;
@@ -428,6 +451,7 @@ TEST(knockback_cannot_put_a_mob_through_a_wall) {
     CHECK(at.x > kWallWest - 1.0);
 }
 
+// Check that a nonsense impulse is dropped rather than propagated.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_nonsense_impulse_is_dropped_rather_than_propagated) {
     Fixture fx;
@@ -443,6 +467,7 @@ TEST(a_nonsense_impulse_is_dropped_rather_than_propagated) {
 // Tile collision
 // ---------------------------------------------------------------------------
 
+// Check that a player driven at a wall stops against it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_player_driven_at_a_wall_stops_against_it) {
     Fixture fx;
@@ -460,6 +485,7 @@ TEST(a_player_driven_at_a_wall_stops_against_it) {
     CHECK_NEAR(fx.velocityOf(player).x, kPlayerMaxSpeed, 1.0);
 }
 
+// Check that a wall removes only the velocity that points into it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wall_removes_only_the_velocity_that_points_into_it) {
     Fixture fx;
@@ -475,6 +501,7 @@ TEST(a_wall_removes_only_the_velocity_that_points_into_it) {
     CHECK(fx.velocityOf(player).y > kPlayerMaxSpeed * 0.5);
 }
 
+// Check that a body spawned inside a wall is ejected without gaining speed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_body_spawned_inside_a_wall_is_ejected_without_gaining_speed) {
     Fixture fx;
@@ -489,6 +516,7 @@ TEST(a_body_spawned_inside_a_wall_is_ejected_without_gaining_speed) {
     CHECK_NEAR(fx.velocityOf(mob).length(), 0.0, 1e-9);
 }
 
+// Check that an absurd velocity cannot tunnel through a wall.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_absurd_velocity_cannot_tunnel_through_a_wall) {
     Fixture fx;
@@ -508,6 +536,7 @@ TEST(an_absurd_velocity_cannot_tunnel_through_a_wall) {
     CHECK(fx.positionOf(mob).x > 2000.0 + (kWallWest - 2000.0) * 0.5);
 }
 
+// Check that one tick of travel is bounded by the substep budget.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(one_tick_of_travel_is_bounded_by_the_substep_budget) {
     Fixture fx;
@@ -523,6 +552,7 @@ TEST(one_tick_of_travel_is_bounded_by_the_substep_budget) {
     CHECK(fx.positionOf(mob).x > 30000.0);
 }
 
+// Check that a zero or nan radius terminates and stays out of walls.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_zero_or_nan_radius_terminates_and_stays_out_of_walls) {
     Fixture fx;
@@ -547,6 +577,7 @@ TEST(a_zero_or_nan_radius_terminates_and_stays_out_of_walls) {
     CHECK_NEAR(fx.positionOf(nanBody).y, 6000.0, 1e-9);
 }
 
+// Check that a nan position is replaced rather than propagated.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_nan_position_is_replaced_rather_than_propagated) {
     Fixture fx;
@@ -558,6 +589,7 @@ TEST(a_nan_position_is_replaced_rather_than_propagated) {
     CHECK(!fx.terrain.blocked(fx.positionOf(mob), Realm::Overworld));
 }
 
+// Check that everything is clamped inside the world.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(everything_is_clamped_inside_the_world) {
     Fixture fx;
@@ -577,6 +609,7 @@ TEST(everything_is_clamped_inside_the_world) {
     }
 }
 
+// Check that a dead body stops moving.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dead_body_stops_moving) {
     Fixture fx;
@@ -596,6 +629,7 @@ TEST(a_dead_body_stops_moving) {
 // Mobs
 // ---------------------------------------------------------------------------
 
+// Check that a mob moves at the velocity the AI gave it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_moves_at_the_velocity_the_ai_gave_it) {
     Fixture fx;
@@ -608,6 +642,7 @@ TEST(a_mob_moves_at_the_velocity_the_ai_gave_it) {
     CHECK_NEAR(fx.positionOf(mob).x, 5000.0 + 200.0 * dt * 10.0, 1e-6);
 }
 
+// Check that a mob meets a wall with its centre not its body.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_meets_a_wall_with_its_centre_not_its_body) {
     // The body is what fights and is shoved; against terrain only the centre
@@ -629,6 +664,7 @@ TEST(a_mob_meets_a_wall_with_its_centre_not_its_body) {
     CHECK_NEAR(fx.velocityOf(mob).x, 0.0, 1e-6);
 }
 
+// Check that a mob fits through a gap narrower than its body.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_fits_through_a_gap_narrower_than_its_body) {
     // One open cell in a wall column is a gap a quarter of this mob's width;
@@ -646,6 +682,7 @@ TEST(a_mob_fits_through_a_gap_narrower_than_its_body) {
     CHECK(!fx.terrain.blocked(fx.positionOf(mob), Realm::Overworld));
 }
 
+// Check that separation cannot shove a mob into a wall.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(separation_cannot_shove_a_mob_into_a_wall) {
     // Two mobs piled up against a wall: the one pushed toward it stops with
@@ -672,6 +709,7 @@ TEST(separation_cannot_shove_a_mob_into_a_wall) {
     CHECK(fx.positionOf(a).x - fx.positionOf(b).x > 20.0);
 }
 
+// Check that a mob no flower sees neither moves nor collides.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_no_flower_sees_neither_moves_nor_collides) {
     // The seen gate (observers.h): outside every flower's streamed box a mob
@@ -716,6 +754,7 @@ TEST(a_mob_no_flower_sees_neither_moves_nor_collides) {
     CHECK(boss.positionOf(super).y > farA.y + 20.0);
 }
 
+// Check that a centipede collides with its own beads everywhere but its joints.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_centipede_collides_with_its_own_beads_everywhere_but_its_joints) {
     // gardn's segments are ordinary bodies: a centipede curled round on itself
@@ -767,6 +806,7 @@ TEST(a_centipede_collides_with_its_own_beads_everywhere_but_its_joints) {
     }
 }
 
+// Check that a child climbs out of its parent without shoving it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_child_climbs_out_of_its_parent_without_shoving_it) {
     // Escorts are spawned in the middle of whatever spawned them. A queen is
@@ -803,6 +843,7 @@ TEST(a_child_climbs_out_of_its_parent_without_shoving_it) {
     CHECK(fx.positionOf(soldier).x > home.x + 50.0);
 }
 
+// Check that movement does not apply the AI owned mob slow twice.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(movement_does_not_apply_the_ai_owned_mob_slow_twice) {
     Fixture fx;
@@ -826,6 +867,7 @@ TEST(movement_does_not_apply_the_ai_owned_mob_slow_twice) {
     CHECK_NEAR(fx.positionOf(mob).x - before, 400.0 * dt, 1e-9);
 }
 
+// Check that mob velocity is left for the AI phase to own.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(mob_velocity_is_left_for_the_ai_phase_to_own) {
     Fixture fx;
@@ -849,6 +891,7 @@ TEST(mob_velocity_is_left_for_the_ai_phase_to_own) {
     CHECK_NEAR(fx.positionOf(mob).x, before + 600.0 * net::kTickSeconds, 1e-9);
 }
 
+// Check that admin spawn speed scales each step without compounding.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_spawn_speed_scales_each_step_without_compounding) {
     for (const double scale : {0.0, 0.5, 1.0, 2.0}) {
@@ -867,6 +910,7 @@ TEST(admin_spawn_speed_scales_each_step_without_compounding) {
 // Projectiles
 // ---------------------------------------------------------------------------
 
+// Check that a projectile flies straight and spends its range exactly.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_flies_straight_and_spends_its_range_exactly) {
     Fixture fx;
@@ -888,6 +932,7 @@ TEST(a_projectile_flies_straight_and_spends_its_range_exactly) {
     CHECK_NEAR(fx.velocityOf(shot).length(), 0.0, 1e-12);
 }
 
+// Check that a projectile at the end of its range dies whatever the rounding.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_at_the_end_of_its_range_dies_whatever_the_rounding) {
     // Real shots do not fly along an axis for a whole number of ticks. Sweep
@@ -909,6 +954,7 @@ TEST(a_projectile_at_the_end_of_its_range_dies_whatever_the_rounding) {
     CHECK_EQ(stuck, 0);
 }
 
+// Check that a projectile that cannot fly still dies on its lifetime.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_that_cannot_fly_still_dies_on_its_lifetime) {
     // A velocity the sanitiser zeroes spends no range at all. The flight-time
@@ -925,6 +971,7 @@ TEST(a_projectile_that_cannot_fly_still_dies_on_its_lifetime) {
     CHECK(fx.world.has<Dead>(shot));
 }
 
+// Check that the lifetime backstop never cuts an ordinary flight short.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_lifetime_backstop_never_cuts_an_ordinary_flight_short) {
     // Spawned exactly as the petal and mob systems do: lifetime = range/speed.
@@ -940,6 +987,7 @@ TEST(the_lifetime_backstop_never_cuts_an_ordinary_flight_short) {
     CHECK_NEAR(fx.positionOf(shot).x, 5000.0 + range, 1e-6);
 }
 
+// Check that a projectile flies through walls.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_flies_through_walls) {
     // Walls do not stop a shot. It crosses a full-height wall column as if the
@@ -964,6 +1012,7 @@ TEST(a_projectile_flies_through_walls) {
     CHECK_NEAR(fx.positionOf(shot).y, 5000.0, 1e-9);
 }
 
+// Check that a projectile that reaches the edge of the world is spent there.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_that_reaches_the_edge_of_the_world_is_spent_there) {
     // The one thing a shot cannot fly through: the realm's own boundary.
@@ -977,6 +1026,7 @@ TEST(a_projectile_that_reaches_the_edge_of_the_world_is_spent_there) {
     CHECK(fx.positionOf(shot).x < 100.0);
 }
 
+// Check that a guided shot re aims once at launch and then flies straight.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guided_shot_re_aims_once_at_launch_and_then_flies_straight) {
     Fixture fx;
@@ -1012,6 +1062,7 @@ TEST(a_guided_shot_re_aims_once_at_launch_and_then_flies_straight) {
     CHECK_NEAR(fx.velocityOf(dumb).y, 0.0, 1e-12);
 }
 
+// Check that homing ignores targets outside the cone and on its own team.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(homing_ignores_targets_outside_the_cone_and_on_its_own_team) {
     Fixture behind, friendly;
@@ -1033,6 +1084,7 @@ TEST(homing_ignores_targets_outside_the_cone_and_on_its_own_team) {
     CHECK_NEAR(friendly.velocityOf(restrained).y, 0.0, 1e-12);
 }
 
+// Check that homing ignores targets out of range and dead ones.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(homing_ignores_targets_out_of_range_and_dead_ones) {
     Fixture fx;
@@ -1050,6 +1102,7 @@ TEST(homing_ignores_targets_out_of_range_and_dead_ones) {
     CHECK_NEAR(fx.velocityOf(shot).x, 0.0, 1e-12);
 }
 
+// Check that homing picks the nearest valid target.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(homing_picks_the_nearest_valid_target) {
     Fixture fx;
@@ -1064,6 +1117,7 @@ TEST(homing_picks_the_nearest_valid_target) {
     CHECK(fx.positionOf(near).x < 5000.0);
 }
 
+// Check that a seek range without a cone still homes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_seek_range_without_a_cone_still_homes) {
     Fixture fx;
@@ -1076,6 +1130,7 @@ TEST(a_seek_range_without_a_cone_still_homes) {
     CHECK(fx.velocityOf(shot).y > 0.0);
 }
 
+// Check that a weaving shot snakes about the bearing it was fired on.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_weaving_shot_snakes_about_the_bearing_it_was_fired_on) {
     Fixture fx;
@@ -1137,6 +1192,7 @@ TEST(a_weaving_shot_snakes_about_the_bearing_it_was_fired_on) {
     CHECK_NEAR(fx.positionOf(straight).y, 4000.0, 1e-9);
 }
 
+// Check that a weave spends range along the path it actually flies.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_weave_spends_range_along_the_path_it_actually_flies) {
     Fixture fx;
@@ -1155,6 +1211,7 @@ TEST(a_weave_spends_range_along_the_path_it_actually_flies) {
     CHECK(fx.positionOf(weaver).x < 5395.0);
 }
 
+// Check that a weave needs both of its numbers.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_weave_needs_both_of_its_numbers) {
     Fixture fx;
@@ -1173,6 +1230,7 @@ TEST(a_weave_needs_both_of_its_numbers) {
 // System plumbing
 // ---------------------------------------------------------------------------
 
+// Check that the system rebinds its queries when handed a new world.
 // Time O(T), space O(S) (including World() and run()).
 TEST(the_system_rebinds_its_queries_when_handed_a_new_world) {
     Terrain terrain;
@@ -1203,6 +1261,7 @@ TEST(the_system_rebinds_its_queries_when_handed_a_new_world) {
     CHECK(fresh.get<Transform>(e).position.x > 1000.0);
 }
 
+// Check that a zero dt tick changes nothing but still resolves geometry.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_zero_dt_tick_changes_nothing_but_still_resolves_geometry) {
     Fixture fx;
@@ -1219,6 +1278,7 @@ TEST(a_zero_dt_tick_changes_nothing_but_still_resolves_geometry) {
     CHECK(!fx.terrain.blocked(fx.positionOf(stuck), Realm::Overworld));
 }
 
+// Check that step collide is usable without a world.
 // Time O(rows + T), space O(S) (including stepCollide()).
 TEST(step_collide_is_usable_without_a_world) {
     Terrain terrain;
@@ -1243,6 +1303,7 @@ TEST(step_collide_is_usable_without_a_world) {
     CHECK_NEAR(sanitizeMovementVelocity({3, 4}).length(), 5.0, 1e-12);
 }
 
+// Check that the containment guard holds on every authored map.
 // Time O(T), space O(S) (including setTiles() and blocked()).
 TEST(the_containment_guard_holds_on_every_authored_map) {
     // The flower containment guard is a tile question, and every world realm
@@ -1254,6 +1315,7 @@ TEST(the_containment_guard_holds_on_every_authored_map) {
     Terrain terrain;
     std::vector<std::uint8_t> tiles(static_cast<std::size_t>(kTilesPerAxis) * kTilesPerAxis,
                                     static_cast<std::uint8_t>(Tile::Open));
+    // Build the wall.
     // Callback time O(1), space O(1).
     const auto wall = [&](int tx, int ty) {
         tiles[static_cast<std::size_t>(ty) * kTilesPerAxis + tx] = static_cast<std::uint8_t>(Tile::Solid);
@@ -1311,6 +1373,7 @@ constexpr double kPushSink =
     kPlayerMaxSpeed * net::kTickSeconds * (1.0 - kLoosePetalContactStiffness) /
     kLoosePetalContactStiffness;
 
+// Check that a flower leans a little way into a loose petal and shoves it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_leans_a_little_way_into_a_loose_petal_and_shoves_it) {
     Fixture fx;
@@ -1366,6 +1429,7 @@ TEST(a_flower_leans_a_little_way_into_a_loose_petal_and_shoves_it) {
     CHECK_NEAR(fx.positionOf(wax).y, left.y, 1e-9);
 }
 
+// Check that a loose petal shoved into a wall stops there and so does the flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_loose_petal_shoved_into_a_wall_stops_there_and_so_does_the_flower) {
     Fixture fx;
@@ -1388,6 +1452,7 @@ TEST(a_loose_petal_shoved_into_a_wall_stops_there_and_so_does_the_flower) {
     CHECK_NEAR(fx.positionOf(player).x, fx.positionOf(wax).x - (reach - kPushSink), 1.0);
 }
 
+// Check that a mob and a loose petal are eased apart by mass.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_and_a_loose_petal_are_eased_apart_by_mass) {
     // The mob side of the pass rides on the separation set, which reads each
@@ -1426,9 +1491,11 @@ TEST(a_mob_and_a_loose_petal_are_eased_apart_by_mass) {
     CHECK_NEAR(still.positionOf(slab).x, 4990.0, 1e-4);
 }
 
+// Check that an NPC never gives way to a loose petal and two slabs split evenly.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_npc_never_gives_way_to_a_loose_petal_and_two_slabs_split_evenly) {
     Fixture fx;
+    // Look up the NPC.
     // Callback time O(1), space O(1).
     const auto npcAt = [](Fixture& f, Vec2 at, double radius) {
         const Entity npc = f.world.create();
@@ -1469,6 +1536,7 @@ TEST(an_npc_never_gives_way_to_a_loose_petal_and_two_slabs_split_evenly) {
     CHECK_NEAR(pair.positionOf(big).x, 5080.0, 1e-4);
 }
 
+// Check that a bouncing shot comes back off a wall instead of crossing it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bouncing_shot_comes_back_off_a_wall_instead_of_crossing_it) {
     // A carrot's shot meets the wall a body would, and leaves it with the
@@ -1491,6 +1559,7 @@ TEST(a_bouncing_shot_comes_back_off_a_wall_instead_of_crossing_it) {
 // Teleporter pads
 // ---------------------------------------------------------------------------
 
+// Check that a flower's first tick on a map pulls no other flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flowers_first_tick_on_a_map_pulls_no_other_flower) {
     // A flower is given its TeleporterState on the first tick it spends on a
@@ -1526,6 +1595,7 @@ TEST(a_flowers_first_tick_on_a_map_pulls_no_other_flower) {
         f.spawnPlayer(pad->centre() + Vec2{0.0, kTeleporterSuctionRadius * 2.0});
     const Entity refused =
         f.spawnPlayer(pad->centre() + Vec2{kTeleporterSuctionRadius * 0.5, 0.0});
+    // Check the takes teleporters.
     // Callback time O(1), space O(1).
     f.movement.takesTeleporters = [&](Entity e) { return e != refused; };
     const Vec2 walkerAt = f.positionOf(walker);
@@ -1538,6 +1608,7 @@ TEST(a_flowers_first_tick_on_a_map_pulls_no_other_flower) {
     CHECK(distance(f.positionOf(walker), walkerAt) < 1e-9);
 }
 
+// Check that admin phase walks through wall geometry but keeps map bounds.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_phase_walks_through_wall_geometry_but_keeps_map_bounds) {
     Fixture fx;

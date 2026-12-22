@@ -12,14 +12,17 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Join the Hel test.
 // Time O(T), space O(S) (including loginNew() and joinGame()).
 bool joinHelTest(Harness& h, NetClient& client, const char* name) {
     if (!loginNew(h, client, name, "password7")) return false;
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; });
 }
 
+// Wear the corruption.
 // Time O(bytes + T), space O(bytes + S).
 void wearCorruption(Harness& h, const char* name, Rarity rarity, std::size_t slot = 0) {
     auto& record = GameServerPeer::record(h.server, name);
@@ -28,6 +31,7 @@ void wearCorruption(Harness& h, const char* name, Rarity rarity, std::size_t slo
     GameServerPeer::applyAccount(h.server, name);
 }
 
+// Get the marking petal.
 // Time O(bytes), space O(bytes).
 Entity markingPetal(Harness& h, Entity owner, Entity corpse, Rarity rarity) {
     World& world = h.server.world();
@@ -47,6 +51,7 @@ Entity markingPetal(Harness& h, Entity owner, Entity corpse, Rarity rarity) {
     return petal;
 }
 
+// Build the down.
 // Time O(1), space O(1).
 void down(Harness& h, Entity body) {
     h.server.world().get<Health>(body).current = 0;
@@ -55,6 +60,7 @@ void down(Harness& h, Entity body) {
 
 } // namespace
 
+// Check that Hel corruption eternal spends one equipped copy not the bag and never retriggers.
 // Time O(setup + T), space O(state + S).
 TEST(hel_corruption_eternal_spends_one_equipped_copy_not_the_bag_and_never_retriggers) {
     Harness h("hel-corruption-eternal", {}, dataDir(), 0);
@@ -77,6 +83,7 @@ TEST(hel_corruption_eternal_spends_one_equipped_copy_not_the_bag_and_never_retri
     CHECK(GameServerPeer::record(h.server, "alice").extra[kHelCorruptionKey].asBool());
 }
 
+// Check that Hel corruption apex converts pet beetles and universal adds a local aura.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_corruption_apex_converts_pet_beetles_and_universal_adds_a_local_aura) {
     Harness h("hel-corruption-reusable", {}, dataDir(), 0);
@@ -103,8 +110,10 @@ TEST(hel_corruption_apex_converts_pet_beetles_and_universal_adds_a_local_aura) {
     GameServerPeer::applyAccount(h.server, "alice");
     Entity summon = NULL_ENTITY;
     Query<Pet, MobType> summons{world};
+    // Check the expected summon.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil(clients, [&] {
+        // Check the matching summon.
         // Callback time O(1), space O(1).
         summons.each([&](Entity e, Pet& pet, MobType& type) {
             if (pet.owner == body && type.configIndex == beetle) summon = e;
@@ -137,6 +146,7 @@ TEST(hel_corruption_apex_converts_pet_beetles_and_universal_adds_a_local_aura) {
     CHECK_EQ(world.get<MobType>(summon).configIndex, beetle);
 }
 
+// Check that Hel corruption carries the same life without buying new grace and death clears it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_corruption_carries_the_same_life_without_buying_new_grace_and_death_clears_it) {
     Harness h("hel-corruption-life", {}, dataDir(), 0);
@@ -159,6 +169,7 @@ TEST(hel_corruption_carries_the_same_life_without_buying_new_grace_and_death_cle
     CHECK(!GameServerPeer::record(h.server, "alice").loadout[0]);
 }
 
+// Check that Hel dark mark stays disabled during play.
 // Time O(setup + T), space O(state + S).
 TEST(hel_dark_mark_stays_disabled_during_play) {
     Harness h("hel-mark-disabled", {}, dataDir(), 0);
@@ -178,6 +189,8 @@ TEST(hel_dark_mark_stays_disabled_during_play) {
     CHECK(h.server.world().has<Dead>(target));
 }
 
+// Check that Hel dark mark waits then revives in Hel and confinement blocks escape and respawn
+// choices.
 // Time O(setup + T), space O(state + S).
 TEST(hel_dark_mark_waits_then_revives_in_hel_and_confinement_blocks_escape_and_respawn_choices) {
     Harness h("hel-mark-complete", {}, dataDir(), 0);
@@ -218,6 +231,7 @@ TEST(hel_dark_mark_waits_then_revives_in_hel_and_confinement_blocks_escape_and_r
     CHECK(h.server.world().get<Transform>(target).realm == Realm::Overworld);
 }
 
+// Check that Hel dark mark destroyed or revived target never completes and does not retarget.
 // Time O(setup + T), space O(state + S).
 TEST(hel_dark_mark_destroyed_or_revived_target_never_completes_and_does_not_retarget) {
     Harness h("hel-mark-cancel", {}, dataDir(), 0);
@@ -249,6 +263,7 @@ TEST(hel_dark_mark_destroyed_or_revived_target_never_completes_and_does_not_reta
     }
 }
 
+// Check that Hel dark mark disconnect invalidates the placed target.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_dark_mark_disconnect_invalidates_the_placed_target) {
     Harness h("hel-mark-disconnect", {}, dataDir(), 0);
@@ -262,6 +277,7 @@ TEST(hel_dark_mark_disconnect_invalidates_the_placed_target) {
     CHECK(GameServerPeer::placeDarkMark(h.server, source, target, h.clock));
     const auto placed = GameServerPeer::darkMarks(h.server).front();
     bob.disconnect();
+    // Check whether the player has an active session.
     // Callback time O(sessions * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return GameServerPeer::sessionOf(h.server, "bob") == nullptr; }));
     GameServerPeer::serviceHel(h.server, placed.activatesAtMillis + 1);
@@ -269,6 +285,8 @@ TEST(hel_dark_mark_disconnect_invalidates_the_placed_target) {
     CHECK(!h.server.world().isAlive(placed.petal));
 }
 
+// Check that Hel confined shard arrival ignores stale trial and preserves corruption only for
+// walks.
 // Time O(setup + T), space O(state + S).
 TEST(hel_confined_shard_arrival_ignores_stale_trial_and_preserves_corruption_only_for_walks) {
     for (const auto how : {cluster::FlowerState::How::Join, cluster::FlowerState::How::Walk}) {

@@ -13,6 +13,7 @@ namespace flix {
 /// Reads all of `path` into `out`, byte for byte (binary, so a JSON file's
 /// bytes are exactly what the content hash folds). False, with `out`
 /// untouched, when the file cannot be opened.
+/// Read a file into memory.
 /// Time O(bytes), space O(bytes).
 inline bool readFile(const std::string& path, std::string& out) {
     std::ifstream in(path, std::ios::binary);
@@ -25,6 +26,7 @@ inline bool readFile(const std::string& path, std::string& out) {
 
 /// `maps/garden.tmj` -> `garden.tmj`. Either separator counts, so a reference
 /// written on Windows names the same file.
+/// Extract the file name from the path.
 /// Time O(bytes), space O(bytes).
 inline std::string fileNameOf(const std::string& path) {
     const std::size_t slash = path.find_last_of("/\\");

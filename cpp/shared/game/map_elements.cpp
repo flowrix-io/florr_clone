@@ -25,6 +25,7 @@ namespace flix {
 
 namespace {
 
+// Get the generated property.
 // Time O(log fields + bytes), space O(bytes).
 Json generatedProperty(const char* name, const char* type, Json value) {
     Json p = Json::object();
@@ -38,6 +39,7 @@ Json generatedProperty(const char* name, const char* type, Json value) {
 /// door, and nothing of its ground -- which is the world's chunks, baked as
 /// they are walked (shared/game/generated_map.h). One tile big, so nothing
 /// sized off it is: MapData::setEndless gives it the realm's dimensions.
+/// Get the generated realm document.
 /// Time O(log fields + bytes), space O(bytes).
 Json generatedRealmDocument(const GeneratedMapSpec& spec, Vec2 door) {
     Json doc = Json::object();
@@ -147,6 +149,7 @@ constexpr int kSpawnCrowdMaxMobs = 5;
 /// has a thin rail along one edge -- the sewers' grate walkway -- reads as
 /// solid rock there, every candidate in a door drawn on it is refused, and the
 /// fallback puts the player down outside the walkway entirely.
+/// Check the body inside wall.
 /// Time O(T), space O(S) (including resolveWall()).
 bool bodyInsideWall(const Terrain& terrain, Vec2 centre, double radius, Realm realm) {
     return terrain.resolveWall(centre, radius, realm).collided;
@@ -166,6 +169,7 @@ bool bodyInsideWall(const Terrain& terrain, Vec2 centre, double radius, Realm re
 /// ground when the realm has any within reach. `reach` is sized from the
 /// rectangle, which keeps the answer inside the area the author drew whenever
 /// that area has one open cell in it at all.
+/// Get the open ground.
 /// Time O(T), space O(S) (including findOpenSpawn()).
 Vec2 openGroundNear(const Terrain& terrain, Realm realm, Rng& rng, const Rect& area) {
     const Vec2 centre{area.x + area.w * 0.5, area.y + area.h * 0.5};
@@ -176,6 +180,7 @@ Vec2 openGroundNear(const Terrain& terrain, Realm realm, Rng& rng, const Rect& a
 /// A colour property, as Tiled writes one. Its colour picker emits `#AARRGGBB`
 /// (or `#RRGGBB`); a map may also just type a number. The alpha is dropped --
 /// the buttons are opaque plates and a half-transparent one reads as broken.
+/// Parse the color.
 /// Time O(bytes), space O(bytes).
 bool parseColor(const Json& value, std::uint32_t& out) {
     if (value.isNumber()) {
@@ -198,6 +203,7 @@ bool parseColor(const Json& value, std::uint32_t& out) {
 
 /// `garden_east` -> `Garden East`. What a spawn button says when the map did
 /// not bother to give it a label, which is most of them.
+/// Get the title case.
 /// Time O(bytes), space O(bytes) (amortized).
 std::string titleCase(const std::string& id) {
     std::string out;
@@ -215,6 +221,7 @@ std::string titleCase(const std::string& id) {
     return out;
 }
 
+// Check the overlaps mob.
 // Time O(mobs), space O(1).
 bool overlapsMob(const std::vector<MobDisc>& mobs, Vec2 centre, double halfSize) {
     for (const MobDisc& mob : mobs) {
@@ -227,6 +234,7 @@ bool overlapsMob(const std::vector<MobDisc>& mobs, Vec2 centre, double halfSize)
 /// True once a SIXTH mob is inside the crowd radius: the reference counts up
 /// and refuses on `count > maxMobs`, so exactly five is still a legal spot,
 /// and a mob sitting exactly on the radius counts.
+/// Check the too many mobs nearby.
 /// Time O(mobs), space O(1).
 bool tooManyMobsNearby(const std::vector<MobDisc>& mobs, Vec2 centre) {
     int count = 0;
@@ -241,6 +249,7 @@ bool tooManyMobsNearby(const std::vector<MobDisc>& mobs, Vec2 centre) {
 constexpr double kEdgeEpsilon = 1e-6;
 
 /// True when `at` lies on the segment a-b.
+/// Respond to the segment event.
 /// Time O(1), space O(1).
 bool onSegment(Vec2 a, Vec2 b, Vec2 at) {
     const double dx = b.x - a.x;
@@ -257,6 +266,7 @@ bool onSegment(Vec2 a, Vec2 b, Vec2 at) {
 
 /// `maps/garden.tmj` -> `garden`. A map's id is its file stem, so the manifest
 /// need not repeat it and a teleporter's `targetMap` reads like a file name.
+/// Get the stem.
 /// Time O(bytes), space O(bytes).
 std::string stemOf(const std::string& fileName) {
     const std::string base = fileNameOf(fileName);
@@ -273,6 +283,7 @@ std::string stemOf(const std::string& fileName) {
 /// lower-cased, with every run of punctuation or space collapsed to one
 /// underscore, so the id stays something a teleporter or a settings file can
 /// hold. Empty when the label had no letters or digits at all.
+/// Get the slug.
 /// Time O(bytes), space O(bytes) (amortized).
 std::string slugOf(const std::string& label) {
     std::string out;
@@ -292,9 +303,11 @@ std::string slugOf(const std::string& label) {
 
 } // namespace
 
+// Parse the mob distribution.
 // Time O(bytes^2), space O(bytes) (amortized).
 std::vector<ZoneMobEntry> parseMobDistribution(const std::string& text, std::string* warningOut) {
     std::vector<ZoneMobEntry> rows;
+    // Append a warning about the mob distribution.
     // Callback time O(bytes), space O(bytes).
     const auto warn = [&](const std::string& message) {
         if (warningOut == nullptr) return;
@@ -306,6 +319,7 @@ std::vector<ZoneMobEntry> parseMobDistribution(const std::string& text, std::str
     // percent signs and newlines all just separate. `garden 50% hornet 50%`,
     // `garden 50, hornet 50` and `garden 1 hornet 1` are the same distribution.
     std::size_t at = 0;
+    // Skip the separators.
     // Callback time O(bytes), space O(1).
     const auto skipSeparators = [&] {
         while (at < text.size()) {
@@ -376,6 +390,7 @@ std::vector<ZoneMobEntry> parseMobDistribution(const std::string& text, std::str
     return rows;
 }
 
+// Check the zone contains.
 // Time O(vertices), space O(1).
 bool zoneContains(const Rect& bounds, const std::vector<Vec2>& polygon, Vec2 at) {
     // Inclusive on every edge, as the reference's own rectangle test is.
@@ -398,6 +413,7 @@ bool zoneContains(const Rect& bounds, const std::vector<Vec2>& polygon, Vec2 at)
     return inside;
 }
 
+// Get the zone area.
 // Time O(vertices), space O(1).
 double zoneArea(const Rect& bounds, const std::vector<Vec2>& polygon) {
     if (polygon.size() < 3) return bounds.w * bounds.h;
@@ -408,6 +424,7 @@ double zoneArea(const Rect& bounds, const std::vector<Vec2>& polygon) {
     return std::fabs(twice) * 0.5;
 }
 
+// Reset the map.
 // Time O(n), space O(1).
 void MapData::reset(Realm realm) {
     elements_.clear();
@@ -428,6 +445,7 @@ void MapData::reset(Realm realm) {
     realm_ = realm;
 }
 
+// Load the Tiled.
 // Time O(T), space O(S) (including load() and reset()).
 bool MapData::loadTiled(const std::string& path, std::string& errorOut, Realm realm, MapArt art) {
     TiledMap map;
@@ -438,6 +456,7 @@ bool MapData::loadTiled(const std::string& path, std::string& errorOut, Realm re
     return loadTiled(map, path, errorOut, realm, art);
 }
 
+// Load the Tiled.
 // Time O(n^2 + T), space O(bytes + tiles + S) (amortized).
 bool MapData::loadTiled(const TiledMap& map, const std::string& path, std::string& errorOut,
                         Realm realm, MapArt art) {
@@ -521,17 +540,20 @@ bool MapData::loadTiled(const TiledMap& map, const std::string& path, std::strin
     return true;
 }
 
+// Access the generated world for this map.
 // Time O(1), space O(1).
 const GeneratedMapSpec* MapData::generated() const {
     return endless_ ? &endless_->spec() : nullptr;
 }
 
+// Set the endless.
 // Time O(1), space O(1).
 void MapData::setEndless(std::shared_ptr<GeneratedWorld> world) {
     endless_ = std::move(world);
     if (endless_) width_ = height_ = kEndlessTiles;
 }
 
+// Get the band summary.
 // Time O(elements + bytes), space O(bytes).
 std::string MapData::bandSummary() const {
     // A difficulty band is invisible in the art -- it is a shape on an object
@@ -595,6 +617,7 @@ std::string MapData::bandSummary() const {
     return text;
 }
 
+// Get the tile shapes.
 // Time O(1), space O(1).
 const std::vector<TiledShape>& MapData::tileShapes(std::int32_t type) const {
     static const std::vector<TiledShape> kNone;
@@ -602,6 +625,7 @@ const std::vector<TiledShape>& MapData::tileShapes(std::int32_t type) const {
     return tileShapes_[static_cast<std::size_t>(type)];
 }
 
+// Look up the cell at the given position.
 // Time O(1), space O(1).
 TiledCell MapData::cellAt(std::size_t layer, int tx, int ty) const {
     if (layer >= layers_.size()) return {};
@@ -615,6 +639,7 @@ TiledCell MapData::cellAt(std::size_t layer, int tx, int ty) const {
 /// `array` is the MAP_ELEMENTS shape the TypeScript bundle used: the Tiled
 /// reader rebuilds its objects into it rather than growing a second parser
 /// here, so there is exactly one place that decides what an annotation means.
+/// Adopt the map.
 /// Time O(n^2 log n + T), space O(n + S) (amortized).
 void MapData::adopt(const Json& array) {
     for (const Json& value : array.items()) {
@@ -814,10 +839,12 @@ void MapData::adopt(const Json& array) {
     // Stable, so `order` breaks ties by map order rather than arbitrarily: two
     // buttons an author left at the default 0 keep the order they were drawn.
     std::stable_sort(playerSpawns_.begin(), playerSpawns_.end(),
+                     // Compare player spawns by order.
                      // Callback time O(1), space O(1).
                      [](const MapElement* a, const MapElement* b) { return a->order < b->order; });
 }
 
+// Get the player spawn.
 // Time O(spawns * bytes), space O(1).
 const MapElement* MapData::playerSpawn(const std::string& spawnId) const {
     for (const MapElement* element : playerSpawns_) {
@@ -826,6 +853,7 @@ const MapElement* MapData::playerSpawn(const std::string& spawnId) const {
     return nullptr;
 }
 
+// Advance the teleporters.
 // Time O(elements), space O(1).
 MapData::TeleportStep MapData::stepTeleporters(Vec2 centre, double deltaSeconds, double nowMillis,
                                                TeleporterState& state) const {
@@ -899,6 +927,7 @@ MapData::TeleportStep MapData::stepTeleporters(Vec2 centre, double deltaSeconds,
     return step;
 }
 
+// Find the open point.
 // Time O(T), space O(S) (including contains() and bodyInsideWall()).
 bool MapData::findOpenPoint(const MapElement& area, Rng& rng, const Terrain& terrain, Vec2& out,
                             const std::vector<MobDisc>* mobs) const {
@@ -927,6 +956,7 @@ bool MapData::findOpenPoint(const MapElement& area, Rng& rng, const Terrain& ter
     return false;
 }
 
+// Get the default spawn.
 // Time O(n + T), space O(elements + S) (amortized).
 Vec2 MapData::defaultSpawn(Rng& rng, const Terrain& terrain, const std::vector<MobDisc>* mobs) const {
     // The map's own front door first: the first player spawn rectangle in
@@ -967,12 +997,14 @@ Vec2 MapData::defaultSpawn(Rng& rng, const Terrain& terrain, const std::vector<M
                                  realm_);
 }
 
+// Spawn in element.
 // Time O(T), space O(S) (including findOpenPoint()).
 bool MapData::spawnInElement(const MapElement& element, Rng& rng, const Terrain& terrain, Vec2& out,
                              const std::vector<MobDisc>* mobs) const {
     return findOpenPoint(element, rng, terrain, out, mobs);
 }
 
+// Look up the spawn at the given position.
 // Time O(T), space O(S) (including playerSpawn() and findOpenPoint()).
 bool MapData::spawnAt(const std::string& spawnId, Rng& rng, const Terrain& terrain, Vec2& out,
                       const std::vector<MobDisc>* mobs) const {
@@ -988,6 +1020,7 @@ bool MapData::spawnAt(const std::string& spawnId, Rng& rng, const Terrain& terra
     return true;
 }
 
+// Look up the spread at the given position.
 // Time O(bytes * points + T), space O(bytes + points + S) (amortized).
 bool MapData::spreadAt(const std::string& spawnId, int count, Rng& rng, const Terrain& terrain,
                        std::vector<Vec2>& out) const {
@@ -1020,6 +1053,7 @@ bool MapData::spreadAt(const std::string& spawnId, int count, Rng& rng, const Te
 // WorldMaps
 // ---------------------------------------------------------------------------
 
+// Adopt the single.
 // Time O(maps + T), space O(S) (including setId() and index()).
 void WorldMaps::adoptSingle(MapData map) {
     maps_.clear();
@@ -1028,6 +1062,7 @@ void WorldMaps::adoptSingle(MapData map) {
     index();
 }
 
+// Adopt the maps.
 // Time O(maps * bytes + T), space O(bytes + S) (including setId() and index()).
 void WorldMaps::adoptMaps(std::vector<MapData> maps) {
     maps_ = std::move(maps);
@@ -1037,6 +1072,7 @@ void WorldMaps::adoptMaps(std::vector<MapData> maps) {
     index();
 }
 
+// Load the world maps.
 // Time O(files + maps + T), space O(maps + S) (including parsing and collision data).
 bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& errorOut, MapArt art) {
     maps_.clear();
@@ -1242,6 +1278,7 @@ bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& 
     return true;
 }
 
+// Look up the entry for the realm.
 // Time O(1), space O(1).
 const MapData* WorldMaps::forRealm(Realm realm) const {
     const int slot = worldMapSlot(realm);
@@ -1249,6 +1286,7 @@ const MapData* WorldMaps::forRealm(Realm realm) const {
     return &maps_[static_cast<std::size_t>(slot)];
 }
 
+// Look up the entry for the realm.
 // Time O(1), space O(1).
 MapData* WorldMaps::forRealm(Realm realm) {
     const int slot = worldMapSlot(realm);
@@ -1256,6 +1294,7 @@ MapData* WorldMaps::forRealm(Realm realm) {
     return &maps_[static_cast<std::size_t>(slot)];
 }
 
+// Get the realm of ID.
 // Time O(bytes), space O(1) (expected).
 Realm WorldMaps::realmOfId(const std::string& mapId, bool& found) const {
     const auto realm = realmById_.find(mapId);
@@ -1263,6 +1302,7 @@ Realm WorldMaps::realmOfId(const std::string& mapId, bool& found) const {
     return found ? realm->second : Realm::Overworld;
 }
 
+// Get the copies.
 // Time O(maps * bytes), space O(maps) (amortized).
 std::vector<Realm> WorldMaps::copiesOf(const std::string& templateId) const {
     std::vector<Realm> out;
@@ -1275,6 +1315,7 @@ std::vector<Realm> WorldMaps::copiesOf(const std::string& templateId) const {
     return out;
 }
 
+// Get the prestige realm.
 // Time O(1), space O(1).
 Realm WorldMaps::prestigeRealm(Realm plain, bool& found) const {
     const int slot = worldMapSlot(plain);
@@ -1283,12 +1324,14 @@ Realm WorldMaps::prestigeRealm(Realm plain, bool& found) const {
     return found ? worldRealm(twinSlot_[static_cast<std::size_t>(slot)]) : plain;
 }
 
+// Check for a prestige.
 // Time O(1), space O(1).
 bool WorldMaps::isPrestige(Realm realm) const {
     const MapData* map = forRealm(realm);
     return map != nullptr && map->prestige();
 }
 
+// Retarget the prestige pads.
 // Time O(maps + elements * keyBytes + T), space O(S) (including pad updates).
 void WorldMaps::retargetPrestigePads() {
     for (MapData& map : maps_) {
@@ -1304,6 +1347,7 @@ void WorldMaps::retargetPrestigePads() {
     }
 }
 
+// Look up the index in the world maps.
 // Time O(maps + elements + doors + T), space O(maps + elements + S) (including link construction).
 void WorldMaps::index() {
     spawnChoices_.clear();
@@ -1391,6 +1435,7 @@ void WorldMaps::index() {
     }
 }
 
+// Link the pads.
 // Time O(maps + elements + T), space O(pads + S) (including destination lookup).
 std::unordered_set<const MapElement*> WorldMaps::linkPads() {
     struct Pad {
@@ -1433,6 +1478,7 @@ std::unordered_set<const MapElement*> WorldMaps::linkPads() {
             const MapData* targetMap = nullptr;
             const MapElement* target = nullptr;
             int matches = 0;
+            // Find a destination for the teleporter pad.
             // Callback time O(candidates * bytes), space O(1).
             const auto search = [&](const Index& index) {
                 const auto candidates = index.find(wantPad);
@@ -1474,6 +1520,7 @@ std::unordered_set<const MapElement*> WorldMaps::linkPads() {
 
 namespace {
 
+// Find the door.
 // Time O(entries * bytes), space O(1).
 const SpawnChoice* findDoor(const std::vector<SpawnChoice>& list, const std::string& id) {
     for (const SpawnChoice& entry : list) {
@@ -1492,16 +1539,19 @@ const SpawnChoice* findDoor(const std::vector<SpawnChoice>& list, const std::str
 
 } // namespace
 
+// Check the selected option.
 // Time O(entries * bytes), space O(1).
 const SpawnChoice* WorldMaps::choice(const std::string& id) const {
     return findDoor(spawnChoices_, id);
 }
 
+// Look up the door.
 // Time O(entries * bytes), space O(1).
 const SpawnChoice* WorldMaps::door(const std::string& id) const {
     return findDoor(doors_, id);
 }
 
+// Resolve the teleporter.
 // Time O(T), space O(S) (including realmOfId() and spawnAt()).
 bool WorldMaps::resolveTeleporter(const MapElement& pad, Rng& rng, const Terrain& terrain,
                                   Destination& out, const std::vector<MobDisc>* mobs) const {

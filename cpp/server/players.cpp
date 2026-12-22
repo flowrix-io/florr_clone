@@ -49,6 +49,7 @@ constexpr double kViewportCeilingSlack = 1.01;
 /// loadout grants -- the rule the client draws by (petalCameraZoom) -- and
 /// never below the flat allowance every flower has always had. A client still
 /// cannot claim more than its loadout pays for.
+/// Get the claimable viewport.
 /// Time O(items * bytes), space O(bytes).
 Vec2 claimableViewport(World& world, Entity body, const ContentRegistry& content, double width,
                        double height) {
@@ -69,6 +70,7 @@ Vec2 claimableViewport(World& world, Entity body, const ContentRegistry& content
     return {clamp(width, 320.0, ceilingX), clamp(height, 240.0, ceilingY)};
 }
 
+// Bring a player into the world.
 // Time O(items + bytes + T), space O(bytes + S) (expected).
 void GameServer::handleJoin(Session& session, net::Connection& connection, ByteReader& reader) {
     const double width = reader.u16();
@@ -240,6 +242,7 @@ void GameServer::handleJoin(Session& session, net::Connection& connection, ByteR
     welcomeIntoWorld(session, connection);
 }
 
+// Update the welcome into world.
 // Time O(T), space O(S) (including writeMapGrid() and send()).
 void GameServer::welcomeIntoWorld(Session& session, net::Connection& connection) {
     const Entity entity = session.entity;
@@ -264,6 +267,7 @@ void GameServer::welcomeIntoWorld(Session& session, net::Connection& connection)
     if (session.trialFloor > 0) startTrial(session, session.trialFloor);
 }
 
+// Remove a player from the world.
 // Time O(T), space O(S) (including leaveTrial() and leaveWorld()).
 void GameServer::handleLeave(Session& session, net::Connection& connection) {
     if (!session.playing()) return;
@@ -272,6 +276,7 @@ void GameServer::handleLeave(Session& session, net::Connection& connection) {
     sendProfile(session, connection);
 }
 
+// Leave the world.
 // Time O(T), space O(S) (including abandonTrial() and persistPlayer()).
 void GameServer::leaveWorld(Session& session) {
     // On the body, not the stage: a re-auth is about to change whose session
@@ -291,6 +296,7 @@ void GameServer::leaveWorld(Session& session) {
     session.adminArenaHasReturn = false;
 }
 
+// Apply the player's controls.
 // Time O(items * bytes), space O(bytes).
 void GameServer::handleInput(Session& session, ByteReader& reader) {
     const net::InputFrame input = net::InputFrame::read(reader);
@@ -343,6 +349,7 @@ void GameServer::handleInput(Session& session, ByteReader& reader) {
     }
 }
 
+// Respawn the player.
 // Time O(T), space O(S) (including revokeTempAdmin() and respawnElsewhere()).
 void GameServer::handleRespawn(Session& session) {
     if (!session.authenticated()) return;
@@ -383,10 +390,12 @@ void GameServer::handleRespawn(Session& session) {
     sendProfile(session);
 }
 
+// Collect the spawn blockers.
 // Time O(mobs), space O(1).
 void GameServer::collectSpawnBlockers(Realm realm, std::vector<MobDisc>& out) const {
     out.clear();
     Query<MobTag, Transform, Body> mobs{const_cast<World&>(world_)};
+    // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity, MobTag&, Transform& transform, Body& body) {
         if (transform.realm != realm) return;
@@ -394,6 +403,7 @@ void GameServer::collectSpawnBlockers(Realm realm, std::vector<MobDisc>& out) co
     });
 }
 
+// Restore the player after revival.
 // Time O(n), space O(bytes).
 void GameServer::onPlayerRevived(Entity revived, Entity reviver) {
     Session* session = sessionForEntity(revived);
@@ -426,6 +436,7 @@ void GameServer::onPlayerRevived(Entity revived, Entity reviver) {
     connection->send(w);
 }
 
+// Spawn the player.
 // Time O(bytes + T), space O(S).
 Entity GameServer::spawnPlayer(Session& session) {
     session.marketAccess = false;
@@ -576,6 +587,7 @@ Entity GameServer::spawnPlayer(Session& session) {
     return entity;
 }
 
+// Create the player body.
 // Time O(bytes + T), space O(bytes + S).
 Entity GameServer::createPlayerBody(Session& session, Realm realm, Vec2 spawn) {
     const Entity entity = world_.create();
@@ -626,6 +638,7 @@ Entity GameServer::createPlayerBody(Session& session, Realm realm, Vec2 spawn) {
     return entity;
 }
 
+// Apply the account to entity.
 // Time O(bytes + items), space O(bytes).
 void GameServer::applyAccountToEntity(const PlayerRecord& record, Entity entity) {
     // Which realm the body is in decides which of the account's tracks it
@@ -715,6 +728,7 @@ void GameServer::applyAccountToEntity(const PlayerRecord& record, Entity entity)
     }
 }
 
+// Apply the account to session.
 // Time O(T), space O(S) (including enforceHostedRules() and applyAccountToEntity()).
 void GameServer::applyAccountToSession(Session& session) {
     enforceHostedRules(session);
@@ -724,6 +738,7 @@ void GameServer::applyAccountToSession(Session& session) {
     }
 }
 
+// Check the resumable realm.
 // Time O(maps * bytes), space O(maps).
 bool GameServer::resumableRealm(Realm realm) const {
     // One server only: a cluster deals flowers out to shards by map.
@@ -735,6 +750,7 @@ bool GameServer::resumableRealm(Realm realm) const {
     return !ubiquitousRealm(realm);
 }
 
+// Remember the logout spot.
 // Time O(maps * bytes), space O(bytes + maps).
 void GameServer::rememberLogoutSpot(const Session& session) {
     if (session.userId.empty() || !session.playing()) return;
@@ -753,6 +769,7 @@ void GameServer::rememberLogoutSpot(const Session& session) {
     database_.setLogoutSpot(session.userId, spot);
 }
 
+// Persist the player.
 // Time O(log fields + bytes), space O(1).
 void GameServer::persistPlayer(const Session& session) {
     if (session.eventKit) return;
@@ -775,6 +792,7 @@ void GameServer::persistPlayer(const Session& session) {
                               progress->stars);
 }
 
+// Remove the player.
 // Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::despawnPlayer(Session& session, bool persist) {
     session.marketAccess = false;
@@ -814,6 +832,7 @@ void GameServer::despawnPlayer(Session& session, bool persist) {
     if (const Squad* squad = squads_.forMember(squadIdOf(session))) broadcastSquadUpdate(*squad);
 }
 
+// Drop the body.
 // Time O(T), space O(S) (including persistPlayer() and despawnPlayer()).
 void GameServer::dropBody(Session& session) {
     // Saved only while Playing (persistPlayer's own rule), but taken out
@@ -826,6 +845,7 @@ void GameServer::dropBody(Session& session) {
     if (session.entity != NULL_ENTITY) despawnPlayer(session, false);
 }
 
+// Update the destroy body.
 // Time O(n), space O(1).
 void GameServer::destroyBody(Entity body) {
     if (body == NULL_ENTITY || !world_.isAlive(body)) return;
@@ -862,15 +882,18 @@ void GameServer::destroyBody(Entity body) {
     // destroyBody is also how a realm is cleared of its mobs, drops and shots,
     // one call each, and a world scan for every one of those was a spike.
     if (world_.has<Loadout>(body) || world_.has<PetalSlotState>(body)) {
+        // Apply the queued change to the world.
         // Callback time O(entities + petals + pets), space O(1).
         commands_.defer([body](World& world) {
             std::vector<Entity> owned;
             Query<PetalInstance> petals{world};
+            // Collect matching petals.
             // Callback time O(1), space O(1) (amortized).
             petals.each([&](Entity e, PetalInstance& petal) {
                 if (petal.owner == body) owned.push_back(e);
             });
             Query<Pet> pets{world};
+            // Collect matching pets.
             // Callback time O(1), space O(1) (amortized).
             pets.each([&](Entity e, Pet& pet) {
                 if (pet.owner == body) owned.push_back(e);
@@ -883,16 +906,19 @@ void GameServer::destroyBody(Entity body) {
     commands_.destroy(body);
 }
 
+// Update the hand over credit.
 // Time O(entities * contributors), space O(contributors).
 void GameServer::handOverCredit(Entity from, Entity to) {
     if (from == NULL_ENTITY || to == NULL_ENTITY || from == to) return;
     Query<Bounty> ledgers{world_};
+    // Process each ledger.
     // Callback time O(contributors), space O(contributors).
     ledgers.each([&](Entity, Bounty& bounty) { bounty.transferCredit(from, to); });
     // The snapshot a wave nest weighs its ledger against moves with it, or the
     // whole inherited row reads as damage landed this tick and the next wave
     // turns on a flower that has not touched the nest.
     Query<NestWaves> nests{world_};
+    // Process each nest.
     // Callback time O(contributors), space O(1).
     nests.each([&](Entity, NestWaves& waves) { Bounty::handOver(waves.ledgerSeen, from, to); });
 }

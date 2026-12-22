@@ -38,6 +38,7 @@ using namespace flix::ui;
 
 #ifdef __EMSCRIPTEN__
 // clang-format off
+// Open the link in the browser.
 // Time O(bytes), space O(bytes).
 EM_JS(int, flix_open_external_link, (const char* url), {
     const opened = window.open(UTF8ToString(url), '_blank');
@@ -48,6 +49,7 @@ EM_JS(int, flix_open_external_link, (const char* url), {
 // clang-format on
 #endif
 
+// Open the external link.
 // Time O(lines + bytes), space O(bytes).
 bool openExternalLink(const std::string& url) {
 #ifdef __EMSCRIPTEN__
@@ -160,6 +162,7 @@ constexpr double kAchievementsPollSeconds = 20.0;
 constexpr IconStyle kTopIcon{48.0, 6.0, 9.0, 3.0, 6.0, 32.0};
 constexpr IconStyle kColumnIcon{64.0, 11.0, 9.0, 4.0, 8.0, 43.0};
 
+// Get the icon style.
 // Time O(1), space O(1).
 constexpr const IconStyle& iconStyle(bool topRow) {
     return topRow ? kTopIcon : kColumnIcon;
@@ -189,6 +192,7 @@ constexpr double kReleaseChipTextSize = 13.0;
 /// Either side of its label.
 constexpr double kReleaseChipPadding = 12.0;
 
+// Get the menu index.
 // Time O(1), space O(1).
 int menuIndex(MenuId id) {
     return static_cast<int>(id);
@@ -202,6 +206,7 @@ int menuIndex(MenuId id) {
 /// in kMenus, and writing it to the settings file as well would let an old
 /// file pin a default this build has since moved -- which is how a player who
 /// once ran the build where Settings opened on O would never get Escape.
+/// Check the menu key is rebindable.
 /// Time O(1), space O(1).
 bool menuKeyIsRebindable(int menu) {
     for (int i = 0; i < kControlCount; ++i) {
@@ -251,6 +256,7 @@ constexpr LoadoutMetrics kModernLoadout{70.0, 51.0, 10.0, 6.0, 5.0, 5.0, 19.0, 1
 /// captions above the primary row.
 constexpr LoadoutMetrics kClassicLoadout{70.0, 50.0, 20.0, 15.0, 5.0, 10.0, 34.0, 0.75, false, true};
 
+// Get the loadout metrics.
 // Time O(1), space O(1).
 constexpr const LoadoutMetrics& loadoutMetrics(bool classic) {
     return classic ? kClassicLoadout : kModernLoadout;
@@ -316,6 +322,7 @@ struct LoadoutLayout {
 /// 1920 -- and below 1 only where the viewport is narrower than the bar
 /// itself, which is a window far taller than it is wide. Without it the row
 /// simply runs off both edges.
+/// Calculate the loadout fit scale.
 /// Time O(1), space O(1).
 double loadoutFitScale(const LoadoutMetrics& metrics, double boxWidth, double scale) {
     const int cols = kLoadoutBarPrimary;
@@ -329,6 +336,7 @@ double loadoutFitScale(const LoadoutMetrics& metrics, double boxWidth, double sc
     return boxWidth / widest;
 }
 
+// Lay out the loadout.
 // Time O(1), space O(1).
 LoadoutLayout layoutLoadout(Rect box, const LoadoutMetrics& metrics, double scale) {
     const double primarySize = metrics.primarySize * scale;
@@ -367,6 +375,7 @@ LoadoutLayout layoutLoadout(Rect box, const LoadoutMetrics& metrics, double scal
 
 } // namespace
 
+// Check whether the position is in the game loadout bar height.
 // Time O(1), space O(1).
 double inGameLoadoutBarHeight(bool classic, double viewWidth) {
     // The primary row's top, measured from the bottom edge: everything
@@ -380,6 +389,7 @@ double inGameLoadoutBarHeight(bool classic, double viewWidth) {
                                    scale;
 }
 
+// Get the title hints offset y.
 // Time O(1), space O(1).
 double titleHintsOffsetY(bool classic) {
     const LoadoutMetrics& metrics = loadoutMetrics(classic);
@@ -391,6 +401,7 @@ double titleHintsOffsetY(bool classic) {
     return rowBottom + (metrics.capsBelow ? kLoadoutCapBelow + 10.0 : 9.0);
 }
 
+// Get the title loadout top y.
 // Time O(1), space O(1).
 double titleLoadoutTopY(bool classic) {
     const LoadoutMetrics& metrics = loadoutMetrics(classic);
@@ -408,6 +419,7 @@ namespace {
 /// One slot's chrome: a darker rounded plate with a SHARP inner fill, never a
 /// stroke. Both insets are proportions of the slot so the secondary row reads
 /// as the same object at a smaller size.
+/// Render the loadout slot.
 /// Time O(1), space O(1).
 void drawLoadoutSlot(Canvas& canvas, Rect r, std::uint32_t fill, bool highlighted) {
     const double lineW = r.w / 12.0;
@@ -418,6 +430,7 @@ void drawLoadoutSlot(Canvas& canvas, Rect r, std::uint32_t fill, bool highlighte
                      static_cast<float>(r.h), static_cast<float>(radius));
     canvas.fill();
 
+    // Build the inner.
     // Callback time O(1), space O(1).
     const auto inner = [&] {
         canvas.fillRect(static_cast<float>(r.x + lineW), static_cast<float>(r.y + lineW),
@@ -433,6 +446,7 @@ void drawLoadoutSlot(Canvas& canvas, Rect r, std::uint32_t fill, bool highlighte
 /// The bracketed key caption above a primary slot, and the [T] beside the
 /// trash. Slightly translucent, which is what keeps it from competing with the
 /// petal names inside the slots.
+/// Render the key label.
 /// Time O(bytes + pixels), space O(bytes + pixels).
 void drawKeyLabel(Canvas& canvas, const std::string& label, double x, double y, Align align) {
     TextStyle style;
@@ -456,6 +470,7 @@ constexpr std::uint32_t kPresetNameFill = 0x9C9C9Cu;
 /// equips. The petal goes on bare, without a rarity plate -- the tile stands
 /// for a whole loadout, not for that one petal. A preset never saved is the
 /// name alone.
+/// Render the preset slot.
 /// Time O(items + T), space O(S) (including text() and drawPetalCluster()).
 void drawPresetSlot(Canvas& canvas, const SpriteCache& sprites, Rect r, const std::string& name,
                     const std::vector<Profile::Slot>& preset, bool highlighted, double timeSeconds) {
@@ -469,6 +484,7 @@ void drawPresetSlot(Canvas& canvas, const SpriteCache& sprites, Rect r, const st
     text(canvas, name, r.x + r.w * 0.5, r.y + r.h * 0.5, style);
 
     const auto face = std::find_if(preset.begin(), preset.end(),
+                                   // Check whether the entry matches.
                                    // Callback time O(1), space O(1).
                                    [](const Profile::Slot& slot) { return !slot.empty(); });
     if (face == preset.end() || face->petalIndex >= content().petalCount()) return;
@@ -489,11 +505,13 @@ void drawPresetSlot(Canvas& canvas, const SpriteCache& sprites, Rect r, const st
 /// hash anyone stores: it only has to change when its inputs do.
 struct LayerKey {
     std::uint64_t value = 1469598103934665603ull;
+    // Combine the layer key.
     // Time O(1), space O(1).
     void fold(std::uint64_t v) {
         value = (value ^ v) * 1099511628211ull;
         value ^= value >> 29;
     }
+    // Add an entry to the layer key.
     // Time O(1), space O(1).
     template <typename T, typename = std::enable_if_t<std::is_integral_v<T>>>
     void add(T v) {
@@ -501,8 +519,10 @@ struct LayerKey {
     }
     /// A real number, to 1/steps of a unit: an ease that creeps by a
     /// thousandth of a pixel forever must not repaint forever.
+    /// Add an entry to the layer key.
     /// Time O(1), space O(1).
     void add(double v, double steps) { add(static_cast<std::int64_t>(std::llround(v * steps))); }
+    // Add an entry to the layer key.
     // Time O(1), space O(1).
     void add(const Rect& r) {
         add(r.x, 256.0);
@@ -510,6 +530,7 @@ struct LayerKey {
         add(r.w, 256.0);
         add(r.h, 256.0);
     }
+    // Add an entry to the layer key.
     // Time O(1), space O(1).
     void add(const std::string& s) { add(std::hash<std::string>{}(s)); }
 };
@@ -517,6 +538,7 @@ struct LayerKey {
 /// Advances the secondary selection to the next non-empty slot in `step`'s
 /// direction, or -1 when the whole row is empty. Takes the loadout the bar is
 /// SHOWING, which for a few frames after an edit is not the profile's.
+/// Get the cycle secondary.
 /// Time O(1), space O(1).
 int cycleSecondary(const std::vector<Profile::Slot>& loadout, int current, int step) {
     int cur = current < 0 ? -1 : current;
@@ -530,12 +552,14 @@ int cycleSecondary(const std::vector<Profile::Slot>& loadout, int current, int s
 
 } // namespace
 
+// Get the menu label.
 // Time O(1), space O(1).
 const char* menuLabel(MenuId id) {
     const int i = menuIndex(id);
     return (i >= 0 && i < kMenuCount) ? kMenus[static_cast<std::size_t>(i)].label : "";
 }
 
+// Get the key name.
 // Time O(1), space O(1).
 const char* keyName(Key key) {
     switch (key) {
@@ -667,6 +691,7 @@ const char* keyName(Key key) {
 namespace {
 
 /// The other half of a modifier pair, or Key::Unknown for everything else.
+/// Get the paired key.
 /// Time O(1), space O(1).
 Key pairedKey(Key key) {
     switch (key) {
@@ -689,12 +714,14 @@ Key pairedKey(Key key) {
 
 } // namespace
 
+// Get the admin cursor chord.
 // Time O(1), space O(1).
 AdminCursorChord adminCursorChord(const Window& window, bool enabled) {
     return adminCursorChord(enabled, window.keyDown(Key::Minus), window.keyDown(Key::Backspace),
                             window.shiftHeld(), window.keyDown(Key::Equals), window.ctrlHeld());
 }
 
+// Check the bound key down.
 // Time O(1), space O(1).
 bool boundKeyDown(const Window& window, Key key) {
     if (key == Key::Unknown) return false;
@@ -702,6 +729,7 @@ bool boundKeyDown(const Window& window, Key key) {
     return window.keyDown(key) || (other != Key::Unknown && window.keyDown(other));
 }
 
+// Check whether the bound key is pressed.
 // Time O(1), space O(1).
 bool boundKeyPressed(const Window& window, Key key) {
     if (key == Key::Unknown) return false;
@@ -709,6 +737,7 @@ bool boundKeyPressed(const Window& window, Key key) {
     return window.keyPressed(key) || (other != Key::Unknown && window.keyPressed(other));
 }
 
+// Get the control meta.
 // Time O(1), space O(1).
 const ControlMeta& controlMeta(ControlAction action) {
     static constexpr ControlMeta kUnbound{"", Key::Unknown, MenuId::None};
@@ -717,6 +746,7 @@ const ControlMeta& controlMeta(ControlAction action) {
     return kControls[static_cast<std::size_t>(i)];
 }
 
+// Initialize the client settings.
 // Time O(1), space O(1).
 ClientSettings::ClientSettings() {
     for (int i = 0; i < kMenuCount; ++i) {
@@ -727,6 +757,7 @@ ClientSettings::ClientSettings() {
     }
 }
 
+// Get the control key.
 // Time O(1), space O(1).
 Key ClientSettings::controlKey(ControlAction action) const {
     const ControlMeta& meta = controlMeta(action);
@@ -736,6 +767,7 @@ Key ClientSettings::controlKey(ControlAction action) const {
     return controls[static_cast<std::size_t>(i)];
 }
 
+// Bind the control.
 // Time O(1), space O(1).
 void ClientSettings::bindControl(ControlAction action, Key key) {
     const int i = static_cast<int>(action);
@@ -753,11 +785,13 @@ void ClientSettings::bindControl(ControlAction action, Key key) {
     hotkeys[static_cast<std::size_t>(meta.menu)] = key;
 }
 
+// Check for a favorite petal.
 // Time O(bytes + petals), space O(1).
 bool ClientSettings::isFavoritePetal(const std::string& id) const {
     return std::find(favoritePetals.begin(), favoritePetals.end(), id) != favoritePetals.end();
 }
 
+// Toggle the favorite petal.
 // Time O(petals + bytes), space O(1) (amortized).
 void ClientSettings::toggleFavoritePetal(const std::string& id) {
     if (id.empty()) return;
@@ -768,6 +802,7 @@ void ClientSettings::toggleFavoritePetal(const std::string& id) {
         favoritePetals.push_back(id);
 }
 
+// Load the client settings.
 // Time O(bytes^2 + T), space O(bytes) (amortized).
 bool ClientSettings::load(const std::string& path) {
     std::ifstream file(path);
@@ -937,6 +972,7 @@ bool ClientSettings::load(const std::string& path) {
     return true;
 }
 
+// Save the client settings.
 // Time O(items + petals + bytes), space O(bytes).
 bool ClientSettings::save(const std::string& path) const {
     std::ofstream file(path, std::ios::trunc);
@@ -1019,6 +1055,7 @@ bool ClientSettings::save(const std::string& path) const {
 // MenuSystem
 // ---------------------------------------------------------------------------
 
+// Toggle the menu.
 // Time O(T), space O(S) (including reset()).
 void MenuSystem::toggle(MenuId id) {
     const bool marketNpc = id == MenuId::Crafting && nearbyNpc_ == NpcService::Market;
@@ -1131,12 +1168,14 @@ void MenuSystem::toggle(MenuId id) {
     }
 }
 
+// Close the menu.
 // Time O(1), space O(1).
 void MenuSystem::close() {
     open_ = MenuId::None;
     drag_.clear();
 }
 
+// Handle the keys.
 // Time O(T), space O(S) (including toggle()).
 bool MenuSystem::handleKeys(Window& window, bool adminCursorEnabled) {
     // A settings row waiting for a key must swallow every key: binding the
@@ -1179,15 +1218,18 @@ bool MenuSystem::handleKeys(Window& window, bool adminCursorEnabled) {
             armed = false;
         }
     }
+    // Check for a bank key.
     // Callback time O(1), space O(1).
     const auto isBankKey = [&](Key key) {
         return inGame_ && (key == kPresetBankKeys[0] || key == kPresetBankKeys[1]);
     };
+    // Check whether the control was pressed.
     // Callback time O(1), space O(1).
     const auto pressed = [&](Key key) {
         if (key == Key::Unknown) return false;
         return isBankKey(key) ? key == tapped : window.keyPressed(key);
     };
+    // Check whether the bound is pressed.
     // Callback time O(1), space O(1).
     const auto boundPressed = [&](Key key) {
         if (key == Key::Unknown) return false;
@@ -1310,6 +1352,7 @@ namespace {
 /// literal width, and a viewport too narrow for one simply lets it overflow --
 /// it does not narrow the card and re-centre it, which would move a panel a
 /// player has learnt the position of.
+/// List the panel.
 /// Time O(1), space O(1).
 Rect listPanel(double width, int, int viewHeight) {
     const double top = static_cast<double>(viewHeight) * kMenuListTopFraction;
@@ -1322,6 +1365,7 @@ Rect listPanel(double width, int, int viewHeight) {
 /// these are canvas panels drawn from fixed PANEL_X/PANEL_Y/PANEL_WIDTH
 /// constants, and clamping the rect would leave the mouse-capture box smaller
 /// than the card the panel paints for itself.
+/// Get the corner panel.
 /// Time O(1), space O(1).
 Rect cornerPanel(double width, double height, double top, int, int) {
     return {kMenuCornerX, top, width, height};
@@ -1329,6 +1373,7 @@ Rect cornerPanel(double width, double height, double top, int, int) {
 
 } // namespace
 
+// Find the bounds of the inventory panel.
 // Time O(1), space O(1).
 Rect InventoryPanel::bounds(int w, int h) {
     return listPanel(preferredWidth(), w, h);
@@ -1340,68 +1385,82 @@ Rect InventoryPanel::bounds(int w, int h) {
 /// top icon row beside the other read-only cards, because it is one of them --
 /// nothing is dragged into or out of it, so it does not need to stand clear of
 /// the loadout the way the inventory, the forge and the tree do.
+/// Find the bounds of the gallery panel.
 /// Time O(1), space O(1).
 Rect GalleryPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), GalleryPanel::preferredHeight(), kMenuCornerY, w, h);
 }
 
+// Find the bounds of the shop panel.
 // Time O(1), space O(1).
 Rect ShopPanel::bounds(int, int) {
     // florr's seat for it: (10, 65), whatever the view's size.
     return {10.0, 65.0, preferredWidth(), preferredHeight()};
 }
+// Find the bounds of the skins panel.
 // Time O(1), space O(1).
 Rect SkinsPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), SkinsPanel::preferredHeight(), kMenuCornerY, w, h);
 }
+// Find the bounds of the leaderboard panel.
 // Time O(1), space O(1).
 Rect LeaderboardPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), 500.0, kMenuCornerY, w, h);
 }
 /// Achievements is a corner overlay too, beside the leaderboard and the
 /// notifications it is drawn like.
+/// Find the bounds of the achievements panel.
 /// Time O(1), space O(1).
 Rect AchievementsPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), AchievementsPanel::preferredHeight(h), kMenuCornerY, w, h);
 }
 // Settings and debug sit two pixels higher than the other overlays, which is
 // what the browser does; not worth "correcting" into disagreement with it.
+// Find the bounds of the settings panel.
 // Time O(1), space O(1).
 Rect SettingsPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), 500.0, kMenuCornerY - 2.0, w, h);
 }
+// Find the bounds of the debug panel.
 // Time O(1), space O(1).
 Rect DebugPanel::bounds(int w, int h) {
     // Taller than the other corner panels by the tab row it grew, so the
     // graphs keep the room they had.
     return cornerPanel(preferredWidth(), 646.0, kMenuCornerY - 2.0, w, h);
 }
+// Find the bounds of the changelog panel.
 // Time O(1), space O(1).
 Rect ChangelogPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), 500.0, kMenuCornerY, w, h);
 }
+// Find the bounds of the notifications panel.
 // Time O(1), space O(1).
 Rect NotificationsPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), 500.0, kMenuCornerY, w, h);
 }
+// Find the bounds of the database panel.
 // Time O(1), space O(1).
 Rect AdminDbPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), preferredHeight(), kMenuCornerY, w, h);
 }
+// Find the bounds of the admin dashboard panel.
 // Time O(1), space O(1).
 Rect AdminDashboardPanel::bounds(int w, int h) {
     if (expanded()) return {8, 8, double(w - 16), double(h - 16)};
     return cornerPanel(preferredWidth(), preferredHeight(), kMenuCornerY, w, h);
 }
+// Find the bounds of the assets panel.
 // Time O(1), space O(1).
 Rect AssetsPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), preferredHeight(), kMenuCornerY, w, h);
 }
+// Find the bounds of the account panel.
 // Time O(1), space O(1).
 Rect AccountPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), preferredHeight(), kMenuCornerY, w, h);
 }
 
+// Get the panel bounds.
 // Time O(1), space O(1).
 Rect MenuSystem::panelBounds(MenuId id, int viewWidth, int viewHeight) {
     switch (id) {
@@ -1448,11 +1507,13 @@ Rect MenuSystem::panelBounds(MenuId id, int viewWidth, int viewHeight) {
     }
 }
 
+// Get the craft panel bounds.
 // Time O(1), space O(1).
 Rect MenuSystem::craftPanelBounds(int w, int h) const {
     return slotCardBounds(craftSize_.x, craftSize_.y, w, h);
 }
 
+// Get the icon.
 // Time O(bytes), space O(bytes).
 const SvgDocument* MenuSystem::icon(int index) {
     if (index < 0 || index >= ui::kMenuIconCount) return nullptr;
@@ -1468,6 +1529,7 @@ const SvgDocument* MenuSystem::icon(int index) {
     return slot->empty() ? nullptr : slot.get();
 }
 
+// Draw the menu icon strip.
 // Time O(1), space O(1).
 const std::array<MenuSystem::StripSlot, kStripSlotCount>& MenuSystem::strip() {
     using A = StripAction;
@@ -1496,6 +1558,7 @@ const std::array<MenuSystem::StripSlot, kStripSlotCount>& MenuSystem::strip() {
     return kSlots;
 }
 
+// Activate the strip slot.
 // Time O(bytes + T), space O(bytes + S) (including openExternalLink() and toggle()).
 void MenuSystem::activateStripSlot(int index) {
     const StripSlot& slot = strip()[static_cast<std::size_t>(index)];
@@ -1515,6 +1578,7 @@ void MenuSystem::activateStripSlot(int index) {
     toggle(slot.menu);
 }
 
+// Render the icon strip.
 // Time O(bytes + T), space O(bytes + S).
 void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSeconds) {
     stripRects_.fill(Rect{});
@@ -1771,6 +1835,7 @@ namespace {
 /// The server streams what is LEFT of a reload and not how long the whole one
 /// was, because the total is already here: both sides size a reload from the
 /// same petal config, Reload talent and golden leaf.
+/// Get the slot reload progress.
 /// Time O(items * bytes), space O(bytes).
 double slotReloadProgress(const NetClient& net, int index) {
     if (index < 0 || index >= kLoadoutActiveSlots) return 1.0;
@@ -1782,6 +1847,7 @@ double slotReloadProgress(const NetClient& net, int index) {
     const EquippedPetal equipped = profile.equipped(content(), index);
     if (equipped.empty()) return 1.0;
     const PetalStats stats = equippedPetalStats(content(), equipped);
+    // Look up the petal equipped in this slot.
     // Callback time O(items * bytes), space O(bytes).
     const double cut = barReloadCut(content(), [&](int i) { return profile.equipped(content(), i); });
     const double total =
@@ -1798,10 +1864,12 @@ double slotReloadProgress(const NetClient& net, int index) {
 /// flower is Undead and that switches it off (petalDisabledWhileUndead: a
 /// splitter while the bandage runs). Nothing of it is out to break, so once its equip reload has run
 /// out the server reports nothing about it, and it would read as loaded.
+/// Check the slot outranked.
 /// Time O(items * bytes), space O(bytes) (expected).
 bool slotOutranked(const NetClient& net, int index) {
     if (index < 0 || index >= kLoadoutActiveSlots) return false;
     const Profile& profile = net.profile();
+    // Look up the petal in the slot.
     // Callback time O(items * bytes), space O(bytes).
     const auto equippedAt = [&](int i) { return profile.equipped(content(), i); };
     const EquippedPetal equipped = equippedAt(index);
@@ -1821,6 +1889,7 @@ bool slotOutranked(const NetClient& net, int index) {
 /// How much of the flower's slot `index` is still standing, for the tile fill.
 /// A slot the server has said nothing about -- a storage row, or the frames
 /// before the first snapshot -- reads as untouched.
+/// Get the slot health fraction.
 /// Time O(1), space O(1).
 double slotHealthFraction(const NetClient& net, int index) {
     if (index < 0 || index >= kLoadoutActiveSlots) return 1.0;
@@ -1835,6 +1904,7 @@ double slotHealthFraction(const NetClient& net, int index) {
 /// gauge: a sponge reading 0 is holding nothing right now, which is a thing
 /// worth saying, and a number that came and went with the damage read as a
 /// bar that only worked sometimes.
+/// Get the slot counter label.
 /// Time O(1), space O(1).
 std::string slotCounterLabel(const NetClient& net, int index) {
     if (index < 0 || index >= kLoadoutActiveSlots) return {};
@@ -1856,11 +1926,13 @@ const double kLoadoutTileEaseSeconds = easeTimeConstant(0.15);
 /// per 60 fps frame, the browser's ratio.
 const double kLoadoutSlideEaseSeconds = easeTimeConstant(0.2);
 
+// Compare the slots.
 // Time O(1), space O(1).
 bool sameSlot(const Profile::Slot& a, const Profile::Slot& b) {
     return a.petalIndex == b.petalIndex && a.rarity == b.rarity;
 }
 
+// Compare the loadouts.
 // Time O(items), space O(1).
 bool sameLoadout(const std::vector<Profile::Slot>& a, const std::vector<Profile::Slot>& b) {
     if (a.size() != b.size()) return false;
@@ -1872,6 +1944,7 @@ bool sameLoadout(const std::vector<Profile::Slot>& a, const std::vector<Profile:
 
 } // namespace
 
+// Render the loadout bar.
 // Time O(n + T), space O(bytes + S).
 void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
                                 const SpriteCache& sprites, const WorldRenderer& renderer,
@@ -2189,6 +2262,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     // Where each primary slot's caption is centred. The captions name the
     // primary slots only -- the second row is reached with Q/E, not with a key
     // of its own -- but they sit along whichever row the metrics put them on.
+    // Look up the caption.
     // Callback time O(1), space O(1).
     const auto captionAt = [&](int i) {
         const Rect under =
@@ -2217,6 +2291,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     // screen, all of which the layer would then have to cover.
     // What one tile on the bar shows. Built ahead of the layer, because the
     // layer's key is made of it.
+    // Create the tile.
     // Callback time O(items * bytes + hits), space O(bytes).
     const auto makeTile = [&](const TileDraw& entry) {
         const LoadoutTileAnim& anim = loadoutTiles_[static_cast<std::size_t>(entry.slot)];
@@ -2241,6 +2316,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     // cannot place on the screen by itself, so the bar names it: the box,
     // carried down by however much of the bar's rise is still to run. Every
     // frame, whether the layer is repainted or kept.
+    // Note the tile.
     // Callback time O(1), space O(1).
     const auto noteTile = [&](const TileDraw& entry) {
         const LoadoutTileAnim& anim = loadoutTiles_[static_cast<std::size_t>(entry.slot)];
@@ -2254,6 +2330,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     bool keptLayer = false;
     if (inGame_) {
         Rect extent{};
+        // Take the next entry.
         // Callback time O(1), space O(1).
         const auto take = [&extent](Rect r) {
             if (!(extent.w > 0)) {
@@ -2406,6 +2483,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
 
     } // !keptLayer
 
+    // Render the tile.
     // Callback time O(T), space O(S) (including drawItemTile()).
     const auto drawTile = [&](Canvas& target, const TileDraw& entry) {
         const auto at = static_cast<std::size_t>(entry.slot);
@@ -2441,12 +2519,14 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
 
 /// Sends a loadout edit AND shows it, which is the only way the bar reads as
 /// direct. See expectedLoadout_ for why the two are not the same thing.
+/// Update the expect loadout.
 /// Time O(1), space O(1).
 void MenuSystem::expectLoadout(const NetClient& net, double timeSeconds) {
     if (expectedLoadout_.empty()) expectedLoadout_ = net.profile().loadout;
     expectedLoadoutUntil_ = timeSeconds + kLoadoutEchoGrace;
 }
 
+// Swap the loadout slots.
 // Time O(bytes + frames), space O(bytes).
 void MenuSystem::swapLoadoutSlots(NetClient& net, double timeSeconds, int a, int b) {
     const int owned = static_cast<int>(net.profile().loadout.size());
@@ -2460,6 +2540,7 @@ void MenuSystem::swapLoadoutSlots(NetClient& net, double timeSeconds, int a, int
     net.swapLoadoutSlots(a, b);
 }
 
+// Swap the loadout rows.
 // Time O(bytes + frames), space O(bytes).
 void MenuSystem::swapLoadoutRows(NetClient& net, double timeSeconds) {
     const int owned = static_cast<int>(net.profile().loadout.size());
@@ -2472,6 +2553,7 @@ void MenuSystem::swapLoadoutRows(NetClient& net, double timeSeconds) {
     net.swapLoadoutRows();
 }
 
+// Set the loadout slot.
 // Time O(bytes + frames), space O(bytes).
 void MenuSystem::setLoadoutSlot(NetClient& net, double timeSeconds, int slot, std::uint16_t petalIndex,
                                 Rarity rarity) {
@@ -2483,11 +2565,13 @@ void MenuSystem::setLoadoutSlot(NetClient& net, double timeSeconds, int slot, st
     net.setLoadoutSlot(slot, petalIndex, rarity);
 }
 
+// Clear the loadout slot.
 // Time O(bytes + frames), space O(bytes).
 void MenuSystem::clearLoadoutSlot(NetClient& net, double timeSeconds, int slot) {
     setLoadoutSlot(net, timeSeconds, slot, kNoPetal, Rarity::Common);
 }
 
+// Click the loadout slot.
 // Time O(items * bytes + frames), space O(bytes).
 void MenuSystem::clickLoadoutSlot(NetClient& net, double timeSeconds, int slot) {
     const std::vector<Profile::Slot>& shown =
@@ -2515,6 +2599,7 @@ void MenuSystem::clickLoadoutSlot(NetClient& net, double timeSeconds, int slot) 
     swapLoadoutSlots(net, timeSeconds, slot, partner);
 }
 
+// Update the loadout input.
 // Time O(items * bytes + frames), space O(bytes).
 void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeSeconds) {
     // The bar's own view of the loadout, not the profile's: a petal picked up
@@ -2590,6 +2675,7 @@ void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeS
     drag_.clear();
 }
 
+// Render the dragged.
 // Time O(T), space O(S) (including drawItemTile()).
 void MenuSystem::drawDragged(Canvas& canvas, Window& window, const SpriteCache& sprites,
                              double timeSeconds) {
@@ -2657,11 +2743,13 @@ void MenuSystem::drawDragged(Canvas& canvas, Window& window, const SpriteCache& 
 // game content behind it, and it exists mainly so the strip's bug button has
 // somewhere to go.
 
+// Get the preferred width.
 // Time O(1), space O(1).
 double DebugPanel::preferredWidth() {
     return 420.0;
 }
 
+// Reset the debug panel.
 // Time O(1), space O(1).
 void DebugPanel::reset() {
     // Only the aggregation window is cleared. The series are the panel's whole
@@ -2674,12 +2762,14 @@ void DebugPanel::reset() {
 
 namespace {
 
+// Push the sample.
 // Time O(items), space O(1) (amortized).
 void pushSample(std::vector<double>& series, double value, int limit) {
     series.push_back(value);
     if (static_cast<int>(series.size()) > limit) series.erase(series.begin());
 }
 
+// Get the last value or use the fallback.
 // Time O(1), space O(1).
 double lastOr(const std::vector<double>& series, double fallback) {
     return series.empty() ? fallback : series.back();
@@ -2689,6 +2779,7 @@ constexpr double kBytesPerMB = 1024.0 * 1024.0;
 
 } // namespace
 
+// Record the frame.
 // Time O(items), space O(1).
 void DebugPanel::recordFrame(double dtSeconds, NetClient& net) {
     // Averaged over a whole second before it is kept: a per-frame trace is all
@@ -2738,6 +2829,7 @@ void DebugPanel::recordFrame(double dtSeconds, NetClient& net) {
     }
 }
 
+// Render the graph.
 // Time O(lines * values + bytes + pixels), space O(bytes + pixels).
 void DebugPanel::drawGraph(Canvas& canvas, Rect plot, const std::string& label,
                            const std::string& value, const std::vector<Series>& lines,
@@ -2830,6 +2922,7 @@ void DebugPanel::drawGraph(Canvas& canvas, Rect plot, const std::string& label,
     canvas.restore();
 }
 
+// Render the debug panel.
 // Time O(bytes + T), space O(bytes + S).
 bool DebugPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
@@ -2887,6 +2980,7 @@ bool DebugPanel::render(MenuContext& ctx) {
     return drawGraphsTab(ctx, body) && !ctx.clicked(closeRect);
 }
 
+// Render the graphs tab.
 // Time O(bytes + T), space O(bytes + S).
 bool DebugPanel::drawGraphsTab(MenuContext& ctx, Rect body) {
     Canvas& canvas = ctx.canvas;
@@ -2899,6 +2993,7 @@ bool DebugPanel::drawGraphsTab(MenuContext& ctx, Rect body) {
     const double width = body.w - kPad * 2;
     // Below the tab row, which the body already starts under.
     double cy = body.y + 4.0;
+    // Render a graph and its label.
     // Callback time O(T), space O(S) (including drawGraph()).
     const auto block = [&](const std::string& label, const std::string& value,
                            const std::vector<Series>& lines, const char* unit) {
@@ -2940,6 +3035,7 @@ bool DebugPanel::drawGraphsTab(MenuContext& ctx, Rect body) {
     return true;
 }
 
+// Render the profiling tab.
 // Time O(kinds log kinds + kinds * bytes + T), space O(bytes + log kinds + S) (amortized).
 void DebugPanel::drawProfilingTab(MenuContext& ctx, Rect body) {
     Canvas& canvas = ctx.canvas;
@@ -2958,6 +3054,7 @@ void DebugPanel::drawProfilingTab(MenuContext& ctx, Rect body) {
         return;
     }
 
+    // Process one row.
     // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto row = [&](const std::string& what, const std::string& value, std::uint32_t tint) {
         label.fill = tint;
@@ -2968,6 +3065,7 @@ void DebugPanel::drawProfilingTab(MenuContext& ctx, Rect body) {
         label.align = Align::Left;
         cy += 17.0;
     };
+    // Get the operations.
     // Callback time O(bytes), space O(bytes).
     const auto ops = [](int n) { return std::to_string(n) + " ops"; };
 
@@ -3042,6 +3140,7 @@ void DebugPanel::drawProfilingTab(MenuContext& ctx, Rect body) {
         kinds.push_back({name, p->byType[static_cast<std::size_t>(code)]});
         busiest = std::max(busiest, kinds.back().count);
     }
+    // Compare kinds by name.
     // Callback time O(bytes), space O(1).
     std::sort(kinds.begin(), kinds.end(), [this](const Kind& a, const Kind& b) {
         if (sortByName_) return std::strcmp(a.name, b.name) < 0;
@@ -3081,6 +3180,7 @@ namespace {
 /// One colour per phase, by its place in the tick rather than in the table,
 /// so a phase keeps its colour in the budget bar whichever way the rows are
 /// sorted. `other` is grey: it is the remainder, not a phase of its own.
+/// Update the phase colour.
 /// Time O(1), space O(1).
 std::uint32_t tickPhaseColour(std::size_t tickOrder, const std::string& name) {
     static constexpr std::uint32_t kPalette[] = {
@@ -3093,6 +3193,7 @@ std::uint32_t tickPhaseColour(std::size_t tickOrder, const std::string& name) {
 
 } // namespace
 
+// Render the server tab.
 // Time O(items log items + items * bytes + T), space O(bytes + items + S).
 void DebugPanel::drawServerTab(MenuContext& ctx, Rect body) {
     Canvas& canvas = ctx.canvas;
@@ -3111,6 +3212,7 @@ void DebugPanel::drawServerTab(MenuContext& ctx, Rect body) {
         return;
     }
 
+    // Process one row.
     // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto row = [&](const std::string& what, const std::string& value, std::uint32_t tint) {
         label.fill = tint;
@@ -3204,6 +3306,7 @@ void DebugPanel::drawServerTab(MenuContext& ctx, Rect body) {
     for (std::size_t i = 0; i < order.size(); ++i)
         order[i] = i;
     if (serverSortByCost_) {
+        // Compare entries by phases.
         // Callback time O(1), space O(1).
         std::stable_sort(order.begin(), order.end(), [&s](std::size_t a, std::size_t b) {
             return s.phases[a].totalMillis > s.phases[b].totalMillis;
@@ -3251,6 +3354,7 @@ namespace {
 
 /// The inventory is the reference's DOM shell that rises from
 /// `translateY(100vh)` over 300ms.
+/// Check the slides up.
 /// Time O(1), space O(1).
 bool slidesUp(MenuId id) {
     return id == MenuId::Inventory;
@@ -3275,6 +3379,7 @@ InventoryDragTuck inventoryDrag;
 /// florr's shop does -- the shop itself, the corner overlays, and the two
 /// reached from them (the database editor and the asset browser). The cards
 /// at the bottom-left keep their own entrances.
+/// Derive the slides from the left.
 /// Time O(1), space O(1).
 bool slidesFromLeft(MenuId id) {
     switch (id) {
@@ -3291,6 +3396,7 @@ bool slidesFromLeft(MenuId id) {
 /// The size of the craft key's window as the flower's ground has it this
 /// frame: the forge's (or its Absorb side's), or the oracle's, the trader's or
 /// the titan's.
+/// Get the craft window size.
 /// Time O(1), space O(1).
 Vec2 craftWindowSize(NpcService npc, bool absorb, const Profile& profile) {
     switch (npc) {
@@ -3317,6 +3423,7 @@ constexpr double kPanelSlideSeconds = 0.30;
 
 } // namespace
 
+// Get the panel layer.
 // Time O(1), space O(1).
 MenuSystem::PanelLayer MenuSystem::panelLayer(MenuId id, bool inGame) {
     // On the title screen the two screens' odd pair still applies: settings and
@@ -3333,6 +3440,7 @@ MenuSystem::PanelLayer MenuSystem::panelLayer(MenuId id, bool inGame) {
     return oddPair ? PanelLayer::Under : PanelLayer::Over;
 }
 
+// Render the open panel.
 // Time O(rectangles + T), space O(S) (including render() and toggle()).
 void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
                                  const SpriteCache& sprites, const WorldRenderer& renderer,
@@ -3474,6 +3582,7 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
     if (!keepOpen) close();
 }
 
+// Get the canvas operations mark.
 // Time O(1), space O(1).
 int MenuSystem::canvasOpsMark() {
 #ifdef __EMSCRIPTEN__
@@ -3483,6 +3592,7 @@ int MenuSystem::canvasOpsMark() {
 #endif
 }
 
+// Take the op counts.
 // Time O(1), space O(1).
 MenuSystem::OpCounts MenuSystem::takeOpCounts() {
     const OpCounts taken{opsStrip_, opsBar_, opsPanel_};
@@ -3490,6 +3600,7 @@ MenuSystem::OpCounts MenuSystem::takeOpCounts() {
     return taken;
 }
 
+// Render the open menus.
 // Time O(panels + T), space O(S) (including layout and drawing).
 void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const SpriteCache& sprites,
                         const WorldRenderer& renderer, double timeSeconds, double dt,
@@ -3668,12 +3779,14 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
     // hotbar sits behind the menus instead of cutting across them.
     // Counted separately: "the menu layer" covers three unrelated things, and
     // one number for all three cannot say which of them to make quieter.
+    // Render the icon strip and count its drawing operations.
     // Callback time O(T), space O(S) (including drawIconStrip()).
     const auto strip = [&] {
         const int before = canvasOpsMark();
         drawIconStrip(canvas, window, timeSeconds);
         opsStrip_ += canvasOpsMark() - before;
     };
+    // Build the bar.
     // Callback time O(T), space O(S) (including drawLoadoutBar()).
     const auto bar = [&] {
         const int before = canvasOpsMark();
@@ -3712,6 +3825,7 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
     paintPetalHover(canvas, window, drag_, net.profile(), timeSeconds);
 }
 
+// Render the release chip.
 // Time O(bytes + pixels + frames), space O(bytes + pixels).
 void MenuSystem::drawReleaseChip(Canvas& canvas, Window& window, NetClient& net) {
     releaseRect_ = Rect{};
@@ -3737,6 +3851,7 @@ void MenuSystem::drawReleaseChip(Canvas& canvas, Window& window, NetClient& net)
     if (reachable && window.mouseReleased(MouseButton::Left)) net.adminRelease();
 }
 
+// Render the strip only.
 // Time O(T), space O(S) (including drawIconStrip()).
 void MenuSystem::renderStripOnly(Canvas& canvas, Window& window, double timeSeconds) {
     // The login screen has the strip and nothing else. Whatever the last
@@ -3757,6 +3872,7 @@ void MenuSystem::renderStripOnly(Canvas& canvas, Window& window, double timeSeco
     drawIconStrip(canvas, window, timeSeconds);
 }
 
+// Get the reserved left.
 // Time O(1), space O(1).
 double MenuSystem::reservedLeft() const {
     double right = 0;
@@ -3769,11 +3885,13 @@ double MenuSystem::reservedLeft() const {
     return right > 0 ? right + kColumnIcon.gap : 0.0;
 }
 
+// Strip the bottom.
 // Time O(1), space O(1).
 double MenuSystem::stripBottom() const {
     return kTopIcon.inset + kTopIcon.side + kTopIcon.gap;
 }
 
+// Check whether a menu has the pointer.
 // Time O(buttons), space O(1).
 bool MenuSystem::capturesMouse(Vec2 mouse) const {
     if (pollRect_.w > 0 && pollRect_.contains(mouse)) return true;
@@ -3799,6 +3917,7 @@ bool MenuSystem::capturesMouse(Vec2 mouse) const {
     return false;
 }
 
+// Forget the hit areas.
 // Time O(1), space O(1).
 void MenuSystem::forgetHitAreas() {
     pollRect_ = Rect{};
@@ -3808,6 +3927,7 @@ void MenuSystem::forgetHitAreas() {
     stripRects_.fill(Rect{});
 }
 
+// Get the loadout camera zoom.
 // Time O(n^3), space O(bytes).
 double loadoutCameraZoom(const Profile& profile, const ContentRegistry& registry) {
     // Per petal, the shared rule: the server bounds the viewport this client
@@ -3825,12 +3945,14 @@ double loadoutCameraZoom(const Profile& profile, const ContentRegistry& registry
     return zoom;
 }
 
+// Get the swapped row camera zoom.
 // Time O(items * bytes), space O(bytes).
 double swappedRowCameraZoom(const Profile& profile, const ContentRegistry& registry) {
     double zoom = 1.0;
     for (int i = 0; i < kLoadoutActiveSlots; ++i) {
         // Resolved as if the row already sat in the active slots, the place
         // a mimic copies its neighbour from.
+        // Look up the petal equipped in this slot.
         // Callback time O(1), space O(1).
         const EquippedPetal slot = resolveEquippedPetal(registry, i, [&](int j) {
             const std::size_t at = static_cast<std::size_t>(j) + kLoadoutActiveSlots;
@@ -3847,6 +3969,7 @@ double swappedRowCameraZoom(const Profile& profile, const ContentRegistry& regis
     return zoom;
 }
 
+// Get the best owned camera zoom.
 // Time O(n^3), space O(bytes).
 double bestOwnedCameraZoom(const Profile& profile, const ContentRegistry& registry) {
     // The widest view any one petal in the bag would give if it were worn --
@@ -3862,6 +3985,7 @@ double bestOwnedCameraZoom(const Profile& profile, const ContentRegistry& regist
 } // namespace flix
 
 namespace flix {
+// Open the admin arena.
 // Time O(T), space O(S) (including toggle()).
 void MenuSystem::openAdminArena() {
     if (open_ != MenuId::AdminDashboard) toggle(MenuId::AdminDashboard);

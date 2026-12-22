@@ -29,6 +29,7 @@ namespace {
 // which is the point. A scratch context of its own, so measuring never
 // touches the state of one being drawn on.
 // clang-format off
+// Measure text in the browser.
 // Time O(bytes), space O(bytes).
 EM_JS(double, text_browser_width, (const char* font, const char* text), {
   let x = Module.textBrowserMeasure;
@@ -41,6 +42,7 @@ EM_JS(double, text_browser_width, (const char* font, const char* text), {
 });
 // clang-format on
 
+// Calculate the browser text width.
 // Time O(bytes), space O(bytes).
 double browserTextWidth(const std::string& text, double size) {
     // The same shorthand text_atlas.cpp draws with (its fontSpec), or the
@@ -69,10 +71,12 @@ double browserTextWidth(const std::string& text, double size) {
 struct MeasureKey {
     std::string text;
     float size = 0;
+    // Check two measure key values for equality.
     // Time O(bytes), space O(1).
     bool operator==(const MeasureKey& other) const { return size == other.size && text == other.text; }
 };
 struct MeasureHash {
+    // Hash the lookup key.
     // Time O(bytes), space O(1).
     std::size_t operator()(const MeasureKey& key) const {
         std::size_t h = std::hash<std::string>{}(key.text);
@@ -81,6 +85,7 @@ struct MeasureHash {
     }
 };
 
+// Get the remembered.
 // Time O(bytes + T), space O(bytes + S) (including measurement on cache misses).
 template <typename Measure>
 double remembered(const std::string& text, double size, const Measure& measureRun) {
@@ -110,6 +115,7 @@ struct FontState {
     bool ready = false;
 };
 
+// Read the state of the text.
 // Time O(1), space O(1).
 FontState& state() {
     static FontState s;
@@ -117,6 +123,7 @@ FontState& state() {
 }
 
 #if !defined(__EMSCRIPTEN__)
+// Read a file into memory.
 // Time O(bytes), space O(bytes).
 bool readFile(const std::string& path, std::vector<std::uint8_t>& out) {
     std::ifstream in(path, std::ios::binary);
@@ -128,6 +135,7 @@ bool readFile(const std::string& path, std::vector<std::uint8_t>& out) {
 
 } // namespace
 
+// Initialize the fonts.
 // Time O(bytes + items), space O(bytes).
 bool Fonts::init(const std::string& dataDir, std::string& errorOut) {
     FontState& s = state();
@@ -176,16 +184,19 @@ bool Fonts::init(const std::string& dataDir, std::string& errorOut) {
     return true;
 }
 
+// Check whether the fonts are ready.
 // Time O(1), space O(1).
 bool Fonts::ready() {
     return state().ready;
 }
+// Get the data directory.
 // Time O(1), space O(1).
 const std::string& Fonts::dataDirectory() {
     return state().dataDir;
 }
 
 #if !defined(__EMSCRIPTEN__)
+// Add the glyph outlines to the path.
 // Time O(bytes + points), space O(points) (including the paths).
 void appendGlyphs(Path2D& path, const std::string& text, double x, double baselineY, double size) {
     if (!state().ready || text.empty()) return;
@@ -194,6 +205,7 @@ void appendGlyphs(Path2D& path, const std::string& text, double x, double baseli
 }
 #endif
 
+// Measure the width of the text.
 // Time O(bytes), space O(bytes) (fixed font table, including cache inserts).
 double measure(const std::string& text, double size) {
     FontState& s = state();
@@ -207,15 +219,18 @@ double measure(const std::string& text, double size) {
     // out at .notdef's width instead, a run of them overprints its
     // neighbours, so a run that needs a fallback is measured by the browser
     // that will draw it. Ordinary text never takes this path.
+    // Measure the text on a cache miss.
     // Callback time O(bytes), space O(bytes).
     return remembered(text, size, [&] { return browserTextWidth(text, size); });
 #else
     if (s.tabulated) return face_metrics::measure(text, static_cast<float>(size));
+    // Measure the text on a cache miss.
     // Callback time O(bytes), space O(bytes).
     return remembered(text, size, [&] { return s.face.measure(text, static_cast<float>(size)); });
 #endif
 }
 
+// Get the ascent.
 // Time O(1), space O(1).
 double ascent(double size) {
     FontState& s = state();
@@ -226,6 +241,7 @@ double ascent(double size) {
     return face_metrics::ascent(static_cast<float>(size));
 }
 
+// Get the descent.
 // Time O(1), space O(1).
 double descent(double size) {
     FontState& s = state();

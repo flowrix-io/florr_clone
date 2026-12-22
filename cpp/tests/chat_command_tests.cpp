@@ -38,12 +38,14 @@ using namespace flix::testsupport;
 namespace {
 
 std::int64_t universalTestWallMillis = 0;
+// Get the universal test wall clock.
 // Time O(1), space O(1).
 std::int64_t universalTestWallClock() { return universalTestWallMillis; }
 
 // Two eligible mob types, plus a native mob whose biome has no Ultra ground.
 // The command's rejection must not depend on which bands the shipped maps
 // happen to carry this week.
+// Get the universal command data directory.
 // Time O(T), space O(S) (including fixtureDoor() and stageDataDir()).
 std::string universalCommandDataDir(const std::string& name) {
     const std::string door = fixtureDoor("garden", "Garden", 600, 600, 600, 600);
@@ -56,6 +58,7 @@ std::string universalCommandDataDir(const std::string& name) {
 }
 
 /// `/admin spawn <mob> <rarity> <x> <y> 1`, the console an operator uses.
+/// Look up the admin spawn at the given position.
 /// Time O(bytes + frames), space O(bytes).
 void adminSpawnAt(NetClient& client, const char* mob, const char* rarity, Vec2 at) {
     client.sendChat("/admin spawn " + std::string(mob) + " " + rarity + " " +
@@ -68,6 +71,7 @@ void adminSpawnAt(NetClient& client, const char* mob, const char* rarity, Vec2 a
 
 /// The newest line whose text is exactly `text`, or null. For the tests that
 /// care which channel carried a line and who it was signed by.
+/// Get the line reading.
 /// Time O(items * bytes), space O(1).
 const ChatLine* lineReading(const NetClient& client, const std::string& text) {
     for (auto it = client.chat().rbegin(); it != client.chat().rend(); ++it) {
@@ -78,6 +82,7 @@ const ChatLine* lineReading(const NetClient& client, const std::string& text) {
 
 /// The snapshots this harness's database wrote, read back off disk. A backup
 /// is only a backup if it loads, so the test that makes one opens it.
+/// Reopen the backups.
 /// Time O(T), space O(S) (including load() and listBackups()).
 std::vector<Database::BackupInfo> reopenBackups(Harness& h) {
     Database probe;
@@ -88,12 +93,14 @@ std::vector<Database::BackupInfo> reopenBackups(Harness& h) {
 
 } // namespace
 
+// Check that admin dashboard shows a bag and a full admin announces.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_dashboard_shows_a_bag_and_a_full_admin_announces) {
     // The dashboard's panel reads the player list and a bag over its own
     // binary message (admin_dashboard_tests.cpp has the rest of it); here it
     // is held to the console's rule for who gets an answer at all, beside
     // the console's own announce.
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("dashboard-admin", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -103,16 +110,19 @@ TEST(admin_dashboard_shows_a_bag_and_a_full_admin_announces) {
     NetClient boss, visitor;
     CHECK(loginAs(h, boss, "boss", "password7"));
     CHECK(loginAs(h, visitor, "visitor", "password7"));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return boss.isSkinAdmin(); }));
     boss.joinGame(1000, 800, {}, "Boss");
     visitor.joinGame(1000, 800, {}, "Visitor");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return boss.status() == NetClient::Status::Playing && visitor.status() == NetClient::Status::Playing; }));
     CHECK(say(h, boss, "/admin give visitor rose legendary 3"));
 
     // By the row's connection, which is how the list names a player.
     boss.adminDashboardPlayers("", 0);
+    // Check whether the admin dashboard has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return boss.adminDashboard().players.size() == 2; }));
     net::ConnectionId visitorId = 0;
@@ -121,6 +131,7 @@ TEST(admin_dashboard_shows_a_bag_and_a_full_admin_announces) {
     }
     CHECK(visitorId != 0);
     boss.adminDashboardInventory(visitorId, "visitor", 0);
+    // Check whether the admin dashboard has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return boss.adminDashboard().bagUsername == "visitor"; }));
     bool rose = false;
@@ -140,6 +151,7 @@ TEST(admin_dashboard_shows_a_bag_and_a_full_admin_announces) {
     CHECK(boss.adminAnnouncement().text.empty());
 
     boss.sendChat("/admin announce Hello & welcome");
+    // Check the expected text.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return visitor.adminAnnouncement().text == "Hello & welcome"; }));
     CHECK_EQ(visitor.adminAnnouncement().author, std::string("boss"));
@@ -152,8 +164,10 @@ TEST(admin_dashboard_shows_a_bag_and_a_full_admin_announces) {
     if (line) CHECK_EQ(line->author, std::string("boss"));
 }
 
+// Check that admin dashboard control changes view and releases.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_dashboard_control_changes_view_and_releases) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("dashboard-control", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -165,12 +179,14 @@ TEST(admin_dashboard_control_changes_view_and_releases) {
     CHECK(loginAs(h, visitor, "visitor", "password7"));
     boss.joinGame(1000, 800, {}, "Boss");
     visitor.joinGame(1000, 800, {}, "Visitor");
+    // Check whether the local player has entered the world.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return boss.selfPlaced() && visitor.selfPlaced(); }));
     const auto ownId = boss.view().self().netId;
     const auto otherId = visitor.view().self().netId;
     CHECK(ownId != otherId);
     boss.sendChat("/admin control visitor");
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return boss.view().self().netId == otherId; }));
     CHECK(boss.controllingFlower());
@@ -186,6 +202,7 @@ TEST(admin_dashboard_control_changes_view_and_releases) {
     h.step(2, {&boss, &visitor});
     bool foundTarget = false;
     Query<NetId, PlayerInput> controlledInputs{h.server.world()};
+    // Check each controlled input against the expected state.
     // Callback time O(1), space O(1).
     controlledInputs.each([&](Entity, NetId& id, PlayerInput& input) {
         if (id.value == otherId) {
@@ -196,6 +213,7 @@ TEST(admin_dashboard_control_changes_view_and_releases) {
     });
     CHECK(foundTarget);
     boss.sendChat("/admin release");
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return boss.view().self().netId == ownId; }));
     CHECK(!boss.controllingFlower());
@@ -210,15 +228,19 @@ TEST(admin_dashboard_control_changes_view_and_releases) {
     CHECK(say(h, boss, "/admin control nobody"));
     CHECK(sawText(boss, "No player named nobody is in the world."));
     boss.sendChat("/admin control visitor");
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return boss.view().self().netId == otherId; }));
     visitor.disconnect();
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.view().self().netId == ownId; }));
 }
 
+// Check that a slash command is answered rather than broadcast.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_slash_command_is_answered_rather_than_broadcast) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-not-broadcast", [](const std::string& path) {
         seedUser(path, "asker", "password7");
@@ -234,6 +256,7 @@ TEST(a_slash_command_is_answered_rather_than_broadcast) {
     const std::size_t before = asker.chat().size();
     asker.sendChat("/help");
     CHECK(h.stepUntil({&asker, &bystander},
+                      // Check whether the expected chat message arrived.
                       // Callback time O(1), space O(1).
                       [&] { return asker.chat().size() > before; }, 120));
 
@@ -246,8 +269,10 @@ TEST(a_slash_command_is_answered_rather_than_broadcast) {
     CHECK(!sawText(bystander, "/biome"));
 }
 
+// Check that an unknown command is refused and still not broadcast.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_unknown_command_is_refused_and_still_not_broadcast) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-unknown", [](const std::string& path) {
         seedUser(path, "asker", "password7");
@@ -263,6 +288,7 @@ TEST(an_unknown_command_is_refused_and_still_not_broadcast) {
     const std::size_t before = asker.chat().size();
     asker.sendChat("/notacommand");
     CHECK(h.stepUntil({&asker, &bystander},
+                      // Check whether the expected chat message arrived.
                       // Callback time O(1), space O(1).
                       [&] { return asker.chat().size() > before; }, 120));
 
@@ -270,8 +296,10 @@ TEST(an_unknown_command_is_refused_and_still_not_broadcast) {
     CHECK(!sawText(bystander, "/notacommand"));
 }
 
+// Check that an ordinary line still reaches everyone.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_ordinary_line_still_reaches_everyone) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-plain-chat", [](const std::string& path) {
         seedUser(path, "talker", "password7");
@@ -287,13 +315,16 @@ TEST(an_ordinary_line_still_reaches_everyone) {
     const std::size_t before = listener.chat().size();
     talker.sendChat("hello everyone");
     CHECK(h.stepUntil({&talker, &listener},
+                      // Check whether the expected chat message arrived.
                       // Callback time O(1), space O(1).
                       [&] { return listener.chat().size() > before; }, 120));
     CHECK(sawText(listener, "hello everyone"));
 }
 
+// Check that the admin console is denied to a non admin.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_admin_console_is_denied_to_a_non_admin) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-admin-denied", [](const std::string& path) {
         seedUser(path, "nobody", "password7");
@@ -310,8 +341,10 @@ TEST(the_admin_console_is_denied_to_a_non_admin) {
     CHECK(!sawText(client, "level"));
 }
 
+// Check that an admin can run the console.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_admin_can_run_the_console) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-admin-allowed", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -321,6 +354,7 @@ TEST(an_admin_can_run_the_console) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
@@ -329,6 +363,7 @@ TEST(an_admin_can_run_the_console) {
     CHECK(sawText(client, "boss"));
 }
 
+// Check that an account registered as a19kisme is an ordinary player.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_account_registered_as_a19kisme_is_an_ordinary_player) {
     // The project owner's account name used to be read as a grant: the
@@ -339,6 +374,7 @@ TEST(an_account_registered_as_a19kisme_is_an_ordinary_player) {
     // either case, is an ordinary player, in memory and on disk.
     for (const std::string spelling : {"a19kisme", "A19KISME"}) {
         Harness h(spelling == "a19kisme" ? "cmd-a19-lower" : "cmd-a19-upper",
+                  // Create the test accounts.
                   // Callback time O(bytes * log records), space O(bytes).
                   [](const std::string& path) {
                       seedUser(path, "boss", "password7", true);
@@ -375,6 +411,7 @@ TEST(an_account_registered_as_a19kisme_is_an_ordinary_player) {
         // Signed with the account's own name, and nothing else.
         const std::size_t heard = listener.chat().size();
         squatter.sendChat("hello there");
+        // Check whether the expected chat message arrived.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil(all, [&] { return listener.chat().size() > heard; }, 120));
         const ChatLine* line = lineReading(listener, "hello there");
@@ -401,8 +438,10 @@ TEST(an_account_registered_as_a19kisme_is_an_ordinary_player) {
     }
 }
 
+// Check that give writes the petal into the account.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(give_writes_the_petal_into_the_account) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -412,12 +451,14 @@ TEST(give_writes_the_petal_into_the_account) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
     const std::uint16_t rose = content().petalIndex("rose");
     CHECK(rose != kInvalidIndex);
 
+    // Get the number of roses.
     // Callback time O(stacks), space O(1).
     const auto roseCount = [&] {
         std::uint32_t total = 0;
@@ -431,13 +472,16 @@ TEST(give_writes_the_petal_into_the_account) {
     client.sendChat("/admin give boss rose legendary 3");
     // The give re-sends the profile, so waiting on the inventory is waiting on
     // the command rather than on a fixed number of ticks.
+    // Check the expected rose count.
     // Callback time O(stacks), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return roseCount() == 3u; }, 200));
     CHECK(sawText(client, "Gave 3x legendary rose"));
 }
 
+// Check that give hands out a universal petal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(give_hands_out_a_universal_petal) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give-universal", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -447,6 +491,7 @@ TEST(give_hands_out_a_universal_petal) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     const std::uint16_t rose = content().petalIndex("rose");
@@ -454,6 +499,7 @@ TEST(give_hands_out_a_universal_petal) {
 
     // The one way a universal petal comes into the game.
     client.sendChat("/admin give boss rose universal 2");
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.profile().stackCount(rose, Rarity::Universal) == 2u;
@@ -461,8 +507,10 @@ TEST(give_hands_out_a_universal_petal) {
     CHECK(sawText(client, "Gave 2x universal rose"));
 }
 
+// Check that give rejects an unknown petal and an unknown rarity.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(give_rejects_an_unknown_petal_and_an_unknown_rarity) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give-bad", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -484,8 +532,10 @@ TEST(give_rejects_an_unknown_petal_and_an_unknown_rarity) {
     CHECK(sawText(client, "Invalid amount \"4294967297\""));
 }
 
+// Check that spawn places a mob and killall clears only non trial mobs.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(spawn_places_a_mob_and_killall_clears_only_non_trial_mobs) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-spawn", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -495,13 +545,16 @@ TEST(spawn_places_a_mob_and_killall_clears_only_non_trial_mobs) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
+    // Get the live mobs.
     // Callback time O(mobs), space O(1).
     const auto liveMobs = [&] {
         int count = 0;
         Query<MobTag> mobs{h.server.world()};
+        // Count matching mobs.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&) { ++count; });
         return count;
@@ -514,6 +567,7 @@ TEST(spawn_places_a_mob_and_killall_clears_only_non_trial_mobs) {
 
     Entity protectedTrialMob = NULL_ENTITY;
     Query<MobTag> spawned{h.server.world()};
+    // Check the matching spawned.
     // Callback time O(1), space O(1).
     spawned.each([&](Entity entity, MobTag&) {
         if (protectedTrialMob == NULL_ENTITY) protectedTrialMob = entity;
@@ -530,8 +584,10 @@ TEST(spawn_places_a_mob_and_killall_clears_only_non_trial_mobs) {
     CHECK(sawText(client, "pets left intact"));
 }
 
+// Check that admin spawn options keep an invisible boss damageable and dangerous.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-spawn-options", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -540,6 +596,7 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the local player has entered the world.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.selfPlaced(); }, 200));
 
@@ -549,6 +606,7 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
 
     CHECK(say(h, client, "/admin spawn bee rare 1 stack size=0 invisible=false"));
     Entity tiny = NULL_ENTITY;
+    // Check the matching mob.
     // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobType& type) {
         if (type.configIndex == bee && type.spawnOptions.sizeScale == 0.0) tiny = e;
@@ -565,6 +623,7 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
 
     CHECK(say(h, client, "/admin spawn bee super size=2 speed=0 invisible=true"));
     Entity boss = NULL_ENTITY;
+    // Check the matching mob.
     // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobType& type) {
         if (type.configIndex == bee && type.spawnOptions.invisible) boss = e;
@@ -576,6 +635,7 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
     CHECK(world.has<ContactDamage>(boss));
     const double radius = content().mobStats(bee, Rarity::Super).radius * 2.0;
     CHECK_NEAR(world.get<Body>(boss).radius, radius, 1e-9);
+    // Check for the entity in the client view.
     // Callback time O(1), space O(1) (expected).
     CHECK(h.stepUntil({&client}, [&] {
         const auto* id = world.tryGet<NetId>(boss);
@@ -597,6 +657,7 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
     world.get<Health>(player) = Health{initialHealth, initialHealth};
     world.get<ContactDamage>(boss).amount = initialHealth * 0.5;
     world.get<Transform>(player).position = world.get<Transform>(boss).position;
+    // Check the updated health.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const auto& health = world.get<Health>(player);
@@ -613,6 +674,7 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
     CHECK(combat.applyDamage(world, boss, player, armor + bossHealth, h.clock).killed);
     CHECK(world.has<Dead>(boss));
     CHECK(std::none_of(combatEvents.events().begin(), combatEvents.events().end(),
+                       // Find the expected world event.
                        // Callback time O(1), space O(1).
                        [&](const WireEvent& event) {
         return event.kind == net::EventKind::Damage && event.netId == bossId;
@@ -624,6 +686,7 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
     CHECK(say(h, client, "/admin spawn dandelion mythic invisible=true"));
     const auto dandelion = content().mobIndex("dandelion");
     Entity ringMob = NULL_ENTITY;
+    // Check the matching mob.
     // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobType& type) {
         if (type.configIndex == dandelion && type.spawnOptions.invisible) ringMob = e;
@@ -635,6 +698,7 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
         if (ring != nullptr && !ring->seats.empty()) {
             const Entity seed = ring->seats.front();
             CHECK(world.has<ContactDamage>(seed));
+            // Check for the entity in the client view.
             // Callback time O(1), space O(1) (expected).
             CHECK(h.stepUntil({&client}, [&] {
                 const auto* id = world.tryGet<NetId>(seed);
@@ -648,8 +712,10 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
     }
 }
 
+// Check that triggerspawn makes a named biome spawn its own mob.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(triggerspawn_makes_a_named_biome_spawn_its_own_mob) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-triggerspawn", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -659,13 +725,16 @@ TEST(triggerspawn_makes_a_named_biome_spawn_its_own_mob) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
+    // Look up the mobs.
     // Callback time O(mobs), space O(1).
     const auto mobsOf = [&](Rarity rarity) {
         int count = 0;
         Query<MobTag, MobType> mobs{h.server.world()};
+        // Inspect each mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, MobType& type) { count += type.rarity == rarity; });
         return count;
@@ -685,8 +754,10 @@ TEST(triggerspawn_makes_a_named_biome_spawn_its_own_mob) {
     CHECK(sawText(client, "Refused: no apex can stand in a prestige biome"));
 }
 
+// Check that universal events require spawn permissions and share a durable 72 hour clock.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_events_require_spawn_permissions_and_share_a_durable_72_hour_clock) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-universal", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -716,10 +787,12 @@ TEST(universal_events_require_spawn_permissions_and_share_a_durable_72_hour_cloc
     CHECK(!first["pending"].asBool());
     constexpr std::int64_t cooldown = 72LL * 60 * 60 * 1000;
     CHECK_EQ(first["readyAt"].asDouble(), static_cast<double>(universalTestWallMillis + cooldown));
+    // Get the universal roots.
     // Callback time O(mobs), space O(1).
     const auto universalRoots = [&] {
         int count = 0;
         Query<UniversalEvent> mobs{h.server.world()};
+        // Inspect each mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, UniversalEvent& event) { count += event.root == e; });
         return count;
@@ -753,10 +826,12 @@ TEST(universal_events_require_spawn_permissions_and_share_a_durable_72_hour_cloc
     GameServerPeer::setDatabaseClock(h.server, nullptr);
 }
 
+// Check that universal spawn accepts mob IDs and display names.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_spawn_accepts_mob_ids_and_display_names) {
     const std::string dir = universalCommandDataDir("universal-choice");
     CHECK(!dir.empty());
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-universal-choice", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -782,6 +857,7 @@ TEST(universal_spawn_accepts_mob_ids_and_display_names) {
         int roots = 0;
         int selectedRoots = 0;
         Query<UniversalEvent, MobType> mobs{h.server.world()};
+        // Count matching mobs.
         // Callback time O(bytes), space O(1).
         mobs.each([&](Entity entity, UniversalEvent& event, MobType& type) {
             if (event.root != entity) return;
@@ -796,9 +872,11 @@ TEST(universal_spawn_accepts_mob_ids_and_display_names) {
     GameServerPeer::setDatabaseClock(h.server, nullptr);
 }
 
+// Check that universal bypass requires spawn permission and preserves the normal clock.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_bypass_requires_spawn_permission_and_preserves_the_normal_clock) {
     const std::string dir = universalCommandDataDir("universal-bypass");
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-universal-bypass", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -812,10 +890,12 @@ TEST(universal_bypass_requires_spawn_permission_and_preserves_the_normal_clock) 
     CHECK(loginAs(h, three, "three", "password7"));
     CHECK(loginAs(h, four, "four", "password7"));
     CHECK(loginAs(h, visitor, "visitor", "password7"));
+    // Get the roots.
     // Callback time O(events), space O(1).
     const auto roots = [&] {
         int count = 0;
         Query<UniversalEvent> events{h.server.world()};
+        // Inspect each event.
         // Callback time O(1), space O(1).
         events.each([&](Entity entity, UniversalEvent& event) { count += event.root == entity; });
         return count;
@@ -862,6 +942,7 @@ TEST(universal_bypass_requires_spawn_permission_and_preserves_the_normal_clock) 
     CHECK_EQ(reopened.storedTable("universalBypassRequests").size(), std::size_t{0});
 }
 
+// Check that universal bypass completion is scoped to its request and cleans failed requests.
 // Time O(setup + T), space O(state + S).
 TEST(universal_bypass_completion_is_scoped_to_its_request_and_cleans_failed_requests) {
     Harness h("cmd-universal-bypass-completion", {}, dataDir(), 0);
@@ -896,10 +977,13 @@ TEST(universal_bypass_completion_is_scoped_to_its_request_and_cleans_failed_requ
     CHECK_EQ(h.server.database().storedTable("universalSpawn")["readyAt"].asDouble(), 0.0);
 }
 
+// Check that universal spawn rejects unknown and mobs without ultra biomes without spending
+// cooldown.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_spawn_rejects_unknown_and_mobs_without_ultra_biomes_without_spending_cooldown) {
     const std::string dir = universalCommandDataDir("universal-invalid-choice");
     CHECK(!dir.empty());
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-universal-invalid-choice", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -909,6 +993,7 @@ TEST(universal_spawn_rejects_unknown_and_mobs_without_ultra_biomes_without_spend
     CHECK(loginAs(h, boss, "boss", "password7"));
     universalTestWallMillis = h.server.database().nowMillis();
     GameServerPeer::setDatabaseClock(h.server, universalTestWallClock);
+    // Set up the unchanged after refusals.
     // Callback time O(T), space O(S) (including dump() and storedTable()).
     const auto unchangedAfterRefusals = [&] {
         const std::string before = h.server.database().storedTable("universalSpawn").dump();
@@ -939,6 +1024,7 @@ TEST(universal_spawn_rejects_unknown_and_mobs_without_ultra_biomes_without_spend
     unchangedAfterRefusals();
     int roots = 0;
     Query<UniversalEvent> mobs{h.server.world()};
+    // Inspect each mob.
     // Callback time O(1), space O(1).
     mobs.each([&](Entity entity, UniversalEvent& event) { roots += event.root == entity; });
     CHECK_EQ(roots, 1);
@@ -946,8 +1032,10 @@ TEST(universal_spawn_rejects_unknown_and_mobs_without_ultra_biomes_without_spend
     GameServerPeer::setDatabaseClock(h.server, nullptr);
 }
 
+// Check that universal credit follows a real account through split last body and reconnect.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconnect) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("universal-account-credit", [](const std::string& path) {
         seedUser(path, "alice", "password7");
@@ -956,6 +1044,7 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     NetClient alice;
     CHECK(loginAs(h, alice, "alice", "password7"));
     alice.joinGame(1000, 800, "garden", "Alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
     const Entity target = h.server.world().create();
@@ -977,6 +1066,7 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(splitLedger.cohorts.front().members.size(), std::size_t(1));
 
     alice.leaveGame();
+    // Check whether the player has the expected body.
     // Callback time O(sessions * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return GameServerPeer::bodyOf(h.server, "alice") == NULL_ENTITY; }));
     session = GameServerPeer::sessionOf(h.server, "alice");
@@ -989,6 +1079,7 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK(paid == std::vector<Entity>{lastBody});
 
     alice.joinGame(1000, 800, "garden", "Alice");
+    // Check whether the player has the expected body.
     // Callback time O(sessions * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return GameServerPeer::bodyOf(h.server, "alice") != NULL_ENTITY; }));
     body = GameServerPeer::bodyOf(h.server, "alice");
@@ -997,12 +1088,14 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(paid.size(), std::size_t(1));
     CHECK(paid == std::vector<Entity>{body});
     alice.disconnect();
+    // Check whether the player has an active session.
     // Callback time O(sessions * bytes), space O(1).
     CHECK(h.stepUntil({}, [&] { return GameServerPeer::sessionOf(h.server, "alice") == nullptr; }));
     CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
     NetClient reconnect;
     CHECK(loginAs(h, reconnect, "alice", "password7"));
     reconnect.joinGame(1000, 800, "garden", "Alice");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&reconnect}, [&] { return reconnect.status() == NetClient::Status::Playing; }));
     paid = GameServerPeer::universalRecipients(h.server, target);
@@ -1013,8 +1106,10 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(ledger.creditedDamage, 17.0);
 }
 
+// Check that universal real squads keep their threshold after leaving and count dead members.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_members) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("universal-squad-credit", [](const std::string& path) {
         seedUser(path, "lead", "password7");
@@ -1026,6 +1121,7 @@ TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_mem
     CHECK(loginAs(h, mate, "mate", "password7"));
     lead.joinGame(1000, 800, "garden", "Lead");
     mate.joinGame(1000, 800, "garden", "Mate");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&lead, &mate}, [&] {
         return lead.status() == NetClient::Status::Playing && mate.status() == NetClient::Status::Playing;
@@ -1063,8 +1159,10 @@ TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_mem
     CHECK(std::find(paid.begin(), paid.end(), mateBody) != paid.end());
 }
 
+// Check that admin apex lists apex mobs alive and players in the trial grounds.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_apex_lists_apex_mobs_alive_and_players_in_the_trial_grounds) {
+    // Create the test accounts.
     // Callback time O(log fields + T), space O(S).
     Harness h("cmd-apex", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1084,6 +1182,7 @@ TEST(admin_apex_lists_apex_mobs_alive_and_players_in_the_trial_grounds) {
     NetClient boss;
     CHECK(loginAs(h, boss, "boss", "password7"));
     boss.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.status() == NetClient::Status::Playing; }, 200));
 
@@ -1098,6 +1197,7 @@ TEST(admin_apex_lists_apex_mobs_alive_and_players_in_the_trial_grounds) {
     CHECK(loginAs(h, trialist, "trialist", "password7"));
     trialist.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":1", "trialist", false);
     CHECK(h.stepUntil({&boss, &trialist},
+                      // Check whether the client is in the game.
                       // Callback time O(1), space O(1).
                       [&] { return trialist.status() == NetClient::Status::Playing; }, 200));
 
@@ -1108,6 +1208,7 @@ TEST(admin_apex_lists_apex_mobs_alive_and_players_in_the_trial_grounds) {
     const std::uint16_t bee = content().mobIndex("bee");
     int promoted = 0;
     Query<MobTag, MobType> bees{h.server.world()};
+    // Count matching bees.
     // Callback time O(1), space O(1).
     bees.each([&](Entity, MobTag&, MobType& type) {
         if (promoted == 0 && type.configIndex == bee && type.rarity == Rarity::Rare) {
@@ -1129,6 +1230,7 @@ TEST(admin_apex_lists_apex_mobs_alive_and_players_in_the_trial_grounds) {
     CHECK(sawTextSince(boss, mark, "trialist - floor 1 (Common), chamber 1/3, waiting to start"));
 }
 
+// Check that a magician casts its wands and pays only for itself through the real server loop.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server_loop) {
     // The shipped mob, with its wand and drops as the test's own petals: the
@@ -1141,10 +1243,12 @@ TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server
     if (dir.empty()) { CHECK(false); return; }
     struct Cleanup {
         std::string dir;
+        // Clean up after the test.
         // Time O(bytes), space O(bytes).
         ~Cleanup() { removeDataDir(dir); }
     } cleanup{dir};
 
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-magician", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1153,12 +1257,14 @@ TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
     World& world = h.server.world();
     Entity player = NULL_ENTITY;
     Query<PlayerTag> players{world};
+    // Inspect each player.
     // Callback time O(1), space O(1).
     players.each([&](Entity e, PlayerTag&) { player = e; });
     CHECK(player != NULL_ENTITY);
@@ -1168,9 +1274,11 @@ TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server
     CHECK(say(h, client, "/admin spawn magician super 1"));
     const std::uint16_t magicianType = content().mobIndex("magician");
     Entity magician = NULL_ENTITY;
+    // Check the expected magician.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         Query<MobTag, MobType> mobs{world};
+        // Check the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, MobType& type) {
             if (type.configIndex == magicianType) magician = e;
@@ -1180,6 +1288,7 @@ TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server
     if (magician == NULL_ENTITY) return;
 
     // It finds the flower on its own, and every wand comes round.
+    // Check the wand ring around the mob.
     // Callback time O(squads), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const MobWandRing* ring = world.tryGet<MobWandRing>(magician);
@@ -1191,6 +1300,7 @@ TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server
     }, 200));
     std::vector<Entity> summons;
     Query<WandSummon> conjured{world};
+    // Collect matching conjured.
     // Callback time O(1), space O(1) (amortized).
     conjured.each([&](Entity e, WandSummon& summon) {
         CHECK_EQ(summon.caster, magician);
@@ -1204,6 +1314,7 @@ TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server
     }
 
     // Who the client can see, a summon being a mob like any other to it.
+    // Check the entities visible to the client.
     // Callback time O(1), space O(1) (expected).
     CHECK(h.stepUntil({&client}, [&] {
         const auto& seen = client.view().entities();
@@ -1211,10 +1322,12 @@ TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server
                seen.count(world.get<NetId>(summons.front()).value) != 0;
     }, 60));
 
+    // Get the drops on ground.
     // Callback time O(drops + ids log ids), space O(log ids).
     const auto dropsOnGround = [&] {
         std::vector<std::string> ids;
         Query<DropTag, DropItem> drops{world};
+        // Collect matching drops.
         // Callback time O(1), space O(1) (amortized).
         drops.each([&](Entity, DropTag&, DropItem& item) {
             const std::string& id = content().petal(item.configIndex).id;
@@ -1248,12 +1361,14 @@ TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server
     }
 }
 
+// Check that a boss from the console is announced to the whole server.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_from_the_console_is_announced_to_the_whole_server) {
     // The announcement is a property of the SPAWNER, not of the band fill: a
     // boss the console conjures is as much an event as one a difficulty-200
     // band rolled in a corner nobody has visited, and the same queue carries
     // both into chat and on to the bot controller.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-boss-announce", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1263,6 +1378,7 @@ TEST(a_boss_from_the_console_is_announced_to_the_whole_server) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
@@ -1270,6 +1386,7 @@ TEST(a_boss_from_the_console_is_announced_to_the_whole_server) {
     // The queue is drained on the tick after the command, and the line is
     // worded per recipient: this one is standing on the boss, so it is told
     // where rather than that it happened "somewhere".
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "has spawned"); }, 60));
     CHECK(sawText(client, "A Super Bee has spawned"));
@@ -1283,11 +1400,13 @@ TEST(a_boss_from_the_console_is_announced_to_the_whole_server) {
     CHECK(!sawText(client, "Ultra bee has spawned"));
 }
 
+// Check that a boss is announced to a player still on the title screen.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_is_announced_to_a_player_still_on_the_title_screen) {
     // The title screen draws the same chat box the game does, so signing in is
     // what puts a player in the audience, not joining. With no flower there is
     // no section to be standing in, so the line can only say "somewhere".
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-boss-announce-title", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1301,22 +1420,26 @@ TEST(a_boss_is_announced_to_a_player_still_on_the_title_screen) {
     CHECK(loginAs(h, idle, "idle", "password8"));
     boss.joinGame(1920, 1080, {}, "Boss");
     CHECK(h.stepUntil({&boss, &idle},
+                      // Check whether the client is in the game.
                       // Callback time O(1), space O(1).
                       [&] { return boss.status() == NetClient::Status::Playing; }, 200));
 
     boss.sendChat("/admin spawn bee super 1");
     CHECK(h.stepUntil({&boss, &idle},
+                      // Check for the expected chat message.
                       // Callback time O(bytes * pattern), space O(bytes).
                       [&] { return sawText(idle, "A Super Bee has spawned somewhere!"); }, 120));
     CHECK(idle.status() == NetClient::Status::LoggedIn);
 }
 
+// Check that the console cannot spawn an eternal while its biome clock cools down.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_console_cannot_spawn_an_eternal_while_its_biome_clock_cools_down) {
     // A server that has just started has every boss clock cooling down (they
     // are dealt out over one cooldown, none ready at boot), so an eternal or an
     // apex typed now is refused -- nothing stands and chat says why -- while
     // a super beside it is spawned as ever.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-spawn-cooling", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1326,13 +1449,16 @@ TEST(the_console_cannot_spawn_an_eternal_while_its_biome_clock_cools_down) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
+    // Get the live of rarity.
     // Callback time O(mobs), space O(1).
     const auto liveOfRarity = [&](Rarity rarity) {
         int count = 0;
         Query<MobTag, MobType> mobs{h.server.world()};
+        // Inspect each mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, MobType& type) { count += type.rarity == rarity ? 1 : 0; });
         return count;
@@ -1354,12 +1480,14 @@ TEST(the_console_cannot_spawn_an_eternal_while_its_biome_clock_cools_down) {
     CHECK(liveOfRarity(Rarity::Super) > supers);
 }
 
+// Check that a full admin named a19kisme is held to the boss clock.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_full_admin_named_a19kisme_is_held_to_the_boss_clock) {
     // The owner's account name used to wave the console past a biome's boss
     // clocks. Being a full admin is the database flag and nothing more, so a
     // full admin of that name is refused exactly as any other is -- nothing
     // stands, and the clock is not spent again.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-spawn-cooling-a19", [](const std::string& path) {
         seedUser(path, "a19kisme", "password7", true);
@@ -1369,13 +1497,16 @@ TEST(a_full_admin_named_a19kisme_is_held_to_the_boss_clock) {
     NetClient client;
     CHECK(loginAs(h, client, "a19kisme", "password7"));
     client.joinGame(1920, 1080, {}, "Owner");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
+    // Get the live of rarity.
     // Callback time O(mobs), space O(1).
     const auto liveOfRarity = [&](Rarity rarity) {
         int count = 0;
         Query<MobTag, MobType> mobs{h.server.world()};
+        // Inspect each mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, MobType& type) { count += type.rarity == rarity ? 1 : 0; });
         return count;
@@ -1394,11 +1525,13 @@ TEST(a_full_admin_named_a19kisme_is_held_to_the_boss_clock) {
     CHECK_EQ(h.server.database().storedTable("bossClocks").dump(), clocksBefore);
 }
 
+// Check that an eternal from the console restarts its biome clock.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_eternal_from_the_console_restarts_its_biome_clock) {
     // An admin's eternal spends the biome's clock just as a wild one does: let
     // in while the clock is ready, and then the next one there waits a whole
     // cooldown. Per tier, so the apex clock is still ready afterwards.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-spawn-charge", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1408,16 +1541,19 @@ TEST(an_eternal_from_the_console_restarts_its_biome_clock) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
     // Bees only: every OTHER biome's clock is ready too, so a wild eternal can
     // roll elsewhere on the same step and is not what this test is about.
     const std::uint16_t bee = content().mobIndex("bee");
+    // Get the live of rarity.
     // Callback time O(mobs), space O(1).
     const auto liveOfRarity = [&](Rarity rarity) {
         int count = 0;
         Query<MobTag, MobType> mobs{h.server.world()};
+        // Inspect each mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, MobType& type) {
             count += type.configIndex == bee && type.rarity == rarity ? 1 : 0;
@@ -1445,12 +1581,14 @@ TEST(an_eternal_from_the_console_restarts_its_biome_clock) {
     CHECK(sawText(client, "apex clock is cooling down"));
 }
 
+// Check that boss clocks are kept in the database and survive a restart.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(boss_clocks_are_kept_in_the_database_and_survive_a_restart) {
     // First run: the spawner deals the clocks out and they reach the
     // database's `bossClocks` table as wall-clock ready times.
     std::vector<std::string> biomes;
     {
+        // Create the test account.
         // Callback time O(bytes * log records), space O(bytes).
         Harness h("cmd-boss-clock-save", [](const std::string& path) {
             seedUser(path, "boss", "password7", true);
@@ -1460,6 +1598,7 @@ TEST(boss_clocks_are_kept_in_the_database_and_survive_a_restart) {
         CHECK(loginAs(h, client, "boss", "password7"));
         client.joinGame(1920, 1080, {}, "Boss");
         CHECK(h.stepUntil({&client},
+                          // Check whether the client is in the game.
                           // Callback time O(1), space O(1).
                           [&] { return client.status() == NetClient::Status::Playing; }, 200));
         h.step(2, {&client});
@@ -1486,6 +1625,7 @@ TEST(boss_clocks_are_kept_in_the_database_and_survive_a_restart) {
     // Second run, on a database whose eternal clocks came ready while it was
     // down and whose apex clocks have an hour to go: the eternal is let in at
     // once (a fresh boot would refuse it), the apex is not.
+    // Create the test account.
     // Callback time O(biomes * log fields + T), space O(S).
     Harness h("cmd-boss-clock-load", [&](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1506,6 +1646,7 @@ TEST(boss_clocks_are_kept_in_the_database_and_survive_a_restart) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
@@ -1518,6 +1659,7 @@ TEST(boss_clocks_are_kept_in_the_database_and_survive_a_restart) {
     CHECK(sawText(client, "apex clock is cooling down"));
 }
 
+// Check that an open apex window survives a restart.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_open_apex_window_survives_a_restart) {
     // Every apex clock ready: the biomes' windows ran out while the server
@@ -1529,6 +1671,7 @@ TEST(an_open_apex_window_survives_a_restart) {
     CHECK(shipped.load(testsupport::dataDir(), nullptr, loadError));
     for (const MapData& map : shipped.maps()) {
         const bool banded = std::any_of(map.elements().begin(), map.elements().end(),
+                                        // Identify a spawn band.
                                         // Callback time O(1), space O(1).
                                         [](const MapElement& e) { return e.isSpawnBand(); });
         if (!banded || map.prestige()) continue;
@@ -1536,6 +1679,7 @@ TEST(an_open_apex_window_survives_a_restart) {
         biomes.push_back(map.biome());
     }
     CHECK(biomes.size() > 1);
+    // Create the test account.
     // Callback time O(biomes * log fields + T), space O(S).
     Harness h("cmd-boss-clock-window", [&](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1557,6 +1701,7 @@ TEST(an_open_apex_window_survives_a_restart) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     h.step(net::kTicksPerSecond, {&client});
@@ -1576,6 +1721,7 @@ TEST(an_open_apex_window_survives_a_restart) {
     }
     int apexes = 0;
     Query<MobTag, MobType, AmbientMob> mobs{h.server.world()};
+    // Inspect each mob.
     // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobTag&, MobType& type, AmbientMob&) {
         const BodySegment* segment = h.server.world().tryGet<BodySegment>(e);
@@ -1585,6 +1731,7 @@ TEST(an_open_apex_window_survives_a_restart) {
     CHECK_EQ(apexes, static_cast<int>(biomes.size()) - 1);
 }
 
+// Check that a boss standing at a restart hands its clock back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_standing_at_a_restart_hands_its_clock_back) {
     // An eternal the restart takes away was never killed, so it must not cost
@@ -1595,6 +1742,7 @@ TEST(a_boss_standing_at_a_restart_hands_its_clock_back) {
     Json standing;
     Json killed;
     {
+        // Create the test account.
         // Callback time O(bytes * log records), space O(bytes).
         Harness h("cmd-boss-clock-standing", [](const std::string& path) {
             seedUser(path, "boss", "password7", true);
@@ -1604,6 +1752,7 @@ TEST(a_boss_standing_at_a_restart_hands_its_clock_back) {
         CHECK(loginAs(h, client, "boss", "password7"));
         client.joinGame(1920, 1080, {}, "Boss");
         CHECK(h.stepUntil({&client},
+                          // Check whether the client is in the game.
                           // Callback time O(1), space O(1).
                           [&] { return client.status() == NetClient::Status::Playing; }, 200));
         h.clock += kApexSpawnCooldownMaxMillis;
@@ -1614,6 +1763,7 @@ TEST(a_boss_standing_at_a_restart_hands_its_clock_back) {
         CHECK(sawText(client, "Spawned unique bee"));
         Entity boss = NULL_ENTITY;
         Query<MobTag, MobType> mobs{h.server.world()};
+        // Check the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, MobType& type) {
             if (type.configIndex == bee && type.rarity == Rarity::Eternal) boss = e;
@@ -1646,8 +1796,10 @@ TEST(a_boss_standing_at_a_restart_hands_its_clock_back) {
     const double standingAt = standing[beeBiome]["uniqueReadyAt"].asDouble();
     CHECK_NEAR(killedAt - standingAt, kEternalSpawnCooldownMillis, 5000.0);
 
+    // Look up the boot.
     // Callback time O(bytes + T), space O(bytes + S).
     const auto bootFrom = [](const char* name, const Json& table) {
+        // Create the test account.
         // Callback time O(T), space O(S) (including seedUser() and load()).
         Harness h(name, [&](const std::string& path) {
             seedUser(path, "boss", "password7", true);
@@ -1662,6 +1814,7 @@ TEST(a_boss_standing_at_a_restart_hands_its_clock_back) {
         NetClient client;
         loginAs(h, client, "boss", "password7");
         client.joinGame(1920, 1080, {}, "Boss");
+        // Check whether the client is in the game.
         // Callback time O(1), space O(1).
         h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                     200);
@@ -1674,12 +1827,14 @@ TEST(a_boss_standing_at_a_restart_hands_its_clock_back) {
     CHECK_EQ(bootFrom("cmd-boss-clock-after-kill", killed), std::string("cooling"));
 }
 
+// Check that a boss cleared by killall is saved gone by a save straight after.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_cleared_by_killall_is_saved_gone_by_a_save_straight_after) {
     // killall only queues its mobs for removal at the end of the tick, so a
     // save landing first -- `/admin save` in the same breath -- still finds
     // the boss in the world. It is gone all the same, and the file must say
     // the clock it spent is spent.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-boss-clock-killall", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1688,6 +1843,7 @@ TEST(a_boss_cleared_by_killall_is_saved_gone_by_a_save_straight_after) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     h.clock += kApexSpawnCooldownMaxMillis;
@@ -1697,6 +1853,7 @@ TEST(a_boss_cleared_by_killall_is_saved_gone_by_a_save_straight_after) {
     h.step(net::kTicksPerSecond, {&client});
 
     // The eternal clocks as the database FILE holds them, in ms from now.
+    // Respond to the disk event.
     // Callback time O(keys * log fields + T), space O(keys + S) (including load() and storedTable()).
     const auto onDisk = [&] {
         Database db;
@@ -1722,6 +1879,7 @@ TEST(a_boss_cleared_by_killall_is_saved_gone_by_a_save_straight_after) {
     }
     CHECK(!beeBiome.empty());
 
+    // Get the saves.
     // Callback time O(bytes^2), space O(1).
     const auto saves = [&] {
         int n = 0;
@@ -1731,6 +1889,7 @@ TEST(a_boss_cleared_by_killall_is_saved_gone_by_a_save_straight_after) {
     const int savesBefore = saves();
     client.sendChat("/admin killall");
     client.sendChat("/admin save");
+    // Check the latest save.
     // Callback time O(bytes^2), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return saves() > savesBefore; }, 60));
     for (const auto& wait : onDisk()) {
@@ -1738,8 +1897,10 @@ TEST(a_boss_cleared_by_killall_is_saved_gone_by_a_save_straight_after) {
     }
 }
 
+// Check that spawn with a bad mob type spawns nothing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(spawn_with_a_bad_mob_type_spawns_nothing) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-spawn-bad", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1749,10 +1910,12 @@ TEST(spawn_with_a_bad_mob_type_spawns_nothing) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
 
+    // Get the live mobs.
     // Callback time O(mobs), space O(1).
     const auto liveMobs = [&] {
         int count = 0;
         Query<MobTag> mobs{h.server.world()};
+        // Count matching mobs.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&) { ++count; });
         return count;
@@ -1767,8 +1930,10 @@ TEST(spawn_with_a_bad_mob_type_spawns_nothing) {
     CHECK_EQ(liveMobs(), before);
 }
 
+// Check that teleport moves the flower and refuses a point off the map.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(teleport_moves_the_flower_and_refuses_a_point_off_the_map) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-teleport", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1778,6 +1943,7 @@ TEST(teleport_moves_the_flower_and_refuses_a_point_off_the_map) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
@@ -1810,6 +1976,7 @@ TEST(teleport_moves_the_flower_and_refuses_a_point_off_the_map) {
 
     bool landed = false;
     Query<PlayerTag, Transform, PlayerAccount> flowers{h.server.world()};
+    // Find the player by account.
     // Callback time O(1), space O(1).
     flowers.each([&](Entity, PlayerTag&, Transform& transform, PlayerAccount& account) {
         if (account.username != "Boss") return;
@@ -1824,8 +1991,10 @@ TEST(teleport_moves_the_flower_and_refuses_a_point_off_the_map) {
     CHECK(sawText(client, "Coordinates out of range"));
 }
 
+// Check that kill drops a flower and kick sends it to the title screen.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(kill_drops_a_flower_and_kick_sends_it_to_the_title_screen) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-kill-kick", [](const std::string& path) {
         seedUser(path, "boss", "password7", true, 1);
@@ -1841,6 +2010,7 @@ TEST(kill_drops_a_flower_and_kick_sends_it_to_the_title_screen) {
     peer.joinGame(1920, 1080, {}, "Peer");
     victim.joinGame(1920, 1080, {}, "Victim");
     std::vector<NetClient*> all{&boss, &peer, &victim};
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return peer.status() == NetClient::Status::Playing &&
@@ -1859,10 +2029,12 @@ TEST(kill_drops_a_flower_and_kick_sends_it_to_the_title_screen) {
     CHECK(say(h, boss, "/admin kick peer"));
     CHECK(peer.status() == NetClient::Status::Playing);
 
+    // Get the standing.
     // Callback time O(flowers), space O(1).
     const auto standing = [&] {
         bool found = false;
         Query<PlayerTag, PlayerAccount> flowers{h.server.world()};
+        // Find the player by account.
         // Callback time O(1), space O(1).
         flowers.each([&](Entity, PlayerTag&, PlayerAccount& account) {
             if (account.username == "Victim") found = true;
@@ -1873,6 +2045,7 @@ TEST(kill_drops_a_flower_and_kick_sends_it_to_the_title_screen) {
     // kick: back on the title screen, signed in, the body gone from the world.
     CHECK(say(h, boss, "/admin kick victim"));
     CHECK(sawText(boss, "Kicked victim to the title screen."));
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return victim.status() == NetClient::Status::LoggedIn; }, 120));
     CHECK(!standing());
@@ -1882,18 +2055,22 @@ TEST(kill_drops_a_flower_and_kick_sends_it_to_the_title_screen) {
 
     // kill: the ordinary death, death card and all, once they are back.
     victim.joinGame(1920, 1080, {}, "Victim");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return victim.status() == NetClient::Status::Playing; }, 200));
     CHECK(say(h, boss, "/admin kill victim"));
     CHECK(sawText(boss, "Killed victim."));
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return victim.dead(); }, 120));
     CHECK(say(h, boss, "/admin kill victim"));
     CHECK(sawText(boss, "already dead"));
 }
 
+// Check that admin kill all and revive reach playing players.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_kill_all_and_revive_reach_playing_players) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-kill-revive", [](const std::string& path) {
         seedUser(path, "boss", "password7", true, 1);
@@ -1911,6 +2088,7 @@ TEST(admin_kill_all_and_revive_reach_playing_players) {
     alice.joinGame(1920, 1080, {}, "Alice");
     bob.joinGame(1920, 1080, {}, "Bob");
     const std::vector<NetClient*> clients{&boss, &peer, &alice, &bob};
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] {
         return peer.status() == NetClient::Status::Playing &&
@@ -1920,24 +2098,30 @@ TEST(admin_kill_all_and_revive_reach_playing_players) {
 
     CHECK(say(h, boss, "/admin kill all"));
     CHECK(sawText(boss, "Killed 2 players."));
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] { return alice.dead() && bob.dead(); }, 120));
     CHECK(!peer.dead());
     CHECK(say(h, boss, "/admin revive alice"));
+    // Check whether the player is alive.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] { return !alice.dead(); }, 120));
     CHECK(bob.dead());
     CHECK(say(h, boss, "/admin kill alice"));
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] { return alice.dead(); }, 120));
     CHECK(say(h, boss, "/admin revive all"));
     CHECK(sawText(boss, "Revived 2 players."));
+    // Check whether the player is alive.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] { return !alice.dead() && !bob.dead(); }, 120));
 }
 
+// Check that mute stops chat but not commands.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(mute_stops_chat_but_not_commands) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-mute", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1967,13 +2151,16 @@ TEST(mute_stops_chat_but_not_commands) {
     CHECK(say(h, boss, "/admin unmute loud"));
     const std::size_t after = boss.chat().size();
     loud.sendChat("and now");
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &loud}, [&] { return boss.chat().size() > after; }, 120));
     CHECK(sawText(boss, "and now"));
 }
 
+// Check that mute takes several names or a search confirmed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(mute_takes_several_names_or_a_search_confirmed) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-mute-search", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -2011,8 +2198,10 @@ TEST(mute_takes_several_names_or_a_search_confirmed) {
     CHECK(!db.findUser("spam1")->muted && !db.findUser("spam3")->muted);
 }
 
+// Check that unmute all lifts every mute online or not.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(unmute_all_lifts_every_mute_online_or_not) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-unmute-all", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -2033,6 +2222,7 @@ TEST(unmute_all_lifts_every_mute_online_or_not) {
 
     CHECK(say(h, boss, "/admin unmute_all"));
     CHECK(sawText(boss, "Unmuted 2 accounts."));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss, &loud}, [&] { return sawText(loud, "You have been unmuted"); }, 60));
     CHECK(!h.server.database().findUser("loud")->muted);
@@ -2043,8 +2233,10 @@ TEST(unmute_all_lifts_every_mute_online_or_not) {
     CHECK(sawText(boss, "Nobody is muted."));
 }
 
+// Check that tier one and the owner see who muted and unmuted a player.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(tier_one_and_the_owner_see_who_muted_and_unmuted_a_player) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-mute-history", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -2127,8 +2319,10 @@ TEST(tier_one_and_the_owner_see_who_muted_and_unmuted_a_player) {
     CHECK_EQ(h.server.database().findUser("loud")->muteHistory.size(), kept);
 }
 
+// Check that a full admin cannot be muted.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_full_admin_cannot_be_muted) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-mute-admin", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -2142,8 +2336,10 @@ TEST(a_full_admin_cannot_be_muted) {
     CHECK(sawText(boss, "is a full admin and cannot be muted"));
 }
 
+// Check that an admin makes a chat moderator who mutes and unmutes players.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_admin_makes_a_chat_moderator_who_mutes_and_unmutes_players) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-moderator", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -2169,6 +2365,7 @@ TEST(an_admin_makes_a_chat_moderator_who_mutes_and_unmutes_players) {
 
     CHECK(say(h, boss, "/admin grant_mod keeper"));
     CHECK(sawText(boss, "Made keeper a chat moderator."));
+    // Check whether the player can moderate chat.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &keeper}, [&] { return keeper.isChatModerator(); }));
     CHECK(sawText(keeper, "You are now a chat moderator"));
@@ -2177,6 +2374,7 @@ TEST(an_admin_makes_a_chat_moderator_who_mutes_and_unmutes_players) {
 
     CHECK(say(h, keeper, "/mod mute loud"));
     CHECK(sawText(keeper, "Muted loud."));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&keeper, &loud}, [&] { return sawText(loud, "muted by a moderator"); }));
     const std::size_t bossLines = boss.chat().size();
@@ -2214,6 +2412,7 @@ TEST(an_admin_makes_a_chat_moderator_who_mutes_and_unmutes_players) {
     // Taken back, the console goes with it, from the next command on.
     CHECK(say(h, boss, "/admin revoke_mod keeper"));
     CHECK(sawText(boss, "Took chat moderator from keeper."));
+    // Check chat moderation access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &keeper}, [&] { return !keeper.isChatModerator(); }));
     const std::uint64_t mark = keeper.chatSequence();
@@ -2222,8 +2421,10 @@ TEST(an_admin_makes_a_chat_moderator_who_mutes_and_unmutes_players) {
     CHECK(!h.server.database().findUser("loud")->muted);
 }
 
+// Check that chat deletion checks current standing and removes exactly one line and its bubble.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(chat_deletion_checks_current_standing_and_removes_exactly_one_line_and_its_bubble) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("chat-delete", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -2235,6 +2436,7 @@ TEST(chat_deletion_checks_current_standing_and_removes_exactly_one_line_and_its_
     NetClient boss, keeper, talker, later;
     CHECK(loginAs(h, talker, "talker", "password7"));
     talker.joinGame(1280, 720, {}, "Talker");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&talker}, [&] { return talker.status() == NetClient::Status::Playing; }));
     CHECK(say(h, talker, "same words"));
@@ -2248,15 +2450,19 @@ TEST(chat_deletion_checks_current_standing_and_removes_exactly_one_line_and_its_
     CHECK(loginAs(h, keeper, "keeper", "password7"));
     CHECK(loginAs(h, boss, "boss", "password7"));
     const std::vector<NetClient*> all{&boss, &keeper, &talker};
+    // Check whether the chat command has the requested entry.
     // Callback time O(items), space O(1).
     const auto has = [](const NetClient& client, std::uint64_t target) {
         return std::any_of(client.chat().begin(), client.chat().end(),
+                           // Read the latest chat result.
                            // Callback time O(1), space O(1).
                            [target](const ChatLine& line) { return line.messageId == target; });
     };
+    // Check that both recipients have the message.
     // Callback time O(items), space O(1).
     CHECK(h.stepUntil(all, [&] { return has(keeper, id) && has(boss, id); }));
     boss.sendChat("same words");
+    // Check the expected author.
     // Callback time O(items * bytes), space O(1).
     CHECK(h.stepUntil(all, [&] {
         const auto* line = lineReading(talker, "same words");
@@ -2271,25 +2477,30 @@ TEST(chat_deletion_checks_current_standing_and_removes_exactly_one_line_and_its_
     h.step(8, all);
     CHECK(has(talker, id));
     CHECK(say(h, boss, "/admin grant_mod keeper"));
+    // Check whether the player can moderate chat.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return keeper.isChatModerator(); }));
     const auto mark = talker.chatSequence();
     keeper.deleteChat(id);
+    // Check that the message disappeared for every recipient.
     // Callback time O(items), space O(1).
     CHECK(h.stepUntil(all, [&] { return !has(talker, id) && !has(keeper, id) && !has(boss, id); }));
     CHECK(talker.chatBubbles().all().empty());
     CHECK_EQ(talker.chatSequence(), mark);
     CHECK(has(talker, otherId) && has(keeper, otherId) && has(boss, otherId));
     CHECK(loginAs(h, later, "later", "password7"));
+    // Check whether the late arrival can see the message.
     // Callback time O(items), space O(1).
     CHECK(h.stepUntil({&later}, [&] { return has(later, otherId); }));
     CHECK(!has(later, id));
 
     // A stale click, then an attempted deletion after revocation.
     keeper.deleteChat(id);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(all, [&] { return sawText(keeper, "no longer available"); }));
     CHECK(say(h, boss, "/admin revoke_mod keeper"));
+    // Check chat moderation access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !keeper.isChatModerator(); }));
     keeper.deleteChat(otherId);
@@ -2297,6 +2508,7 @@ TEST(chat_deletion_checks_current_standing_and_removes_exactly_one_line_and_its_
     CHECK(has(talker, otherId));
     later.disconnect();
     boss.deleteChat(otherId);
+    // Check that the message disappeared for every recipient.
     // Callback time O(items), space O(1).
     CHECK(h.stepUntil(all, [&] { return !has(talker, otherId) && !has(boss, otherId); }));
     // The same client reconnecting after missing the removal gets an empty backlog.
@@ -2305,8 +2517,10 @@ TEST(chat_deletion_checks_current_standing_and_removes_exactly_one_line_and_its_
     CHECK(!has(later, otherId));
 }
 
+// Check that chat deletion of a whisper is limited to its recipients.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(chat_deletion_of_a_whisper_is_limited_to_its_recipients) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("whisper-delete", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -2321,6 +2535,7 @@ TEST(chat_deletion_of_a_whisper_is_limited_to_its_recipients) {
     const std::vector<NetClient*> all{&boss, &keeper, &talker};
     CHECK(say(h, boss, "/admin grant_mod keeper"));
     talker.sendChat("/w keeper private line");
+    // Check the expected chat line.
     // Callback time O(items * bytes), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return lineReading(talker, "private line") && lineReading(keeper, "private line");
@@ -2332,18 +2547,22 @@ TEST(chat_deletion_of_a_whisper_is_limited_to_its_recipients) {
     CHECK(id != 0 && id == received->messageId);
     CHECK(!sawText(boss, "private line"));
     boss.deleteChat(id);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(all, [&] { return sawText(boss, "no longer available"); }));
     CHECK(sawText(talker, "private line") && sawText(keeper, "private line"));
     keeper.deleteChat(id);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(all, [&] {
         return !sawText(talker, "private line") && !sawText(keeper, "private line");
     }));
 }
 
+// Check that a moderator edits the chat filters terms and chat obeys at once.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_moderator_edits_the_chat_filters_terms_and_chat_obeys_at_once) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-chat-terms", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -2357,6 +2576,7 @@ TEST(a_moderator_edits_the_chat_filters_terms_and_chat_obeys_at_once) {
     CHECK(loginAs(h, keeper, "keeper", "password7"));
     CHECK(loginAs(h, talker, "talker", "password7"));
     CHECK(say(h, boss, "/admin grant_mod keeper"));
+    // Check whether the player can moderate chat.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &keeper}, [&] { return keeper.isChatModerator(); }));
 
@@ -2366,6 +2586,7 @@ TEST(a_moderator_edits_the_chat_filters_terms_and_chat_obeys_at_once) {
     CHECK(h.server.database().chatTermEdits().empty());
 
     talker.sendChat("you noob");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss, &talker}, [&] { return sawText(boss, "you noob"); }));
 
@@ -2373,6 +2594,7 @@ TEST(a_moderator_edits_the_chat_filters_terms_and_chat_obeys_at_once) {
     CHECK(sawText(keeper, "Blocked \"noob\" as a whole word."));
     h.step(60, {&boss, &talker});   // past the per-line cooldown
     talker.sendChat("noob again");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss, &talker}, [&] { return sawText(talker, "not allowed in chat"); }));
     h.step(10, {&boss, &talker});
@@ -2393,6 +2615,7 @@ TEST(a_moderator_edits_the_chat_filters_terms_and_chat_obeys_at_once) {
     CHECK(sawText(boss, "Stopped blocking \"ass\"."));
     h.step(60, {&boss, &talker});   // past the per-line cooldown
     talker.sendChat("kick ass");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss, &talker}, [&] { return sawText(boss, "kick ass"); }));
     CHECK(say(h, boss, "/mod terms block ass"));
@@ -2401,6 +2624,7 @@ TEST(a_moderator_edits_the_chat_filters_terms_and_chat_obeys_at_once) {
     CHECK(say(h, boss, "/mod terms unblock noob"));
     h.step(60, {&boss, &talker});   // past the per-line cooldown
     talker.sendChat("noob once more");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss, &talker}, [&] { return sawText(boss, "noob once more"); }));
 
@@ -2412,8 +2636,10 @@ TEST(a_moderator_edits_the_chat_filters_terms_and_chat_obeys_at_once) {
     CHECK(stored.allowed == std::vector<std::string>{"grassy"});
 }
 
+// Check that a temporary grant opens the console and closes on respawn.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_temporary_grant_opens_the_console_and_closes_on_respawn) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-grant", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -2426,6 +2652,7 @@ TEST(a_temporary_grant_opens_the_console_and_closes_on_respawn) {
     CHECK(loginAs(h, boss, "boss", "password7"));
     CHECK(loginAs(h, helper, "helper", "password7"));
     helper.joinGame(1920, 1080, {}, "Helper");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &helper}, [&] { return helper.status() == NetClient::Status::Playing; }, 200));
 
@@ -2434,6 +2661,7 @@ TEST(a_temporary_grant_opens_the_console_and_closes_on_respawn) {
     CHECK(sawText(boss, "Granted temporary admin"));
     // The grantee's client is told, so its command autocomplete stops hiding
     // the admin rows.
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &helper}, [&] { return helper.isSkinAdmin(); }, 120));
 
@@ -2446,20 +2674,24 @@ TEST(a_temporary_grant_opens_the_console_and_closes_on_respawn) {
 
     // And it ends with the life it was lent for.
     helper.requestRespawn();
+    // Check whether skin admin access was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &helper}, [&] { return !helper.isSkinAdmin(); }, 200));
     const std::size_t before = helper.chat().size();
     helper.sendChat("/admin list-players");
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &helper}, [&] { return helper.chat().size() > before; }, 120));
     CHECK(sawText(helper, "Command does not exist."));
 }
 
+// Check that each admin tier loses one more power.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(each_admin_tier_loses_one_more_power) {
     // Tier 1 updates, gives and spawns; tier 2 cannot update; tier 3 cannot
     // give either, except to themselves; tier 4 cannot spawn either.
     // Everything else in the console stays open to all four.
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-tiers", [](const std::string& path) {
         seedUser(path, "one", "password7", true, 1);
@@ -2479,6 +2711,7 @@ TEST(each_admin_tier_loses_one_more_power) {
     const char* names[] = {"one", "two", "three", "four"};
 
     const std::string targetId = h.server.database().findUser("target")->id;
+    // Check the player's rose count.
     // Callback time O(bytes + log fields), space O(bytes).
     const auto roses = [&] {
         const PlayerRecord* record = h.server.database().findProgress(targetId);
@@ -2524,6 +2757,7 @@ TEST(each_admin_tier_loses_one_more_power) {
         CHECK_EQ(roses(), rosesBefore + (tier <= 2 ? 1 : 0));
         // Every tier gives to its own account, by name or by leaving it out.
         const std::string ownId = h.server.database().findUser(names[tier - 1])->id;
+        // Get the number of owns.
         // Callback time O(bytes + log fields), space O(bytes).
         const auto ownCount = [&](Rarity rarity) {
             const PlayerRecord* record = h.server.database().findProgress(ownId);
@@ -2591,8 +2825,10 @@ TEST(each_admin_tier_loses_one_more_power) {
     CHECK_EQ(roses(), 2);
 }
 
+// Check that a grant is lent at the lenders tier or below.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_grant_is_lent_at_the_lenders_tier_or_below) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-grant-tier", [](const std::string& path) {
         seedUser(path, "boss", "password7", true, 2);
@@ -2608,6 +2844,7 @@ TEST(a_grant_is_lent_at_the_lenders_tier_or_below) {
     helper.joinGame(1920, 1080, {}, "Helper");
     aide.joinGame(1920, 1080, {}, "Aide");
     std::vector<NetClient*> all{&boss, &helper, &aide};
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return helper.status() == NetClient::Status::Playing &&
@@ -2628,6 +2865,7 @@ TEST(a_grant_is_lent_at_the_lenders_tier_or_below) {
     CHECK(say(h, boss, "/admin grant_admin helper"));
     CHECK(sawText(boss, "Granted temporary admin to helper ("));
     CHECK(sawText(boss, ") at tier 2 until they respawn."));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.isSkinAdmin(); }, 120));
     CHECK(sawText(helper, "You have been granted tier 2 admin commands"));
@@ -2639,6 +2877,7 @@ TEST(a_grant_is_lent_at_the_lenders_tier_or_below) {
     // Named, a lower one.
     CHECK(say(h, boss, "/admin grant_admin aide 4"));
     CHECK(sawText(boss, ") at tier 4 until they respawn."));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return aide.isSkinAdmin(); }, 120));
     // Not even to itself, as a database tier 4 admin may: otherwise a tier 3
@@ -2661,8 +2900,10 @@ TEST(a_grant_is_lent_at_the_lenders_tier_or_below) {
     CHECK(sawText(boss, "tier 4, granted by boss"));
 }
 
+// Check that a higher tier bans and unbans a lower one.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_higher_tier_bans_and_unbans_a_lower_one) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-ban-admin", [](const std::string& path) {
         seedUser(path, "one", "password7", true, 1);
@@ -2687,12 +2928,14 @@ TEST(a_higher_tier_bans_and_unbans_a_lower_one) {
     victim.joinGame(1920, 1080, {}, "Victim");
     helper.joinGame(1920, 1080, {}, "Helper");
     std::vector<NetClient*> all{&one, &two, &three, &four, &victim, &helper};
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return three.status() == NetClient::Status::Playing &&
                victim.status() == NetClient::Status::Playing &&
                helper.status() == NetClient::Status::Playing;
     }, 200));
+    // Check whether the account is banned.
     // Callback time O(bytes), space O(bytes).
     const auto banned = [&](const char* name) {
         return h.server.database().findUser(name)->adminBanned;
@@ -2713,16 +2956,19 @@ TEST(a_higher_tier_bans_and_unbans_a_lower_one) {
 
     // Steering a flower when the ban lands: it goes back.
     CHECK(say(h, three, "/admin control victim"));
+    // Check whether the player controls the expected flower.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return three.controllingFlower(); }, 60));
 
     CHECK(say(h, two, "/admin ban_admin three"));
     CHECK(sawText(two, "Banned three (tier 3) from admin permissions."));
     CHECK(banned("three"));
+    // Check whether skin admin access was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !three.isSkinAdmin(); }, 120));
     CHECK(sawText(three, "You have been banned from using admin permissions"));
     CHECK(sawText(three, "Control ended: your admin permissions were banned."));
+    // Check whether the player controls the expected flower.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !three.controllingFlower(); }, 60));
     const std::uint64_t beforeRefusal = three.chatSequence();
@@ -2751,6 +2997,7 @@ TEST(a_higher_tier_bans_and_unbans_a_lower_one) {
 
     // A temporary grantee is not banned, and does not ban.
     CHECK(say(h, one, "/admin grant_admin helper"));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.isSkinAdmin(); }, 120));
     CHECK(say(h, two, "/admin ban_admin helper"));
@@ -2768,6 +3015,7 @@ TEST(a_higher_tier_bans_and_unbans_a_lower_one) {
     CHECK(say(h, one, "/admin unban_admin three"));
     CHECK(sawText(one, "Unbanned three (tier 3): admin permissions restored."));
     CHECK(!banned("three"));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return three.isSkinAdmin(); }, 120));
     CHECK(sawText(three, "Your admin permissions have been restored."));
@@ -2777,8 +3025,10 @@ TEST(a_higher_tier_bans_and_unbans_a_lower_one) {
     CHECK(sawText(one, "three is not banned from admin permissions."));
 }
 
+// Check that a higher tier promotes a lower one up to its own tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_higher_tier_promotes_a_lower_one_up_to_its_own_tier) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-promote-admin", [](const std::string& path) {
         seedUser(path, "one", "password7", true, 1);
@@ -2800,8 +3050,10 @@ TEST(a_higher_tier_promotes_a_lower_one_up_to_its_own_tier) {
     CHECK(loginAs(h, helper, "helper", "password7"));
     helper.joinGame(1920, 1080, {}, "Helper");
     std::vector<NetClient*> all{&one, &two, &three, &four, &helper};
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.status() == NetClient::Status::Playing; }, 200));
+    // Look up the tier.
     // Callback time O(bytes), space O(bytes).
     const auto tierOf = [&](const char* name) {
         return h.server.database().findUser(name)->adminTier;
@@ -2815,6 +3067,7 @@ TEST(a_higher_tier_promotes_a_lower_one_up_to_its_own_tier) {
     CHECK(say(h, two, "/admin promote_admin four"));
     CHECK(sawText(two, "Promoted four from tier 4 to tier 3."));
     CHECK_EQ(tierOf("four"), 3);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(all, [&] { return sawText(four, "You have been promoted to tier 3 admin."); },
                       60));
@@ -2856,6 +3109,7 @@ TEST(a_higher_tier_promotes_a_lower_one_up_to_its_own_tier) {
     CHECK(sawText(one, "plain is not a full admin."));
     CHECK(!h.server.database().findUser("plain")->admin);
     CHECK(say(h, one, "/admin grant_admin helper"));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.isSkinAdmin(); }, 120));
     CHECK(say(h, helper, "/admin promote_admin three"));
@@ -2879,8 +3133,10 @@ TEST(a_higher_tier_promotes_a_lower_one_up_to_its_own_tier) {
     if (stored != nullptr) CHECK_EQ(stored->adminTier, 1);
 }
 
+// Check that a higher tier demotes a lower one.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_higher_tier_demotes_a_lower_one) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-demote-admin", [](const std::string& path) {
         seedUser(path, "one", "password7", true, 1);
@@ -2898,10 +3154,12 @@ TEST(a_higher_tier_demotes_a_lower_one) {
     CHECK(loginAs(h, two, "two", "password7"));
     CHECK(loginAs(h, four, "four", "password7"));
     std::vector<NetClient*> all{&one, &two, &four};
+    // Look up the tier.
     // Callback time O(bytes), space O(bytes).
     const auto tierOf = [&](const char* name) {
         return h.server.database().findUser(name)->adminTier;
     };
+    // Get the editor answers.
     // Callback time O(n^2), space O(items + bytes + S) (including adminDbList() and step()).
     const auto editorAnswers = [&] {
         two.adminDbList("", 0);
@@ -2911,6 +3169,7 @@ TEST(a_higher_tier_demotes_a_lower_one) {
 
     // Tier 2 holds the editor's key when the demotion lands.
     CHECK(say(h, two, "/admin db " + h.server.adminDbKey()));
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return two.adminDb().openRequested; }, 60));
 
@@ -2918,6 +3177,7 @@ TEST(a_higher_tier_demotes_a_lower_one) {
     CHECK(say(h, one, "/admin demote_admin two"));
     CHECK(sawText(one, "Demoted two from tier 2 to tier 3."));
     CHECK_EQ(tierOf("two"), 3);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(all, [&] { return sawText(two, "You have been demoted to tier 3 admin."); },
                       60));
@@ -2968,8 +3228,10 @@ TEST(a_higher_tier_demotes_a_lower_one) {
     CHECK(h.server.database().findUser("away")->admin);
 }
 
+// Check that a tier one admin renames any account.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_tier_one_admin_renames_any_account) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-rename", [](const std::string& path) {
         seedUser(path, "boss", "password7", true, 1);
@@ -3019,8 +3281,10 @@ TEST(a_tier_one_admin_renames_any_account) {
     const Account* renamed = h.server.database().findUser("Fresh");
     CHECK(renamed != nullptr && renamed->id == victimId);
     // Told, and signed in under the new name without logging in again.
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(all, [&] { return sawText(victim, "An admin changed your username to Fresh."); }));
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, victim, [](const Profile& p) { return p.username == "Fresh"; }));
     CHECK(victim.status() == NetClient::Status::LoggedIn);
@@ -3046,8 +3310,10 @@ TEST(a_tier_one_admin_renames_any_account) {
     CHECK(sawText(boss, "Renamed Dreamer to sleeper (offline)."));
 }
 
+// Check that the server owner is tier one that manages tier one.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_server_owner_is_tier_one_that_manages_tier_one) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-owner", [](const std::string& path) {
         seedUser(path, "owner", "password7", true, kOwnerAdminTier);
@@ -3063,8 +3329,10 @@ TEST(the_server_owner_is_tier_one_that_manages_tier_one) {
     CHECK(loginAs(h, helper, "helper", "password7"));
     helper.joinGame(1920, 1080, {}, "Helper");
     std::vector<NetClient*> all{&owner, &one, &helper};
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.status() == NetClient::Status::Playing; }, 200));
+    // Look up the tier.
     // Callback time O(bytes), space O(bytes).
     const auto tierOf = [&](const char* name) {
         return h.server.database().findUser(name)->adminTier;
@@ -3084,10 +3352,12 @@ TEST(the_server_owner_is_tier_one_that_manages_tier_one) {
     // And over tier 1: bans, unbans, demotes and promotes it back.
     CHECK(say(h, owner, "/admin ban_admin one"));
     CHECK(sawText(owner, "Banned one (tier 1) from admin permissions."));
+    // Check whether skin admin access was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !one.isSkinAdmin(); }, 60));
     CHECK(say(h, owner, "/admin unban_admin one"));
     CHECK(sawText(owner, "Unbanned one (tier 1): admin permissions restored."));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return one.isSkinAdmin(); }, 60));
     CHECK(say(h, owner, "/admin demote_admin one"));
@@ -3111,6 +3381,7 @@ TEST(the_server_owner_is_tier_one_that_manages_tier_one) {
     CHECK(sawText(owner, "Invalid tier \"0\""));
     CHECK(say(h, owner, "/admin grant_admin helper"));
     CHECK(sawText(owner, ") at tier 1 until they respawn."));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.isSkinAdmin(); }, 120));
 
@@ -3131,6 +3402,7 @@ TEST(the_server_owner_is_tier_one_that_manages_tier_one) {
     // The permanent grant helper leaves an owner the owner.
     CHECK(h.server.grantAdmin(owner.sessionToken()));
     CHECK_EQ(tierOf("owner"), kOwnerAdminTier);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(all, [&] { return sawText(owner, "Admin enabled for this local account."); }, 60));
     CHECK(say(h, owner, "/admin ban_admin peer"));
@@ -3146,12 +3418,14 @@ TEST(the_server_owner_is_tier_one_that_manages_tier_one) {
     if (stored != nullptr) CHECK_EQ(stored->adminTier, kOwnerAdminTier);
 }
 
+// Check that a local grant makes an admin the respawn does not take back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_local_grant_makes_an_admin_the_respawn_does_not_take_back) {
     // GameServer::grantAdmin is a direct server call rather than anything on
     // a wire. It is the PERMANENT flag, which is
     // the whole difference from `/admin grant_admin` -- a console lent for one
     // life would be gone the first time that page's player died.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-local-grant", [](const std::string& path) {
         seedUser(path, "solo", "password7");
@@ -3161,6 +3435,7 @@ TEST(a_local_grant_makes_an_admin_the_respawn_does_not_take_back) {
     NetClient client;
     CHECK(loginAs(h, client, "solo", "password7"));
     client.joinGame(1920, 1080, {}, "Solo");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     CHECK(!client.isSkinAdmin());
@@ -3199,6 +3474,7 @@ TEST(a_local_grant_makes_an_admin_the_respawn_does_not_take_back) {
     CHECK(h.server.grantAdmin(client.sessionToken()));
     // The client is told, the same resend a temporary grant does: that flag is
     // what stops the command autocomplete hiding the /admin rows.
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.isSkinAdmin(); }, 120));
     CHECK(say(h, client, "/admin list-players"));
@@ -3206,6 +3482,7 @@ TEST(a_local_grant_makes_an_admin_the_respawn_does_not_take_back) {
 
     // Survives the life the loan would have ended with.
     client.requestRespawn();
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     CHECK(client.isSkinAdmin());
@@ -3227,8 +3504,10 @@ TEST(a_local_grant_makes_an_admin_the_respawn_does_not_take_back) {
     CHECK(h.server.grantAdmin(client.sessionToken()));
 }
 
+// Check that the offline admin toggle works for every local account and can be reversed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_offline_admin_toggle_works_for_every_local_account_and_can_be_reversed) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-local-admin-toggle", [](const std::string& path) {
         seedUser(path, "localtester", "password7");
@@ -3243,6 +3522,7 @@ TEST(the_offline_admin_toggle_works_for_every_local_account_and_can_be_reversed)
     // is needed, and a typed account name is not accepted as a substitute.
     CHECK(!h.server.setLocalAdmin("localtester", true));
     CHECK(h.server.setLocalAdmin(client.sessionToken(), true));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.isSkinAdmin(); }, 120));
 
@@ -3251,6 +3531,7 @@ TEST(the_offline_admin_toggle_works_for_every_local_account_and_can_be_reversed)
     if (enabled != nullptr) CHECK(enabled->adminActive());
 
     CHECK(h.server.setLocalAdmin(client.sessionToken(), false));
+    // Check whether skin admin access was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.isSkinAdmin(); }, 120));
     const Account* disabled = h.server.database().findUser("localtester");
@@ -3259,10 +3540,12 @@ TEST(the_offline_admin_toggle_works_for_every_local_account_and_can_be_reversed)
 
     // It remains a true toggle rather than a one-way grant.
     CHECK(h.server.setLocalAdmin(client.sessionToken(), true));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.isSkinAdmin(); }, 120));
 }
 
+// Check that a command never takes a nameplate for the player it names.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_command_never_takes_a_nameplate_for_the_player_it_names) {
     // A nameplate is whatever its client typed on the title screen, so a
@@ -3270,6 +3553,7 @@ TEST(a_command_never_takes_a_nameplate_for_the_player_it_names) {
     // not in the world -- on the title screen, or not signed in at all -- the
     // console used to settle for the flower wearing it: the grant, the give,
     // the control and the confirmation all went to the impostor.
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-nameplate", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -3287,6 +3571,7 @@ TEST(a_command_never_takes_a_nameplate_for_the_player_it_names) {
     boss.joinGame(1920, 1080, {}, "Boss");
     mallory.joinGame(1920, 1080, {}, "alice");
     std::vector<NetClient*> all{&boss, &alice, &mallory};
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return boss.status() == NetClient::Status::Playing &&
@@ -3295,12 +3580,14 @@ TEST(a_command_never_takes_a_nameplate_for_the_player_it_names) {
 
     const std::string aliceId = h.server.database().findUser("alice")->id;
     const std::string malloryId = h.server.database().findUser("mallory")->id;
+    // Check the player's rose count.
     // Callback time O(bytes + log fields), space O(bytes).
     const auto roses = [&](const std::string& userId) {
         const PlayerRecord* record = h.server.database().findProgress(userId);
         return record != nullptr ? record->itemCount(Rarity::Rare, "petal_rose") : 0;
     };
 
+    // Set up the none of it reached mallory.
     // Callback time O(items + T), space O(items + S).
     const auto noneOfItReachedMallory = [&] {
         const std::uint64_t mark = boss.chatSequence();
@@ -3349,14 +3636,17 @@ TEST(a_command_never_takes_a_nameplate_for_the_player_it_names) {
     CHECK(say(h, boss, "/admin grant_admin mallory"));
     CHECK(sawText(boss, "Granted temporary admin to mallory ("));
     CHECK(!sawText(boss, "Granted temporary admin to alice"));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return mallory.isSkinAdmin(); }, 120));
 }
 
+// Check that a bot is still named by its nameplate.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bot_is_still_named_by_its_nameplate) {
     // Bots own no account, so a nameplate is all there is to call one by, and
     // the console still answers to it.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-bot-target", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -3366,14 +3656,17 @@ TEST(a_bot_is_still_named_by_its_nameplate) {
     NetClient boss;
     CHECK(loginAs(h, boss, "boss", "password7"));
     boss.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.status() == NetClient::Status::Playing; }, 200));
 
     // A bot whose name is one word, so it can be typed as one argument.
     std::string name;
+    // Check whether the name has changed.
     // Callback time O(flowers * bytes), space O(bytes).
     CHECK(h.stepUntil({&boss}, [&] {
         Query<PlayerTag, PlayerAccount> flowers{h.server.world()};
+        // Find the player by account.
         // Callback time O(bytes), space O(bytes).
         flowers.each([&](Entity, PlayerTag&, PlayerAccount& account) {
             if (!name.empty() || !account.userId.empty() || account.username.empty()) return;
@@ -3388,6 +3681,7 @@ TEST(a_bot_is_still_named_by_its_nameplate) {
     CHECK(sawText(boss, "Corrupted " + name + " ("));
     int corrupted = 0;
     Query<PlayerTag, PlayerAccount, PlayerVisuals> flowers{h.server.world()};
+    // Count matching flowers.
     // Callback time O(bytes), space O(1).
     flowers.each([&](Entity, PlayerTag&, PlayerAccount& account, PlayerVisuals& visuals) {
         if (account.userId.empty() && account.username == name && visuals.corrupted) ++corrupted;
@@ -3399,8 +3693,10 @@ TEST(a_bot_is_still_named_by_its_nameplate) {
     CHECK(sawText(boss, "Player \"" + name + "\" not found"));
 }
 
+// Check that set bot count clamps and applies.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(set_bot_count_clamps_and_applies) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-botcount", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -3428,8 +3724,10 @@ TEST(set_bot_count_clamps_and_applies) {
     CHECK(sawText(client, "Bot count target set to 4 (was "));
 }
 
+// Check that generate code mints a redeemable code.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(generate_code_mints_a_redeemable_code) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-code", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -3451,8 +3749,10 @@ TEST(generate_code_mints_a_redeemable_code) {
     CHECK(sawText(client, "Usage: generate_code"));
 }
 
+// Check that notifications are appended to the array table not over it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(notifications_are_appended_to_the_array_table_not_over_it) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-notify", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -3469,6 +3769,7 @@ TEST(notifications_are_appended_to_the_array_table_not_over_it) {
     // through the notification request is what proves it was not coerced to an
     // empty object on the way in.
     client.requestNotifications(20, 0);
+    // Check whether the notification list has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.notifications().empty(); }, 200));
     CHECK_EQ(client.notifications().size(), 1u);
@@ -3481,8 +3782,10 @@ TEST(notifications_are_appended_to_the_array_table_not_over_it) {
     CHECK(sawText(client, "Cleared 1 notification(s)"));
 }
 
+// Check that loadout from string reports the build the world would spawn.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(loadout_from_string_reports_the_build_the_world_would_spawn) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-fromstring", [](const std::string& path) {
         seedUser(path, "asker", "password7");
@@ -3507,8 +3810,10 @@ TEST(loadout_from_string_reports_the_build_the_world_would_spawn) {
     CHECK(sawText(client, "Usage: /level-from-string &lt;name&gt;"));
 }
 
+// Check that a command this build lacks is left unanswered.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_command_this_build_lacks_is_left_unanswered) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-unsupported", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -3534,8 +3839,10 @@ TEST(a_command_this_build_lacks_is_left_unanswered) {
     CHECK(!sawText(client, "Step 1/4"));
 }
 
+// Check that a squad forms talks and disbands.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_squad_forms_talks_and_disbands) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-squad", [](const std::string& path) {
         seedUser(path, "lead", "password7");
@@ -3580,6 +3887,7 @@ TEST(a_squad_forms_talks_and_disbands) {
 
     const std::size_t before = mate.chat().size();
     lead.sendChat("/s regroup");
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&lead, &mate}, [&] { return mate.chat().size() > before; }));
     CHECK(sawText(mate, "regroup"));
@@ -3599,8 +3907,10 @@ TEST(a_squad_forms_talks_and_disbands) {
     CHECK(mate.squad().members.size() == 1);
 }
 
+// Check that a squad invite is refused when it should be.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_squad_invite_is_refused_when_it_should_be) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-squad-refuse", [](const std::string& path) {
         seedUser(path, "one", "password7");
@@ -3632,6 +3942,7 @@ TEST(a_squad_invite_is_refused_when_it_should_be) {
     CHECK(sawText(one, "That player is already in a squad."));
 }
 
+// Check that a squad cannot span biomes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_squad_cannot_span_biomes) {
     // A squad is a party you are PLAYING with: the party bar, the pink
@@ -3639,6 +3950,7 @@ TEST(a_squad_cannot_span_biomes) {
     // here". Two flowers on two maps are none of that, and a squad across
     // them was a way to rank for loot on ground you were not standing on.
     Harness h("cmd-squad-biome",
+              // Create the test accounts.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& path) {
                   seedUser(path, "here", "password7");
@@ -3653,6 +3965,7 @@ TEST(a_squad_cannot_span_biomes) {
     CHECK(loginAs(h, away, "away", "password7"));
     here.joinGame(1280, 720, "garden", "here");
     away.joinGame(1280, 720, "desert", "away");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&here, &away}, [&] {
         return here.status() == NetClient::Status::Playing &&
@@ -3680,6 +3993,7 @@ TEST(a_squad_cannot_span_biomes) {
     h.step(3, {&here, &away});
     away.joinGame(1280, 720, "garden", "away");
     CHECK(h.stepUntil({&here, &away},
+                      // Check whether the client is in the game.
                       // Callback time O(1), space O(1).
                       [&] { return away.status() == NetClient::Status::Playing; }));
     CHECK(say(h, away, "/squad-join " + squadId));
@@ -3694,6 +4008,7 @@ TEST(a_squad_cannot_span_biomes) {
     h.step(3, {&here, &away});
     away.joinGame(1280, 720, "desert", "away");
     CHECK(h.stepUntil({&here, &away},
+                      // Check whether the client is in the game.
                       // Callback time O(1), space O(1).
                       [&] { return away.status() == NetClient::Status::Playing; }));
     h.step(5, {&here, &away});
@@ -3703,6 +4018,7 @@ TEST(a_squad_cannot_span_biomes) {
     CHECK(here.squad().members.size() == 1);
 }
 
+// Check that a squadmate is sent the drop their squad earned.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_squadmate_is_sent_the_drop_their_squad_earned) {
     // END TO END, over the socket, because the unit rules passing says
@@ -3712,6 +4028,7 @@ TEST(a_squadmate_is_sent_the_drop_their_squad_earned) {
     // the per-tick ranking index, the kill, the reservation, the wire -- and
     // asserts at both ends, so a failure says which end is wrong.
     Harness h("cmd-squad-loot",
+              // Create the test accounts.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& path) {
                   seedUser(path, "fighter", "password7", true);
@@ -3726,6 +4043,7 @@ TEST(a_squadmate_is_sent_the_drop_their_squad_earned) {
     CHECK(loginAs(h, mate, "mate", "password7"));
     fighter.joinGame(1280, 720, "garden", "fighter");
     mate.joinGame(1280, 720, "garden", "mate");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&fighter, &mate}, [&] {
         return fighter.status() == NetClient::Status::Playing &&
@@ -3741,10 +4059,12 @@ TEST(a_squadmate_is_sent_the_drop_their_squad_earned) {
     if (fighter.squad().members.size() != 2) return;
 
     World& world = h.server.world();
+    // Look up the body.
     // Callback time O(players + entities * bytes), space O(1).
     const auto bodyOf = [&](const char* name) {
         Entity found = NULL_ENTITY;
         Query<PlayerTag, PlayerAccount> people{world};
+        // Find the player by account.
         // Callback time O(bytes), space O(1).
         people.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
             if (account.username == name) found = e;
@@ -3768,9 +4088,11 @@ TEST(a_squadmate_is_sent_the_drop_their_squad_earned) {
         world.get<PlayerProgress>(mateBody).totalXp);
     adminSpawnAt(fighter, "starfish", "uncommon", at + Vec2{5, 0});
     Entity mob = NULL_ENTITY;
+    // Check the matching mob.
     // Callback time O(mobs * bytes), space O(bytes).
     CHECK(h.stepUntil({&fighter, &mate}, [&] {
         Query<MobTag, MobType, Transform> mobs{world};
+        // Find the matching mob.
         // Callback time O(bytes), space O(bytes).
         mobs.each([&](Entity e, MobTag&, MobType& type, Transform& where) {
             if (mob != NULL_ENTITY) return;
@@ -3792,6 +4114,7 @@ TEST(a_squadmate_is_sent_the_drop_their_squad_earned) {
     world.get<Health>(mob).current = 1.0;
     world.get<ContactDamage>(fighterBody).amount = 500.0;
     world.get<Transform>(mob).position = at;
+    // Check whether the collection is empty.
     // Callback time O(drops), space O(drops).
     CHECK(h.stepUntil({&fighter, &mate}, [&] {
         Query<DropTag, DropItem> drops{world};
@@ -3821,6 +4144,7 @@ TEST(a_squadmate_is_sent_the_drop_their_squad_earned) {
     const NetId* dropId = world.tryGet<NetId>(mateDrop);
     CHECK(dropId != nullptr);
     if (dropId == nullptr) return;
+    // Check whether the client view reflects the change.
     // Callback time O(1), space O(1) (expected).
     CHECK(h.stepUntil({&fighter, &mate}, [&] {
         return mate.view().entities().count(dropId->value) != 0;
@@ -3836,6 +4160,7 @@ TEST(a_squadmate_is_sent_the_drop_their_squad_earned) {
     CHECK(!sawText(fighter, ", ALONE)"));
 }
 
+// Check that a player squadded with a bot is paid for what the bot kills.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
     // THE PARTY A QUIET SERVER ACTUALLY HAS. A player invites a bot, the bot
@@ -3844,6 +4169,7 @@ TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
     // not working... squadmates are bots", which it could not do while bots
     // were left out of the reward index entirely.
     Harness h("cmd-squad-bot",
+              // Create the test account.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& path) { seedUser(path, "owner", "password7", true); },
               dataDir(), 4);
@@ -3852,6 +4178,7 @@ TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
     NetClient owner;
     CHECK(loginAs(h, owner, "owner", "password7"));
     owner.joinGame(1280, 720, "garden", "owner");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&owner}, [&] { return owner.status() == NetClient::Status::Playing; }));
     h.step(120, {&owner});
@@ -3862,6 +4189,7 @@ TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
     Entity ownerBody = NULL_ENTITY;
     std::vector<std::pair<Entity, std::string>> bots;
     Query<PlayerTag, PlayerAccount, Transform> flowers{world};
+    // Collect bodies belonging to the player.
     // Callback time O(1), space O(1) (amortized).
     flowers.each([&](Entity e, PlayerTag&, PlayerAccount& account, Transform& where) {
         if (!account.userId.empty()) { ownerBody = e; return; }
@@ -3950,10 +4278,12 @@ TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
     // covered in their own kills and the first drop the query hands back is
     // rarely this one.
     const std::uint16_t starfishPetal = content().petalIndex("starfish");
+    // Read the value from the kill.
     // Callback time O(drops), space O(1).
     const auto fromTheKill = [&] {
         Entity found = NULL_ENTITY;
         Query<DropTag, DropItem, Transform> drops{world};
+        // Find the matching drop.
         // Callback time O(1), space O(1).
         drops.each([&](Entity e, DropTag&, DropItem& item, Transform& where) {
             if (item.configIndex != starfishPetal) return;
@@ -3964,6 +4294,7 @@ TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
         });
         return found;
     };
+    // Check the expected from the kill.
     // Callback time O(drops), space O(1).
     CHECK(h.stepUntil({&owner}, [&] { return fromTheKill() != NULL_ENTITY; }, 240));
     const Entity dropped = fromTheKill();
@@ -3976,12 +4307,14 @@ TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
     CHECK(world.get<PlayerProgress>(ownerBody).totalXp > before);
 }
 
+// Check that a squad that is not pooled says why.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_squad_that_is_not_pooled_says_why) {
     // The other half of the diagnostic: a squad the loot rule does NOT pool
     // has to say what is wrong with it, because "ALONE" on its own sends the
     // reader back to whoever wrote the command.
     Harness h("cmd-squads-why",
+              // Create the test account.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& path) { seedUser(path, "solo", "password7", true); },
               dataDir(), 0);
@@ -3990,6 +4323,7 @@ TEST(a_squad_that_is_not_pooled_says_why) {
     NetClient solo;
     CHECK(loginAs(h, solo, "solo", "password7"));
     solo.joinGame(1280, 720, "garden", "solo");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&solo}, [&] { return solo.status() == NetClient::Status::Playing; }));
 
@@ -3999,8 +4333,10 @@ TEST(a_squad_that_is_not_pooled_says_why) {
     CHECK(sawText(solo, "not pooled: a squad needs two members in the world"));
 }
 
+// Check that a public squad is listed and joinable.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_public_squad_is_listed_and_joinable) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-squad-public", [](const std::string& path) {
         seedUser(path, "host", "password7");
@@ -4035,8 +4371,10 @@ TEST(a_public_squad_is_listed_and_joinable) {
     CHECK(!host.squad().isPublic);
 }
 
+// Check that a squadmate is streamed across the map.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_squadmate_is_streamed_across_the_map) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-squad-view", [](const std::string& path) {
         seedUser(path, "near", "password7", true);
@@ -4050,6 +4388,7 @@ TEST(a_squadmate_is_streamed_across_the_map) {
     CHECK(loginAs(h, far, "far", "password7"));
     near.joinGame(1280, 720, {}, "near");
     far.joinGame(1280, 720, {}, "far");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&near, &far}, [&] {
         return near.status() == NetClient::Status::Playing &&
@@ -4062,6 +4401,7 @@ TEST(a_squadmate_is_streamed_across_the_map) {
     CHECK(say(h, near, "/admin teleport far 30000 30000"));
     h.step(20, {&near, &far});
 
+    // Check what the player can see.
     // Callback time O(1), space O(1) (expected).
     const auto sees = [](const NetClient& viewer, const NetClient& other) {
         return viewer.view().entities().count(other.view().self().netId) != 0;
@@ -4091,8 +4431,10 @@ TEST(a_squadmate_is_streamed_across_the_map) {
     CHECK(!sees(near, far));
 }
 
+// Check that a restart warns and can be called off.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_restart_warns_and_can_be_called_off) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-restart", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -4130,8 +4472,10 @@ TEST(a_restart_warns_and_can_be_called_off) {
     CHECK(player.chat().size() == before);
 }
 
+// Check that a fired restart exits non zero.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_fired_restart_exits_non_zero) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-restart-exit", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -4156,8 +4500,10 @@ TEST(a_fired_restart_exits_non_zero) {
     CHECK(h.server.exitCode() != 0);
 }
 
+// Check that the database backs up and lists its backups.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_backs_up_and_lists_its_backups) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-backup", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -4212,6 +4558,7 @@ TEST(the_database_backs_up_and_lists_its_backups) {
     }
 }
 
+// Check that pruning deletes only the server's own snapshots.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(pruning_deletes_only_the_servers_own_snapshots) {
     // The backup directory is shared. The TypeScript server kept its snapshots
@@ -4231,6 +4578,7 @@ TEST(pruning_deletes_only_the_servers_own_snapshots) {
     // Everything planted is OLDER than the backup about to be taken, by a day
     // per file, so the prune's newest-first order puts every one of them past
     // the backup itself.
+    // Get the plant.
     // Callback time O(bytes), space O(bytes).
     const auto plant = [&](const std::string& name, int daysAgo) {
         const std::string file = directory + "/" + name;
@@ -4257,6 +4605,7 @@ TEST(pruning_deletes_only_the_servers_own_snapshots) {
                       i % 28 + 1, i);
         own.push_back(plant(name, 35 - i));
     }
+    // Get the bare.
     // Callback time O(bytes), space O(bytes).
     const auto bare = [](const std::string& file) {
         return file.substr(file.find_last_of('/') + 1);
@@ -4279,6 +4628,7 @@ TEST(pruning_deletes_only_the_servers_own_snapshots) {
     CHECK(Database::isOwnSnapshotName(bare(made.file)));
 
     // Thirty-one of ours now, so the oldest one goes -- and only it.
+    // Check whether the entry exists.
     // Callback time O(1), space O(1).
     const auto exists = [](const std::string& file) {
         struct stat info {};
@@ -4302,8 +4652,10 @@ TEST(pruning_deletes_only_the_servers_own_snapshots) {
     ::rmdir(home.c_str());
 }
 
+// Check that change maze rotates the active maze.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(change_maze_rotates_the_active_maze) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-maze", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -4327,8 +4679,10 @@ TEST(change_maze_rotates_the_active_maze) {
     CHECK(activeMaze().day() == started);
 }
 
+// Check that guild commands reach the same logic as the guild panel.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(guild_commands_reach_the_same_logic_as_the_guild_panel) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-guild", [](const std::string& path) {
         seedUser(path, "leader", "password7");
@@ -4361,6 +4715,7 @@ TEST(guild_commands_reach_the_same_logic_as_the_guild_panel) {
     const std::size_t before = member.chat().size();
     leader.sendChat("/g meeting at the lake");
     CHECK(h.stepUntil({&leader, &member},
+                      // Check whether the expected chat message arrived.
                       // Callback time O(1), space O(1).
                       [&] { return member.chat().size() > before; }, 120));
     CHECK(sawText(member, "meeting at the lake"));
@@ -4373,8 +4728,10 @@ TEST(guild_commands_reach_the_same_logic_as_the_guild_panel) {
           joined->author.empty() && joined->messageId == 0);
 }
 
+// Check that admin guild rename allows tier one and the owner and keeps the roster.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_guild_rename_allows_tier_one_and_the_owner_and_keeps_the_roster) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-guild-tag", [](const std::string& path) {
         seedUser(path, "owner", "password7", true, kOwnerAdminTier);
@@ -4404,14 +4761,17 @@ TEST(admin_guild_rename_allows_tier_one_and_the_owner_and_keeps_the_roster) {
     CHECK_EQ(guilds["BUDS"]["name"].asString(), std::string("BUDS"));
     CHECK_EQ(guilds["BUDS"]["displayName"].asString(), std::string("Garden Club"));
     CHECK_EQ(guilds["BUDS"]["memberUsernames"].size(), std::size_t{2});
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&owner, &one, &two}, [&] {
         return owner.guild().tag == "BUDS" && two.guild().tag == "BUDS";
     }, 120));
 }
 
+// Check that a whisper reaches one player and echoes to the sender.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_whisper_reaches_one_player_and_echoes_to_the_sender) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-whisper", [](const std::string& path) {
         seedUser(path, "alice", "password7");
@@ -4432,6 +4792,7 @@ TEST(a_whisper_reaches_one_player_and_echoes_to_the_sender) {
     // Typed in the wrong case: the copies carry the account's own spelling.
     alice.sendChat("/w BOB meet me by the oak");
     CHECK(h.stepUntil({&alice, &bob, &carol},
+                      // Check whether the expected chat message arrived.
                       // Callback time O(1), space O(1).
                       [&] { return bob.chat().size() > bobBefore; }, 120));
     h.step(3, {&alice, &bob, &carol});
@@ -4458,8 +4819,10 @@ TEST(a_whisper_reaches_one_player_and_echoes_to_the_sender) {
     CHECK(sawText(alice, "Usage: /w"));
 }
 
+// Check that a line with a blocked word reaches nobody and the speaker is told.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_line_with_a_blocked_word_reaches_nobody_and_the_speaker_is_told) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-words", [](const std::string& path) {
         seedUser(path, "alice", "password7");
@@ -4494,13 +4857,16 @@ TEST(a_line_with_a_blocked_word_reaches_nobody_and_the_speaker_is_told) {
     // the chat budget (half a line a second) has come back: they were billed.
     h.step(ticksFor(2.0), {&alice, &bob});
     alice.sendChat("good game");
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return bob.chat().size() > bobBefore; }, 120));
     CHECK(lineReading(bob, "good game") != nullptr);
 }
 
+// Check that a line that a browser would draw reversed reaches nobody and the speaker is told.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_line_that_a_browser_would_draw_reversed_reaches_nobody_and_the_speaker_is_told) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-reversed", [](const std::string& path) {
         seedUser(path, "alice", "password7");
@@ -4533,12 +4899,15 @@ TEST(a_line_that_a_browser_would_draw_reversed_reaches_nobody_and_the_speaker_is
     // Right-to-left writing as it is typed is not a control that opens a
     // direction, so it still gets through: Hebrew, then a right-to-left mark.
     alice.sendChat("\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D\xE2\x80\x8F");
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return bob.chat().size() > bobBefore; }, 120));
 }
 
+// Check that spam is refused on every channel.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(spam_is_refused_on_every_channel) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-spam", [](const std::string& path) {
         seedUser(path, "alice", "password7");
@@ -4554,6 +4923,7 @@ TEST(spam_is_refused_on_every_channel) {
     CHECK(loginAs(h, alice, "alice", "password7"));
     CHECK(loginAs(h, bob, "bob", "password7"));
     CHECK(loginAs(h, carol, "carol", "password7"));
+    // Check for the expected chat message.
     // Callback time O(bytes^2), space O(1).
     const auto heard = [&](const NetClient& client, const std::string& text) {
         int count = 0;
@@ -4563,6 +4933,7 @@ TEST(spam_is_refused_on_every_channel) {
 
     // The same line again, however it is dressed, is refused -- once.
     alice.sendChat("anyone want to trade?");
+    // Check for the expected chat message.
     // Callback time O(bytes^2), space O(1).
     CHECK(h.stepUntil(all, [&] { return heard(bob, "anyone want to trade?") == 1; }, 120));
     CHECK(say(h, alice, "ANYONE want to trade??", 120));
@@ -4586,12 +4957,14 @@ TEST(spam_is_refused_on_every_channel) {
     // the allowance has refilled by then too.
     h.step(static_cast<int>(31.0 / net::kTickSeconds), all);
     alice.sendChat("anyone want to trade?");
+    // Check for the expected chat message.
     // Callback time O(bytes^2), space O(1).
     CHECK(h.stepUntil(all, [&] { return heard(bob, "anyone want to trade?") == 3; }, 120));
 
     // A guild line spends the chat allowance, not the command one: a burst
     // runs dry at the chat rate rather than six times faster.
     carol.sendChat("/guild-create spams Spam Team");
+    // Check whether the guild state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return carol.guild().joined; }, 200));
     for (int i = 0; i < 8; ++i) carol.sendChat("/g line number " + std::to_string(i));
@@ -4604,8 +4977,10 @@ TEST(spam_is_refused_on_every_channel) {
     CHECK(sawText(carol, "You are sending messages too quickly."));
 }
 
+// Check that a local line reaches only the players who can see the speaker.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_local_line_reaches_only_the_players_who_can_see_the_speaker) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-local", [](const std::string& path) {
         seedUser(path, "alice", "password7");
@@ -4626,6 +5001,7 @@ TEST(a_local_line_reaches_only_the_players_who_can_see_the_speaker) {
     alice.joinGame(1280, 720, "garden", "alice");
     bob.joinGame(1280, 720, "garden", "bob");
     carol.joinGame(1280, 720, "garden", "carol");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob, &carol, &dave}, [&] {
         return alice.status() == NetClient::Status::Playing &&
@@ -4642,6 +5018,7 @@ TEST(a_local_line_reaches_only_the_players_who_can_see_the_speaker) {
     Entity bobBody = NULL_ENTITY;
     Entity carolBody = NULL_ENTITY;
     Query<PlayerTag, Transform, PlayerAccount> flowers{world};
+    // Find the player by account.
     // Callback time O(1), space O(1).
     flowers.each([&](Entity e, PlayerTag&, Transform&, PlayerAccount& account) {
         if (account.username == "alice") aliceBody = e;
@@ -4651,6 +5028,7 @@ TEST(a_local_line_reaches_only_the_players_who_can_see_the_speaker) {
     CHECK(aliceBody != NULL_ENTITY && bobBody != NULL_ENTITY && carolBody != NULL_ENTITY);
     if (aliceBody == NULL_ENTITY || bobBody == NULL_ENTITY || carolBody == NULL_ENTITY) return;
     const Transform from = world.get<Transform>(aliceBody);
+    // Look up the place.
     // Callback time O(tiles), space O(tiles).
     const auto placeNear = [&](Entity body, Vec2 target) {
         int tx = 0;
@@ -4674,6 +5052,7 @@ TEST(a_local_line_reaches_only_the_players_who_can_see_the_speaker) {
     const std::size_t bobBefore = bob.chat().size();
     alice.sendChat("/l hello neighbours");
     CHECK(h.stepUntil({&alice, &bob, &carol, &dave},
+                      // Check whether the expected chat message arrived.
                       // Callback time O(1), space O(1).
                       [&] { return bob.chat().size() > bobBefore; }, 120));
     h.step(3, {&alice, &bob, &carol, &dave});
@@ -4699,6 +5078,7 @@ TEST(a_local_line_reaches_only_the_players_who_can_see_the_speaker) {
     h.step(16, {&alice, &bob, &carol, &dave});
     alice.sendChat("hello everyone");
     CHECK(h.stepUntil({&alice, &bob, &carol, &dave},
+                      // Check whether the expected chat message arrived.
                       // Callback time O(1), space O(1).
                       [&] { return carol.chat().size() > carolGlobal; }, 120));
     h.step(3, {&alice, &bob, &carol, &dave});
@@ -4707,8 +5087,10 @@ TEST(a_local_line_reaches_only_the_players_who_can_see_the_speaker) {
     CHECK(lineReading(carol, "hello everyone") != nullptr);
 }
 
+// Check that delete guests keeps a guest that actually played.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(delete_guests_keeps_a_guest_that_actually_played) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-guests", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -4731,6 +5113,7 @@ TEST(delete_guests_keeps_a_guest_that_actually_played) {
     }
     // The server already loaded the file this test just edited, so restart the
     // check against a server that sees the edit.
+    // Load the saved values into a fresh JSON document.
     // Callback time O(n log n), space O(bytes + depth).
     Harness fresh("cmd-guests-2", [&](const std::string& path) {
         Json root;
@@ -4751,8 +5134,10 @@ TEST(delete_guests_keeps_a_guest_that_actually_played) {
 // OPENS -- the garden -- rather than nowhere. So a flower in the desert could
 // invite nobody who was not already in the world, while one in the garden
 // could invite anybody, and squads looked broken in every biome but the first.
+// Check that a squad outside the garden can invite someone with no body yet.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_squad_outside_the_garden_can_invite_someone_with_no_body_yet) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-squad-biome", [](const std::string& path) {
         seedUser(path, "digger", "password7");
@@ -4769,9 +5154,11 @@ TEST(a_squad_outside_the_garden_can_invite_someone_with_no_body_yet) {
     CHECK(loginAs(h, gardener, "gardener", "password7"));
 
     digger.joinGame(1280, 720, "desert", "digger");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&digger}, [&] { return digger.status() == NetClient::Status::Playing; }));
     gardener.joinGame(1280, 720, "garden", "gardener");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&gardener}, [&] { return gardener.status() == NetClient::Status::Playing; }));
     h.step(5, {&digger, &lobbyist, &gardener});
@@ -4784,6 +5171,7 @@ TEST(a_squad_outside_the_garden_can_invite_someone_with_no_body_yet) {
     h.step(5, {&digger, &lobbyist});
     CHECK(say(h, lobbyist, "/squad-accept"));
     CHECK(h.stepUntil({&digger, &lobbyist},
+                      // Check whether the squad state matches.
                       // Callback time O(1), space O(1).
                       [&] { return lobbyist.squad().members.size() == 2; }));
 
@@ -4794,8 +5182,10 @@ TEST(a_squad_outside_the_garden_can_invite_someone_with_no_body_yet) {
     CHECK(sawText(digger, "gardener is in Garden, and the squad is in Desert."));
 }
 
+// Check that god makes the admin invulnerable until turned off.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(god_makes_the_admin_invulnerable_until_turned_off) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-god", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -4805,12 +5195,14 @@ TEST(god_makes_the_admin_invulnerable_until_turned_off) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> people{world};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.connection != 0) body = e;   // bots own no connection
@@ -4827,9 +5219,11 @@ TEST(god_makes_the_admin_invulnerable_until_turned_off) {
     const Vec2 at = world.get<Transform>(body).position;
     adminSpawnAt(client, "starfish", "uncommon", at);
     Entity mob = NULL_ENTITY;
+    // Check the matching mob.
     // Callback time O(mobs * bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] {
         Query<MobTag, MobType, Transform> mobs{world};
+        // Find the matching mob.
         // Callback time O(bytes), space O(bytes).
         mobs.each([&](Entity e, MobTag&, MobType& type, Transform& where) {
             if (mob != NULL_ENTITY) return;
@@ -4843,6 +5237,7 @@ TEST(god_makes_the_admin_invulnerable_until_turned_off) {
     world.get<Health>(mob).max = 1e9;
     world.get<Health>(mob).current = 1e9;
     world.get<ContactDamage>(mob).amount = 50.0;
+    // Keep the mob in position for the test.
     // Callback time O(1), space O(1).
     const auto pin = [&] {
         if (!world.isAlive(mob) || !world.isAlive(body)) return;
@@ -4861,6 +5256,7 @@ TEST(god_makes_the_admin_invulnerable_until_turned_off) {
     // shows the mob was ever able to hurt anyone.
     CHECK(say(h, client, "/admin god off"));
     CHECK(sawText(client, "You are no longer invulnerable."));
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         pin();
@@ -4868,12 +5264,14 @@ TEST(god_makes_the_admin_invulnerable_until_turned_off) {
     }, 240));
 }
 
+// Check that a fire ant hole springs on a flower and falls with its brood.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_fire_ant_hole_springs_on_a_flower_and_falls_with_its_brood) {
     // The whole ambush through the shipping loop: the broadphase the hole is
     // kept out of, the spawner that opens it and the combat that closes it.
     // The unit tests drive each of those alone; this is the claim about all
     // three at once.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-fire-ant-ambush", [](const std::string& path) {
         seedUser(path, "digger", "password7", true);
@@ -4883,6 +5281,7 @@ TEST(a_fire_ant_hole_springs_on_a_flower_and_falls_with_its_brood) {
     NetClient client;
     CHECK(loginAs(h, client, "digger", "password7"));
     client.joinGame(1920, 1080, {}, "Digger");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     // Ten soldiers at once is not the fight under test.
@@ -4891,6 +5290,7 @@ TEST(a_fire_ant_hole_springs_on_a_flower_and_falls_with_its_brood) {
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> people{world};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.connection != 0) body = e;   // bots own no connection
@@ -4907,11 +5307,13 @@ TEST(a_fire_ant_hole_springs_on_a_flower_and_falls_with_its_brood) {
     const Transform placed = world.get<Transform>(body);
     adminSpawnAt(client, "fire_ant_hole", "common", placed.position + Vec2{600, 0});
     Entity hole = NULL_ENTITY;
+    // Check the expected hole.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         // The one just spawned: a bot elsewhere keeps the ambient holes of
         // its own map awake too.
         Query<MobTag, MobType, Transform> mobs{world};
+        // Inspect each mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, MobType& type, Transform& at) {
             if (hole == NULL_ENTITY && type.configIndex == holeType && at.realm == placed.realm &&
@@ -4923,11 +5325,13 @@ TEST(a_fire_ant_hole_springs_on_a_flower_and_falls_with_its_brood) {
     }, 120));
     if (hole == NULL_ENTITY) { CHECK(false); return; }
 
+    // Get the brood.
     // Callback time O(mobs), space O(1).
     const auto brood = [&] {
         std::vector<Entity> out;
         Query<MobTag, MobType, HoleTether> ants{world};
         ants.without<Dead>();
+        // Collect matching ants.
         // Callback time O(1), space O(1) (amortized).
         ants.each([&](Entity e, MobTag&, MobType& type, HoleTether& tether) {
             if (type.configIndex == antType && tether.hole == hole) out.push_back(e);
@@ -4940,6 +5344,7 @@ TEST(a_fire_ant_hole_springs_on_a_flower_and_falls_with_its_brood) {
     // Right under the flower: its body sits on the hole and its ring sweeps
     // through it every tick from here on. Out they come, all of them at once.
     world.get<Transform>(hole).position = world.get<Transform>(body).position;
+    // Check whether the collection is empty.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !brood().empty(); }, 30));
     CHECK_EQ(static_cast<int>(brood().size()), broodSize);
@@ -4963,11 +5368,13 @@ TEST(a_fire_ant_hole_springs_on_a_flower_and_falls_with_its_brood) {
     world.get<Transform>(body).position = world.get<Transform>(hole).position;
     world.get<Motion>(body).velocity = Vec2{0, 0};
     for (const Entity ant : brood()) world.get<Health>(ant).current = 0.01;
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !world.isAlive(hole); }, 600));
     CHECK(brood().empty());
 }
 
+// Check that a termite mound leads into its own dungeon and falls when it is cleared.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     // The whole dungeon through the shipping loop: in by standing on the
@@ -4980,6 +5387,7 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     // copy's own pad still leads out beside the nest it was entered through,
     // and that is half of what this walks. So it boots on the shipped world
     // with the pad the mound had until then put back, where it stood.
+    // Adjust the test map before loading it.
     // Callback time O(items * bytes + items * log fields), space O(bytes).
     const std::string dir = stageShippedDataDir("termite-dungeon", "termite_mound", [](Json& map) {
         const int id = map["nextobjectid"].asInt(1);
@@ -5016,9 +5424,11 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     // Removed on every way out, and only after the server reading it is gone.
     struct Cleanup {
         std::string dir;
+        // Clean up after the test.
         // Time O(bytes), space O(bytes).
         ~Cleanup() { removeDataDir(dir); }
     } cleanup{dir};
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-termite-dungeon", [](const std::string& path) {
         seedUser(path, "digger", "password7", true);
@@ -5028,6 +5438,7 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     NetClient client;
     CHECK(loginAs(h, client, "digger", "password7"));
     client.joinGame(1920, 1080, {}, "Digger");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     CHECK(say(h, client, "/admin god on"));
@@ -5035,6 +5446,7 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> people{world};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.connection != 0) body = e;
@@ -5049,9 +5461,11 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     // may leave nothing, and the loot is part of what is under test.
     adminSpawnAt(client, "termite_mound", "uncommon", world.get<Transform>(body).position + Vec2{600, 0});
     Entity mound = NULL_ENTITY;
+    // Check the expected mound.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         Query<MobTag, MobType> mobs{world};
+        // Check the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, MobType& type) {
             if (mound == NULL_ENTITY && type.configIndex == moundType) mound = e;
@@ -5061,18 +5475,22 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     if (mound == NULL_ENTITY) { CHECK(false); return; }
     const Vec2 moundAt = world.get<Transform>(mound).position;
 
+    // Look up the realm.
     // Callback time O(1), space O(1).
     const auto realmOf = [&] { return world.get<Transform>(body).realm; };
+    // Check for a copy.
     // Callback time O(1), space O(1).
     const auto isCopy = [&](Realm realm) {
         const MapData* map = h.server.worldMaps().forRealm(realm);
         return map != nullptr && map->templateId() == "termite_mound";
     };
+    // Get the dwellers.
     // Callback time O(mobs), space O(1).
     const auto dwellers = [&](Realm realm, std::uint16_t onlyType = kInvalidIndex) {
         std::vector<Entity> out;
         Query<MobTag, MobType, Transform> mobs{world};
         mobs.without<Dead>();
+        // Collect matching mobs.
         // Callback time O(1), space O(1) (amortized).
         mobs.each([&](Entity e, MobTag&, MobType& type, Transform& transform) {
             if (transform.realm != realm) return;
@@ -5084,10 +5502,12 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
 
     // In: stand on it.
     world.get<Transform>(body).position = moundAt;
+    // Check whether the player entered a copy of the realm.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return isCopy(realmOf()); }, 120));
     const Realm inside = realmOf();
     if (!isCopy(inside)) return;
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(client.view().realm() == inside || h.stepUntil({&client}, [&] {
         return client.view().realm() == inside;
@@ -5136,6 +5556,7 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
             const double before = world.get<Health>(onlyShared).current;
             const std::uint32_t id = world.get<NetId>(onlyShared).value;
             bool numbered = false;
+            // Check the events received by the client.
             // Callback time O(events), space O(1).
             CHECK(h.stepUntil({&client}, [&] {
                 for (const ViewEvent& event : client.view().events()) {
@@ -5166,6 +5587,7 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     CHECK(padFound);
     if (!padFound) return;
     h.step(160, {&client});   // past the arrival's pad lockout
+    // Check the updated position.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         if (realmOf() == home) return true;
@@ -5178,6 +5600,7 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
 
     // Back in: the same copy, with the same brood.
     h.step(160, {&client});
+    // Check the updated position.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         if (isCopy(realmOf())) return true;
@@ -5200,6 +5623,7 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     // own body finishes them the ordinary way. Armour off too: this flower
     // carries no petals, and its bare body hits for less than a rare
     // overmind wears.
+    // Check whether the entity was removed.
     // Callback time O(entities + contributors + mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const Vec2 at = world.get<Transform>(body).position;
@@ -5222,6 +5646,7 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     // dungeon, where it could not see it: its share went straight into its
     // bag, and nothing of it is left lying by the mound. The party is carried
     // out beside it.
+    // Check the updated player profile.
     // Callback time O(stacks), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& profile) {
         std::uint64_t bag = 0;
@@ -5230,6 +5655,7 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     }));
     bool dropped = false;
     Query<DropItem, Transform> drops{world};
+    // Check the matching drop.
     // Callback time O(claims), space O(1).
     drops.each([&](Entity, DropItem& item, Transform& transform) {
         if (transform.realm == home && distance(transform.position, moundAt) < 300 &&
@@ -5238,18 +5664,21 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
         }
     });
     CHECK(!dropped);
+    // Check which realm the player reached.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return realmOf() == home; }, 300));
     CHECK(distance(world.get<Transform>(body).position, moundAt) < rim + 400);
     CHECK(dwellers(inside).empty());
 }
 
+// Check that termites out in the open share a hit with the ones near them.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(termites_out_in_the_open_share_a_hit_with_the_ones_near_them) {
     // The psionic connection is distance and nothing else: three workers
     // spawned in the overworld, two of them 90 apart and the third 600 away,
     // and only the pair shares what the flower's body does to one of them --
     // as the flower's own hit, which is what provokes a neutral worker.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-termite-open", [](const std::string& path) {
         seedUser(path, "warden", "password7", true);
@@ -5259,6 +5688,7 @@ TEST(termites_out_in_the_open_share_a_hit_with_the_ones_near_them) {
     NetClient client;
     CHECK(loginAs(h, client, "warden", "password7"));
     client.joinGame(1920, 1080, {}, "Warden");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     CHECK(say(h, client, "/admin god on"));
@@ -5266,6 +5696,7 @@ TEST(termites_out_in_the_open_share_a_hit_with_the_ones_near_them) {
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> people{world};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.connection != 0) body = e;
@@ -5279,10 +5710,12 @@ TEST(termites_out_in_the_open_share_a_hit_with_the_ones_near_them) {
     // Only the three spawned here: ant hell grows workers of its own.
     const Realm home = world.get<Transform>(body).realm;
     std::vector<Entity> workers;
+    // Check whether the count matches.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         workers.clear();
         Query<MobTag, MobType, Transform> mobs{world};
+        // Collect matching mobs.
         // Callback time O(1), space O(1) (amortized).
         mobs.each([&](Entity e, MobTag&, MobType& type, Transform& where) {
             if (type.configIndex != worker || where.realm != home) return;
@@ -5303,6 +5736,7 @@ TEST(termites_out_in_the_open_share_a_hit_with_the_ones_near_them) {
     const Entity straggler = workers[2];
     const double partnerBefore = world.get<Health>(partner).current;
     const double stragglerBefore = world.get<Health>(straggler).current;
+    // Check the updated health.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const Vec2 flower = world.get<Transform>(body).position;
@@ -5317,6 +5751,7 @@ TEST(termites_out_in_the_open_share_a_hit_with_the_ones_near_them) {
     const Bounty& ledger = world.get<Bounty>(partner);
     CHECK_EQ(ledger.contributors().size(), std::size_t(1));
     if (!ledger.contributors().empty()) CHECK(ledger.contributors()[0].player == body);
+    // Check the expected brain.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const MobAi* brain = world.tryGet<MobAi>(partner);
@@ -5324,10 +5759,12 @@ TEST(termites_out_in_the_open_share_a_hit_with_the_ones_near_them) {
     }, 10));
 }
 
+// Check that an apex pickup is announced with the kill lines credit.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_apex_pickup_is_announced_with_the_kill_lines_credit) {
     // Picking up an apex petal tells the server, crediting the collector the
     // way a boss kill credits its top dealer. An eternal is collected silently.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-apex-pickup", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5337,12 +5774,14 @@ TEST(an_apex_pickup_is_announced_with_the_kill_lines_credit) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> people{world};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.connection != 0) body = e;
@@ -5351,6 +5790,7 @@ TEST(an_apex_pickup_is_announced_with_the_kill_lines_credit) {
     if (body == NULL_ENTITY) return;
 
     const std::uint16_t rose = content().petalIndex("rose");
+    // Look up the drop.
     // Callback time O(1), space O(1).
     const auto dropUnder = [&](Rarity rarity) {
         const Transform& at = world.get<Transform>(body);
@@ -5367,6 +5807,7 @@ TEST(an_apex_pickup_is_announced_with_the_kill_lines_credit) {
     };
 
     dropUnder(Rarity::Eternal);
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.profile().stackCount(rose, Rarity::Eternal) == 1;
@@ -5380,15 +5821,18 @@ TEST(an_apex_pickup_is_announced_with_the_kill_lines_credit) {
                              " has been collected by "
                              "<span style=\"color: #00ff00;\">@boss</span> "
                              "[<span style=\"color: yellow;\">Boss</span>]!</b>";
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, line); }, 120));
 }
 
+// Check that a boss no player killed is still announced.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_no_player_killed_is_still_announced) {
     // Nobody to credit -- a boss finished by poison with no flower behind it,
     // the same as one a mob killed -- still gets its line in chat, just
     // without the "by".
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-boss-uncredited", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5398,6 +5842,7 @@ TEST(a_boss_no_player_killed_is_still_announced) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
@@ -5408,6 +5853,7 @@ TEST(a_boss_no_player_killed_is_still_announced) {
     int poisoned = 0;
     std::vector<Entity> supers;
     Query<MobTag, MobType> mobs{h.server.world()};
+    // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, MobType& type) {
         if (type.configIndex == bee && type.rarity == Rarity::Super) supers.push_back(e);
@@ -5423,6 +5869,7 @@ TEST(a_boss_no_player_killed_is_still_announced) {
     }
     CHECK(poisoned > 0);
 
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Super Bee has been defeated!"); },
                       120));
@@ -5433,11 +5880,13 @@ namespace {
 
 /// Every super bee standing: the one the console made, and any the world
 /// stocked while the test ran, so none of them dies under another name.
+/// Get the super bees.
 /// Time O(mobs + bytes), space O(bytes).
 std::vector<Entity> superBees(World& world) {
     const std::uint16_t bee = content().mobIndex("bee");
     std::vector<Entity> supers;
     Query<MobTag, MobType> mobs{world};
+    // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, MobType& type) {
         if (type.configIndex == bee && type.rarity == Rarity::Super) supers.push_back(e);
@@ -5447,12 +5896,14 @@ std::vector<Entity> superBees(World& world) {
 
 /// Poison from `source` heavy enough to finish `mob` on its next tick, landing
 /// a sliver of `source`'s own on the ledger as it does.
+/// Identify the source of the poison.
 /// Time O(1), space O(1) (amortized).
 void poisonFrom(World& world, Entity mob, Entity source) {
     if (!world.has<Afflictions>(mob)) world.add<Afflictions>(mob, Afflictions{});
     world.get<Afflictions>(mob).poisonStacks.push_back({source, 1e12, 1e18});
 }
 
+// Kill the flower.
 // Time O(1), space O(1).
 void killFlower(World& world, Entity body) {
     Health& health = world.get<Health>(body);
@@ -5466,12 +5917,14 @@ const char* const kBossCreditedLine =
 
 } // namespace
 
+// Check that a boss is credited to a top dealer who died and came back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_is_credited_to_a_top_dealer_who_died_and_came_back) {
     // The ledger names a flower by its body, and the way back from the death
     // card is LeaveGame then JoinGame -- a new body. Whoever did most of the
     // damage before they died is still who the boss fell to; the line used to
     // go anonymous because it looked for the body that was gone.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-boss-credit-respawn", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5481,6 +5934,7 @@ TEST(a_boss_is_credited_to_a_top_dealer_who_died_and_came_back) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
@@ -5496,12 +5950,15 @@ TEST(a_boss_is_credited_to_a_top_dealer_who_died_and_came_back) {
     for (const Entity e : supers) world.get<Bounty>(e).credit(first, 1e15);
 
     killFlower(world, first);
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.dead(); }, 60));
     client.leaveGame();
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
@@ -5518,16 +5975,19 @@ TEST(a_boss_is_credited_to_a_top_dealer_who_died_and_came_back) {
     // The new body finishes it with a sliver of its own; the old body's share
     // dwarfs it, so the line is only right if the two are the same person.
     for (const Entity e : supers) poisonFrom(world, e, second);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, kBossCreditedLine); }, 120));
     CHECK(!sawText(client, "Super Bee has been defeated!"));
 }
 
+// Check that a boss that falls while its top dealer is on the title screen is theirs.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_that_falls_while_its_top_dealer_is_on_the_title_screen_is_theirs) {
     // Between the death card and the next join the top dealer has no body at
     // all. They have not left: a boss a squadmate finishes in those seconds is
     // still credited to them.
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-boss-credit-title", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5541,6 +6001,7 @@ TEST(a_boss_that_falls_while_its_top_dealer_is_on_the_title_screen_is_theirs) {
     CHECK(loginAs(h, mate, "mate", "password7"));
     boss.joinGame(1920, 1080, {}, "Boss");
     mate.joinGame(1920, 1080, {}, "Mate");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &mate}, [&] {
         return boss.status() == NetClient::Status::Playing &&
@@ -5560,9 +6021,11 @@ TEST(a_boss_that_falls_while_its_top_dealer_is_on_the_title_screen_is_theirs) {
     for (const Entity e : supers) world.get<Bounty>(e).credit(bossBody, 1e15);
 
     killFlower(world, bossBody);
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &mate}, [&] { return boss.dead(); }, 60));
     boss.leaveGame();
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &mate}, [&] {
         return boss.status() == NetClient::Status::LoggedIn;
@@ -5570,15 +6033,18 @@ TEST(a_boss_that_falls_while_its_top_dealer_is_on_the_title_screen_is_theirs) {
     CHECK(!world.isAlive(bossBody));
 
     for (const Entity e : supers) poisonFrom(world, e, mateBody);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss, &mate}, [&] { return sawText(mate, kBossCreditedLine); }, 120));
     CHECK(!sawText(mate, "Super Bee has been defeated!"));
 }
 
+// Check that killall announces the bosses it removes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(killall_announces_the_bosses_it_removes) {
     // killall removes mobs without killing them, so the death path never sees
     // them; it announces the bosses it clears itself, with nobody credited.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-killall-announce", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5588,21 +6054,25 @@ TEST(killall_announces_the_bosses_it_removes) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
     CHECK(say(h, client, "/admin spawn bee super"));
     CHECK(sawText(client, "Spawned super bee"));
     CHECK(say(h, client, "/admin killall"));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Super Bee has been defeated!"); },
                       120));
 }
 
+// Check that a dead summon is not announced.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dead_summon_is_not_announced) {
     // A flower's summon is not a boss: it was never announced on the way in,
     // and losing one says nothing in chat either, killer or no killer.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-summon-unannounced", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5612,12 +6082,14 @@ TEST(a_dead_summon_is_not_announced) {
     NetClient client;
     CHECK(loginAs(h, client, "boss", "password7"));
     client.joinGame(1920, 1080, {}, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> people{world};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.connection != 0) body = e;
@@ -5631,6 +6103,7 @@ TEST(a_dead_summon_is_not_announced) {
     const std::uint16_t bee = content().mobIndex("bee");
     std::vector<Entity> supers;
     Query<MobTag, MobType> mobs{world};
+    // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, MobType& type) {
         if (type.configIndex == bee && type.rarity == Rarity::Super) supers.push_back(e);
@@ -5646,6 +6119,7 @@ TEST(a_dead_summon_is_not_announced) {
         afflictions->poisonStacks.push_back({NULL_ENTITY, 1e12, 1e18});
     }
 
+    // Check the remaining live entities.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         for (Entity e : supers) {
@@ -5657,8 +6131,10 @@ TEST(a_dead_summon_is_not_announced) {
     CHECK(!sawText(client, "Super Bee has been defeated"));
 }
 
+// Check that give all admin petals is self only and requires give permission.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(give_all_admin_petals_is_self_only_and_requires_give_permission) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give-all-admin", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5674,6 +6150,7 @@ TEST(give_all_admin_petals_is_self_only_and_requires_give_permission) {
         CHECK_EQ(visitor.profile().stackCount(i, Rarity::Admin), 0u);
     }
     boss.sendChat("/admin give all admin 3");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss, &visitor}, [&] {
         return sawText(boss, "Gave 3x every admin petal to yourself.");
@@ -5684,20 +6161,24 @@ TEST(give_all_admin_petals_is_self_only_and_requires_give_permission) {
     }
     const auto lentil = content().petalIndex("lentil");
     boss.setLoadoutSlot(0, lentil, Rarity::Admin);
+    // Check the updated loadout.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] {
         return boss.profile().loadout[0].rarity == Rarity::Admin;
     }));
     CHECK_EQ(boss.profile().stackCount(lentil, Rarity::Admin), 2u);
     boss.sendChat("/admin give boss lentil admin 2");
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] {
         return boss.profile().stackCount(lentil, Rarity::Admin) == 4u;
     }));
 }
 
+// Check that give all rejects bad amounts and rarities without partial grants.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(give_all_rejects_bad_amounts_and_rarities_without_partial_grants) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give-all-invalid", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5716,8 +6197,10 @@ TEST(give_all_rejects_bad_amounts_and_rarities_without_partial_grants) {
     }
 }
 
+// Check that give all can target online and offline accounts.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(give_all_can_target_online_and_offline_accounts) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give-all-target", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5729,6 +6212,7 @@ TEST(give_all_can_target_online_and_offline_accounts) {
     CHECK(loginAs(h, boss, "boss", "password7"));
     CHECK(loginAs(h, visitor, "visitor", "password7"));
     boss.sendChat("/admin give all admin 2 visitor");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss, &visitor}, [&] {
         return sawText(boss, "Gave 2x every admin petal to visitor.");
@@ -5738,6 +6222,7 @@ TEST(give_all_can_target_online_and_offline_accounts) {
         CHECK_EQ(boss.profile().stackCount(i, Rarity::Admin), 0u);
     }
     boss.sendChat("/admin give all rare 4 absent");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss, &visitor}, [&] {
         return sawText(boss, "Gave 4x every rare petal to absent.");
@@ -5752,6 +6237,7 @@ TEST(give_all_can_target_online_and_offline_accounts) {
         CHECK_EQ(record->itemCount(Rarity::Rare, "petal_" + content().petal(i).id), 4);
     }
     boss.sendChat("/admin give all admin 2 nobody");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return sawText(boss, "not found"); }));
     for (std::size_t i = 0; i < content().petalCount(); ++i) {
@@ -5759,8 +6245,10 @@ TEST(give_all_can_target_online_and_offline_accounts) {
     }
 }
 
+// Check that give all excludes multiple petals without removing owned copies.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(give_all_excludes_multiple_petals_without_removing_owned_copies) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give-exclude", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5772,9 +6260,11 @@ TEST(give_all_excludes_multiple_petals_without_removing_owned_copies) {
     const auto rose = content().petalIndex("rose");
     const auto lentil = content().petalIndex("lentil");
     boss.sendChat("/admin give boss basic admin 2");
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.profile().stackCount(basic, Rarity::Admin) == 2; }));
     boss.sendChat("/admin give all admin 3 --exclude BASIC,rose basic");
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.profile().stackCount(lentil, Rarity::Admin) == 3; }));
     for (std::size_t i = 0; i < content().petalCount(); ++i) {
@@ -5782,8 +6272,10 @@ TEST(give_all_excludes_multiple_petals_without_removing_owned_copies) {
     }
 }
 
+// Check that give all exclusions support online and offline targets.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(give_all_exclusions_support_online_and_offline_targets) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give-exclude-target", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5798,11 +6290,13 @@ TEST(give_all_exclusions_support_online_and_offline_targets) {
     const auto rose = content().petalIndex("rose");
     const auto lentil = content().petalIndex("lentil");
     boss.sendChat("/admin give all admin 4 visitor --exclude basic rose");
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return visitor.profile().stackCount(lentil, Rarity::Admin) == 4; }));
     CHECK_EQ(visitor.profile().stackCount(basic, Rarity::Admin), 0u);
     CHECK_EQ(visitor.profile().stackCount(rose, Rarity::Admin), 0u);
     boss.sendChat("/admin give all admin 5 absent --exclude basic,rose");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "to absent."); }));
     const auto* account = h.server.database().findUser("absent");
@@ -5816,8 +6310,10 @@ TEST(give_all_exclusions_support_online_and_offline_targets) {
     CHECK_EQ(record->itemCount(Rarity::Admin, "petal_lentil"), 5);
 }
 
+// Check that give all invalid exclusions refuse the entire grant.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(give_all_invalid_exclusions_refuse_the_entire_grant) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give-exclude-invalid", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5835,8 +6331,10 @@ TEST(give_all_invalid_exclusions_refuse_the_entire_grant) {
     }
 }
 
+// Check that restarting selected biomes is atomic and preserves players and other biomes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(restarting_selected_biomes_is_atomic_and_preserves_players_and_other_biomes) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("restart-biomes", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5847,6 +6345,7 @@ TEST(restarting_selected_biomes_is_atomic_and_preserves_players_and_other_biomes
     CHECK(loginAs(h, boss, "boss", "password7"));
     CHECK(loginAs(h, visitor, "visitor", "password7"));
     boss.joinGame(1000, 800);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return boss.status() == NetClient::Status::Playing; }));
     Session* session = GameServerPeer::sessionOf(h.server, "boss");
@@ -5861,6 +6360,7 @@ TEST(restarting_selected_biomes_is_atomic_and_preserves_players_and_other_biomes
     CHECK(garden != desert);
     CHECK(other != garden);
     World& world = h.server.world();
+    // Look up the mob.
     // Callback time O(1), space O(1).
     const auto mob = [&](Realm realm) {
         const Entity e = world.create();
@@ -5895,8 +6395,10 @@ TEST(restarting_selected_biomes_is_atomic_and_preserves_players_and_other_biomes
     CHECK_EQ(h.server.exitCode(), 0);
 }
 
+// Check that admin give XP updates live and offline totals and accepts negative amounts.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_give_xp_updates_live_and_offline_totals_and_accepts_negative_amounts) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give-xp", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5908,6 +6410,7 @@ TEST(admin_give_xp_updates_live_and_offline_totals_and_accepts_negative_amounts)
     CHECK(loginAs(h, boss, "boss", "password7"));
     CHECK(loginAs(h, visitor, "visitor", "password7"));
     visitor.joinGame(1000, 800, {}, "Visitor");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return visitor.status() == NetClient::Status::Playing; }));
     Session* target = GameServerPeer::sessionOf(h.server, "visitor");
@@ -5953,8 +6456,10 @@ TEST(admin_give_xp_updates_live_and_offline_totals_and_accepts_negative_amounts)
     CHECK_EQ(saved.findProgress(owner)->totalXp, 1000.0);
 }
 
+// Check that admin give XP uses existing give permissions and separate maze track.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_give_xp_uses_existing_give_permissions_and_separate_maze_track) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-give-xp-rights", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -5983,6 +6488,7 @@ TEST(admin_give_xp_uses_existing_give_permissions_and_separate_maze_track) {
     CHECK_EQ(h.server.database().findProgress(h.server.database().findUser("owner")->id)->totalXp, 200.0);
     CHECK(say(h, boss, "/admin give_xp 200 visitor"));
     visitor.joinGame(1000, 800, {}, "Visitor");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return visitor.status() == NetClient::Status::Playing; }));
     Session* target = GameServerPeer::sessionOf(h.server, "visitor");
@@ -6003,8 +6509,10 @@ TEST(admin_give_xp_uses_existing_give_permissions_and_separate_maze_track) {
     target->arena.reset();
 }
 
+// Check that hosted arenan admin entry invitation return and inventory preservation.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_arena_admin_entry_invitation_return_and_inventory_preservation) {
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("hosted-arena-access", [](const std::string& path) {
         seedUser(path,"boss","password7",true);
@@ -6021,6 +6529,7 @@ TEST(hosted_arena_admin_entry_invitation_return_and_inventory_preservation) {
     CHECK(visitor.status()!=NetClient::Status::Playing);
     boss.joinGame(1000,800,kAdminArenaSpawnChoice,"Boss");
     visitor.joinGame(1000,800,{},"Visitor");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all,[&]{return boss.status()==NetClient::Status::Playing && visitor.status()==NetClient::Status::Playing;}));
     Session* host=GameServerPeer::sessionOf(h.server,"boss");
@@ -6036,6 +6545,7 @@ TEST(hosted_arena_admin_entry_invitation_return_and_inventory_preservation) {
     const Realm oldRealm=guest->realm;
     const auto oldBag=h.server.database().findProgress(guest->userId)->inventory.dump();
     CHECK(say(h,boss,"/admin arena bring all"));
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all,[&]{return visitor.view().realm()==kAdminArenaRealm;}));
     // The guest must see the same map as the host.
@@ -6047,6 +6557,7 @@ TEST(hosted_arena_admin_entry_invitation_return_and_inventory_preservation) {
     CHECK(guest->realm==kAdminArenaRealm);
     int ambient = 0;
     Query<MobTag,Transform> mobs{h.server.world()};
+    // Count matching mobs.
     // Callback time O(1), space O(1).
     mobs.each([&](Entity, MobTag&, Transform& at){ if(at.realm==kAdminArenaRealm) ++ambient; });
     CHECK_EQ(ambient,0);
@@ -6054,6 +6565,7 @@ TEST(hosted_arena_admin_entry_invitation_return_and_inventory_preservation) {
     h.server.world().add<Dead>(guest->entity);
     h.step(2,all);
     visitor.requestRespawn();
+    // Check the updated world state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all,[&]{return !h.server.world().has<Dead>(guest->entity); }));
     CHECK(guest->realm==kAdminArenaRealm);
@@ -6061,9 +6573,11 @@ TEST(hosted_arena_admin_entry_invitation_return_and_inventory_preservation) {
     CHECK(say(h,boss,"/admin arena pvp on"));
     CHECK(h.server.world().get<Faction>(guest->entity).friendlyFireEnabled);
     // Already-equipped petals must follow a PvP toggle in both directions.
+    // Check the kit.
     // Callback time O(petals), space O(1).
     auto checkKit = [&](bool enabled) {
         Query<PetalInstance,Faction> kit{h.server.world()};
+        // Check each kit against the expected state.
         // Callback time O(1), space O(1).
         kit.each([&](Entity, PetalInstance& petal, Faction& side) {
             if (petal.owner == guest->entity) CHECK_EQ(side.friendlyFireEnabled,enabled);
@@ -6088,8 +6602,10 @@ TEST(hosted_arena_admin_entry_invitation_return_and_inventory_preservation) {
     CHECK_EQ(h.server.database().findProgress(guest->userId)->inventory.dump(),oldBag);
 }
 
+// Check that hosted arena build validation themes and restart persistence.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_arena_build_validation_themes_and_restart_persistence) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("hosted-arena-build",[](const std::string& path){seedUser(path,"boss","password7",true);},dataDir(),0);
     if(!h.ready){CHECK(false);return;}
@@ -6114,6 +6630,7 @@ TEST(hosted_arena_build_validation_themes_and_restart_persistence) {
     std::string error;
     CHECK(db.load(h.dbPath,error));
     const Json configuration=db.storedTable("adminArena");
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedUser() and load()).
     Harness restarted("hosted-arena-restored",[&](const std::string& path){
         seedUser(path,"boss","password7",true);
@@ -6129,8 +6646,10 @@ TEST(hosted_arena_build_validation_themes_and_restart_persistence) {
     }
 }
 
+// Check that hosted arena transfers keep maze progress separate.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_arena_transfers_keep_maze_progress_separate) {
+    // Create the test accounts.
     // Callback time O(T), space O(S) (including seedUser() and load()).
     Harness h("hosted-arena-maze",[](const std::string& path){
         seedUser(path,"boss","password7",true); seedUser(path,"visitor","password7");
@@ -6142,6 +6661,7 @@ TEST(hosted_arena_transfers_keep_maze_progress_separate) {
     NetClient boss,visitor;
     CHECK(loginAs(h,boss,"boss","password7")); CHECK(loginAs(h,visitor,"visitor","password7"));
     visitor.joinGame(1000,800,kMazeSpawnChoice,"Visitor");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss,&visitor},[&]{return visitor.status()==NetClient::Status::Playing;}));
     Session* guest=GameServerPeer::sessionOf(h.server,"visitor");
@@ -6156,27 +6676,33 @@ TEST(hosted_arena_transfers_keep_maze_progress_separate) {
     CHECK_EQ(h.server.database().findProgress(guest->userId)->mazeTotalXp,1234.0);
 }
 
+// Check that chat cooldown is shared by global whispers and admin announcements.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(chat_cooldown_is_shared_by_global_whispers_and_admin_announcements) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("chat-shared-cooldown",[](const std::string& path){seedUser(path,"alice","password7",true);seedUser(path,"bob","password7");},dataDir(),0);
     CHECK(h.ready);if(!h.ready)return;NetClient alice,bob;
     CHECK(loginAs(h,alice,"alice","password7"));CHECK(loginAs(h,bob,"bob","password7"));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     alice.sendChat("first message");CHECK(h.stepUntil({&alice,&bob},[&]{return sawText(bob,"first message");}));
     alice.sendChat("/w bob second message");alice.sendChat("/admin announce third message");
     h.step(4,{&alice,&bob});CHECK(!sawText(bob,"second message"));CHECK(!sawText(bob,"third message"));
     CHECK(sawText(alice,"Wait 0.5 seconds between messages."));
     h.step(16,{&alice,&bob});alice.sendChat("/w bob after cooldown");
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&alice,&bob},[&]{return sawText(bob,"after cooldown");}));
 }
 
+// Check that a flower inside a folder counts toward the computer in biome.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_inside_a_folder_counts_toward_the_computer_in_biome) {
     // A folder is a room inside the computer, as a termite mound's dungeon is
     // one inside the jungle: /biome must not list "folder" as a biome of its
     // own beside the computer it is in.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-biome-folder", [](const std::string& path) {
         seedUser(path, "inside", "password7");
@@ -6186,6 +6712,7 @@ TEST(a_flower_inside_a_folder_counts_toward_the_computer_in_biome) {
     NetClient client;
     CHECK(loginAs(h, client, "inside", "password7"));
     client.joinGame(1280, 720, {}, "Inside");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
@@ -6195,6 +6722,7 @@ TEST(a_flower_inside_a_folder_counts_toward_the_computer_in_biome) {
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> people{world};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.connection != 0) body = e;
@@ -6211,8 +6739,10 @@ TEST(a_flower_inside_a_folder_counts_toward_the_computer_in_biome) {
     CHECK(!sawText(client, "Folder"));
 }
 
+// Check that a squad invite raises the card and joining takes it down.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_squad_invite_raises_the_card_and_joining_takes_it_down) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-squad-card", [](const std::string& path) {
         seedUser(path, "lead", "password7");
@@ -6227,6 +6757,7 @@ TEST(a_squad_invite_raises_the_card_and_joining_takes_it_down) {
 
     CHECK(say(h, lead, "/squad-create"));
     CHECK(say(h, lead, "/squad-invite mate"));
+    // Check for the pending squad invitation.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&lead, &mate}, [&] { return mate.squadInvite().waiting; }));
     CHECK(mate.squadInvite().fromUsername == "lead");
@@ -6234,13 +6765,16 @@ TEST(a_squad_invite_raises_the_card_and_joining_takes_it_down) {
 
     // The card's Join button sends exactly this.
     CHECK(say(h, mate, "/squad-accept"));
+    // Check whether the squad state matches.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&lead, &mate}, [&] { return mate.squad().inSquad; }));
     CHECK(!mate.squadInvite().waiting);
 }
 
+// Check that players online counts signed in people.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(players_online_counts_signed_in_people) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-players-online", [](const std::string& path) {
         seedUser(path, "one", "password7");
@@ -6254,9 +6788,11 @@ TEST(players_online_counts_signed_in_people) {
     CHECK(loginAs(h, two, "two", "password7"));
     // One in a world, one still on the title screen.
     one.joinGame(1000, 800, {}, "One");
+    // Check whether the local player has entered the world.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&one, &two}, [&] { return one.selfPlaced(); }));
     CHECK(say(h, one, "/players-online"));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&one, &two}, [&] {
         return sawText(one, "Players online: <b>2</b> (in game: <b>1</b>, on title screen: "
@@ -6264,10 +6800,12 @@ TEST(players_online_counts_signed_in_people) {
     }));
 }
 
+// Check that a worn compass holds still and then points its clients needle at an apex.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_worn_compass_holds_still_and_then_points_its_clients_needle_at_an_apex) {
     // The whole path a compass's needle takes: the server aims it, the
     // snapshot carries it, and the client's own view is what gets drawn.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-compass-needle", [](const std::string& path) {
         seedUser(path, "seeker", "password7", true);
@@ -6276,6 +6814,7 @@ TEST(a_worn_compass_holds_still_and_then_points_its_clients_needle_at_an_apex) {
     NetClient client;
     CHECK(loginAs(h, client, "seeker", "password7"));
     client.joinGame(1920, 1080, {}, "Seeker");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     CHECK(say(h, client, "/admin god on"));
@@ -6284,10 +6823,12 @@ TEST(a_worn_compass_holds_still_and_then_points_its_clients_needle_at_an_apex) {
     CHECK(compass != kInvalidIndex);
     if (compass == kInvalidIndex) return;
     CHECK(say(h, client, "/admin give seeker compass common 1"));
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.profile().stackCount(compass, Rarity::Common) > 0; }));
     client.setLoadoutSlot(0, compass, Rarity::Common);
 
+    // Get the needle.
     // Callback time O(entities), space O(1).
     const auto needle = [&]() -> const RemoteEntity* {
         const std::uint32_t self = client.view().self().netId;
@@ -6299,6 +6840,7 @@ TEST(a_worn_compass_holds_still_and_then_points_its_clients_needle_at_an_apex) {
         }
         return nullptr;
     };
+    // Check the expected needle.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return needle() != nullptr; }, 300));
     if (needle() == nullptr) return;
@@ -6324,9 +6866,11 @@ TEST(a_worn_compass_holds_still_and_then_points_its_clients_needle_at_an_apex) {
     const Vec2 self = client.view().self().position;
     const Vec2 apexAt = self + Vec2{1200.0, 0.0};
     adminSpawnAt(client, "square", "apex", apexAt);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Spawned apex square"); }));
     // The jump can cost the compass a hit; it is the needle once it is back.
+    // Check the expected needle.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return needle() != nullptr; }, 300));
     h.step(40, {&client});
@@ -6336,8 +6880,10 @@ TEST(a_worn_compass_holds_still_and_then_points_its_clients_needle_at_an_apex) {
     CHECK(std::abs(wrapAngle(n.targetAngle - bearing)) < 0.25);
 }
 
+// Check that an admin takes petals from the bag then the bar.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_admin_takes_petals_from_the_bag_then_the_bar) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admin-take", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -6349,12 +6895,14 @@ TEST(an_admin_takes_petals_from_the_bag_then_the_bar) {
     CHECK(loginAs(h, visitor, "visitor", "password7"));
     boss.joinGame(1000, 800, {}, "Boss");
     visitor.joinGame(1000, 800, {}, "Visitor");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] {
         return boss.status() == NetClient::Status::Playing &&
                visitor.status() == NetClient::Status::Playing;
     }));
     const std::string id = h.server.database().findUser("visitor")->id;
+    // Check the contents of the bag.
     // Callback time O(bytes + log fields), space O(bytes).
     const auto bag = [&](Rarity rarity) {
         const PlayerRecord* record = h.server.database().findProgress(id);
@@ -6380,6 +6928,7 @@ TEST(an_admin_takes_petals_from_the_bag_then_the_bar) {
     CHECK(sawTextSince(boss, mark, "visitor has no rose at legendary to take."));
 
     // Worn petals come off the bar once the bag is empty.
+    // Get the worn.
     // Callback time O(slots + bytes), space O(1).
     const auto worn = [&] {
         int n = 0;
@@ -6390,6 +6939,7 @@ TEST(an_admin_takes_petals_from_the_bag_then_the_bar) {
     };
     CHECK(say(h, boss, "/admin give visitor rose epic 2"));
     visitor.setLoadoutSlot(0, content().petalIndex("rose"), Rarity::Epic);
+    // Check the expected worn.
     // Callback time O(slots + bytes), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return worn() == 1; }));
     CHECK_EQ(bag(Rarity::Epic), 1);
@@ -6406,10 +6956,12 @@ TEST(an_admin_takes_petals_from_the_bag_then_the_bar) {
     CHECK(sawTextSince(visitor, mark, "Command does not exist."));
 }
 
+// Check that only the owner wipes an IP hash and never one holding an admin.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(only_the_owner_wipes_an_ip_hash_and_never_one_holding_an_admin) {
     const std::string spam(24, 'a');
     const std::string shared(24, 'b');
+    // Create the test accounts.
     // Callback time O(log fields + T), space O(S).
     Harness h("cmd-wipe-ip", [&](const std::string& path) {
         seedUser(path, "owner", "password7", true, kOwnerAdminTier);
@@ -6445,6 +6997,7 @@ TEST(only_the_owner_wipes_an_ip_hash_and_never_one_holding_an_admin) {
     CHECK(loginAs(h, one, "one", "password7"));
     CHECK(loginAs(h, spammer, "spamtwo", "password7"));
     std::vector<NetClient*> all{&owner, &one, &spammer};
+    // Check whether the entry exists.
     // Callback time O(bytes), space O(bytes).
     const auto exists = [&](const char* name) {
         return std::as_const(h.server.database()).findUser(name) != nullptr;
@@ -6491,8 +7044,10 @@ TEST(only_the_owner_wipes_an_ip_hash_and_never_one_holding_an_admin) {
     h.step(4, all);
 }
 
+// Check that universal here uses authoritative position and preserves bypass cooldown.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_here_uses_authoritative_position_and_preserves_bypass_cooldown) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("cmd-universal-here", [](const std::string& path) {
         seedUser(path,"boss","password7",true);
@@ -6509,6 +7064,7 @@ TEST(universal_here_uses_authoritative_position_and_preserves_bypass_cooldown) {
     CHECK(GameServerPeer::universalCommand(h.server,*session,"here bee").find("Join a biome")!=std::string::npos);
     CHECK(h.server.database().storedTable("universalSpawn").isNull());
     boss.joinGame(1000,800,{},"Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss},[&]{return boss.status()==NetClient::Status::Playing;}));
     session=GameServerPeer::sessionOf(h.server,"boss");
@@ -6521,6 +7077,7 @@ TEST(universal_here_uses_authoritative_position_and_preserves_bypass_cooldown) {
     CHECK(GameServerPeer::universalCommand(h.server,*session,"bypass here Soldier Ant").empty());
     CHECK_EQ(h.server.database().storedTable("universalSpawn").dump(),state.dump());
     int roots=0;
+    // Count matching entities.
     // Callback time O(1), space O(1).
     Query<UniversalBoss,Transform>{w}.each([&](Entity,UniversalBoss&,Transform& t){
         ++roots;CHECK_EQ(t.realm,at.realm);CHECK_NEAR(distance(t.position,at.position),0,1e-8);

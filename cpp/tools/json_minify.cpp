@@ -44,6 +44,7 @@
 
 namespace {
 
+// Report the failure.
 // Time O(bytes), space O(1).
 int fail(const std::string& message) {
     std::fprintf(stderr, "json_minify: %s\n", message.c_str());
@@ -52,6 +53,7 @@ int fail(const std::string& message) {
 
 /// The reader reports "<what> at offset N"; this says where N is in `text` as
 /// an editor counts it. Any other error is returned as given.
+/// Place the error.
 /// Time O(bytes^2), space O(bytes).
 std::string placeError(const std::string& error, const std::string& text) {
     static const std::string kMarker = " at offset ";
@@ -81,6 +83,7 @@ std::string placeError(const std::string& error, const std::string& text) {
 /// `text` without the whitespace outside its strings. Inside a string a
 /// backslash takes the byte after it along unexamined, so an escaped quote does
 /// not end the string.
+/// Remove unnecessary whitespace from the JSON.
 /// Time O(bytes^2), space O(bytes).
 std::string minify(const std::string& text) {
     std::string out;
@@ -107,6 +110,7 @@ std::string minify(const std::string& text) {
 
 } // namespace
 
+// Run the JSON minify tool.
 // Time O(arguments * bytes + T), space O(bytes + S).
 int main(int argc, char** argv) {
     if (argc < 3) return fail("usage: json_minify <out-dir> <file.json>...");

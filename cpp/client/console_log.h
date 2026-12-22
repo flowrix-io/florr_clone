@@ -34,6 +34,7 @@ inline constexpr double kConsoleLineSeconds = 10.0;
 
 /// Formats a line printf-style, writes it to stderr with a newline, and keeps
 /// it for the on-screen console.
+/// Update the client log.
 /// Time O(lines + bytes), space O(bytes) (amortized).
 void clientLog(LogLevel level, const char* format, ...)
 #if defined(__GNUC__) || defined(__clang__)
@@ -43,6 +44,7 @@ void clientLog(LogLevel level, const char* format, ...)
 
 /// The lines kept, oldest first. A copy: a line may be logged from any
 /// thread.
+/// Get the console lines.
 /// Time O(1), space O(1).
 std::vector<ConsoleLine> consoleLines();
 

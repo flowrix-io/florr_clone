@@ -125,18 +125,22 @@ class DropTables {
 
     /// Parses `path`, then resolves its ids against `content`. The JSON's
     /// authored item rarities remain absolute rarity indices.
+    /// Load the drop tables.
     /// Time O(n^3 + T), space O(bytes + keys * entries + S) (amortized).
     bool load(const ContentRegistry& content, const std::string& path, std::string& errorOut);
 
     /// Resolves previously loaded data against `content`. If callers did not
     /// explicitly load a table (unit tests), this finds the staged default.
+    /// Link the drop tables.
     /// Time O(T), space O(S) (including loadDefault() and resolve()).
     void link(const ContentRegistry& content);
 
+    // Check whether the connection leads to the requested server.
     // Time O(1), space O(1).
     bool linkedTo(const ContentRegistry& content) const;
 
     /// Spawn and pickup checks use the registry the table's indices came from.
+    /// Check the allows drop.
     /// Time O(bytes), space O(bytes).
     bool allowsDrop(std::uint16_t petal, Realm realm) const {
         return (content_ ? *content_ : content()).petalAllowedIn(petal, realm);
@@ -145,6 +149,7 @@ class DropTables {
     /// The authored rows for a mob, one per line of JSON. Empty for a mob
     /// that drops nothing, and for an index the content does not define.
     /// This is the common-mob table: each row is an independent chance.
+    /// Look up the entry for the mob.
     /// Time O(1), space O(1).
     const std::vector<Entry>& forMob(std::uint16_t mobIndex) const;
 
@@ -157,22 +162,26 @@ class DropTables {
     /// whose probability is the chance that either of them would have fired.
     /// Only rows eligible at mobRarity contribute to that merge or its weight.
     /// Apex is the complete catalogue view used by table inspectors.
+    /// Get the guaranteed for mob.
     /// Time O(1), space O(1).
     const std::vector<Entry>& guaranteedForMob(std::uint16_t mobIndex,
                                                Rarity mobRarity = Rarity::Apex) const;
 
     /// The mob's `bonus` rows, each rolled on its own at every tier (see
     /// Entry::bonus). Empty for almost every mob.
+    /// Get the bonus for mob.
     /// Time O(1), space O(1).
     const std::vector<Entry>& bonusForMob(std::uint16_t mobIndex) const;
 
     /// Distinct Eternal-compatible petals in this mob's Apex drop pool,
     /// including its eligible bonus rows. Random sentinels expose their
     /// possible outcomes here so spawning can reject an empty pool.
+    /// Get the universal petals.
     /// Time O(items log items + entries * items), space O(log items).
     std::vector<std::uint16_t> universalPetals(std::uint16_t mobIndex) const;
 
     /// Mob ids in the source table the loaded content does not define.
+    /// Get the unresolved.
     /// Time O(1), space O(1).
     const std::vector<std::string>& unresolved() const { return unresolved_; }
 
@@ -181,6 +190,7 @@ class DropTables {
     /// never dropped) and the eggs of mobs marked noEggDrop. One list, because
     /// the reference keeps one -- the item spawner used to re-derive the rule
     /// and got it wrong.
+    /// Get the droppable petals.
     /// Time O(1), space O(1).
     const std::vector<std::uint16_t>& droppablePetals() const { return droppable_; }
 
@@ -190,22 +200,26 @@ class DropTables {
     /// `rarity` (petalComesAt): a pick that does not is drawn again, so every
     /// other petal's odds -- and every draw that never hits one -- are as
     /// they were.
+    /// Choose a random petal.
     /// Time O(1), space O(1).
     std::uint16_t randomPetal(Rng& rng, Rarity rarity) const;
 
     /// The petals an `elemental_stick` row may hand out (petalIsElementalStick),
     /// in catalogue order.
+    /// Get the elemental sticks.
     /// Time O(1), space O(1).
     const std::vector<std::uint16_t>& elementalSticks() const { return elementalSticks_; }
 
     /// One uniformly chosen elemental stick, per copy like randomPetal. A
     /// pick that does not come at `rarity` is drawn again; kNoPetal when none
     /// does (or the content has none), which drops nothing.
+    /// Choose a random elemental stick.
     /// Time O(1), space O(1).
     std::uint16_t randomElementalStick(Rng& rng, Rarity rarity) const;
 
     /// What one copy of `entry` turns into: its named petal, or a fresh draw
     /// for a sentinel row.
+    /// Find the petal.
     /// Time O(1), space O(1).
     std::uint16_t petalFor(const Entry& entry, Rng& rng, Rarity rarity) const;
 
@@ -226,8 +240,10 @@ class DropTables {
         std::optional<double> universalProbability;
     };
 
+    // Resolve the drop tables.
     // Time O(n^3 + T), space O(entries + bytes + S) (amortized).
     void resolve(const ContentRegistry& content);
+    // Load the default.
     // Time O(bytes + T), space O(bytes + S) (including load() and resolve()).
     void loadDefault(const ContentRegistry& content);
 
@@ -282,6 +298,7 @@ class LootSystem {
     struct OrbForm {
         std::uint16_t petal = kNoPetal;
         int cap = kRarityCount;
+        // Check two orb form values for equality.
         // Time O(1), space O(1).
         bool operator==(const OrbForm& other) const { return petal == other.petal && cap == other.cap; }
     };
@@ -364,34 +381,41 @@ class LootSystem {
 
     /// Loads the shared JSON table during server startup. A missing or invalid
     /// file is fatal there instead of silently leaving every mob lootless.
+    /// Load the tables.
     /// Time O(T), space O(S) (including load()).
     bool loadTables(const ContentRegistry& content, const std::string& path, std::string& errorOut) {
         return tables_.load(content, path, errorOut);
     }
 
+    // Spawn the public mob loot.
     // Time O(rows + items + T), space O(S).
     void spawnPublicMobLoot(World&, const ContentRegistry&, Rng&, std::uint16_t mob, Rarity, Vec2,
                             Realm);
 
+    // Drop the tables.
     // Time O(1), space O(1).
     const DropTables& dropTables() const { return tables_; }
 
+    // Process drops and pickups.
     // Time O(items + bytes + T), space O(bytes + S).
     void run(World& world, const SpatialGrid& grid, const ContentRegistry& content, Rng& rng,
              double nowMillis, double dt, CommandBuffer& commands, EventQueue& events);
 
     /// Everything picked up during the last run(). Cleared at the start of each.
+    /// Get the pickups.
     /// Time O(1), space O(1).
     const std::vector<Pickup>& pickups() const { return pickups_; }
 
     /// Places one drop and returns it. `eligible` may be empty, which means
     /// anyone may take it immediately.
+    /// Spawn the drop.
     /// Time O(n + T), space O(items + S + bytes) (including allowsDrop()).
     Entity spawnDrop(World& world, std::uint16_t petalIndex, Rarity rarity, Vec2 position, Realm realm,
                      const std::vector<Entity>& eligible);
 
     /// Apply the whole drop rarity pipeline to one GRADED table row -- the
     /// one drop a kill is measured by. See pickFeatured for which row that is.
+    /// Get the roll drop rarity.
     /// Time O(1), space O(1).
     static Rarity rollDropRarity(Rarity authoredRarity, Rarity mobRarity, Rng& rng);
 
@@ -399,11 +423,13 @@ class LootSystem {
     /// drops at one tier below the MOB instead of its authored rarity. Rolled
     /// once per graded row, upstream of the apex quantity loop, which is why
     /// it is separable at all -- ten apex copies share one base rarity.
+    /// Scale the drop rarity.
     /// Time O(1), space O(1).
     static Rarity scaleDropRarity(Rarity authoredRarity, Rarity mobRarity, Rng& rng);
 
     /// The second half: the mutually exclusive upgrade/downgrade roll, the
     /// mob's rarity floor and the apex item cap. Rolled per copy.
+    /// Finish the drop rarity.
     /// Time O(1), space O(1).
     static Rarity finishDropRarity(Rarity baseRarity, Rarity mobRarity, Rng& rng);
 
@@ -412,6 +438,7 @@ class LootSystem {
     /// one item a kill used to hand out, so they sit at the bottom of the
     /// mob's band where they cannot change how fast anyone progresses. A
     /// super's comes out one tier higher at chaffUpgradeChance.
+    /// Get the chaff drop rarity.
     /// Time O(1), space O(1).
     static Rarity chaffDropRarity(Rarity mobRarity, Rng& rng);
 
@@ -419,12 +446,15 @@ class LootSystem {
     /// the body (0 for a bot): a reservation follows the PLAYER, not the body
     /// they happened to be wearing when it was made, because a body does not
     /// survive its owner's death.
+    /// Check the may pick up.
     /// Time O(claims), space O(1).
     static bool mayPickUp(const DropItem& drop, Entity player, net::ConnectionId owner);
 
   private:
+    // Bind the loot system to the world.
     // Time O(1), space O(1).
     void bind(World& world);
+    // Collect the pickups.
     // Time O(entities + T), space O(S).
     void collectPickups(World& world, const SpatialGrid& grid, CommandBuffer& commands,
                         EventQueue& events);
@@ -434,6 +464,7 @@ class LootSystem {
     /// this tick is not in it. The reference has no broadphase here at all --
     /// it re-walks the live item list per player, inside the same pipeline step
     /// that killed the mob -- so its loot is taken on the tick it spawns.
+    /// Collect the fresh.
     /// Time O(entities + T), space O(S).
     void collectFresh(World& world, CommandBuffer& commands, EventQueue& events);
     /// One flower against one drop: the shared body of both pickup passes.
@@ -441,42 +472,51 @@ class LootSystem {
     /// `reachSq` is the flower's whole reach, magnet included; `baseReachSq`
     /// what it reaches without one, which is all a drop younger than its
     /// magnetReadyAtMillis answers to.
+    /// Try to collect the drop.
     /// Time O(T + bytes + items * claims), space O(S + bytes) (amortized).
     void tryCollect(World& world, Entity player, Vec2 playerPosition, Realm playerRealm, double reachSq,
                     double baseReachSq, Entity candidate, CommandBuffer& commands, EventQueue& events);
     /// Per-tick item maintenance, in the reference's order: wall push, bounds,
     /// expiry. The push is not a nicety -- nothing resolves the spawn scatter.
+    /// Maintain the drops.
     /// Time O(entities + drops + T), space O(S).
     void maintainDrops(double dt, CommandBuffer& commands);
+    // Award the deaths.
     // Time O(entities * items + T), space O(entities + S).
     void awardDeaths(World& world, const ContentRegistry& content, Rng& rng, EventQueue& events);
+    // Award the universal.
     // Time O(T), space O(S) (including rollMobRewards() and placeOutcomes()).
     void awardUniversal(World& world, const ContentRegistry& content, Entity corpse,
                         std::uint16_t mobIndex, Vec2 at, Realm realm, Rng& rng, EventQueue& events);
     /// Shared table, rarity, bonus and orb rules for normal mobs and events.
+    /// Roll for the mob rewards.
     /// Time O(n^3 + T), space O(bytes + S) (amortized).
     void rollMobRewards(World&, const ContentRegistry&, std::uint16_t mobIndex, Rarity mobRarity,
                         int copies, double dropShare, double crownChance, Rng&,
                         bool universalEvent = false);
     /// Set around placeOutcomes while the loot is an Eternal's or Apex's.
     bool placingBossLoot_ = false;
+    // Place the rolled drops or credit them directly.
     // Time O(drops^2 + T), space O(drops + S) (including repeated claimant scans and awards).
     void placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, EventQueue& events);
     /// One copy of `petal` at `rarity` straight into `player`'s bag, with the
     /// pickup cue its client counts and animates: the share of a flower that
     /// could not see the corpse when it fell (see awardDeaths).
+    /// Credit the directly.
     /// Time O(T), space O(S).
     void creditDirectly(World& world, Entity player, std::uint16_t petal, Rarity rarity,
                         Realm sourceRealm, EventQueue& events);
     /// One full pass of a mob's table into `selected_`. The caller picks
     /// which table: the authored rows for a common mob, the merged one for
     /// every mob above it, since those drop one of everything they have.
+    /// Roll for the table.
     /// Time O(entries), space O(1) (amortized).
     void rollTable(const std::vector<DropTables::Entry>& table, Rarity mobRarity, Rng& rng);
     /// Which row of `selected_` is the kill's graded drop, drawn weighted by
     /// `probability` exactly as the single pre-guaranteed-drops item was.
     /// Only meaningful above uncommon, where one item per kill is graded and
     /// the rest are chaff; below that every row is graded.
+    /// Pick the featured.
     /// Time O(entries + items), space O(1).
     std::size_t pickFeatured(Rng& rng) const;
 

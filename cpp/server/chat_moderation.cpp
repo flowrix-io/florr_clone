@@ -215,6 +215,7 @@ constexpr const char* kNotReversed[] = {"tard", "arse", "semen", "nigguh"};
 // Reading a character
 // ---------------------------------------------------------------------------
 
+// Get the letter.
 // Time O(1), space O(1).
 constexpr std::uint32_t letter(char c) {
     return 1u << (c - 'a');
@@ -422,6 +423,7 @@ constexpr Range kGaps[] = {
     {0x202F, 0x202F}, {0x205F, 0x205F}, {0x3000, 0x3000}, {0x3164, 0x3164}, {0xFFA0, 0xFFA0},
 };
 
+// Check whether the point lies within the bounds.
 // Time O(items), space O(1).
 template <std::size_t N>
 bool within(std::uint32_t codePoint, const Range (&ranges)[N]) {
@@ -433,6 +435,7 @@ bool within(std::uint32_t codePoint, const Range (&ranges)[N]) {
 
 /// What `codePoint` is to the filter, with the letters it reads as put in
 /// `cell`.
+/// Read the chat moderation.
 /// Time O(items), space O(1).
 Kind read(std::uint32_t codePoint, Cell& cell) {
     // Fancy text first, folded onto the plain letter or digit it is drawn as.
@@ -497,8 +500,10 @@ Kind read(std::uint32_t codePoint, Cell& cell) {
 
 /// The code point starting at `text[at]`, with its length in bytes. A byte
 /// that does not start a well-formed sequence is one byte of U+FFFD.
+/// Look up the decode at the given position.
 /// Time O(items), space O(1).
 std::uint32_t decodeAt(const std::string& text, std::size_t at, std::size_t& length) {
+    // Process the next byte.
     // Callback time O(1), space O(1).
     const auto byte = [&](std::size_t i) { return static_cast<unsigned char>(text[i]); };
     const unsigned char lead = byte(at);
@@ -544,6 +549,7 @@ struct Drawn {
 
 /// Every character `source` draws, in order, read as a client does --
 /// honouring <a> or dropping it with its content, as `links` says.
+/// Extract the characters visible in chat.
 /// Time O(bytes + glyphs + T), space O(glyphs + S) (including markup parsing).
 std::vector<Drawn> drawnCharacters(const std::string& source, bool links) {
     MarkupOptions options;
@@ -608,6 +614,7 @@ struct Word {
 ///  * as written, split at every space and every mark: "ass!" is "ass";
 ///  * through its punctuation, split at spaces alone: "f.u.c.k", "fu-ck";
 ///  * spelled out, a run of one-letter words read as one: "f u c k".
+/// Find the words in the selected area.
 /// Time O(items * cells + T), space O(items * cells).
 std::vector<Word> wordsIn(const std::vector<Drawn>& drawn) {
     std::vector<Word> words;
@@ -618,11 +625,13 @@ std::vector<Word> wordsIn(const std::vector<Drawn>& drawn) {
     bool throughMarks = false; // whether `through` differs from what was written
     Word spelled;
 
+    // End the spelled.
     // Callback time O(cells), space O(1) (amortized).
     const auto endSpelled = [&]() {
         if (spelled.cells.size() >= 2) words.push_back(spelled);
         spelled.cells.clear();
     };
+    // End the written.
     // Callback time O(cells), space O(1) (amortized).
     const auto endWritten = [&]() {
         if (written.cells.empty()) return;
@@ -633,6 +642,7 @@ std::vector<Word> wordsIn(const std::vector<Drawn>& drawn) {
         words.push_back(std::move(written));
         written.cells.clear();
     };
+    // Look up the end.
     // Callback time O(cells + items), space O(1) (amortized).
     const auto endThrough = [&]() {
         if (throughMarks) words.push_back(through);
@@ -703,6 +713,7 @@ constexpr std::size_t kNoMatch = static_cast<std::size_t>(-1);
 /// single letter is not a hold but how English spells, and reading it as one
 /// would find "porn" in "poorness" and "rape" in "rapping"; one of a double
 /// is a different word, so "as" is never "ass".
+/// Match the end.
 /// Time O(branches * (letters + pattern)), space O(pattern) (branches explored during backtracking).
 std::size_t matchEnd(const std::vector<Cell>& word, std::size_t at, const char* pattern) {
     if (*pattern == '\0') return at;
@@ -722,6 +733,7 @@ std::size_t matchEnd(const std::vector<Cell>& word, std::size_t at, const char* 
     return run >= count ? matchEnd(word, at + count, pattern + count) : kNoMatch;
 }
 
+// Check for stand-ins only.
 // Time O(items), space O(1).
 bool onlyStandIns(const std::vector<Cell>& word, std::size_t from, std::size_t to) {
     for (std::size_t i = from; i < to; ++i) {
@@ -733,8 +745,10 @@ bool onlyStandIns(const std::vector<Cell>& word, std::size_t from, std::size_t t
 /// Whether a whole word can end at `word[to]`: nothing after it but
 /// stand-ins, with a plural "s" or "es" before them. The plural is spelled
 /// exactly -- held, it would read "assess" as "ass" + "ess".
+/// Check the ends word.
 /// Time O(items), space O(1).
 bool endsWord(const std::vector<Cell>& word, std::size_t to) {
+    // Check how the text is read.
     // Callback time O(1), space O(1).
     const auto reads = [&](std::size_t i, char c) {
         return i < word.size() && (word[i].letters & letter(c)) != 0;
@@ -746,6 +760,7 @@ bool endsWord(const std::vector<Cell>& word, std::size_t to) {
 
 /// Calls `found(from, to)` for every place `listed`, as `fit` says, fits in
 /// `word` until it returns true, and says whether it did.
+/// Find the listed.
 /// Time O(items + T), space O(S).
 template <typename Found>
 bool findListed(const Word& read, const char* listed, TermFit fit, Found&& found) {
@@ -773,6 +788,7 @@ bool findListed(const Word& read, const char* listed, TermFit fit, Found&& found
 }
 
 /// Whether `word`, read across a space, is exactly one of kInnocentPairs.
+/// Check for an innocent pair.
 /// Time O(branches * (letters + pattern)), space O(pattern).
 bool isInnocentPair(const Word& word) {
     if (!word.spaced || word.chunks != 2) return false;
@@ -786,18 +802,21 @@ bool isInnocentPair(const Word& word) {
 }
 
 /// The first listed word `source` draws, read with or without <a>, or null.
+/// Find the first blocked term in the message.
 /// Time O(words * terms + T), space O(cells + S) (including pattern matching).
 const char* findBlocked(const std::string& source, bool links, const ChatTerms& terms) {
     for (const Word& word : wordsIn(drawnCharacters(source, links))) {
         if (isInnocentPair(word)) continue;
         std::vector<std::pair<std::size_t, std::size_t>> allowed;
         for (const ChatTerm& listed : terms.allowed) {
+            // Collect the matching entries.
             // Callback time O(1), space O(1) (amortized).
             findListed(word, listed.word.c_str(), listed.fit, [&](std::size_t from, std::size_t to) {
                 allowed.emplace_back(from, to);
                 return false;
             });
         }
+        // Check whether the word falls inside an allowed phrase.
         // Callback time O(items), space O(1).
         const auto inAllowed = [&](std::size_t from, std::size_t to) {
             for (const auto& [first, last] : allowed) {
@@ -808,6 +827,7 @@ const char* findBlocked(const std::string& source, bool links, const ChatTerms& 
         for (const ChatTerm& listed : terms.blocked) {
             const bool found =
                 findListed(word, listed.word.c_str(), listed.fit,
+                           // Exclude matches covered by an allowed phrase.
                            // Callback time O(items), space O(1).
                            [&](std::size_t from, std::size_t to) { return !inAllowed(from, to); });
             if (found) return listed.word.c_str();
@@ -816,17 +836,20 @@ const char* findBlocked(const std::string& source, bool links, const ChatTerms& 
         Word reversed;
         reversed.cells.assign(word.cells.rbegin(), word.cells.rend());
         const bool plain = std::none_of(word.cells.begin(), word.cells.end(),
+                                        // Check the entry against the requested stand in.
                                         // Callback time O(1), space O(1).
                                         [](const Cell& cell) { return cell.standIn; });
         for (const ChatTerm& listed : terms.blocked) {
             if (listed.word.size() < 4) continue;
             if (plain && std::any_of(std::begin(kNotReversed), std::end(kNotReversed),
+                                     // Match the listed word by name.
                                      // Callback time O(bytes), space O(1).
                                      [&](const char* name) { return listed.word == name; }))
                 continue;
             // An allowed word read backwards lets the reversal through too, so
             // a moderator's "allow" covers both readings of the word it names.
             const bool found = findListed(
+                // Exclude matches covered by an allowed phrase.
                 // Callback time O(items), space O(1).
                 reversed, listed.word.c_str(), Fit::Whole, [&](std::size_t from, std::size_t to) {
                     return !inAllowed(word.cells.size() - to, word.cells.size() - from);
@@ -837,6 +860,7 @@ const char* findBlocked(const std::string& source, bool links, const ChatTerms& 
     return nullptr;
 }
 
+// Find the blocked chinese.
 // Time O(options * bytes + bytes * items + T), space O(options * bytes + S) (amortized).
 const char* findBlockedChinese(const std::string& source, bool links) {
     static constexpr const char* phrases[] = {
@@ -874,6 +898,7 @@ const char* findBlockedChinese(const std::string& source, bool links) {
     }
     if (!hasHan) return nullptr;
     // Patterns are decoded once, instead of allocating/decoding for every line.
+    // Get the patterns.
     // Callback time O(bytes + items^2), space O(bytes + items) (amortized).
     static const auto patterns = [] {
         std::vector<std::vector<std::uint32_t>> result;
@@ -893,6 +918,7 @@ const char* findBlockedChinese(const std::string& source, bool links) {
         for (std::size_t p = 0; p < patterns.size(); ++p) {
             const auto& pattern = patterns[p];
             if (text[i] != pattern.front()) continue;
+            // Check whether the entry matches.
             // Callback time O(items * bytes), space O(1).
             const auto matches = [&]() {
                 std::size_t at = i;
@@ -911,6 +937,7 @@ const char* findBlockedChinese(const std::string& source, bool links) {
 
 } // namespace
 
+// Find the blocked word in the selected area.
 // Time O(bytes + T), space O(bytes + S).
 std::string blockedWordIn(const std::string& line, const ChatTerms& terms) {
     for (const bool links : {true, false}) {
@@ -931,12 +958,16 @@ namespace {
 /// "BIG Ass". A digit stays with the letters before it, where the word check
 /// knows it may mean nothing ("dick4u" is "dick4 u"). If it started the next
 /// word instead, "Gl4ss" would be "Gl 4ss", and "4ss" reads as "ass".
+/// Split at word starts.
 /// Time O(items), space O(bytes).
 std::string splitAtWordStarts(const std::string& name) {
+    // Convert the character to lowercase.
     // Callback time O(1), space O(1).
     const auto lower = [](char c) { return c >= 'a' && c <= 'z'; };
+    // Get the upper.
     // Callback time O(1), space O(1).
     const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
+    // Extract the current byte of the sort key.
     // Callback time O(1), space O(1).
     const auto digit = [](char c) { return c >= '0' && c <= '9'; };
     std::string split;
@@ -957,6 +988,7 @@ std::string splitAtWordStarts(const std::string& name) {
 
 /// Whether `word` from `at` on is one or more lead-ins and then `listed`, and
 /// nothing more.
+/// Check whether the prefix leads into a blocked term.
 /// Time O(branches * (letters + pattern)), space O(letters + pattern) (including prefix search).
 bool leadsInto(const std::vector<Cell>& word, std::size_t at, const char* listed, bool ledIn) {
     if (ledIn) {
@@ -972,6 +1004,7 @@ bool leadsInto(const std::vector<Cell>& word, std::size_t at, const char* listed
 
 } // namespace
 
+// Check the name for blocked words.
 // Time O(letters * terms + T), space O(letters + S) (including pattern matching).
 std::string blockedWordInName(const std::string& name, const ChatTerms& terms) {
     const std::string drawn = escapedMarkup(name);
@@ -1006,6 +1039,7 @@ constexpr std::uint32_t kPicture = 0xFFFC;
 /// web build draws it -- the reading with the most on screen. A space, a
 /// line break or any other blank is ' ', a picture kPicture, and a character
 /// that draws nothing is left out, so "a\u200Ba\u200Ba" is "aaa".
+/// Update each drawn.
 /// Time O(options * bytes + T), space O(S).
 template <typename Drawn>
 void eachDrawn(const std::string& line, Drawn&& drawn) {
@@ -1032,10 +1066,12 @@ void eachDrawn(const std::string& line, Drawn&& drawn) {
 
 } // namespace
 
+// Get the chat repeat key.
 // Time O(bytes + T), space O(bytes + S).
 std::string chatRepeatKey(const std::string& line) {
     std::string key;
     std::string text;
+    // Process each drawn.
     // Callback time O(letters + bytes + items), space O(bytes).
     eachDrawn(line, [&](std::uint32_t codePoint, const MarkupSpan& span) {
         appendUtf8(text, codePoint == kPicture ? std::uint32_t{'?'} : codePoint);
@@ -1063,11 +1099,13 @@ std::string chatRepeatKey(const std::string& line) {
     return key.empty() ? trimmed(text) : key;
 }
 
+// Check the chat line floods.
 // Time O(items + T), space O(S).
 bool chatLineFloods(const std::string& line) {
     // Blank runs folded to one blank: twenty spaces between two words are
     // not on anyone's screen as twenty of anything.
     std::vector<std::uint32_t> drawn;
+    // Process each drawn.
     // Callback time O(bytes + items), space O(1) (amortized).
     eachDrawn(line, [&](std::uint32_t codePoint, const MarkupSpan&) {
         Cell cell;
@@ -1094,9 +1132,11 @@ bool chatLineFloods(const std::string& line) {
     return false;
 }
 
+// Check the chat line draws nothing.
 // Time O(T), space O(S) (including eachDrawn()).
 bool chatLineDrawsNothing(const std::string& line) {
     bool drawsSomething = false;
+    // Process each drawn.
     // Callback time O(1), space O(1).
     eachDrawn(line, [&](std::uint32_t codePoint, const MarkupSpan&) {
         if (codePoint != ' ') drawsSomething = true;
@@ -1104,6 +1144,7 @@ bool chatLineDrawsNothing(const std::string& line) {
     return !drawsSomething;
 }
 
+// Check the chat line breaks rows.
 // Time O(options + T), space O(S) (including parseMarkup()).
 bool chatLineBreaksRows(const std::string& line) {
     // Both readings: the server serves clients that honour <a> and clients
@@ -1118,6 +1159,7 @@ bool chatLineBreaksRows(const std::string& line) {
     return false;
 }
 
+// Format the chat line reverses text.
 // Time O(options * bytes + T), space O(S).
 bool chatLineReversesText(const std::string& line) {
     // Off the parsed text, not the line's bytes: "&#x202E;" is the same
@@ -1141,6 +1183,7 @@ bool chatLineReversesText(const std::string& line) {
 // The lists as a server has them
 // ---------------------------------------------------------------------------
 
+// Get the term fit name.
 // Time O(1), space O(1).
 const char* termFitName(TermFit fit) {
     switch (fit) {
@@ -1154,6 +1197,7 @@ const char* termFitName(TermFit fit) {
     return "word";
 }
 
+// Format the term fit label.
 // Time O(1), space O(1).
 const char* termFitLabel(TermFit fit) {
     switch (fit) {
@@ -1167,6 +1211,7 @@ const char* termFitLabel(TermFit fit) {
     return "as a whole word";
 }
 
+// Parse the term fit.
 // Time O(bytes), space O(bytes).
 bool parseTermFit(const std::string& name, TermFit& out) {
     const std::string key = lowerCase(name);
@@ -1182,8 +1227,10 @@ bool parseTermFit(const std::string& name, TermFit& out) {
     return true;
 }
 
+// Find the built in the selected area.
 // Time O(bytes), space O(bytes).
 const ChatTerms& ChatTerms::builtIn() {
+    // Get the terms.
     // Callback time O(bytes), space O(bytes) (amortized).
     static const ChatTerms terms = [] {
         ChatTerms built;
@@ -1199,6 +1246,7 @@ const ChatTerms& ChatTerms::builtIn() {
 namespace {
 
 /// The built-in row for `word`, or null.
+/// Get the built in row.
 /// Time O(rows * bytes), space O(1).
 template <std::size_t N>
 const Listed* builtInRow(const Listed (&rows)[N], const std::string& word) {
@@ -1208,12 +1256,14 @@ const Listed* builtInRow(const Listed (&rows)[N], const std::string& word) {
     return nullptr;
 }
 
+// List the has.
 // Time O(bytes + words), space O(1).
 bool listHas(const std::vector<std::string>& words, const std::string& word) {
     return std::find(words.begin(), words.end(), word) != words.end();
 }
 
 /// Takes `word` out of `words`; whether it was there.
+/// List the drop.
 /// Time O(words + bytes), space O(1).
 bool listDrop(std::vector<std::string>& words, const std::string& word) {
     const auto at = std::find(words.begin(), words.end(), word);
@@ -1222,6 +1272,7 @@ bool listDrop(std::vector<std::string>& words, const std::string& word) {
     return true;
 }
 
+// Find the term in the selected area.
 // Time O(items * bytes), space O(1).
 ChatTerm* termIn(std::vector<ChatTerm>& terms, const std::string& word) {
     for (ChatTerm& term : terms) {
@@ -1230,6 +1281,7 @@ ChatTerm* termIn(std::vector<ChatTerm>& terms, const std::string& word) {
     return nullptr;
 }
 
+// Get the quoted.
 // Time O(bytes), space O(bytes).
 std::string quoted(const std::string& word) {
     return "\"" + word + "\"";
@@ -1237,9 +1289,11 @@ std::string quoted(const std::string& word) {
 
 } // namespace
 
+// Validate the term.
 // Time O(items), space O(1).
 bool ChatTermEdits::validTerm(const std::string& word, std::string& reasonOut) {
     const bool letters =
+        // Check whether the entry matches.
         // Callback time O(1), space O(1).
         std::all_of(word.begin(), word.end(), [](char c) { return c >= 'a' && c <= 'z'; });
     if (word.size() < 2 || word.size() > 32 || !letters) {
@@ -1254,9 +1308,11 @@ bool ChatTermEdits::validTerm(const std::string& word, std::string& reasonOut) {
     return true;
 }
 
+// Block the chat term edits.
 // Time O(items + bytes + T), space O(bytes + S) (amortized).
 bool ChatTermEdits::block(const std::string& word, const TermFit* fit, std::string& said) {
     const ChatTerms before = applied();
+    // Get the allowed too.
     // Callback time O(items * bytes), space O(bytes).
     const auto allowedToo = [&] {
         for (const ChatTerm& allowedWord : before.allowed) {
@@ -1279,6 +1335,7 @@ bool ChatTermEdits::block(const std::string& word, const TermFit* fit, std::stri
         listDrop(unblocked, word);
         // A built-in term at its own fit is no edit: it reads the built-in row.
         blocked.erase(std::remove_if(blocked.begin(), blocked.end(),
+                                     // Choose which blocked to remove.
                                      // Callback time O(bytes), space O(1).
                                      [&](const ChatTerm& term) { return term.word == word; }),
                       blocked.end());
@@ -1312,6 +1369,7 @@ bool ChatTermEdits::block(const std::string& word, const TermFit* fit, std::stri
     return true;
 }
 
+// Unblock the chat term edits.
 // Time O(bytes + items + T), space O(bytes + S) (amortized).
 bool ChatTermEdits::unblock(const std::string& word, std::string& said) {
     if (builtInRow(kBlocked, word) != nullptr) {
@@ -1320,6 +1378,7 @@ bool ChatTermEdits::unblock(const std::string& word, std::string& said) {
             return false;
         }
         blocked.erase(std::remove_if(blocked.begin(), blocked.end(),
+                                     // Choose which blocked to remove.
                                      // Callback time O(bytes), space O(1).
                                      [&](const ChatTerm& term) { return term.word == word; }),
                       blocked.end());
@@ -1329,6 +1388,7 @@ bool ChatTermEdits::unblock(const std::string& word, std::string& said) {
         return true;
     }
     const auto at = std::find_if(blocked.begin(), blocked.end(),
+                                 // Check the entry against the requested word.
                                  // Callback time O(bytes), space O(1).
                                  [&](const ChatTerm& term) { return term.word == word; });
     if (at == blocked.end()) {
@@ -1340,6 +1400,7 @@ bool ChatTermEdits::unblock(const std::string& word, std::string& said) {
     return true;
 }
 
+// Allow the selected term.
 // Time O(items * bytes + T), space O(bytes + S) (amortized).
 bool ChatTermEdits::allow(const std::string& word, std::string& said) {
     // A blocked term allowed whole is a term that blocks nothing, which is
@@ -1372,6 +1433,7 @@ bool ChatTermEdits::allow(const std::string& word, std::string& said) {
     return true;
 }
 
+// Remove the exception for this term.
 // Time O(bytes + T), space O(bytes + S) (amortized).
 bool ChatTermEdits::unallow(const std::string& word, std::string& said) {
     if (builtInRow(kAllowed, word) != nullptr) {
@@ -1393,6 +1455,7 @@ bool ChatTermEdits::unallow(const std::string& word, std::string& said) {
     return true;
 }
 
+// Combine the built-in word lists with the saved changes.
 // Time O(n^3), space O(bytes) (amortized).
 ChatTerms ChatTermEdits::applied() const {
     ChatTerms terms;
@@ -1418,10 +1481,12 @@ ChatTerms ChatTermEdits::applied() const {
     return terms;
 }
 
+// Load chat filter changes from JSON.
 // Time O(n^2 + T), space O(bytes + items + S) (amortized).
 ChatTermEdits ChatTermEdits::fromJson(const Json& table) {
     ChatTermEdits edits;
     std::string reason;
+    // Build the words.
     // Callback time O(items * bytes + T), space O(bytes + items) (including validTerm() and listHas()).
     const auto words = [&](const Json& list, std::vector<std::string>& out, bool builtIn,
                            bool (*known)(const std::string&)) {
@@ -1447,18 +1512,22 @@ ChatTermEdits ChatTermEdits::fromJson(const Json& table) {
         }
     }
     words(table["unblocked"], edits.unblocked, true,
+          // Check the built-in list of blocked words.
           // Callback time O(rows * bytes), space O(1).
           [](const std::string& word) { return builtInRow(kBlocked, word) != nullptr; });
     words(table["allowed"], edits.allowed, false,
+          // Check the built-in list of allowed words.
           // Callback time O(rows * bytes), space O(1).
           [](const std::string& word) { return builtInRow(kAllowed, word) != nullptr; });
     words(table["unallowed"], edits.unallowed, true,
+          // Check the built-in list of allowed words.
           // Callback time O(rows * bytes), space O(1).
           [](const std::string& word) { return builtInRow(kAllowed, word) != nullptr; });
     // An added allowed word that is a blocked term would block nothing (see
     // allow); a hand edit cannot make one either.
     const ChatTerms terms = ChatTermEdits{edits.blocked, edits.unblocked, {}, {}}.applied();
     edits.allowed.erase(std::remove_if(edits.allowed.begin(), edits.allowed.end(),
+                                       // Choose which allowed to remove.
                                        // Callback time O(items * bytes), space O(1).
                                        [&](const std::string& word) {
                                            for (const ChatTerm& term : terms.blocked) {
@@ -1470,6 +1539,7 @@ ChatTermEdits ChatTermEdits::fromJson(const Json& table) {
     return edits;
 }
 
+// Convert the value to JSON.
 // Time O(n^2), space O(bytes).
 Json ChatTermEdits::toJson() const {
     Json table = Json::object();
@@ -1477,6 +1547,7 @@ Json ChatTermEdits::toJson() const {
     for (const ChatTerm& term : blocked)
         blockedTable[term.word] = Json(termFitName(term.fit));
     table["blocked"] = std::move(blockedTable);
+    // Convert the word list to a JSON array.
     // Callback time O(words * bytes), space O(bytes).
     const auto list = [](const std::vector<std::string>& words) {
         Json array = Json::array();

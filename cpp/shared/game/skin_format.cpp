@@ -19,12 +19,14 @@ namespace {
 /// A number that is not finite is not a number the clamp can rescue -- NaN
 /// compares false against both bounds and would slip through. Mirrors the
 /// reference's clampNum, whose `isFinite` guard does the same job.
+/// Clamp the number.
 /// Time O(1), space O(1).
 double clampNum(double v, double lo, double hi, double fallback) {
     if (!std::isfinite(v)) return fallback;
     return clamp(v, lo, hi);
 }
 
+// Sanitize the color.
 // Time O(bytes), space O(bytes).
 std::string sanitizeColor(const std::string& raw) {
     if (!isSkinHexColor(raw)) return {};
@@ -37,6 +39,7 @@ std::string sanitizeColor(const std::string& raw) {
 
 /// Printable ASCII only, runs of spaces as one, trimmed and cut: what every
 /// player's font can draw, and nothing that could be read as markup.
+/// Sanitize the line.
 /// Time O(bytes), space O(bytes).
 std::string sanitizeLine(const std::string& raw, std::size_t maxLen) {
     std::string out;
@@ -57,6 +60,7 @@ std::string sanitizeLine(const std::string& raw, std::size_t maxLen) {
     return out;
 }
 
+// Get the kind noun.
 // Time O(1), space O(1).
 const char* kindNoun(SkinKind kind) {
     switch (kind) {
@@ -72,6 +76,7 @@ const char* kindNoun(SkinKind kind) {
 
 } // namespace
 
+// Get the skin kind name.
 // Time O(1), space O(1).
 const char* skinKindName(SkinKind kind) {
     switch (kind) {
@@ -85,6 +90,7 @@ const char* skinKindName(SkinKind kind) {
     return "skin";
 }
 
+// Parse the skin kind.
 // Time O(1), space O(1).
 bool parseSkinKind(const std::string& word, SkinKind& out) {
     if (word.empty() || word == "skin") {
@@ -102,6 +108,7 @@ bool parseSkinKind(const std::string& word, SkinKind& out) {
     return false;
 }
 
+// Get the creation AI name.
 // Time O(1), space O(1).
 const char* creationAiName(CreationAi ai) {
     switch (ai) {
@@ -115,12 +122,14 @@ const char* creationAiName(CreationAi ai) {
     return "passive";
 }
 
+// Get the creation limits.
 // Time O(1), space O(1).
 CreationLimits creationLimits(SkinKind kind) {
     if (kind == SkinKind::Mob) return {0.0, 10000.0, 1.0, 1000000.0, 0.3, 10.0};
     return {0.0, 1000.0, 1.0, 10000.0, 0.3, 3.0};
 }
 
+// Get the default creation stats.
 // Time O(1), space O(1).
 CreationStats defaultCreationStats(SkinKind kind) {
     CreationStats stats;
@@ -138,6 +147,7 @@ CreationStats defaultCreationStats(SkinKind kind) {
     return stats;
 }
 
+// Sanitize the creation stats.
 // Time O(drops * bytes + T), space O(bytes + drops + S) (amortized).
 CreationStats sanitizeCreationStats(SkinKind kind, CreationStats s) {
     const CreationLimits limits = creationLimits(kind);
@@ -180,6 +190,7 @@ CreationStats sanitizeCreationStats(SkinKind kind, CreationStats s) {
             // The rules DropTables::load holds mob_drops.json to, met by
             // changing the row rather than refusing it: ladder tiers only,
             // and the grading options only on a bonus row.
+            // Get the ladder.
             // Callback time O(1), space O(1).
             const auto ladder = [](Rarity r, Rarity fallback) {
                 return rarityIndex(r) < kLadderRarityCount ? r : fallback;
@@ -205,6 +216,7 @@ CreationStats sanitizeCreationStats(SkinKind kind, CreationStats s) {
     return s;
 }
 
+// Get the skin shape type name.
 // Time O(1), space O(1).
 const char* skinShapeTypeName(SkinShapeType t) {
     switch (t) {
@@ -224,6 +236,7 @@ const char* skinShapeTypeName(SkinShapeType t) {
     return "circle";
 }
 
+// Parse the skin shape type.
 // Time O(1), space O(1).
 bool parseSkinShapeType(const std::string& word, SkinShapeType& out) {
     if (word == "circle") {
@@ -253,6 +266,7 @@ bool parseSkinShapeType(const std::string& word, SkinShapeType& out) {
     return false;
 }
 
+// Get the skin gradient name.
 // Time O(1), space O(1).
 const char* skinGradientName(SkinGradient g) {
     switch (g) {
@@ -266,6 +280,7 @@ const char* skinGradientName(SkinGradient g) {
     return "none";
 }
 
+// Parse the skin gradient.
 // Time O(1), space O(1).
 bool parseSkinGradient(const std::string& word, SkinGradient& out) {
     if (word == "none" || word.empty()) {
@@ -283,11 +298,13 @@ bool parseSkinGradient(const std::string& word, SkinGradient& out) {
     return false;
 }
 
+// Get the skin gradient mid.
 // Time O(bytes), space O(bytes).
 std::string skinGradientMid(const SkinShape& s) {
     if (s.grad == SkinGradient::None || !isSkinHexColor(s.fill) || !isSkinHexColor(s.fill2)) {
         return s.fill;
     }
+    // Get the selected channel.
     // Callback time O(bytes), space O(bytes).
     const auto channel = [](const std::string& hex, int at) {
         return static_cast<int>(std::strtol(hex.substr(1 + at * 2, 2).c_str(), nullptr, 16));
@@ -299,6 +316,7 @@ std::string skinGradientMid(const SkinShape& s) {
     return buf;
 }
 
+// Check for a skin hex color.
 // Time O(1), space O(1).
 bool isSkinHexColor(const std::string& s) {
     if (s.size() != 7 || s[0] != '#') return false;
@@ -310,6 +328,7 @@ bool isSkinHexColor(const std::string& s) {
     return true;
 }
 
+// Sanitize the skin name.
 // Time O(bytes), space O(bytes).
 std::string sanitizeSkinName(const std::string& raw) {
     std::string kept;
@@ -337,6 +356,7 @@ std::string sanitizeSkinName(const std::string& raw) {
     return collapsed;
 }
 
+// Sanitize the skin shape.
 // Time O(points + bytes), space O(bytes + points) (amortized).
 bool sanitizeSkinShape(SkinShape s, SkinShape& out) {
     s.x = clampNum(s.x, -kSkinCoordLimit, kSkinCoordLimit, 0.0);
@@ -405,6 +425,7 @@ bool sanitizeSkinShape(SkinShape s, SkinShape& out) {
     return true;
 }
 
+// Sanitize the skin.
 // Time O(items + bytes + T), space O(bytes + S) (amortized).
 SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& shapes, SkinKind kind) {
     SkinCheck check;
@@ -431,6 +452,7 @@ SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& sh
 
 // --- wire ------------------------------------------------------------------
 
+// Write the skin shape.
 // Time O(pairs + bytes), space O(bytes).
 void writeSkinShape(ByteWriter& w, const SkinShape& s) {
     w.u8(static_cast<std::uint8_t>(s.t));
@@ -465,6 +487,7 @@ void writeSkinShape(ByteWriter& w, const SkinShape& s) {
     }
 }
 
+// Read the skin shape.
 // Time O(pairs + bytes), space O(bytes + pairs) (amortized).
 bool readSkinShape(ByteReader& r, SkinShape& out) {
     const std::uint8_t type = r.u8();
@@ -504,6 +527,7 @@ bool readSkinShape(ByteReader& r, SkinShape& out) {
     return true;
 }
 
+// Write the creation stats.
 // Time O(drops * bytes), space O(bytes).
 void writeCreationStats(ByteWriter& w, const CreationStats& s) {
     w.str(s.description);
@@ -535,6 +559,7 @@ void writeCreationStats(ByteWriter& w, const CreationStats& s) {
     w.str(s.entry);
 }
 
+// Read the creation stats.
 // Time O(drops * bytes), space O(bytes) (amortized).
 bool readCreationStats(ByteReader& r, CreationStats& out) {
     CreationStats s;
@@ -553,6 +578,7 @@ bool readCreationStats(ByteReader& r, CreationStats& out) {
     const std::uint8_t drops = r.u8();
     // A tier byte this build does not know is read as one past the ladder,
     // which the sanitiser turns back into its default.
+    // Look up the tier.
     // Callback time O(1), space O(1).
     const auto tier = [](std::uint8_t byte) {
         return byte < kRarityCount ? static_cast<Rarity>(byte) : Rarity::Admin;
@@ -582,6 +608,7 @@ bool readCreationStats(ByteReader& r, CreationStats& out) {
     return true;
 }
 
+// Write the custom skin.
 // Time O(width + bytes + T), space O(bytes + S).
 void writeCustomSkin(ByteWriter& w, const CustomSkin& skin) {
     w.str(skin.id);
@@ -599,6 +626,7 @@ void writeCustomSkin(ByteWriter& w, const CustomSkin& skin) {
     if (skin.kind != SkinKind::Skin) writeCreationStats(w, skin.stats);
 }
 
+// Read the custom skin.
 // Time O(n + T), space O(bytes + shapes + S) (amortized).
 bool readCustomSkin(ByteReader& r, CustomSkin& out) {
     CustomSkin skin;
@@ -638,6 +666,7 @@ namespace {
 /// Writes a number only when it carries information. The TypeScript build
 /// omitted undefined fields, and a save that spelled every one of them out as
 /// 0 would rewrite every skin in the file on first contact.
+/// Write the field when the condition holds.
 /// Time O(log fields + bytes), space O(bytes).
 void putIf(Json& out, const char* key, double value, bool present) {
     if (present) out[key] = value;
@@ -645,6 +674,7 @@ void putIf(Json& out, const char* key, double value, bool present) {
 
 } // namespace
 
+// Serialize the skin as JSON.
 // Time O(n^2 + T), space O(bytes + S).
 Json skinToJson(const CustomSkin& skin) {
     Json out = Json::object();
@@ -697,6 +727,7 @@ Json skinToJson(const CustomSkin& skin) {
     return out;
 }
 
+// Serialize the creation stats as JSON.
 // Time O(n^2), space O(bytes + depth).
 Json creationStatsToJson(const CreationStats& s) {
     Json out = Json::object();
@@ -745,6 +776,7 @@ Json creationStatsToJson(const CreationStats& s) {
     return out;
 }
 
+// Read the creation stats from JSON.
 // Time O(n^2 + T), space O(bytes + S) (amortized).
 CreationStats creationStatsFromJson(SkinKind kind, const Json& value) {
     CreationStats s = defaultCreationStats(kind);
@@ -769,6 +801,7 @@ CreationStats creationStatsFromJson(SkinKind kind, const Json& value) {
             CreationDrop drop;
             drop.petal = row["petal"].asString();
             drop.chance = row["chance"].asDouble(drop.chance);
+            // Look up the tier.
             // Callback time O(log fields + bytes), space O(bytes).
             const auto tier = [&](const char* key, Rarity fallback) {
                 Rarity out = fallback;
@@ -789,6 +822,7 @@ CreationStats creationStatsFromJson(SkinKind kind, const Json& value) {
     return sanitizeCreationStats(kind, std::move(s));
 }
 
+// Read the skin from JSON.
 // Time O(n^2 + T), space O(bytes + S) (amortized).
 CustomSkin skinFromJson(const Json& value) {
     CustomSkin skin;
@@ -841,6 +875,7 @@ CustomSkin skinFromJson(const Json& value) {
     return skin;
 }
 
+// Get the skin search needle.
 // Time O(bytes), space O(bytes).
 std::string skinSearchNeedle(const std::string& search) {
     std::string needle = lowerCase(trimmed(search));
@@ -848,6 +883,7 @@ std::string skinSearchNeedle(const std::string& search) {
     return needle;
 }
 
+// Check the skin matches search.
 // Time O(bytes * pattern), space O(bytes).
 bool skinMatchesSearch(const std::string& name, const std::string& author, const std::string& needle) {
     if (needle.empty()) return true;

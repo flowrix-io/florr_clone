@@ -66,23 +66,27 @@ class DungeonSystem {
     /// controller only knows the overworld.
     std::function<bool(Entity)> admits;
 
+    // Advance active dungeons.
     // Time O(n^2 + T), space O(S).
     void run(World& world, const Terrain& terrain, const ContentRegistry& content,
              SpawnSystem& spawning, CombatSystem& combat, Rng& rng, double nowMillis,
              CommandBuffer& commands);
 
     /// True when `realm` is one of the dungeon copies.
+    /// Check for an instance.
     /// Time O(1), space O(1).
     bool isInstance(Realm realm) const;
 
     /// Where a flower leaving the copy `realm` by its own pad comes out:
     /// beside its nest, rather than wherever the pad's `targetMap` says. False
     /// when `realm` is not a copy somebody's nest has claimed.
+    /// Find the exit.
     /// Time O(1), space O(1).
     bool exitFor(Realm realm, Rng& rng, double bodyRadius, Realm& outRealm, Vec2& out) const;
 
     /// The rarity of the nest whose copy `realm` is. False for a realm that is
     /// not a copy, or a copy nobody's nest has claimed.
+    /// Get the rarity.
     /// Time O(1), space O(1).
     bool rarityOf(Realm realm, Rarity& out) const;
 
@@ -109,20 +113,27 @@ class DungeonSystem {
         double sinceMillis = 0;
     };
 
+    // Look up the index in the dungeon system.
     // Time O(n^3), space O(items + bytes + maps) (amortized).
     void index(const ContentRegistry& content);
+    // Claim the dungeon instance.
     // Time O(items * bytes), space O(1).
     Instance* claim(const std::string& mapId);
+    // Populate the dungeon system.
     // Time O(n^3 + T), space O(entries^2 + S) (amortized).
     bool populate(World& world, const Terrain& terrain, const ContentRegistry& content,
                   SpawnSystem& spawning, Rng& rng, double nowMillis, Instance& instance,
                   Entity entrance);
+    // Get the arrival point.
     // Time O(T), space O(S) (including defaultSpawn()).
     Vec2 arrivalPoint(const Instance& instance, Rng& rng, const Terrain& terrain) const;
+    // Get the exit point.
     // Time O(1), space O(1).
     Vec2 exitPoint(const Instance& instance, Rng& rng, double bodyRadius) const;
+    // Evict the dungeon system.
     // Time O(entities + players + T), space O(S).
     void evict(World& world, Instance& instance, Rng& rng);
+    // Release the dungeon system.
     // Time O(entities + contributors), space O(contributors).
     void release(World& world, Instance& instance, CommandBuffer& commands);
 

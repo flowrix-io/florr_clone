@@ -41,6 +41,7 @@ constexpr double kMinCoastSpeed = 1e-3;
 /// anything drawable and far above any residual the arithmetic can leave.
 constexpr double kSpentRangeEpsilon = 1e-6;
 
+// Sanitize the position.
 // Time O(1), space O(1).
 Vec2 sanitizePosition(const Terrain& terrain, Vec2 p, Realm realm) {
     // A body that arrived here non-finite has already lost its place in the
@@ -61,12 +62,14 @@ constexpr double kMaxSpeedScale = 8.0;
 /// rooted. Nothing in the game roots a player, and a PlayerModifiers that no
 /// phase has recomputed yet reads as all zeroes -- which must not come out as
 /// a flower frozen on its first tick.
+/// Sanitize the speed scale.
 /// Time O(1), space O(1).
 double sanitizeSpeedScale(double scale, bool adminSpeed = false) {
     if (!(scale > 0.0)) return 1.0;
     return std::min(scale, adminSpeed ? 20.0 : kMaxSpeedScale);
 }
 
+// Get the substep length.
 // Time O(1), space O(1).
 double substepLength(double sanitizedRadius) {
     // Written against kMinSubstepLength rather than 0 so a NaN radius (which
@@ -90,6 +93,7 @@ double substepLength(double sanitizedRadius) {
 /// push-out refused, so it stopped a body-width short of an authored slope and
 /// could not slide along one at all. There is one answer to "did this path cross
 /// the wall" and it lives in Terrain.
+/// Check the center path crosses wall.
 /// Time O(T), space O(S) (including segmentTouchesBlockingTile()).
 bool centerPathCrossesWall(const Terrain& terrain, Vec2 a, Vec2 b, Realm realm) {
     // Terrain::kCenterPathInflation is the margin: every blocking shape is
@@ -107,6 +111,7 @@ bool centerPathCrossesWall(const Terrain& terrain, Vec2 a, Vec2 b, Realm realm) 
 /// delivered is the caller's: a flower's becomes momentum its friction spends
 /// (shoveSpeed), a mob's is owed to Knockback::carry and spent over about a
 /// third of a second (kKnockbackSpendDecay).
+/// Take the knockback.
 /// Time O(1), space O(1).
 Vec2 takeKnockback(World& world, Entity e) {
     Knockback* kb = world.tryGet<Knockback>(e);
@@ -124,6 +129,7 @@ Vec2 takeKnockback(World& world, Entity e) {
 /// did not move that way, and the component along it survives because it did.
 /// The length is capped at what was attempted so that being EJECTED from a
 /// wall -- a body spawned inside geometry -- cannot be read as speed.
+/// Get the velocity after step.
 /// Time O(1), space O(1).
 Vec2 velocityAfterStep(Vec2 attempted, const StepOutcome& out, double dt, double envScale) {
     Vec2 result = attempted;
@@ -145,6 +151,7 @@ Vec2 velocityAfterStep(Vec2 attempted, const StepOutcome& out, double dt, double
 /// (a mob's point hull, a flower's own radius), unless it does not move at
 /// all -- an NPC, a mob that cannot walk -- in which case the slab takes it
 /// all by being given a share of 1.
+/// Update the soft loose contact.
 /// Time O(T), space O(S) (including stepCollide()).
 void softLooseContact(const Terrain& terrain, Realm realm, Vec2& slab, double slabRadius,
                       double slabShare, Vec2& other, double otherWallRadius, bool otherMoves, Vec2 out,
@@ -168,6 +175,7 @@ void softLooseContact(const Terrain& terrain, Realm realm, Vec2& slab, double sl
 // Shared with combat
 // ---------------------------------------------------------------------------
 
+// Check the anchored against knockback.
 // Time O(1), space O(1).
 bool anchoredAgainstKnockback(World& world, const ContentRegistry& registry, Entity e) {
     if (const MobAi* ai = world.tryGet<MobAi>(e); ai != nullptr && ai->kind == AiKind::Stationary) {
@@ -184,18 +192,21 @@ bool anchoredAgainstKnockback(World& world, const ContentRegistry& registry, Ent
 // Sanitisers and the step
 // ---------------------------------------------------------------------------
 
+// Sanitize the collision radius.
 // Time O(1), space O(1).
 double sanitizeCollisionRadius(double radius) {
     if (!(radius > 0.0)) return 0.0; // negative, zero, or NaN
     return radius < kMaxCollisionRadius ? radius : kMaxCollisionRadius;
 }
 
+// Sanitize the movement velocity.
 // Time O(1), space O(1).
 Vec2 sanitizeMovementVelocity(Vec2 velocity) {
     if (!std::isfinite(velocity.x) || !std::isfinite(velocity.y)) return {0, 0};
     return velocity.clampedLength(kMaxMovementSpeed);
 }
 
+// Move the body and resolve collisions along its path.
 // Time O(steps + T), space O(S).
 StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec2 velocity,
                         double radius, double dt, bool collideTerrain, bool refuseWallCrossing) {
@@ -302,6 +313,7 @@ StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec
 // MovementSystem
 // ---------------------------------------------------------------------------
 
+// Initialize the queries.
 // Time O(1), space O(1).
 MovementSystem::Queries::Queries(World& world)
     : players(world), mobs(world), projectiles(world), mobTargets(world), npcTargets(world),
@@ -321,6 +333,7 @@ MovementSystem::Queries::Queries(World& world)
     ringAnchors.without<Dead>();
 }
 
+// Bind the movement system to the world.
 // Time O(1), space O(1).
 void MovementSystem::bind(World& world) {
     if (boundWorld_ == &world && queries_) return;
@@ -328,12 +341,14 @@ void MovementSystem::bind(World& world) {
     queries_.emplace(world);
 }
 
+// Move players, mobs and projectiles.
 // Time O(bodies + cells + candidates + T), space O(bodies + cells + S) (including collision checks).
 void MovementSystem::run(World& world, const Terrain& terrain, double nowMillis, double dt) {
     runPlayerPhase(world, terrain, nowMillis, dt);
     runWorldPhase(world, terrain, nowMillis, dt);
 }
 
+// Move players and check teleporters.
 // Time O(players + anchors + T), space O(players + S) (including terrain and teleporter checks).
 void MovementSystem::runPlayerPhase(World& world, const Terrain& terrain, double nowMillis, double dt) {
     bind(world);
@@ -351,6 +366,7 @@ void MovementSystem::runPlayerPhase(World& world, const Terrain& terrain, double
     }
 }
 
+// Move world objects and resolve collisions.
 // Time O(bodies + cells + candidates + T), space O(bodies + cells + S) (including collision checks).
 void MovementSystem::runWorldPhase(World& world, const Terrain& terrain, double nowMillis, double dt) {
     bind(world);
@@ -369,18 +385,22 @@ void MovementSystem::runWorldPhase(World& world, const Terrain& terrain, double 
     collideLooseBodies(world, terrain);
 }
 
+// Collect the NPC discs.
 // Time O(bodies), space O(bodies).
 void MovementSystem::collectNpcDiscs() {
     npcDiscs_.clear();
+    // Collect matching NPC bodies.
     // Callback time O(1), space O(1) (amortized).
     queries_->npcBodies.each([&](Entity, NpcTag&, Transform& transform, Body& body) {
         npcDiscs_.push_back({transform.position, body.radius, transform.realm});
     });
 }
 
+// Collect the loose discs.
 // Time O(bodies), space O(bodies).
 void MovementSystem::collectLooseDiscs(World& world) {
     looseDiscs_.clear();
+    // Collect matching loose bodies.
     // Callback time O(1), space O(1) (amortized).
     queries_->looseBodies.each([&](Entity e, LoosePetal&, Transform& transform, Body& body) {
         // A degenerate coordinate would put a NaN into every flower and mob it
@@ -399,6 +419,7 @@ void MovementSystem::collectLooseDiscs(World& world) {
     });
 }
 
+// Store the loose discs.
 // Time O(bodies), space O(1).
 void MovementSystem::storeLooseDiscs(World& world) const {
     for (const LooseDisc& disc : looseDiscs_) {
@@ -408,9 +429,11 @@ void MovementSystem::storeLooseDiscs(World& world) const {
     }
 }
 
+// Update the coast ring anchors.
 // Time O(entities + T), space O(S).
 void MovementSystem::coastRingAnchors(World& world, const Terrain& terrain, double dt) {
     queries_->ringAnchors.each(
+        // Find the matching ring anchor.
         // Callback time O(T), space O(S) (including stepCollide()).
         [&](Entity, RingAnchor&, Transform& transform, Motion& motion, Body& body) {
             if (motion.velocity.lengthSq() <= 0.0) return;
@@ -432,11 +455,13 @@ void MovementSystem::coastRingAnchors(World& world, const Terrain& terrain, doub
         });
 }
 
+// Move the players.
 // Time O(players + T), space O(S).
 void MovementSystem::movePlayers(World& world, const Terrain& terrain, double nowMillis, double dt) {
     collectNpcDiscs();
     collectLooseDiscs(world);
 
+    // Process each player.
     // Callback time O(T), space O(S) (including inWater() and stepCollide()).
     queries_->players.each([&](Entity e, PlayerTag&, Transform& transform, Motion& motion, Body& body,
                                PlayerInput& input) {
@@ -519,6 +544,7 @@ void MovementSystem::movePlayers(World& world, const Terrain& terrain, double no
     storeLooseDiscs(world);
 }
 
+// Shove the loose bodies.
 // Time O(items + T), space O(S) (including softLooseContact()).
 void MovementSystem::shoveLooseBodies(const Terrain& terrain, Transform& transform, const Body& body,
                                       bool phase) {
@@ -541,6 +567,7 @@ void MovementSystem::shoveLooseBodies(const Terrain& terrain, Transform& transfo
     }
 }
 
+// Resolve collisions for the loose bodies.
 // Time O(items * candidates + items^2 + T), space O(S).
 void MovementSystem::collideLooseBodies(World& world, const Terrain& terrain) {
     collectLooseDiscs(world);
@@ -624,6 +651,7 @@ void MovementSystem::collideLooseBodies(World& world, const Terrain& terrain) {
     storeLooseDiscs(world);
 }
 
+// Push out of NPCs.
 // Time O(items + T), space O(S) (including resolveCircle()).
 void MovementSystem::pushOutOfNpcs(const Terrain& terrain, Transform& transform, double radius,
                                    bool phase) const {
@@ -649,9 +677,11 @@ void MovementSystem::pushOutOfNpcs(const Terrain& terrain, Transform& transform,
                                    : terrain.resolveCircle(transform.position, radius, transform.realm);
 }
 
+// Advance the teleporters.
 // Time O(players + T), space O(S).
 void MovementSystem::stepTeleporters(World& world, double nowMillis, double dt) {
     teleportPlayers_.clear();
+    // Collect matching players.
     // Callback time O(1), space O(1) (amortized).
     queries_->players.each([&](Entity e, PlayerTag&, Transform&, Motion&, Body&, PlayerInput&) {
         teleportPlayers_.push_back(e);
@@ -706,6 +736,7 @@ void MovementSystem::stepTeleporters(World& world, double nowMillis, double dt) 
 
 // Controlled Universals and their linked segments can cross walls on every
 // biome. Ordinary mobs retain the existing collision and sight rules.
+// Check the universal phases walls.
 // Time O(1), space O(1).
 bool MovementSystem::universalPhasesWalls(const World& world, const Terrain& terrain, Entity e,
                                           const Transform& transform) const {
@@ -714,9 +745,11 @@ bool MovementSystem::universalPhasesWalls(const World& world, const Terrain& ter
     return world.has<UniversalEvent>(e);
 }
 
+// Move the mobs.
 // Time O(mobs + T), space O(S).
 void MovementSystem::moveMobs(World& world, const Terrain& terrain, double nowMillis, double dt) {
     const ContentRegistry& registry = content();
+    // Find the matching mob.
     // Callback time O(T), space O(S) (including mobSeen() and stepCollide()).
     queries_->mobs.each([&](Entity e, MobTag&, Transform& transform, Motion& motion, Body& body) {
         // Unseen: it does not move at all, under its own power or anything
@@ -803,9 +836,11 @@ void MovementSystem::moveMobs(World& world, const Terrain& terrain, double nowMi
     });
 }
 
+// Move the projectiles.
 // Time O(projectiles + T), space O(S).
 void MovementSystem::moveProjectiles(World& world, const Terrain& terrain, double dt) {
     spentProjectiles_.clear();
+    // Collect matching projectiles.
     // Callback time O(T), space O(S) (including aimAtLaunch() and stepCollide()).
     queries_->projectiles.each([&](Entity e, ProjectileTag&, Transform& transform, Motion& motion,
                                    Projectile& projectile) {
@@ -973,6 +1008,7 @@ void MovementSystem::moveProjectiles(World& world, const Terrain& terrain, doubl
     }
 }
 
+// Collect the seek targets.
 // Time O(targets), space O(1).
 void MovementSystem::collectSeekTargets() {
     seekTargets_.clear();
@@ -982,6 +1018,7 @@ void MovementSystem::collectSeekTargets() {
     // deliberately holds no players and no pets, so a guided shot locks onto
     // wild mobs and nothing else; the team test below is what keeps a pet off
     // the list here, since a pet is a mob on the players' team.
+    // Collect matching mob targets.
     // Callback time O(1), space O(1) (amortized).
     queries_->mobTargets.each([&](Entity e, MobTag&, Transform& t, Faction& f, Health& h) {
         if (!h.alive()) return;
@@ -990,6 +1027,7 @@ void MovementSystem::collectSeekTargets() {
     // A target dummy draws a guided shot like the mob it is built from. The
     // players' own NPCs are not filed at all: a mob's volley that curled onto
     // the oracle would be wasted on something that takes no hits.
+    // Collect matching NPC targets.
     // Callback time O(1), space O(1) (amortized).
     queries_->npcTargets.each([&](Entity e, NpcTag&, Transform& t, Faction& f) {
         if (f.team == Team::Players) return;
@@ -997,6 +1035,7 @@ void MovementSystem::collectSeekTargets() {
     });
 }
 
+// Find the seek target.
 // Time O(targets), space O(1).
 Entity MovementSystem::findSeekTarget(Entity self, const Projectile& projectile, Team team,
                                       Vec2 position, double heading) const {
@@ -1027,6 +1066,7 @@ Entity MovementSystem::findSeekTarget(Entity self, const Projectile& projectile,
     return best;
 }
 
+// Aim at launch.
 // Time O(targets), space O(1).
 Vec2 MovementSystem::aimAtLaunch(World& world, Entity self, Vec2 position, const Projectile& projectile,
                                  Vec2 velocity) {
@@ -1054,11 +1094,13 @@ Vec2 MovementSystem::aimAtLaunch(World& world, Entity self, Vec2 position, const
 // Mob separation
 // ---------------------------------------------------------------------------
 
+// Check the mob seen.
 // Time O(views), space O(1).
 bool MovementSystem::mobSeen(World& world, Entity e, Vec2 position, double radius, Realm realm) const {
     return mobSimulated(world, e, position, radius, realm, observers_);
 }
 
+// Build the separation set.
 // Time O(n^2), space O(S).
 void MovementSystem::buildSeparationSet(World& world) {
     // Retire last pass's slots before the set they index is dropped. The table
@@ -1071,6 +1113,7 @@ void MovementSystem::buildSeparationSet(World& world) {
     separationGrid_.clear();
 
     const ContentRegistry& registry = content();
+    // Add the mob bodie to the spatial grid.
     // Callback time O(n), space O(entries + S) (including mobSeen() and insert()).
     queries_->mobBodies.each([&](Entity e, MobTag&, Transform& transform, Body& body, MobType&) {
         const Vec2 position = transform.position;
@@ -1119,6 +1162,7 @@ void MovementSystem::buildSeparationSet(World& world) {
     });
 }
 
+// Push overlapping mobs apart.
 // Time O(mobs + cells + candidates), space O(mobs + candidates) (quadratic time if every mob overlaps).
 void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
     buildSeparationSet(world);

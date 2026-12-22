@@ -10,6 +10,7 @@
 
 namespace flix {
 
+// Handle the request for a skill upgrade.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::handleUpgradeSkill(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t rawSkill = reader.u8();
@@ -65,6 +66,7 @@ void GameServer::handleUpgradeSkill(Session& session, net::Connection& connectio
     recordEdited(session, connection);
 }
 
+// Handle the request for a skill reset.
 // Time O(T), space O(S) (including sendNotice() and leaveWorld()).
 void GameServer::handleResetSkills(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;

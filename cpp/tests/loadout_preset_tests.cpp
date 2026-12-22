@@ -29,6 +29,7 @@ namespace {
 constexpr const char* kName = "keeper";
 constexpr const char* kPassword = "password7";
 
+// Look up the petal.
 // Time O(bytes), space O(bytes).
 StoredItem petal(const char* id, Rarity rarity) {
     StoredItem item;
@@ -37,10 +38,12 @@ StoredItem petal(const char* id, Rarity rarity) {
     return item;
 }
 
+// Get the bag key.
 // Time O(bytes), space O(bytes).
 std::string bagKey(const char* id) { return std::string("petal_") + id; }
 
 /// One account, whose record `fill` writes before the server ever opens it.
+/// Set up the keeper.
 /// Time O(bytes + slots + T), space O(bytes + slots + S).
 void seedKeeper(const std::string& path, const std::function<void(PlayerRecord&)>& fill) {
     Database db;
@@ -56,10 +59,12 @@ void seedKeeper(const std::string& path, const std::function<void(PlayerRecord&)
     db.save();
 }
 
+// Sign in to the game.
 // Time O(bytes + T), space O(bytes + S).
 bool login(Harness& h, NetClient& client) {
     if (!connectClient(h, client)) return false;
     client.requestLogin(kName, kPassword);
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] {
         return client.status() == NetClient::Status::LoggedIn &&
@@ -67,6 +72,7 @@ bool login(Harness& h, NetClient& client) {
     });
 }
 
+// Check the contents of the slot.
 // Time O(bytes), space O(bytes).
 bool slotIs(const NetClient& client, int slot, const char* id, Rarity rarity) {
     const auto& loadout = client.profile().loadout;
@@ -75,6 +81,7 @@ bool slotIs(const NetClient& client, int slot, const char* id, Rarity rarity) {
            loadout[static_cast<std::size_t>(slot)].rarity == rarity;
 }
 
+// Check whether the slot is empty.
 // Time O(1), space O(1).
 bool slotEmpty(const NetClient& client, int slot) {
     const auto& loadout = client.profile().loadout;
@@ -82,6 +89,7 @@ bool slotEmpty(const NetClient& client, int slot) {
            loadout[static_cast<std::size_t>(slot)].empty();
 }
 
+// Get the keeper record.
 // Time O(bytes), space O(bytes).
 const PlayerRecord* keeperRecord(Harness& h) {
     const Account* account = h.server.database().findUser(kName);
@@ -90,6 +98,7 @@ const PlayerRecord* keeperRecord(Harness& h) {
 
 } // namespace
 
+// Check that loadout preset names follow the keys that load them.
 // Time O(bytes), space O(bytes).
 TEST(loadout_preset_names_follow_the_keys_that_load_them) {
     CHECK_EQ(loadoutPresetName(0), std::string("K1"));
@@ -101,10 +110,13 @@ TEST(loadout_preset_names_follow_the_keys_that_load_them) {
     CHECK(loadoutPresetName(-1).empty());
 }
 
+// Check that r swaps every slot of the top row with the one below it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(r_swaps_every_slot_of_the_top_row_with_the_one_below_it) {
+    // Prepare the test database.
     // Callback time O(T), space O(S) (including seedKeeper()).
     Harness h("preset-row-swap", [](const std::string& path) {
+        // Prepare the test database.
         // Callback time O(1), space O(1).
         seedKeeper(path, [](PlayerRecord& record) {
             record.loadout[0] = petal("rose", Rarity::Rare);
@@ -118,6 +130,7 @@ TEST(r_swaps_every_slot_of_the_top_row_with_the_one_below_it) {
     NetClient client;
     CHECK(login(h, client));
     client.swapLoadoutRows();
+    // Check whether the slot contains the requested petal.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return slotIs(client, 10, "rose", Rarity::Rare); }));
 
@@ -128,12 +141,15 @@ TEST(r_swaps_every_slot_of_the_top_row_with_the_one_below_it) {
     CHECK(slotEmpty(client, 19));
 }
 
+// Check that a clump swapped onto the bar reloads instead of arriving whole.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_clump_swapped_onto_the_bar_reloads_instead_of_arriving_whole) {
     // Sand is a clump: each grain runs its own reload, and the swap used to
     // hand all four back on the very tick it landed in the top row.
+    // Prepare the test database.
     // Callback time O(T), space O(S) (including seedKeeper()).
     Harness h("preset-row-swap-reload", [](const std::string& path) {
+        // Prepare the test database.
         // Callback time O(1), space O(1).
         seedKeeper(path, [](PlayerRecord& record) {
             record.loadout[0] = petal("rose", Rarity::Common);
@@ -145,16 +161,19 @@ TEST(a_clump_swapped_onto_the_bar_reloads_instead_of_arriving_whole) {
     NetClient client;
     CHECK(login(h, client));
     client.joinGame(1280, 720, {}, kName);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     World& world = h.server.world();
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> bodies{world};
+    // Find the matching body.
     // Callback time O(1), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount&) { body = e; });
     CHECK(body != NULL_ENTITY);
     if (body == NULL_ENTITY) return;
+    // Respond to the ring event.
     // Callback time O(slots * bytes), space O(bytes).
     const auto onRing = [&](const char* id) {
         int n = 0;
@@ -164,29 +183,36 @@ TEST(a_clump_swapped_onto_the_bar_reloads_instead_of_arriving_whole) {
         }
         return n;
     };
+    // Check the expected rose.
     // Callback time O(slots * bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return onRing("rose") == 1; }));
 
     client.swapLoadoutRows();
+    // Check whether the slot contains the requested petal.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return slotIs(client, 0, "sand", Rarity::Common); }));
     CHECK_EQ(onRing("rose"), 0);
     CHECK_EQ(onRing("sand"), 0);
     // The bar is told, so the slot sweeps its reload rather than sitting full.
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.view().self().slotReloadRemainingMillis[0] > 0.0;
     }, 5));
     CHECK_EQ(onRing("sand"), 0);
 
+    // Check the expected sand.
     // Callback time O(slots * bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return onRing("sand") == 4; }));
 }
 
+// Check that a saved loadout loads back out of the bag and the bar alike.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_saved_loadout_loads_back_out_of_the_bag_and_the_bar_alike) {
+    // Prepare the test database.
     // Callback time O(T), space O(S) (including seedKeeper()).
     Harness h("preset-round-trip", [](const std::string& path) {
+        // Prepare the test database.
         // Callback time O(1), space O(1).
         seedKeeper(path, [](PlayerRecord& record) {
             record.loadout[0] = petal("rose", Rarity::Rare);
@@ -199,6 +225,7 @@ TEST(a_saved_loadout_loads_back_out_of_the_bag_and_the_bar_alike) {
     NetClient client;
     CHECK(login(h, client));
     client.saveLoadoutPreset(0);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Saved loadout K1 with talents."); }));
     // The profile carries it back, which is what the K row is drawn from.
@@ -217,6 +244,7 @@ TEST(a_saved_loadout_loads_back_out_of_the_bag_and_the_bar_alike) {
     client.swapLoadoutSlots(0, 5);
     client.setLoadoutSlot(1, kNoPetal, Rarity::Common);
     client.swapLoadoutSlots(12, 2);
+    // Check whether the slot contains the requested petal.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] {
         return slotIs(client, 5, "rose", Rarity::Rare) && slotEmpty(client, 1) &&
@@ -225,6 +253,7 @@ TEST(a_saved_loadout_loads_back_out_of_the_bag_and_the_bar_alike) {
     CHECK_EQ(client.profile().stackCount(content().petalIndex("basic"), Rarity::Common), 1u);
 
     client.loadLoadoutPreset(0);
+    // Check whether the slot contains the requested petal.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return slotIs(client, 0, "rose", Rarity::Rare); }));
     CHECK(slotIs(client, 1, "basic", Rarity::Common));
@@ -242,12 +271,15 @@ TEST(a_saved_loadout_loads_back_out_of_the_bag_and_the_bar_alike) {
     if (record != nullptr) CHECK(record->loadoutPresets.count("K1") == 1);
 }
 
+// Check that a petal the account no longer has comes back a rarity down.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_the_account_no_longer_has_comes_back_a_rarity_down) {
     // L3, saved when the account was richer than it is now. The bag holds one
     // epic and one rare rose; the bar wears a common basic.
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedKeeper()).
     Harness h("preset-step-down", [](const std::string& path) {
+        // Prepare the test inventory.
         // Callback time O(n^2), space O(bytes).
         seedKeeper(path, [](PlayerRecord& record) {
             std::vector<std::optional<StoredItem>> preset(kLoadoutSlots);
@@ -266,10 +298,12 @@ TEST(a_petal_the_account_no_longer_has_comes_back_a_rarity_down) {
     NetClient client;
     CHECK(login(h, client));
     client.joinGame(1280, 720);
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().netId != 0; }));
 
     client.loadLoadoutPreset(kLoadoutPresetsPerBank + 2);   // L3
+    // Check whether the slot contains the requested petal.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return slotIs(client, 1, "rose", Rarity::Epic); }));
     // The exact epic went to the slot saved with an epic, even though the
@@ -282,16 +316,20 @@ TEST(a_petal_the_account_no_longer_has_comes_back_a_rarity_down) {
     CHECK_EQ(client.profile().stackCount(content().petalIndex("rose"), Rarity::Epic), 0u);
     CHECK_EQ(client.profile().stackCount(content().petalIndex("rose"), Rarity::Rare), 0u);
     CHECK_EQ(client.profile().stackCount(content().petalIndex("basic"), Rarity::Common), 0u);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] {
         return sawText(client, "Loaded loadout L3 (2 petals at a lower rarity, 1 petal not found).");
     }));
 }
 
+// Check that loading a preset that was never saved empties the loadout.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(loading_a_preset_that_was_never_saved_empties_the_loadout) {
+    // Prepare the test database.
     // Callback time O(T), space O(S) (including seedKeeper()).
     Harness h("preset-empty", [](const std::string& path) {
+        // Prepare the test database.
         // Callback time O(1), space O(1).
         seedKeeper(path, [](PlayerRecord& record) {
             record.loadout[0] = petal("rose", Rarity::Rare);
@@ -303,20 +341,25 @@ TEST(loading_a_preset_that_was_never_saved_empties_the_loadout) {
     NetClient client;
     CHECK(login(h, client));
     client.loadLoadoutPreset(kLoadoutPresetsPerBank + 9);   // L0, never saved
+    // Check the equipped slot.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return slotEmpty(client, 0); }));
     for (int i = 0; i < kLoadoutSlots; ++i) CHECK(slotEmpty(client, i));
     // Both petals went back into the bag rather than vanishing.
     CHECK_EQ(client.profile().stackCount(content().petalIndex("rose"), Rarity::Rare), 1u);
     CHECK_EQ(client.profile().stackCount(content().petalIndex("basic"), Rarity::Common), 1u);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Loaded loadout L0."); }));
 }
 
+// Check that an auto saving switch saves the loadout into the preset it leaves.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_auto_saving_switch_saves_the_loadout_into_the_preset_it_leaves) {
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedKeeper()).
     Harness h("preset-auto-save", [](const std::string& path) {
+        // Prepare the test inventory.
         // Callback time O(n^2), space O(bytes).
         seedKeeper(path, [](PlayerRecord& record) {
             std::vector<std::optional<StoredItem>> k2(kLoadoutSlots);
@@ -335,15 +378,18 @@ TEST(an_auto_saving_switch_saves_the_loadout_into_the_preset_it_leaves) {
     // Nothing loaded or saved yet: there is no preset to save into, and the
     // switch is a plain load.
     client.loadLoadoutPreset(0, true);   // K1, never saved: empties the bar
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Loaded loadout K1."); }));
     CHECK(client.profile().presets[0].empty());
 
     // Edit the loadout K1 is now "on", then switch away with auto-save.
     client.setLoadoutSlot(3, content().petalIndex("basic"), Rarity::Common);
+    // Check whether the slot contains the requested petal.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return slotIs(client, 3, "basic", Rarity::Common); }));
     client.loadLoadoutPreset(1, true);   // K2
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] {
         return sawText(client, "Saved loadout K1. Loaded loadout K2.");
@@ -358,9 +404,11 @@ TEST(an_auto_saving_switch_saves_the_loadout_into_the_preset_it_leaves) {
 
     // Without the flag nothing is saved: K2 keeps its light after an edit.
     client.setLoadoutSlot(0, kNoPetal, Rarity::Common);
+    // Check the equipped slot.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return slotEmpty(client, 0); }));
     client.loadLoadoutPreset(0);
+    // Check whether the slot contains the requested petal.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return slotIs(client, 3, "basic", Rarity::Common); }));
     const std::vector<Profile::Slot>& k2 = client.profile().presets[1];
@@ -372,10 +420,13 @@ TEST(an_auto_saving_switch_saves_the_loadout_into_the_preset_it_leaves) {
     if (record != nullptr) CHECK_EQ(record->activeLoadoutPreset, 0);
 }
 
+// Check that a saved loadout saves and loads the talent tree with it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_saved_loadout_saves_and_loads_the_talent_tree_with_it) {
+    // Prepare the test database.
     // Callback time O(T), space O(S) (including seedKeeper()).
     Harness h("preset-talents", [](const std::string& path) {
+        // Prepare the test database.
         // Callback time O(log strings), space O(1).
         seedKeeper(path, [](PlayerRecord& record) {
             record.totalXp = 1e12;
@@ -392,26 +443,32 @@ TEST(a_saved_loadout_saves_and_loads_the_talent_tree_with_it) {
     NetClient client;
     CHECK(login(h, client));
     client.saveLoadoutPreset(0);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Saved loadout K1 with talents."); }));
 
     client.requestResetSkills();
+    // Check the player level in the profile.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.profile().skills.level(SkillId::Damage) < 0; }));
     client.requestUpgradeSkill(SkillId::Poison, 0);
+    // Check the player level in the profile.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.profile().skills.level(SkillId::Poison) == 0; }));
 
     client.loadLoadoutPreset(0);
+    // Check the player level in the profile.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.profile().skills.level(SkillId::Damage) == 3; }));
     CHECK_EQ(client.profile().skills.level(SkillId::Reload), 1);
     CHECK_EQ(client.profile().skills.level(SkillId::Poison), -1);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Loaded loadout K1. Talents loaded."); }));
 
     // The old-style preset: petals load, the tree stays as it is.
     client.loadLoadoutPreset(10);
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Loaded loadout L1."); }));
     CHECK_EQ(client.profile().skills.level(SkillId::Damage), 3);

@@ -58,6 +58,7 @@ using namespace flix;
 
 namespace {
 
+// Print command-line help.
 // Time O(1), space O(1).
 int usage() {
     std::fprintf(stderr,
@@ -71,6 +72,7 @@ int usage() {
 /// Every inventory-*.json in `directory`, newest first. A name opens with the
 /// time it was taken, inventory-YYYY-MM-DDTHH-MM-SS-mmmZ-<label>, so it sorts
 /// as text.
+/// Find the backups in the selected area.
 /// Time O(n^2), space O(bytes + log names) (amortized).
 std::vector<std::string> backupsIn(const std::string& directory) {
     std::vector<std::string> names;
@@ -89,6 +91,7 @@ std::vector<std::string> backupsIn(const std::string& directory) {
     return names;
 }
 
+// Get the base name.
 // Time O(bytes), space O(bytes).
 std::string baseName(const std::string& path) {
     const std::size_t slash = path.find_last_of('/');
@@ -109,6 +112,7 @@ struct Row {
 
 } // namespace
 
+// Run the backup search tool.
 // Time O(n^4 + T), space O(n^2 + S) (amortized).
 int main(int argc, char** argv) {
     // --user as typed, and lowercased for comparing.
@@ -223,6 +227,7 @@ int main(int argc, char** argv) {
             row.lastActiveAtMillis = account.lastActiveAtMillis;
             rows.push_back(std::move(row));
         }
+        // Compare rows by exact and values.
         // Callback time O(bytes), space O(1).
         std::sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
             if (a.exact != b.exact) return a.exact;

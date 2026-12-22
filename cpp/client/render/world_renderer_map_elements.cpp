@@ -42,15 +42,19 @@ constexpr double kRiftCullRadii = 4.5;
 /// florr rolls these once from the warp's id with a Lehmer generator and keeps
 /// them. The same generator, restarted from the same seed each frame, gives the
 /// same cracks on every frame and every client without storing anything.
+/// Render the portal cracks.
 /// Time O(branches * items), space O(1).
 void drawPortalCracks(Canvas& canvas, double radius, std::uint32_t seed, double opening) {
     constexpr std::uint64_t kModulus = 2147483647u;
     std::uint64_t state = seed % kModulus;
     if (state == 0) state = 1;
+    // Read the next value.
     // Callback time O(1), space O(1).
     const auto next = [&state] { return state = state * 48271u % kModulus; };
+    // Convert to unit scale.
     // Callback time O(1), space O(1).
     const auto unit = [&next] { return static_cast<double>(next() - 1) / (kModulus - 2); };
+    // Get the between.
     // Callback time O(1), space O(1).
     const auto between = [&next](int lo, int hi) {
         return lo + static_cast<int>(next() % static_cast<std::uint64_t>(hi - lo + 1));
@@ -79,6 +83,7 @@ void drawPortalCracks(Canvas& canvas, double radius, std::uint32_t seed, double 
             heading += (unit() * kPi * 0.5 - kPi * 0.25) * (count - i) / count;
         }
         // Up one side of the chain and back down the other.
+        // Get the vertex.
         // Callback time O(1), space O(1).
         const auto vertex = [&](int i, double side) {
             const Point& here = points[static_cast<std::size_t>(i)];
@@ -110,6 +115,7 @@ void drawPortalCracks(Canvas& canvas, double radius, std::uint32_t seed, double 
 
 } // namespace
 
+// Render the map elements.
 // Time O(n^3), space O(1).
 void WorldRenderer::drawMapElements(Canvas& canvas, const Camera& camera, Realm realm,
                                     double timeSeconds) const {
@@ -129,6 +135,7 @@ void WorldRenderer::drawMapElements(Canvas& canvas, const Camera& camera, Realm 
     }
 }
 
+// Render the rift.
 // Time O(branches * items), space O(1).
 void WorldRenderer::drawRift(Canvas& canvas, const Camera& camera, double timeSeconds) const {
     if (!rift_.open) {
@@ -144,6 +151,7 @@ void WorldRenderer::drawRift(Canvas& canvas, const Camera& camera, double timeSe
     drawPortal(canvas, camera, rift_.position, rift_.radius, 0x000000u, seed, timeSeconds, opening);
 }
 
+// Render the portal.
 // Time O(branches * items), space O(1).
 void WorldRenderer::drawPortal(Canvas& canvas, const Camera& camera, Vec2 centre, double worldRadius,
                                std::uint32_t color, std::uint32_t pad, double timeSeconds,
@@ -162,6 +170,7 @@ void WorldRenderer::drawPortal(Canvas& canvas, const Camera& camera, Vec2 centre
     canvas.translate(static_cast<float>(at.x), static_cast<float>(at.y));
     // The glow: a radial gradient, solid to a fifth of the radius and
     // clear from seven tenths of it.
+    // Calculate the opacity at this radius.
     // Callback time O(1), space O(1).
     fillRadialRamp(canvas, radius * 0.7, color, 16, [radius](double r) {
         return r <= radius * 0.2 ? 1.0 : (radius * 0.7 - r) / (radius * 0.5);

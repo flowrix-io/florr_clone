@@ -13,6 +13,7 @@ namespace flix {
 inline constexpr bool kRoutineLogExclusionsEnabled = false;
 inline constexpr std::array<std::string_view, 1> kRoutineLogExcludedAccounts{"a19kisme"};
 
+// Decide whether to log routine activity.
 // Time O(items), space O(1).
 inline bool shouldLogRoutineActivity(std::string_view accountUsername) {
     if (!kRoutineLogExclusionsEnabled) return true;
