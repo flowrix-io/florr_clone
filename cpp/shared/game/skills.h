@@ -332,13 +332,12 @@ struct SkillSet {
 
     // Calculate the stat scale.
     // Time O(1), space O(1).
-    double statScale(SkillId id) const { return scaleAt(kStatSkillScale, level(id)); }
-    // Get the effect scale.
-    // Time O(1), space O(1).
     double statScale(SkillId id) const {
         return scaleAt(id == SkillId::PlayerHealth ? kFlowerHealthSkillScale : kStatSkillScale,
                        level(id));
     }
+    // Get the effect scale.
+    // Time O(1), space O(1).
     double effectScale(SkillId id) const {
         return scaleAt(id == SkillId::Healing ? kHealingSkillScale : kEffectSkillScale, level(id));
     }

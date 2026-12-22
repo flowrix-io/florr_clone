@@ -2410,14 +2410,8 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
     // damage left in it -- the new one included -- is the one that goes; past
     // the whole list's bound, the weakest of anyone's.
     afflictions.pruneStacks(nowMillis);
-    const PlayerAccount* account = world.tryGet<PlayerAccount>(attribution);
-    const net::ConnectionId connection = account != nullptr ? account->connection : 0;
-    const PoisonStack bite{attribution, perSecond, untilMillis, periodic, connection};
-    // Find the left edge.
-    // Callback time O(1), space O(1).
-    // A dose left by a body that is gone gives way to any new one: it could
-    // credit nobody.
-    // ...but a bite is one per BITER. A petal that never breaks -- a gas held
+
+    // Each biter holds one stack. A petal that never breaks -- a gas held
     // on a mob by a lentil -- bites on every contact, and laying a fresh
     // stack each time ran one eternal gas up to its player's 64-stack cap:
     // 30M a second from one petal, past a full row of C++ (user's report,

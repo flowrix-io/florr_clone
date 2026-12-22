@@ -2296,6 +2296,7 @@ TEST(universal_snapshots_keep_server_time_without_a_laser_start_time) {
     CHECK_NEAR(client.entities().at(netIdOf(f.world,boss)).universalPhaseStartedAtMillis,0,.001);
     client.clear();
     CHECK_NEAR(client.serverRenderMillis(), 0, .001);
+}
 
 TEST(a_locked_camera_is_streamed_the_screen_it_draws) {
     // At a side of the map the camera stops and the flower walks off its
