@@ -11,6 +11,8 @@ If the game is blocked at your school, try using
 
 ![Title Screen](img/title_screen.png)
 
+## Anyone is welcome to contribute!
+
 ## Local server (Requires Node.js):
 
 Run
