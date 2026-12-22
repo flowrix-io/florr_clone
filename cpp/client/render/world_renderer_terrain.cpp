@@ -950,7 +950,10 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
         };
         if (drawTerrainChunks(canvas, camera, source, span.x0, span.y0, span.x1, span.y1)) return;
     }
-
+    #ifdef __EMSCRIPTEN__
+    printf("uncached paint, dropping\n");
+    return;
+    #endif
     // Device pixels per design unit: the base transform the frame was opened
     // with.
     const double toPixels = devicePixelsPerUnit(canvas);
