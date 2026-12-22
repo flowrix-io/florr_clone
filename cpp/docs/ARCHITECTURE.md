@@ -180,9 +180,11 @@ not a valid `--data` directory.
   `shared/game/config.cpp` loads and validates the data. Follow
   `buildPetalStats` and `buildMobStats` in `shared/game/stats.cpp` to see
   how each rarity changes it. Both the client and server use these tables.
-* **Farming boosts** are tracked per account in `server/farming_boost.cpp`.
-  `server/rewards.cpp` credits the drops and tells the client how to adjust
-  its run total. `client/boost_view.cpp` reads those notices for the HUD.
+* **Farming boosts** start in the shop's Bonus tab. `server/shop.cpp` saves
+  a one-hour deadline on the account, including time offline. Each activation
+  starts at 1x. `server/farming_boost.cpp` tracks the live multiplier and
+  `server/rewards.cpp` checks the deadline before crediting kills or extra
+  drops. `client/boost_view.cpp` keeps the timer and run loot in sync.
 
 ---
 

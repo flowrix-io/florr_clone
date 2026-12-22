@@ -43,7 +43,7 @@ void GameServer::handleAdminTools(Session& s, net::Connection& peer, ByteReader&
         return;
     }
     if (kind == "shop") {
-        runShopLock(s, peer, q);
+        runShop(s, peer, q);
         return;
     }
     if (kind == "poll") {

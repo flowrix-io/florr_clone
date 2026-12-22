@@ -219,7 +219,7 @@ std::string tick(State& state, Vec2 pos, double now, double bossDamage) {
     if (state.boost > cap) {
         state.boost = cap;
         return report(state,
-                      cap <= 1.0 ? "5 minutes without a kill, boost gone" : "keep killing to hold it");
+                      cap <= 1.0 ? "5 minutes idle, multiplier reset" : "keep killing to hold it");
     }
     return "";
 }
@@ -252,9 +252,23 @@ std::vector<std::pair<Rarity, int>> boostedDrop(State& state, Rarity rarity, dou
 
 } // namespace farm_boost
 
+// The account deadline survives a reconnect, restart or map transfer. A new
+// activation starts fresh even if the old one expired while nobody was online.
+farm_boost::State* GameServer::activeFarmingBoost(const std::string& userId, std::int64_t wallMillis) {
+    const PlayerRecord* record = database_.findProgress(userId);
+    if (!record || record->farmBoostUntilMillis <= wallMillis) return nullptr;
+    auto& state = farmingBoosts_[userId];
+    if (state.untilMillis != record->farmBoostUntilMillis) {
+        state = {};
+        state.untilMillis = record->farmBoostUntilMillis;
+    }
+    return &state;
+}
+
 // Advance the farming boost.
 // Time O(bosses + sessions * bytes + T), space O(bytes + S) (expected).
 void GameServer::stepFarmingBoost(double nowMillis) {
+    const auto wallMillis = database_.nowMillis();
     // How much each flower has put into the Eternals and Apexes still alive:
     // when that goes up, the flower is fighting a boss, which counts as farming.
     std::unordered_map<Entity, double> bossDamage;
@@ -279,12 +293,20 @@ void GameServer::stepFarmingBoost(double nowMillis) {
         Session& session = entry.second;
         if (session.userId.empty() || session.entity == NULL_ENTITY || !world_.isAlive(session.entity))
             continue;
+        auto* active = activeFarmingBoost(session.userId, wallMillis);
+        if (!active) {
+            if (farmingBoosts_.erase(session.userId)) {
+                if (auto* peer = listener_.find(session.connection))
+                    sendNotice(*peer, net::NoticeSeverity::Info, std::string(net::kFarmBoostTimeTag) + "0");
+            }
+            continue;
+        }
         const Transform* transform = world_.tryGet<Transform>(session.entity);
         if (transform == nullptr) continue;
         const auto hit = bossDamage.find(session.entity);
         const PlayerInput* input = world_.tryGet<PlayerInput>(session.entity);
         const double bossHit = hit == bossDamage.end() ? 0.0 : hit->second;
-        auto& state = farmingBoosts_[session.userId];
+        auto& state = *active;
         const std::string note =
             input ? farm_boost::tick(state, transform->position, nowMillis, bossHit,
                                      input->current.moveAngle, input->current.moveStrength)
@@ -299,6 +321,8 @@ void GameServer::stepFarmingBoost(double nowMillis) {
             state.connection = session.connection;
             state.sent = -1;
             state.nextSend = nowMillis;
+            sendNotice(*peer, net::NoticeSeverity::Info,
+                       net::kFarmBoostTimeTag + std::to_string(state.untilMillis - wallMillis));
         }
         if (state.sent == state.boost || nowMillis < state.nextSend) continue;
         state.nextSend = nowMillis + 200.0;

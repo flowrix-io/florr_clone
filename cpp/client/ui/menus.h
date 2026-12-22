@@ -1639,8 +1639,8 @@ class TalentsPanel {
     SlotMotion grains_;
 };
 
-/// The star shop: the store's ten offers, the challenges that pay the stars to
-/// buy them with, and the code redeemer. florr's premium shop window (see
+/// The star shop: rotating offers, challenges, the farming boost and code
+/// redemption. florr's premium shop window (see
 /// menu_shop.cpp), seated under the top icon row and sliding in from the left.
 ///
 /// The same window is the menu of two NPCs, opened by the craft key at them:
@@ -1675,7 +1675,7 @@ class ShopPanel {
     // Time O(1), space O(1).
     static double preferredWidth();
     /// Fixed: the title row, the tab strip, the header and two rows of offer
-    /// cards come to this, and the other two tabs are laid out inside it.
+    /// cards come to this, and the other tabs are laid out inside it.
     /// Get the preferred height.
     /// Time O(1), space O(1).
     static double preferredHeight();
@@ -1693,9 +1693,9 @@ class ShopPanel {
     }
 
   private:
-    /// Grouped by the window that shows them: the shop's three, Mr. Bee's
+    /// Grouped by the window that shows them: the shop's four, Mr. Bee's
     /// two, the Bounty Keeper's one.
-    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Market, Orders, KillCoins };
+    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Redeem, Market, Orders, KillCoins };
     enum class Mode : std::uint8_t { Shop, Market, KillCoins };
     Tab tab_ = Tab::Offers;
     Mode mode_ = Mode::Shop;

@@ -107,7 +107,7 @@ std::int64_t GameServer::shopRotationFor(const std::string& userId) const {
         if (locked >= 0) return locked;
     }
     // A watched petal locks the store the hour it appears, whether or not
-    // runShopLock has written that lock down yet.
+    // runShop has written that lock down yet.
     const Json& watches = database_.storedTable(kShopWatchTable);
     if (watches.isObject() && watches.contains(userId)) {
         const std::int64_t found = watchedShopRotation(watchesFrom(watches[userId]), current);
@@ -116,18 +116,13 @@ std::int64_t GameServer::shopRotationFor(const std::string& userId) const {
     return current;
 }
 
-/// The shop's Lock button and the petals it locks on by itself: `status`,
-/// `lock`, `unlock`, `watch` (a `petal`, a `tier` and whether it is `on`) or
-/// `clear_watches`, answered with where the account's store stands --
-/// `locked`, the `rotation` it is showing, its `watches` and, while locked,
-/// `until` (seconds since the epoch) when the lock runs out. Sent on the
-/// market's JSON channel, so no message layout changed for it.
-/// Run the shop lock.
+/// Every shop action returns the account's offer lock, watches and remaining
+/// boost time. The boost runs from activation, independent of store rotations.
 /// Time O(n + T), space O(bytes + S) (amortized).
-void GameServer::runShopLock(Session& session, net::Connection& connection, const Json& q) {
+void GameServer::runShop(Session& session, net::Connection& connection, const Json& q) {
     const std::string action = q["action"].asString();
     if (action != "status" && action != "lock" && action != "unlock" && action != "watch" &&
-        action != "clear_watches") {
+        action != "clear_watches" && action != "activate_boost") {
         sendAdminTools(session, connection, "shop", false, "Unknown shop action.");
         return;
     }
@@ -228,7 +223,18 @@ void GameServer::runShopLock(Session& session, net::Connection& connection, cons
         database_.markDirty();
     }
 
+    const auto now = database_.nowMillis();
+    const PlayerRecord* record = database_.findProgress(userId);
+    auto boostUntil = record ? record->farmBoostUntilMillis : 0;
+    // Retrying an activation must neither extend the hour nor reset earned loot.
+    if (action == "activate_boost" && boostUntil <= now) {
+        boostUntil = now + farm_boost::kDurationMillis;
+        database_.progress(userId).farmBoostUntilMillis = boostUntil;
+        database_.markDirty();
+    }
+
     Json data = Json::object();
+    data["boostRemainingMillis"] = static_cast<double>(boostUntil > now ? boostUntil - now : 0);
     data["locked"] = Json(locked >= 0);
     data["rotation"] = Json(static_cast<double>(locked >= 0 ? locked : current));
     data["watches"] = watchesJson(watches);

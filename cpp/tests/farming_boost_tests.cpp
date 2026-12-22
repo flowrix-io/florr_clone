@@ -1,9 +1,124 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "test.h"
+#include "server_harness.h"
 
 #include "server/farming_boost.h"
 
 using namespace flix;
+
+namespace {
+
+// Wall time advances independently of simulation ticks, including while signed out.
+std::int64_t wallMillis;
+
+int shopTime(testsupport::Harness& h, NetClient& client, const char* action) {
+    const auto revision = client.adminTools("shop")["revision"].asDouble();
+    Json request = Json::object();
+    request["kind"] = "shop";
+    request["action"] = action;
+    client.requestAdminTools(request);
+    const bool answered = h.stepUntil({&client}, [&] {
+        return client.adminTools("shop")["revision"].asDouble() > revision;
+    });
+    const Json& reply = client.adminTools("shop");
+    CHECK(answered && reply["ok"].asBool());
+    return reply["boostRemainingMillis"].asInt(-1);
+}
+
+} // namespace
+
+TEST(shop_farming_boost_is_one_hour_per_activation_across_logins) {
+    using namespace flix::testsupport;
+    Harness h("shop-boost", {}, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    wallMillis = 1'800'002'345'678;
+    GameServerPeer::setDatabaseClock(h.server, [] { return wallMillis; });
+    NetClient client;
+    CHECK(loginNew(h, client, "farmer", "password7"));
+    CHECK_EQ(shopTime(h, client, "status"), 0);
+    CHECK_EQ(shopTime(h, client, "activate_boost"), 3'600'000);
+    CHECK_EQ(client.boost().countdown(), "60:00");
+
+    const auto* account = h.server.database().findUser("farmer");
+    if (!account) { CHECK(false); return; }
+    const auto saved = Json::parseOrNull(h.server.database().progressText(account->id));
+    CHECK_EQ(parsePlayerRecord(saved).farmBoostUntilMillis, wallMillis + 3'600'000);
+    wallMillis += 600'000;
+    CHECK_EQ(shopTime(h, client, "activate_boost"), 3'000'000);
+    client.logout();
+    h.step(2, {&client});
+    CHECK_EQ(client.boost().remainingSeconds(), 0);
+
+    NetClient other, back;
+    CHECK(loginNew(h, other, "neighbor", "password7"));
+    CHECK_EQ(shopTime(h, other, "status"), 0);
+    wallMillis += 1'200'000;
+    CHECK(loginAs(h, back, "farmer", "password7"));
+    CHECK_EQ(shopTime(h, back, "status"), 1'800'000);
+    wallMillis += 1'799'999;
+    CHECK_EQ(shopTime(h, back, "activate_boost"), 1);
+    ++wallMillis;
+    CHECK_EQ(shopTime(h, back, "status"), 0);
+    CHECK_EQ(shopTime(h, back, "activate_boost"), 3'600'000);
+}
+
+TEST(shop_farming_boost_gates_kills_and_pickups_at_the_deadline) {
+    using namespace flix::testsupport;
+    Harness h("boost-loot", {}, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    wallMillis = 1'800'002'345'678;
+    GameServerPeer::setDatabaseClock(h.server, [] { return wallMillis; });
+    NetClient client;
+    CHECK(loginNew(h, client, "picker", "password7"));
+    client.joinGame(1280, 720);
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
+    World& world = h.server.world();
+    const Entity player = GameServerPeer::bodyOf(h.server, "picker");
+    if (player == NULL_ENTITY) { CHECK(false); return; }
+    const auto killSuper = [&] {
+        const Entity mob = world.create();
+        world.add<MobTag>(mob);
+        MobType type;
+        type.configIndex = content().mobIndex("bee");
+        type.rarity = Rarity::Super;
+        world.add<MobType>(mob, type);
+        const Transform at = world.get<Transform>(player);
+        world.add<Transform>(mob, at);
+        world.add<Body>(mob, Body{20, 1});
+        world.add<Faction>(mob, Faction{Team::Hostiles, false});
+        world.add<Health>(mob, Health{100, 100});
+        world.add<Bounty>(mob);
+        GameServerPeer::damageAndBankKills(h.server, mob, player, 100, h.clock);
+        CHECK(world.has<Dead>(mob));
+        h.step(10, {&client});
+    };
+    const auto rose = content().petalIndex("rose");
+    const auto collectRose = [&] {
+        const auto rare = client.profile().stackCount(rose, Rarity::Rare);
+        const auto common = client.profile().stackCount(rose, Rarity::Common);
+        const Transform at = world.get<Transform>(player);
+        GameServerPeer::loot(h.server).spawnDrop(world, rose, Rarity::Rare, at.position, at.realm, {player});
+        CHECK(h.stepUntil({&client}, [&] {
+            return client.profile().stackCount(rose, Rarity::Rare) == rare + 1;
+        }));
+        return client.profile().stackCount(rose, Rarity::Common) - common;
+    };
+    killSuper();
+    CHECK(!client.boost().multiplier);
+    CHECK_EQ(collectRose(), 0u);
+    CHECK_EQ(shopTime(h, client, "activate_boost"), 3'600'000);
+    killSuper();
+    CHECK_NEAR(client.boost().multiplier.value_or(0), 1.015, 1e-6);
+    wallMillis += 3'599'999;
+    CHECK_EQ(collectRose(), 13u); // 0.015 rare = 13.5 common
+    ++wallMillis;
+    CHECK_EQ(collectRose(), 0u); // the pickup pass runs before boost maintenance
+    CHECK(!client.boost().multiplier);
+    CHECK_EQ(client.boost().remainingSeconds(), 0);
+    CHECK_EQ(shopTime(h, client, "activate_boost"), 3'600'000);
+    CHECK(h.stepUntil({&client}, [&] { return client.boost().multiplier == 1.0; }));
+    CHECK_EQ(collectRose(), 0u);
+}
 
 // Check that farming boost rewards movement and standing still costs the same amount.
 // Time O(bytes), space O(bytes).

@@ -1003,6 +1003,8 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
             if (reader.ok() && result.isObject()) {
                 const auto kind = result["kind"].asString();
                 adminTools_[kind] = result;
+                if (kind == "shop" && result["ok"].asBool())
+                    boost_.setRemainingMillis(result["boostRemainingMillis"].asInt());
                 if (kind == "poll")
                     pollDeadlineMillis_ =
                         renderClockMillis() + std::max(0.0, result["remainingMillis"].asDouble());

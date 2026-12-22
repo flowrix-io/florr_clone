@@ -3,9 +3,11 @@
 
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <string_view>
 
+#include "client/interpolation.h"
 #include "shared/net/farming_notices.h"
 
 namespace flix {
@@ -23,9 +25,34 @@ bool readNumber(std::string_view& input, char separator, int& value) {
 
 } // namespace
 
+void BoostView::setRemainingMillis(double millis) {
+    const double now = renderClockMillis();
+    if (millis <= 0 || deadlineMillis_ <= now) multiplier.reset();
+    deadlineMillis_ = now + millis;
+}
+
+int BoostView::remainingSeconds() const {
+    return static_cast<int>(std::ceil(std::max(0.0, deadlineMillis_ - renderClockMillis()) / 1000.0));
+}
+
+std::string BoostView::countdown() const {
+    const int seconds = remainingSeconds();
+    char text[16];
+    std::snprintf(text, sizeof text, "%02d:%02d", seconds / 60, seconds % 60);
+    return text;
+}
+
 // Consume the boost view.
 // Time O(bytes + entries * log items), space O(1).
 bool BoostView::consume(const std::string& text) {
+    if (text.rfind(net::kFarmBoostTimeTag, 0) == 0) {
+        const char* start = text.data() + sizeof(net::kFarmBoostTimeTag) - 1;
+        const char* end = text.data() + text.size();
+        int millis = 0;
+        const auto result = std::from_chars(start, end, millis);
+        if (result.ec == std::errc{} && result.ptr == end && millis >= 0) setRemainingMillis(millis);
+        return true;
+    }
     if (text.rfind(net::kFarmBoostTag, 0) == 0) {
         const char* start = text.c_str() + sizeof(net::kFarmBoostTag) - 1;
         char* end = nullptr;

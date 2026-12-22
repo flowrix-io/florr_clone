@@ -12,12 +12,15 @@
 
 namespace flix::farm_boost {
 
+inline constexpr std::int64_t kDurationMillis = 60 * 60 * 1000;
+
 struct MoveSegment {
     long long sig = 0; // quantised direction and strength; -1 = no input
     double heldMs = 0;
 };
 
 struct State {
+    std::int64_t untilMillis = 0; // identifies the activation that earned this multiplier
     double boost = 1.0;
     double lastKill = -1e18;    // last Ultra/Super kill made on the move
     double lastBossHit = -1e18; // last tick this flower damaged an Eternal/Apex

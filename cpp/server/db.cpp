@@ -265,6 +265,7 @@ PlayerRecord playerFromJson(const Json& value) {
     record.stars = value["stars"].asDouble(0);
     record.casinoChips = value["casinoChips"].asDouble(0);
     record.killCoins = value["killCoins"].asDouble(0);
+    record.farmBoostUntilMillis = value["farmBoostUntilMillis"].asInt64(0);
     record.casinoReadyAt = value["casinoReadyAt"].asDouble(0);
     record.dailyStreak = value["dailyStreak"].asInt(0);
     record.lastStreakDate = value["lastStreakDate"].asString();
@@ -401,6 +402,7 @@ PlayerRecord playerFromJson(const Json& value) {
                    "stars",
                    "casinoChips",
                    "killCoins",
+                   "farmBoostUntilMillis",
                    "casinoReadyAt",
                    "dailyStreak",
                    "lastStreakDate",
@@ -511,6 +513,8 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
     if (record.stars != 0) out["stars"] = record.stars;
     if (record.casinoChips != 0) out["casinoChips"] = record.casinoChips;
     if (record.killCoins != 0) out["killCoins"] = record.killCoins;
+    if (record.farmBoostUntilMillis != 0)
+        out["farmBoostUntilMillis"] = millisJson(record.farmBoostUntilMillis);
     if (record.casinoReadyAt != 0) out["casinoReadyAt"] = record.casinoReadyAt;
     if (record.renderFlags != 0) out["renderFlags"] = static_cast<double>(record.renderFlags);
     if (!record.equippedSkinId.empty()) out["equippedSkinId"] = record.equippedSkinId;

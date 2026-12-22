@@ -365,9 +365,9 @@ void App::drawHud(Canvas& canvas, double time) {
     drawWaveHud(canvas, time);
 
     // The farming boost, to five decimals, under the level bar.
-    if (const auto boost = net_.boost().multiplier) {
+    if (const auto boost = net_.boost().multiplier; boost && net_.boost().remainingSeconds() > 0) {
         char buf[48];
-        std::snprintf(buf, sizeof buf, "Boost %.5fx", *boost);
+        std::snprintf(buf, sizeof buf, "Boost %.5fx  %s", *boost, net_.boost().countdown().c_str());
         TextStyle boostStyle;
         boostStyle.size = 14;
         boostStyle.align = Align::Centre;

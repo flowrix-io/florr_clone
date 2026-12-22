@@ -18,10 +18,18 @@ struct BoostView {
     std::optional<double> multiplier;
     std::map<Stack, std::int64_t> pendingLoot;
 
+    // The shop and the in-game HUD count down from the same server reading.
+    void setRemainingMillis(double millis);
+    int remainingSeconds() const;
+    std::string countdown() const;
+
     // Returns true for HUD notices, including malformed ones, to keep them out of chat.
     // Consume the boost view.
     // Time O(bytes + entries * log items), space O(1).
     bool consume(const std::string& text);
+
+  private:
+    double deadlineMillis_ = 0;
 };
 
 } // namespace flix

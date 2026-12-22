@@ -12,6 +12,8 @@ namespace flix::net {
 // already counts as one item, so the server only sends the difference.
 inline constexpr char kFarmBoostTag[] = "\x01"
                                         "farm-boost:";
+inline constexpr char kFarmBoostTimeTag[] = "\x01"
+                                            "farm-time:"; // remaining milliseconds, zero on expiry
 inline constexpr char kFarmLootTag[] = "\x01"
                                        "farm-loot:";
 

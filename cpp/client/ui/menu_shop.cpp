@@ -1,7 +1,6 @@
 // The star shop.
 //
-// Three tabs over one window: the store's ten rotating offers, the challenges
-// that pay the stars to buy them with, and the code redeemer.
+// Four tabs: rotating offers, star challenges, the farming boost and star codes.
 //
 // The window is also two NPCs' menus, each with tabs of its own in place of
 // the shop's: Mr. Bee's market, and the Bounty Keeper's kill-coin roll -- the
@@ -15,9 +14,7 @@
 // see SHOP.md beside it. The numbers below are those, in window units relative
 // to the window's top-left corner, which this client draws at one to the
 // design unit. The window, its tab strip, the Shop tab, the confirm box and
-// the error box are florr's; the Challenge and Bonus tabs are this game's own
-// (florr's are a daily mob list and a bonus-drops timer, neither of which this
-// server has), set in florr's widgets. The window's slide is MenuSystem's.
+// the error box are florr's. The window's slide is MenuSystem's.
 //
 // The offers themselves are not this file's: `shopOffers` in shared/game/shop.h
 // derives them from the clock, and the server derives the same ten to price
@@ -40,6 +37,7 @@
 
 #include "client/ui/item_tile.h"
 #include "client/ui/menu_icons.h"
+#include "client/ui/menu_style.h"
 #include "client/ui/menu_theme.h"
 #include "client/ui/menus.h"
 #include "client/ui/petal_hover.h"
@@ -80,7 +78,7 @@ constexpr double kCloseSide = 25.0;
 constexpr double kCloseFromRight = 39.0;
 constexpr double kCloseTop = 14.3;
 
-/// The tab strip under it, full width, and its three 100x30 tabs centred 10
+/// The tab strip under it, full width, and its 100x30 tabs centred 10
 /// apart, 10 below its top. The open tab is drawn pressed.
 constexpr double kStripTop = 10.0 + kTitleSize * kLineHeight + 10.0;
 constexpr double kStripHeight = 50.0;
@@ -89,7 +87,7 @@ constexpr double kTabHeight = 30.0;
 constexpr double kTabGap = 10.0;
 constexpr double kTabSize = 16.0;
 
-/// Every shop button is a b4 r4 one (drawFlorrButton).
+/// Shop button outline and corner radius.
 constexpr double kButtonBorder = 4.0;
 constexpr double kButtonRadius = 4.0;
 
@@ -213,7 +211,7 @@ constexpr std::array<int, 5> kWatchTiers = {kShopWatchAnyTier, rarityIndex(Rarit
 
 // --- this game's tabs -------------------------------------------------------
 
-/// The Bonus tab's code box is the one highlighted thing on the window, in
+/// The Redeem tab's code box is the one highlighted thing on the window, in
 /// Apex's colour and drawn the way florr draws a window: the colour under a
 /// 7-wide rim of its border shade. Its Redeem button is the shade on the
 /// shade's own shade, as florr's tabs sit on their strip -- grey, florr's
@@ -310,6 +308,8 @@ struct ShopState {
     /// When it was last asked, so a clock that disagrees with the server's
     /// about the hour asks now and then rather than every frame.
     double lockAskedAt = 0;
+    /// Disable activation until the shop answers this request.
+    double boostRequestRevision = -1;
 
     /// The picker: which tier it is showing, its search and its scroll.
     int watchTier = kShopWatchAnyTier;
@@ -647,6 +647,7 @@ void ShopPanel::reset() {
     // Asked again on the next opening: the lock may have run out, or been
     // pressed from another tab, while the window was shut.
     state.lockAsked = false;
+    state.boostRequestRevision = -1;
     state.watchField.blur();
     // The shower belongs to the moment a code was redeemed. It can only be
     // drawn while the window is up, and a shower that resumed mid-air an hour
@@ -755,8 +756,8 @@ bool ShopPanel::render(MenuContext& ctx) {
     setFill(canvas, kWindowRim);
     canvas.fillRect(static_cast<float>(panel.x), static_cast<float>(panel.y + kStripTop),
                     static_cast<float>(panel.w), static_cast<float>(kStripHeight));
-    static constexpr std::array<const char*, 6> kTabLabels{"Shop",   "Challenge", "Bonus",
-                                                           "Market", "Orders",    "Kill Coins"};
+    static constexpr std::array<const char*, 7> kTabLabels{
+        "Shop", "Challenge", "Bonus", "Redeem", "Market", "Orders", "Kill Coins"};
     // Which run of Tab this window shows: [firstTab, firstTab + tabCount).
     const Tab firstOf = mode_ == Mode::Market      ? Tab::Market
                         : mode_ == Mode::KillCoins ? Tab::KillCoins
@@ -782,9 +783,7 @@ bool ShopPanel::render(MenuContext& ctx) {
     }
 
     // --- the footer, on every tab -------------------------------------------
-    // The balance is the one number all three tabs are about, so it is the
-    // window's footer rather than the store's.
-    // The Kill Coins tab shows its own currency there instead.
+    // The Kill Coins tab shows its own currency in place of stars.
     if (tab_ != Tab::Market && tab_ != Tab::Orders) {
         const bool coins = tab_ == Tab::KillCoins;
         const std::string balance = withSeparators(coins ? profile.killCoins : stars);
@@ -809,7 +808,7 @@ bool ShopPanel::render(MenuContext& ctx) {
              coins ? "You gain Kill Coins by defeating Eternal, Apex"
                    : "You gain stars by completing challenges, or by",
              right, panel.y + kFooterTop + line * 0.5, shopText(kFooterSize, Align::Right));
-        text(canvas, coins ? "and Universal mobs." : "redeeming a code on the Bonus tab.", right,
+        text(canvas, coins ? "and Universal mobs." : "entering a code on the Redeem tab.", right,
              panel.y + kFooterTop + line * 1.5, shopText(kFooterSize, Align::Right));
     }
 
@@ -818,6 +817,7 @@ bool ShopPanel::render(MenuContext& ctx) {
     // A rect left empty is a region this tab does not have, and an empty rect
     // contains no point, so the hit tests need no second look at `tab_`.
     std::array<Rect, kShopOfferCount> priceButtons{};
+    Rect boostButton{};
     Rect codeField{};
     Rect redeemButton{};
     Rect lockButton{};
@@ -870,7 +870,7 @@ bool ShopPanel::render(MenuContext& ctx) {
         const std::string why = lockReply["message"].asString();
         if (!why.empty()) {
             state.modal = ShopState::Modal::Alert;
-            state.lines = wrapMessage("Lock failed: " + why, kDialogLineSize, 260.0);
+            state.lines = wrapMessage("Shop request failed: " + why, kDialogLineSize, 260.0);
         }
     }
 
@@ -965,6 +965,45 @@ bool ShopPanel::render(MenuContext& ctx) {
             drawStarRow(canvas, price, formatPrice(offer.price), kPriceIconBox, kPriceStar, kPriceSize);
         }
     } else if (tab_ == Tab::Bonus) {
+        const double center = panel.x + panel.w * 0.5;
+        text(canvas, "Farming Boost", center, panel.y + kHeadingMiddle, shopText(kOffersHeadingSize));
+        text(canvas, "Defeat Ultra or Super mobs while moving to build up to 3x loot.",
+             center, panel.y + kSubMiddle, shopText(kSubSize));
+
+        const auto& boost = ctx.net.boost();
+        const bool active = boost.remainingSeconds() > 0;
+        const Rect card{center - 170.0, panel.y + kGridTop + 32.0, 340.0, 172.0};
+        fillRound(canvas, card, kPlateRadius, kWindowRim);
+        text(canvas, active ? "Time remaining" : "Duration", center, card.y + 28.0, shopText(kTabSize));
+        text(canvas, active ? boost.countdown() : "1 hour", center, card.y + 68.0, shopText(38.0));
+
+        if (active) {
+            char label[48];
+            std::snprintf(label, sizeof label, "Boost active   %.5fx", boost.multiplier.value_or(1.0));
+            text(canvas, label, center, card.y + 130.0, shopText(kOffersHeadingSize, Align::Centre, kGold));
+        } else {
+            const Rect action{center - 106.0, card.y + 109.0, 212.0, 42.0};
+            const bool pending = state.boostRequestRevision == lockReply["revision"].asDouble(0);
+            const bool ready = ctx.net.haveSession() && lockAnswered && !pending;
+            if (ready) boostButton = action;
+            const bool hot = ready && action.contains(under);
+            if (hot) cursor = CursorShape::Hand;
+            ButtonStyle style;
+            style.fill = ready ? kContinue : kControlMid;
+            style.outlineWidth = kButtonBorder;
+            style.radius = kButtonRadius;
+            style.textSize = kOffersHeadingSize;
+            const char* label = !ctx.net.haveSession() ? "Sign in to activate"
+                                : pending              ? "Activating..."
+                                : ready                ? "Activate Boost"
+                                                       : "Loading...";
+            ui::button(canvas, action, label, hot, hot && pressing(action), style);
+        }
+        text(canvas, "Standing still or going idle reduces your multiplier.",
+             center, card.bottom() + 30.0, shopText(kSubSize));
+        text(canvas, "The timer keeps running while you're offline.",
+             center, card.bottom() + 52.0, shopText(kSubSize));
+    } else if (tab_ == Tab::Redeem) {
         text(canvas, "Redeem a Code", panel.x + panel.w * 0.5, panel.y + kHeadingMiddle,
              shopText(kOffersHeadingSize));
         text(canvas, "Codes are handed out on the Discord, and each pays its stars once.",
@@ -1519,6 +1558,12 @@ bool ShopPanel::render(MenuContext& ctx) {
         // on eating keystrokes from a tab with no field on it.
         if (static_cast<int>(tab_) != i) state.field.blur();
         tab_ = static_cast<Tab>(i);
+        return true;
+    }
+
+    if (clicked(boostButton)) {
+        state.boostRequestRevision = lockReply["revision"].asDouble(0);
+        sendShop("activate_boost");
         return true;
     }
 

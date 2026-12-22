@@ -17,6 +17,7 @@
 #include "client/ui/text_input.h"
 #include "client/ui/touch_scroll.h"
 #ifdef __EMSCRIPTEN__
+#include <emscripten.h>
 #include "client/ui/text_atlas.h"
 #endif
 
@@ -108,6 +109,12 @@ void App::frame(double dt) {
     publishKeyboardRegions();
     takePhase(framePhases_.menus);
     window_.present();
+#ifdef __EMSCRIPTEN__
+    if (!firstFrameShown_) {
+        firstFrameShown_ = true;
+        EM_ASM({ if (Module.flixFirstFrame) Module.flixFirstFrame(); });
+    }
+#endif
     takePhase(framePhases_.present);
 
     // The browser can't receive a reply during a frame. Ping after the draw

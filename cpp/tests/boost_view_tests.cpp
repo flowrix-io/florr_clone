@@ -39,3 +39,19 @@ TEST(malformed_farming_notices_stay_out_of_chat_and_leave_the_hud_alone) {
     CHECK(view.consume(std::string(net::kFarmLootTag) + "-1,0,1;4,888,1;65536,1,3;2,0,0;1,0,"));
     CHECK(view.pendingLoot.empty());
 }
+
+TEST(farming_boost_clock_resets_the_hud_without_losing_loot_corrections) {
+    BoostView view;
+    const std::string timer = net::kFarmBoostTimeTag;
+    CHECK(view.consume(timer + "754000"));
+    CHECK(view.consume(std::string(net::kFarmBoostTag) + "1.250000"));
+    for (const char* invalid : {"", "-1", "nan", "1.5", "100ms", "999999999999"})
+        CHECK(view.consume(timer + invalid));
+    CHECK_EQ(view.countdown(), "12:34");
+    CHECK(view.multiplier == 1.25);
+    CHECK(view.consume(std::string(net::kFarmLootTag) + "7,0,2;"));
+    CHECK(view.consume(timer + "0"));
+    CHECK_EQ(view.remainingSeconds(), 0);
+    CHECK(!view.multiplier);
+    CHECK_EQ(view.pendingLoot.at({7, Rarity::Common}), 2);
+}

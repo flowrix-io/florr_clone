@@ -142,6 +142,7 @@ void GameServer::announceBossSpawns() {
 // Bank the pickups.
 // Time O(loot * items + loot * bytes + T), space O(S) (expected).
 void GameServer::bankPickups() {
+    const auto wallMillis = database_.nowMillis();
     for (const LootSystem::Pickup& pickup : loot_->pickups()) {
         // creditedSession, not sessionForEntity: a share paid to a looter
         // who is between lives names the body they last played
@@ -167,21 +168,20 @@ void GameServer::bankPickups() {
         // Into the bag the body is playing with: an arena pickup is the run's,
         // not the account's, until the run ends. The account's goes through
         // Database::addItem, which keeps the other tiers of the row rendered.
+        // Boss drops, universals, Hel's sacrifice and temporary bags never scale.
+        const bool eligible = !session->eventKit && !session->arena && !universal &&
+                              !pickup.fromBoss && !petalIsSacrifice(content().petal(pickup.petalIndex));
+        auto* boost = eligible ? activeFarmingBoost(session->userId, wallMillis) : nullptr;
         if (session->eventKit || session->arena) {
             giveToInventory(liveRecord(*session), pickup.petalIndex, pickup.rarity, 1);
-        } else if (universal) {
-            database_.addItem(session->userId, pickup.rarity, inventoryKey(pickup.petalIndex), 1);
-        } else if (pickup.fromBoss || petalIsSacrifice(content().petal(pickup.petalIndex))) {
-            // An Eternal's or Apex's loot is never boosted, and nor is Hel's
-            // sacrifice.
+        } else if (!boost) {
             database_.addItem(session->userId, pickup.rarity, inventoryKey(pickup.petalIndex), 1);
         } else {
             // The client already counted one pickup at the original rarity.
             // Only send the difference after splitting fractional drops.
             std::string loot;
             bool tookOwn = false;
-            auto& boost = farmingBoosts_[session->userId];
-            for (const auto& [r, n] : farm_boost::boostedDrop(boost, pickup.rarity)) {
+            for (const auto& [r, n] : farm_boost::boostedDrop(*boost, pickup.rarity)) {
                 database_.addItem(session->userId, r, inventoryKey(pickup.petalIndex), n);
                 if (r != pickup.rarity) session->stacksDue.note(pickup.petalIndex, r);
                 const int extra = r == pickup.rarity ? n - 1 : n;
@@ -233,6 +233,7 @@ void GameServer::payKillCoins(Session& session, Rarity mobRarity) {
 // Bank the kills.
 // Time O(kills + T), space O(S) (including account updates).
 void GameServer::bankKills() {
+    const auto wallMillis = database_.nowMillis();
     std::vector<Bounty::Share> ranked;
     std::vector<Entity> recipients;
     // Connections already credited for the corpse in hand; see the loop.
@@ -356,11 +357,12 @@ void GameServer::bankKills() {
             }
             payKillCoins(*session, type->rarity);
             database_.markDirty();
-            const std::string note =
-                farm_boost::onKill(farmingBoosts_[session->userId], type->rarity, clockMillis_);
-            if (!note.empty()) {
-                if (auto* peer = listener_.find(session->connection)) {
-                    sendNotice(*peer, net::NoticeSeverity::Info, note);
+            if (auto* boost = activeFarmingBoost(session->userId, wallMillis)) {
+                const std::string note = farm_boost::onKill(*boost, type->rarity, clockMillis_);
+                if (!note.empty()) {
+                    if (auto* peer = listener_.find(session->connection)) {
+                        sendNotice(*peer, net::NoticeSeverity::Info, note);
+                    }
                 }
             }
 

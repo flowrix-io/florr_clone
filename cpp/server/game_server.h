@@ -1471,11 +1471,9 @@ class GameServer : public net::TransportHandler {
     // Run the market.
     // Time O(n^2 + T), space O(n + S) (amortized).
     void runMarket(Session&, net::Connection&, const Json&);
-    /// The shop's Lock button (server/shop.cpp): kind "shop" on the same JSON
-    /// channel as the market.
-    /// Run the shop lock.
+    /// Shop status, offer locks and boost activation on the market's JSON channel.
     /// Time O(n + T), space O(bytes + S) (amortized).
-    void runShopLock(Session&, net::Connection&, const Json&);
+    void runShop(Session&, net::Connection&, const Json&);
     /// The store rotation `userId` is shown and may buy from: the one it
     /// locked while the lock holds, the clock's otherwise.
     /// Find the shop rotation.
@@ -3303,7 +3301,8 @@ class GameServer : public net::TransportHandler {
     /// Bank the kills.
     /// Time O(kills + T), space O(S) (including account updates).
     void bankKills();
-    /// The farming boost (server/farming_boost.h): movement, boss fights, decay.
+    /// Only kills and pickups during the current activation can use its multiplier.
+    farm_boost::State* activeFarmingBoost(const std::string& userId, std::int64_t wallMillis);
     /// Advance the farming boost.
     /// Time O(bosses + sessions * bytes + T), space O(bytes + S) (expected).
     void stepFarmingBoost(double nowMillis);

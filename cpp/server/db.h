@@ -104,6 +104,8 @@ struct PlayerRecord {
     /// for eternal-and-above kills and spent on rolls. On the record only:
     /// unlike stars it never rides on the body.
     double killCoins = 0;
+    /// Wall-clock deadline for the shop boost, including time spent offline.
+    std::int64_t farmBoostUntilMillis = 0;
     double casinoReadyAt = 0; // UTC seconds; persists across relogs/restarts.
     int dailyStreak = 0;
     /// "YYYY-MM-DD" in UTC. A date string rather than a timestamp because the
