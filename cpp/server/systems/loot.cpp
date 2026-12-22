@@ -38,6 +38,7 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
     }
 
     std::vector<SourceEntry> loaded;
+    std::vector<std::pair<std::string, double>> chances;
     for (const std::string& mobId : root.keys()) {
         if (isCustomId(mobId)) {
             errorOut = path + ": reserved mob id '" + mobId + "'";
@@ -47,6 +48,13 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
         if (!table.isObject() || !table["drops"].isArray()) {
             errorOut = path + ": table for '" + mobId + "' must contain a drops array";
             return false;
+        }
+        if (table.contains("fullRarityChance")) {
+            if (!table["fullRarityChance"].isNumber()) {
+                errorOut = path + ": fullRarityChance for '" + mobId + "' must be a number";
+                return false;
+            }
+            chances.emplace_back(mobId, clamp(table["fullRarityChance"].asDouble(), 0.0, 1.0));
         }
 
         for (const Json& entry : table["drops"].items()) {
@@ -141,6 +149,7 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
     }
 
     source_ = std::move(loaded);
+    sourceDropChance_ = std::move(chances);
     loaded_ = true;
     content_ = nullptr;
     contentHash_ = 0;
@@ -192,6 +201,11 @@ void DropTables::resolve(const ContentRegistry& content) {
     byMob_.assign(content.mobCount(), std::vector<Entry>{});
     bonusByMob_.assign(content.mobCount(), std::vector<Entry>{});
     unresolved_.clear();
+    dropChance_.assign(content.mobCount(), 1.0);
+    for (const auto& [mobId, chance] : sourceDropChance_) {
+        const std::uint16_t mobIndex = content.mobIndex(mobId);
+        if (mobIndex != kInvalidIndex && mobIndex < dropChance_.size()) dropChance_[mobIndex] = chance;
+    }
 
     for (const SourceEntry& source : source_) {
         const std::uint16_t mobIndex = content.mobIndex(source.mobId);
@@ -713,11 +727,13 @@ bool corpseOnScreen(const World& world, Entity claimant, Vec2 at, Realm realm) {
     if (transform == nullptr) return true;
     if (transform->realm != realm) return false;
     Vec2 viewport{kViewportWidth, kViewportHeight};
+    Vec2 centre = transform->position;
     if (const PlayerLocation* location = world.tryGet<PlayerLocation>(claimant)) {
         viewport = location->viewport;
+        centre += location->viewOffset;
     }
-    return std::abs(at.x - transform->position.x) <= viewport.x * 0.5 &&
-           std::abs(at.y - transform->position.y) <= viewport.y * 0.5;
+    return std::abs(at.x - centre.x) <= viewport.x * 0.5 &&
+           std::abs(at.y - centre.y) <= viewport.y * 0.5;
 }
 
 } // namespace
@@ -984,6 +1000,7 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
         // the drops below relocate the row a pointer would be into.
         const DividedMob* divided = world.tryGet<DividedMob>(corpse);
         const double dropShare = divided != nullptr ? 1.0 / divided->pieces : 1.0;
+        const double tableChance = tables_.dropChanceForMob(mobIndex);
 
         rollMobRewards(world, content, mobIndex, mobRarity,
                        mobRarity == Rarity::Apex ? kApexDropCopies : 1, dropShare, universalCrownChance,
@@ -1059,6 +1076,7 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, st
     // mob's band, where it cannot move progression. A common or unusual
     // mob grades every row it hands out; neither has a weighted draw.
     const bool gradeEveryRow = rarityIndex(mobRarity) <= rarityIndex(Rarity::Uncommon);
+    const double tableChance = tables_.dropChanceForMob(mobIndex);
     outcomes_.clear();
     for (std::size_t who = 0; who < eligible_.size(); ++who) {
         const WornOrbs worn = wornOrbs(world, content, eligible_[who], magicOrb, glitchOrb);
@@ -1066,6 +1084,10 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, st
 
         selected_.clear();
         rollTable(table, mobRarity, rng);
+        // The table's odds of its graded drop coming at full rarity
+        // (fullRarityChance). Missed, it still drops, a rarity lower. A
+        // universal encounter pays at full rarity, as its own rules set it.
+        const bool fullRarity = universalEvent || !(tableChance < 1.0) || rng.chance(tableChance);
         const std::size_t featured = gradeEveryRow ? 0 : pickFeatured(rng);
 
         for (std::size_t row = 0; row < selected_.size(); ++row) {
@@ -1098,6 +1120,12 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, st
                 // would turn a common spider's third eye into a legendary
                 // one.
                 if (!petalComesAt(content.petal(petalIndex), rarity)) continue;
+                // A missed full-rarity roll: one rarity down, unless the
+                // petal does not come that low, when it keeps this one.
+                if (graded && !fullRarity && rarityIndex(rarity) > 0) {
+                    const Rarity lower = clampRarity(rarityIndex(rarity) - 1);
+                    if (petalComesAt(content.petal(petalIndex), lower)) rarity = lower;
+                }
                 OrbForm form{petalIndex, kRarityCount};
                 if (wearsOrb) {
                     form =
@@ -1269,6 +1297,10 @@ void LootSystem::rollTable(const std::vector<DropTables::Entry>& table, Rarity m
 
 // Pick the featured.
 // Time O(entries + items), space O(1).
+double DropTables::dropChanceForMob(std::uint16_t mobIndex) const {
+    return mobIndex < dropChance_.size() ? dropChance_[mobIndex] : 1.0;
+}
+
 std::size_t LootSystem::pickFeatured(Rng& rng) const {
     // The pre-guaranteed-drops weighted draw, unchanged down to the fallback:
     // a table whose probabilities are all zero picks its last row rather than

@@ -1,5 +1,6 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
+#include "client/afk_view.h"
 #include "client/net_client.h"
 
 #include <algorithm>
@@ -389,6 +390,7 @@ void NetClient::handleNotice(ByteReader& reader) {
     // A refused join arrives as a notice. Let the lobby show the reason.
     if (severity == net::NoticeSeverity::Bad) joinPending_ = false;
     if (boost_.consume(text)) return;
+    if (afk_view::take(text)) return;   // the AFK check's prompt
     addSystemMessage(text);
 }
 

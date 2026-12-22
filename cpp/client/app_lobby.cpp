@@ -391,7 +391,7 @@ void App::enterGame() {
     net_.view().snapAll();
     // The join's spawn point: the first snapshot has not placed the body
     // yet, and the view's own self position is still zero.
-    camera_.snapTo(net_.selfPlaced() ? net_.view().selfDrawnPosition() : net_.arrival());
+    followCamera(net_.selfPlaced() ? net_.view().selfDrawnPosition() : net_.arrival());
     // The live title screen (backdrop and Loading...) stays over the world
     // until the body arrives -- see wipeReadyToReveal() -- then the hole opens.
     beginSceneWipe(true);

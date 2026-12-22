@@ -1175,9 +1175,11 @@ struct PetalConfig {
     /// Poison: 0.2s", the "extra Poison damage based on the existing Poison
     /// damage per second". Damage, not time: the poison runs no longer. A
     /// victim nobody has poisoned gains nothing.
-    /// Scaled by tier (kExtraPoisonTierScale): a small step a rung through
-    /// super, then a big jump at eternal and again at apex. The privet's
-    /// reload climbs as well.
+    /// Flat across the ladder, as florr's is (its builder passes one constant
+    /// at every tier); the privet climbs on its reload instead. A hit pays on
+    /// every petal's stack the wearer has there, so a per-tier climb on top
+    /// (x5 at apex, from when a player had one poison on a mob) put a blue
+    /// iris and privet ring level with C--.
     double extraPoisonMillis = 0;
 
     /// How long a hit from this petal stops the victim healing. gardn's
@@ -1874,12 +1876,6 @@ inline constexpr double kExtraPoisonTierScale[] = {
 };
 // Calculate the extra poison tier scale.
 // Time O(1), space O(1).
-inline double extraPoisonTierScale(Rarity tier) {
-    constexpr int n =
-        static_cast<int>(sizeof(kExtraPoisonTierScale) / sizeof(kExtraPoisonTierScale[0]));
-    const int i = rarityIndex(tier);
-    return kExtraPoisonTierScale[i < 0 ? 0 : (i >= n ? n - 1 : i)];
-}
 /// A shovel puts its flower underground (Burrowed) when popped. florr's
 /// slot 14 runs 15 s at common down to 2 s at tier 8, 1.625 s a tier.
 /// Check the petal burrows.

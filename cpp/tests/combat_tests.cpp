@@ -1297,7 +1297,7 @@ TEST(a_poison_kill_still_credits_its_source) {
 
 // Check that a player keeps one poison on a mob and different players add up.
 // Time O(items + stacks), space O(stacks).
-TEST(a_player_keeps_one_poison_on_a_mob_and_different_players_add_up) {
+TEST(every_bite_on_a_mob_is_its_own_stack_and_they_all_tick) {
     Arena a;
     const Entity player = a.player({1000, 1000});
     const Entity other = a.player({2000, 1000});
@@ -1306,37 +1306,92 @@ TEST(a_player_keeps_one_poison_on_a_mob_and_different_players_add_up) {
     a.combat.applyPoison(a.world, mob, player, 5.0, 1000.0, 0.0);
     CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 5.0, 1e-9);
 
-    // More damage left takes the slot; less is dropped. Never both.
-    a.combat.applyPoison(a.world, mob, player, 20.0, 1000.0, 0.0);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 20.0, 1e-9);
+    // Poison on a mob STACKS (user's rule, 2026-12-02): a second bite from the
+    // same flower adds to the first instead of replacing it, stronger or
+    // weaker, shorter or longer.
+    a.combat.applyPoison(a.world, mob, player, 20.0, 200.0, 0.0);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 25.0, 1e-9);
     a.combat.applyPoison(a.world, mob, player, 1.0, 3000.0, 0.0);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 20.0, 1e-9);
-    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), std::size_t{1});
-    // Hitting again with the same petal refreshes its duration.
-    a.combat.applyPoison(a.world, mob, player, 20.0, 1000.0, 500.0);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis, 1500.0, 1e-9);
-
-    a.combat.applyPoison(a.world, mob, other, 4.0, 2000.0, 500.0);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 24.0, 1e-9);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 26.0, 1e-9);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis, 3000.0, 1e-9);
+    // Another flower's bites stack the same way, and the culprit named for
+    // the client is the strongest single bite.
+    a.combat.applyPoison(a.world, mob, other, 4.0, 2000.0, 0.0);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 30.0, 1e-9);
     CHECK_EQ(a.world.get<Afflictions>(mob).poisonSource, player);
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), std::size_t{4});
+
+    // Each bite lapses on its own clock: past the 200 ms one, the rest keep
+    // going.
+    a.step(0.0);
+    a.step(250.0);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 10.0, 1e-9);
+}
+
+TEST(one_petal_holds_one_poison_stack_however_often_it_bites) {
+    // A petal that never breaks bites on every contact; held on a mob (a gas
+    // and a lentil) it used to lay a new stack each time, up to the cap. Its
+    // own next bite refreshes its stack instead -- and a second petal still
+    // adds one of its own.
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    const Entity mob = a.mob({1000, 1000}, 1e9);
+    const Entity gas = a.world.create();
+    a.world.add<PetalInstance>(gas, PetalInstance{});
+    a.world.get<PetalInstance>(gas).owner = player;
+    const Entity iris = a.world.create();
+    a.world.add<PetalInstance>(iris, PetalInstance{});
+    a.world.get<PetalInstance>(iris).owner = player;
+
+    for (int i = 0; i < 20; ++i) {
+        a.combat.applyPoison(a.world, mob, gas, 10.0, 1000.0, i * 50.0);
+    }
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), std::size_t{1});
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 10.0, 1e-9);
+    // Refreshed to the last bite's end.
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis, 19 * 50.0 + 1000.0, 1e-9);
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonSource, player);
+
+    a.combat.applyPoison(a.world, mob, iris, 10.0, 1000.0, 1000.0);
     CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), std::size_t{2});
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 20.0, 1e-9);
 }
 
 // Check that a player's two bodies share one poison on a mob.
 // Time O(items + stacks), space O(stacks).
-TEST(a_players_two_bodies_share_one_poison_on_a_mob) {
+TEST(a_mob_past_its_poison_cap_keeps_the_bites_with_the_most_damage_left) {
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    const Entity mob = a.mob({1000, 1000}, 1e9);
+    for (std::size_t i = 0; i < kMaxPoisonStacks; ++i) {
+        a.combat.applyPoison(a.world, mob, player, 1.0, 1000.0, 0.0);
+    }
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), kMaxPoisonStacks);
+    // A weaker bite than every live one is dropped; a stronger one displaces
+    // one of the weakest. The list never grows past the cap.
+    a.combat.applyPoison(a.world, mob, player, 0.5, 1000.0, 0.0);
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), kMaxPoisonStacks);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 64.0, 1e-9);
+    a.combat.applyPoison(a.world, mob, player, 10.0, 1000.0, 0.0);
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), kMaxPoisonStacks);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 73.0, 1e-9);
+}
+
+TEST(one_players_full_poison_cap_never_evicts_another_players_bites) {
+    // The cap is per poisoner: on a dummy three people are testing on, each
+    // one's poison keeps all of its own stacks.
     Arena a;
     const Entity first = a.player({1000, 1000});
-    const Entity second = a.player({2000, 1000});
-    a.world.ensure<PlayerAccount>(first).connection = 7;
-    a.world.ensure<PlayerAccount>(second).connection = 7;
-    const Entity mob = a.mob({1000, 1000}, 1000.0);
-
-    a.combat.applyPoison(a.world, mob, first, 5.0, 1000.0, 0.0);
-    a.combat.applyPoison(a.world, mob, second, 8.0, 1000.0, 0.0);
-    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), std::size_t{1});
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 8.0, 1e-9);
-    CHECK_EQ(a.world.get<Afflictions>(mob).poisonSource, second);
+    const Entity second = a.player({1100, 1000});
+    const Entity mob = a.mob({1000, 1000}, 1e9);
+    for (std::size_t i = 0; i < kMaxPoisonStacks; ++i) {
+        a.combat.applyPoison(a.world, mob, first, 10.0, 1000.0, 0.0);
+    }
+    for (std::size_t i = 0; i < kMaxPoisonStacks; ++i) {
+        a.combat.applyPoison(a.world, mob, second, 1.0, 1000.0, 0.0);
+    }
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), 2 * kMaxPoisonStacks);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 11.0 * kMaxPoisonStacks, 1e-9);
 }
 
 // Check that a stronger slow replaces a weaker one but not the other way.
@@ -2045,28 +2100,32 @@ TEST(two_duellists_shots_still_shoot_each_other_down) {
 
 // Check that a shot shoves the mob it hits along its own momentum.
 // Time O(setup + ticks * tickCost), space O(state).
-TEST(a_shot_shoves_the_mob_it_hits_along_its_own_momentum) {
+/// A shot that lives through hitting a mob does not shove it: the mob pushes
+/// the shot back onto its edge, and the shot keeps only the part of its speed
+/// along that edge. A strong shot used to carry a mob off a flower that stood
+/// still, which is how people were leaving their flowers to fight alone.
+TEST(a_mob_pushes_a_shot_that_survives_hitting_it_instead_of_being_shoved) {
     Arena a;
     const Entity player = a.player({500, 1000});
     const Entity mob = a.mob({1000, 1000}, 100.0);
     const Entity shot = spawnShot(a, {980, 1000}, {300, 0}, 25.0, 500.0, player, player);
-    // The push is momentum, so the shot needs a real mass and a real speed.
     a.world.get<Body>(shot).mass = projectileMass(10.0);
     a.world.add<Health>(shot, Health{100.0, 100.0});
     a.world.add<HitCooldowns>(shot, HitCooldowns{});
-
-    // Petal stats come out of the registry, and the placeholder content the
-    // arena loads carries none -- so the riders are skipped and this measures
-    // the push alone. It still needs a petal index to reach them at all.
     a.world.get<Projectile>(shot).petalConfigIndex = 0;
 
-    const double before = a.world.get<Transform>(mob).position.x;
+    const Vec2 before = a.world.get<Transform>(mob).position;
     a.step(0.0);
-    const double after = a.world.get<Transform>(mob).position.x;
-    // Pushed AWAY from the shot, along the line between the two bodies.
-    CHECK(after > before);
-    CHECK_NEAR(after - before, projectilePush(projectileMass(10.0), 300.0,
-                                              a.world.get<Body>(mob).mass), 1e-9);
+    CHECK(!a.world.has<Dead>(shot));
+    // The mob is where it was.
+    CHECK_NEAR(a.world.get<Transform>(mob).position.x, before.x, 1e-9);
+    CHECK_NEAR(a.world.get<Transform>(mob).position.y, before.y, 1e-9);
+    // The shot is on the mob's edge, on its own side, and no longer heading in.
+    const double reach = a.world.get<Body>(mob).radius + a.world.get<Body>(shot).radius;
+    const Vec2 shotAt = a.world.get<Transform>(shot).position;
+    CHECK(shotAt.x < before.x);
+    CHECK((shotAt - before).length() >= reach - 1e-6);
+    CHECK(a.world.get<Motion>(shot).velocity.x <= 1e-9);
 }
 
 // ---------------------------------------------------------------------------
@@ -3751,6 +3810,26 @@ TEST(extra_poison_deals_the_wearers_own_live_poison_at_once_and_never_poisons) {
 
 // Check that an underground flower and its petals neither take nor deal damage.
 // Time O(setup + ticks * tickCost), space O(state).
+TEST(extra_poison_pays_on_every_stack_the_wearers_petals_laid) {
+    // Poison is one stack per petal, so a privet's hit pays 0.2 s of all of
+    // its wearer's -- and still none of another flower's.
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    const Entity other = a.player({2000, 1000});
+    const Entity mob = a.mob({1000, 1000}, 1000.0);
+    const auto petalOf = [&](Entity owner) {
+        const Entity petal = a.world.create();
+        a.world.add<PetalInstance>(petal, PetalInstance{});
+        a.world.get<PetalInstance>(petal).owner = owner;
+        return petal;
+    };
+    a.combat.applyPoison(a.world, mob, petalOf(player), 5.0, 1000.0, 0.0);
+    a.combat.applyPoison(a.world, mob, petalOf(player), 10.0, 1000.0, 0.0);
+    a.combat.applyPoison(a.world, mob, petalOf(other), 50.0, 1000.0, 0.0);
+    a.combat.applyExtraPoison(a.world, mob, petalOf(player), 200.0, 500.0);
+    CHECK_NEAR(a.health(mob), 1000.0 - (5.0 + 10.0) * 0.2, 1e-9);
+}
+
 TEST(an_underground_flower_and_its_petals_neither_take_nor_deal_damage) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3857,7 +3936,7 @@ TEST(a_privet_hit_deals_the_victims_poison_and_spends_the_petal) {
 
 // Check that a privets extra poison climbs by tier its pool is flat and its reload climbs.
 // Time O(T), space O(S) (including fixture()).
-TEST(a_privets_extra_poison_climbs_by_tier_its_pool_is_flat_and_its_reload_climbs) {
+TEST(a_privets_extra_poison_and_pool_are_flat_and_only_its_reload_climbs) {
     const Fixture& f = fixture();
     CHECK(f.ok);
     if (f.privet == kInvalidIndex) return;
@@ -3865,17 +3944,13 @@ TEST(a_privets_extra_poison_climbs_by_tier_its_pool_is_flat_and_its_reload_climb
     const PetalConfig& config = f.registry.petal(f.privet);
     for (int t = 0; t < kLadderRarityCount; ++t) {
         const PetalStats s = f.registry.petalStats(f.privet, clampRarity(t));
-        CHECK_NEAR(s.extraPoisonMillis, config.extraPoisonMillis * kExtraPoisonTierScale[t], 1e-9);
+        CHECK_NEAR(s.extraPoisonMillis, config.extraPoisonMillis, 1e-9);
         CHECK_NEAR(s.health, config.health, 1e-9);
         CHECK_NEAR(s.reloadMillis, config.cooldownMillis * std::pow(0.7, std::min(t, 8)), 1e-6);
     }
     // Small steps through super, then the big ones.
     // Look up the entry at these coordinates.
     // Callback time O(1), space O(1).
-    const auto at = [&](Rarity r) { return f.registry.petalStats(f.privet, r).extraPoisonMillis; };
-    CHECK(at(Rarity::Super) < at(Rarity::Common) * 2.0);
-    CHECK(at(Rarity::Eternal) > at(Rarity::Super) * 1.5);
-    CHECK(at(Rarity::Apex) > at(Rarity::Eternal) * 1.5);
     // A petal that states none has none.
     CHECK_NEAR(f.registry.petalStats(f.plain, Rarity::Common).extraPoisonMillis, 0.0, 1e-12);
 }

@@ -653,6 +653,20 @@ class Terrain {
     /// Time O(1), space O(1).
     Vec2 clampInside(Vec2 p, double radius, Realm realm) const;
 
+    /// Where a camera following `target` is centred when its screen covers
+    /// `viewport` world units: on the target, until a screen edge reaches the
+    /// map's, where the camera stops and the flower walks on across the screen.
+    /// A map narrower than the screen sits in the middle of it.
+    ///
+    /// Both sides ask this. The client draws from it, and the server streams,
+    /// spawns and aims around the same box, since a locked screen shows up to
+    /// half a screen further on the inland side than one centred on the flower.
+    ///
+    /// The disc realms (arena, waves, trials) are not locked: they end in a
+    /// ring with floor drawn on past it, not at a straight side. An endless
+    /// realm's side is too far away to matter.
+    Vec2 cameraCentre(Vec2 target, Vec2 viewport, Realm realm) const;
+
     /// True when a point has left its realm's playable area altogether. What
     /// the loot system asks about a drop the resolver could not save.
     /// Check whether the terrain is outside.

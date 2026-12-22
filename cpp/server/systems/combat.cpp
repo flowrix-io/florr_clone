@@ -38,6 +38,8 @@ constexpr unsigned markBit(Element element) {
     return 1u << markIndex(element);
 }
 constexpr double kElementMarkMillis = 4000.0;
+/// How long a Honey hit lures a mob to its flower.
+constexpr double kHoneyLureMillis = 30000.0;
 constexpr double kReactionMillis = 5000.0;
 constexpr double kReactionTickMillis = 750.0;
 /// Players whose own damage-over-time pulse one mob carries at once
@@ -419,6 +421,15 @@ bool oneConnection(const World& world, Entity a, Entity b) {
     const PlayerAccount* second = world.tryGet<PlayerAccount>(b);
     return first != nullptr && second != nullptr && first->connection != 0 &&
            first->connection == second->connection;
+}
+
+/// Two egg pets of two different flowers: egg wars may put them at each
+/// other's throats (CombatSystem::canDamage has the squad rule).
+bool eggWarPair(const World& world, Entity a, Entity b) {
+    if (a == NULL_ENTITY || b == NULL_ENTITY) return false;
+    const Pet* first = world.tryGet<Pet>(a);
+    const Pet* second = first != nullptr ? world.tryGet<Pet>(b) : nullptr;
+    return second != nullptr && first->fromEgg && second->fromEgg && first->owner != second->owner;
 }
 
 /// Whether `e` is a petal that ignores mobs (PetalConfig::ignoresMobs).
@@ -991,6 +1002,20 @@ bool CombatSystem::canDamage(const World& world, Entity source, Entity victim) {
     // Newly corrupted: nothing of this flower's harms another player or
     // anything of theirs, in a PvP region either. Mobs are hit as ever.
     if (victimPlayer != NULL_ENTITY && corruptionHarmless(world, sourcePlayer)) return false;
+
+    // Egg wars: two different flowers' egg pets fight when they touch, unless
+    // the flowers are squadmates. Bodies only: their shots, and everyone's
+    // petals, keep the ordinary rules.
+    if (const Pet* mine = source != NULL_ENTITY ? world.tryGet<Pet>(source) : nullptr) {
+        const Pet* theirs = world.tryGet<Pet>(victim);
+        if (mine->fromEgg && theirs != nullptr && theirs->fromEgg && mine->owner != theirs->owner &&
+            !oneConnection(world, mine->owner, theirs->owner)) {
+            const SquadBadge* a = world.tryGet<SquadBadge>(mine->owner);
+            const SquadBadge* b = world.tryGet<SquadBadge>(theirs->owner);
+            const bool squadmates = a != nullptr && b != nullptr && a->squad != 0 && a->squad == b->squad;
+            if (!squadmates) return true;
+        }
+    }
 
     const TeamInfo attacker = teamOf(world, source);
     const TeamInfo defender = teamOf(world, victim);
@@ -2376,25 +2401,61 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
         return;
     }
 
-    // One poison per poisoner (Afflictions::poisonStacks): different players'
-    // add up, but a player's own bites never do. Whichever of theirs has more
-    // damage left in it stays, so re-hitting refreshes and a weak petal cannot
-    // overwrite a strong one.
+    // Every bite is its own stack (Afflictions::poisonStacks): poison on a mob
+    // adds up rather than refreshing. The cap is PER POISONER: one player's
+    // bites never crowd out another's, which on a busy target dummy -- three
+    // rings of irises on the one apex dummy everyone tests on -- used to evict
+    // each player's stacks for the others' and read as poison doing less than
+    // it does. Past a player's own cap the bite of theirs with the least
+    // damage left in it -- the new one included -- is the one that goes; past
+    // the whole list's bound, the weakest of anyone's.
     afflictions.pruneStacks(nowMillis);
     const PlayerAccount* account = world.tryGet<PlayerAccount>(attribution);
     const net::ConnectionId connection = account != nullptr ? account->connection : 0;
     const PoisonStack bite{attribution, perSecond, untilMillis, periodic, connection};
     // Find the left edge.
     // Callback time O(1), space O(1).
-    const auto left = [nowMillis](const PoisonStack& stack) {
-        return stack.perSecond * (stack.untilMillis - nowMillis);
-    };
     // A dose left by a body that is gone gives way to any new one: it could
     // credit nobody.
-    if (PoisonStack* mine = afflictions.stackFrom(attribution, connection); mine == nullptr) {
+    // ...but a bite is one per BITER. A petal that never breaks -- a gas held
+    // on a mob by a lentil -- bites on every contact, and laying a fresh
+    // stack each time ran one eternal gas up to its player's 64-stack cap:
+    // 30M a second from one petal, past a full row of C++ (user's report,
+    // 2026-12-15). Its next bite refreshes its own stack instead, so a ring of
+    // ten irises is still ten stacks and one gas is one.
+    // A bite named only by its player (no petal, shot or pet behind it) has no
+    // biter to key on, and stacks as every bite used to.
+    const Entity biter = source != attribution ? source : NULL_ENTITY;
+    if (biter != NULL_ENTITY) {
+        for (PoisonStack& stack : afflictions.poisonStacks) {
+            if (stack.biter != biter || stack.source != attribution ||
+                stack.elemental.damage != periodic.damage) {
+                continue;
+            }
+            stack.perSecond = std::max(stack.perSecond, perSecond);
+            stack.untilMillis = std::max(stack.untilMillis, untilMillis);
+            stack.elemental = periodic;
+            summarisePoison(afflictions, nowMillis);
+            return;
+        }
+    }
+    const PoisonStack bite{attribution, perSecond, untilMillis, periodic, biter};
+    const std::size_t mine = static_cast<std::size_t>(
+        std::count_if(afflictions.poisonStacks.begin(), afflictions.poisonStacks.end(),
+                      [&](const PoisonStack& stack) { return stack.source == attribution; }));
+    if (mine < kMaxPoisonStacks && afflictions.poisonStacks.size() < kMaxPoisonStacksTotal) {
         afflictions.poisonStacks.push_back(bite);
-    } else if (!world.isAlive(mine->source) || left(bite) >= left(*mine)) {
-        *mine = bite;
+    } else {
+        const auto left = [nowMillis](const PoisonStack& stack) {
+            return stack.perSecond * (stack.untilMillis - nowMillis);
+        };
+        const bool ownCap = mine >= kMaxPoisonStacks;
+        auto weakest = afflictions.poisonStacks.end();
+        for (auto it = afflictions.poisonStacks.begin(); it != afflictions.poisonStacks.end(); ++it) {
+            if (ownCap && it->source != attribution) continue;
+            if (weakest == afflictions.poisonStacks.end() || left(*it) < left(*weakest)) weakest = it;
+        }
+        if (weakest != afflictions.poisonStacks.end() && left(*weakest) < left(bite)) *weakest = bite;
     }
     summarisePoison(afflictions, nowMillis);
 }
@@ -2413,8 +2474,9 @@ void CombatSystem::applyExtraPoison(World& world, Entity victim, Entity source, 
     // A privet's "Extra Poison: 0.2s" is DAMAGE, not time: the hit pays out
     // `millis` worth of the victim's live poison at once. Stretching the poison
     // instead did nothing for a petal that reloads faster than the poison ran
-    // out, which is nearly every one: poison does not stack, so re-poisoning
-    // just restarted the clock. Every hit pays again, so privets stack.
+    // out, which is nearly every one: a petal's next bite refreshes its own
+    // stack, so re-poisoning just restarted the clock. Every hit pays again,
+    // so privets stack.
     //
     // Only the WEARER's own poison, found the way applyPoison filed it: by
     // the credited player's connection, else by the player. Paying every
@@ -2450,13 +2512,16 @@ void CombatSystem::applyExtraPoison(World& world, Entity victim, Entity source, 
         if (dps > 0.0)
             payouts.push_back({afflictions->poisonSource, dps * seconds, afflictions->poisonElement});
     } else {
-        // The wearer's one stack (Afflictions::stackFrom), paid to them.
+        // Every live stack the wearer has here, one per petal, shot or pet of
+        // theirs (PoisonStack::biter), and nobody else's.
         for (const PoisonStack& stack : afflictions->poisonStacks) {
-            const bool mine =
-                connection != 0 ? stack.connection == connection : stack.source == attribution;
-            if (!mine || stack.perSecond <= 0.0 || stack.untilMillis <= nowMillis) continue;
-            payouts.push_back({stack.source, stack.perSecond * seconds, stack.elemental});
-            break;
+            if (stack.perSecond <= 0.0 || stack.untilMillis <= nowMillis) continue;
+            bool mine = stack.source == attribution;
+            if (!mine && connection != 0) {
+                const PlayerAccount* layer = world.tryGet<PlayerAccount>(stack.source);
+                mine = layer != nullptr && layer->connection == connection;
+            }
+            if (mine) payouts.push_back({stack.source, stack.perSecond * seconds, stack.elemental});
         }
     }
     const DamageKind kind = world.has<PlayerTag>(victim) ? DamageKind::Periodic : DamageKind::Poison;
@@ -2914,13 +2979,31 @@ void CombatSystem::tickAfflictions(World& world, double nowMillis, double dt) {
             afflictions.armorShred = 0.0;
             afflictions.armorShredUntilMillis = 0;
         }
-        // A mob holds one stack per poisoner and EVERY one of them ticks, each
-        // credited to whoever laid it.
+        // A mob holds one stack per bite and EVERY one of them ticks, each
+        // credited to whoever laid it. One tick entry per SOURCE, not per
+        // stack: a ring of irises lays dozens of stacks, and they all land on
+        // the same ledger line anyway.
         if (!afflictions.poisonStacks.empty()) {
             afflictions.pruneStacks(nowMillis);
+            const std::size_t first = poison_.size();
             for (const PoisonStack& stack : afflictions.poisonStacks) {
                 if (stack.perSecond <= 0.0) continue;
-                poison_.push_back({e, stack.source, stack.perSecond * dt, stack.elemental});
+                bool merged = false;
+                for (std::size_t i = first; i < poison_.size(); ++i) {
+                    // One line per source AND element: an authored element
+                    // keeps its own scale and reaction, so it cannot be
+                    // folded into the same player's plain poison.
+                    if (poison_[i].source == stack.source &&
+                        poison_[i].elemental.damage == stack.elemental.damage &&
+                        poison_[i].elemental.scale == stack.elemental.scale) {
+                        poison_[i].amount += stack.perSecond * dt;
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged) {
+                    poison_.push_back({e, stack.source, stack.perSecond * dt, stack.elemental});
+                }
             }
             summarisePoison(afflictions, nowMillis);
             return;
@@ -3585,6 +3668,7 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         source.hitIntervalMillis = stats.damageIntervalMillis;
         source.hitIntervalPerVictim = config.damageCooldownPerMob;
         source.knockback = stats.knockback;
+        source.rarityShove = config.id == "jelly";
         source.poisonPerSecond = stats.poisonPerSecond;
         source.poisonDurationMillis = stats.poisonDurationMillis;
         source.slowFactor = stats.slowFactor;
@@ -3607,6 +3691,8 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
             config.projectileReflection.present ? stats.reflectionDamageCap : 0.0;
         source.isLoose = loose;
         source.hitKind = petalHitKind(content, petal.configIndex);
+        source.fromJelly = config.id == "jelly";
+        source.fromHoney = config.id == "honey";
         source.elemental = config.elementalHit();
         // A tomato hits harder the longer it has been out; a reload starts it
         // over, since the reload is a new petal.
@@ -3811,11 +3897,12 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
             // off an NPC at the radii plus half the buffer, so the NPC needs
             // the same reach the pet has the other way round or a pet would
             // bite a target dummy forever and never be bitten back.
-            const bool petPair =
-                (source.isMobBody &&
-                 ((world.has<MobTag>(victim) && source.isPet != world.has<Pet>(victim)) ||
-                  (source.isPet && world.has<NpcTag>(victim)))) ||
-                (source.isNpcBody && world.has<Pet>(victim));
+            const bool petPair = (source.isMobBody &&
+                                  ((world.has<MobTag>(victim) &&
+                                    (source.isPet != world.has<Pet>(victim) ||
+                                     eggWarPair(world, source.attacker, victim))) ||
+                                   (source.isPet && world.has<NpcTag>(victim)))) ||
+                                 (source.isNpcBody && world.has<Pet>(victim));
 
             // A flower and an NPC meet flush, never overlapping: the flower
             // was put back out against the NPC's skin before this pass ran,
@@ -4038,8 +4125,28 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
                 // and inside its not-invulnerable branch, so a refused hit lands
                 // none of them: it credits the ledger and nothing else.
                 if (landed && !hit.killed) {
-                    if (source.isPetal) {
-                        applyKnockback(world, victim, offset, source.knockback);
+                    const MobType* victimType =
+                        source.fromJelly ? world.tryGet<MobType>(victim) : nullptr;
+                    const bool apexIgnoresJelly =
+                        victimType != nullptr && victimType->rarity == Rarity::Apex;
+                    if (source.isPetal && !apexIgnoresJelly) {
+                        double shove = source.knockback;
+                        if (source.rarityShove && world.has<MobTag>(victim)) {
+                            // A jelly moves a mob a set distance: its own tier's
+                            // reach for anything at or below it, a third of that a
+                            // tier up and a ninth two up. A heavier mob type than
+                            // its tier's usual body goes proportionally less far.
+                            // applyKnockback divides by mass, so it is put back.
+                            const Rarity mobRarity = rarityOf(world, victim);
+                            const double mass = bodyMass(world.tryGet<Body>(victim));
+                            const double usual = bodyMassForRadius(
+                                kMobBaseRadius * kMobSizeScale[static_cast<std::size_t>(
+                                                     ladderIndex(mobRarity))]);
+                            shove = jellyMobShove(source.rarity) *
+                                    stallPower(source.rarity, mobRarity) *
+                                    std::min(1.0, usual / mass) * mass;
+                        }
+                        applyKnockback(world, victim, offset, shove);
                     }
                     applyPoison(world, victim, source.attacker, source.poisonPerSecond,
                                 source.poisonDurationMillis, nowMillis, source.elemental);
@@ -4047,8 +4154,18 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
                     // its own poison too.
                     applyExtraPoison(world, victim, source.attacker, source.extraPoisonMillis,
                                      nowMillis);
-                    applySlow(world, victim, source.slowFactor, source.slowDurationMillis,
-                              source.rarity, nowMillis);
+                    if (source.fromHoney) {
+                        // Honey lures instead of slowing: what it hits goes
+                        // after the honey's flower for 30 s.
+                        if (world.has<MobTag>(victim) && world.isAlive(source.owner)) {
+                            Afflictions& lured = world.ensure<Afflictions>(poolOwner(world, victim));
+                            lured.luredBy = source.owner;
+                            lured.luredUntilMillis = nowMillis + kHoneyLureMillis;
+                        }
+                    } else {
+                        applySlow(world, victim, source.slowFactor, source.slowDurationMillis,
+                                  source.rarity, nowMillis);
+                    }
                     applyNoHeal(world, victim, source.noHealDurationMillis, nowMillis);
                     // A rider like the other two, and for the same reason it has to
                     // be: armour can absorb a bur's own damage whole, and a strip
@@ -4820,9 +4937,11 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
                 // ammunition and grows only when the shot itself does -- so a
                 // mob takes that push ALONE. Queueing the flat force as well
                 // would shove it twice for one hit.
-                if (world.has<MobTag>(impact.victim)) {
-                    pushFromImpact(world, impact.victim, impact.offset, shot.mass, shot.speed);
-                } else {
+                // A mob is not shoved by a shot at all (the user's call,
+                // 2026-12-14): a high-health shot used to carry a mob along
+                // and hold it off a flower that stood still. The mob pushes
+                // the shot instead -- see below.
+                if (!world.has<MobTag>(impact.victim)) {
                     applyKnockback(world, impact.victim, impact.offset, stats.knockback);
                 }
                 // The firing flower's Poison talent, read at impact as the
@@ -4858,6 +4977,31 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
                     // One bounce a tick: what it was heading for behind this
                     // body is no longer where it is heading.
                     break;
+                }
+            }
+
+            // The mob pushes the shot: a shot that lives through the hit is
+            // put back on the mob's edge and keeps only the part of its
+            // velocity along it, so it slides off or stops against the mob
+            // rather than driving through it. Values written only, as above.
+            if (victimIsMob && !hit.killed) {
+                Transform* shotAt = world.tryGet<Transform>(shot.entity);
+                const Transform* mobAt = world.tryGet<Transform>(impact.victim);
+                const Body* mobBody = world.tryGet<Body>(impact.victim);
+                const Body* shotBody = world.tryGet<Body>(shot.entity);
+                if (shotAt != nullptr && mobAt != nullptr && mobBody != nullptr) {
+                    const Vec2 out = shotAt->position - mobAt->position;
+                    const double reach = mobBody->radius + (shotBody ? shotBody->radius : 0.0);
+                    const double gap = out.length();
+                    const Vec2 normal = gap > 1e-9 ? out * (1.0 / gap) : (impact.offset * -1.0).normalized();
+                    if (gap < reach && normal.lengthSq() > 0.0) {
+                        shotAt->position = mobAt->position + normal * reach;
+                        markMoved(shot.entity);
+                    }
+                    if (Motion* motion = world.tryGet<Motion>(shot.entity)) {
+                        const double into = motion->velocity.x * normal.x + motion->velocity.y * normal.y;
+                        if (into < 0.0) motion->velocity = motion->velocity - normal * into;
+                    }
                 }
             }
 
@@ -5302,6 +5446,8 @@ const CombatSystem::PhaseCredit& CombatSystem::phaseSide(const World& world, Ent
 // Check the phase sides refuse.
 // Time O(items), space O(items).
 bool CombatSystem::phaseSidesRefuse(const World& world, Entity source, Entity victim) {
+    // Egg wars pairs share a side and still fight: canDamage() decides those.
+    if (eggWarPair(world, source, victim)) return false;
     // Copied, not held: the second lookup may grow the memo under the first.
     const PhaseCredit attacker = phaseSide(world, source);
     const PhaseCredit& defender = phaseSide(world, victim);

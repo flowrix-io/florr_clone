@@ -434,9 +434,8 @@ std::vector<TipRow> description(SkillId skill, int tier) {
     char buffer[96];
     switch (skill) {
         case SkillId::PlayerHealth:
-            row({{"Increases base "},
-                 {"Flower Health", kStatHealth},
-                 {" " + fromTo(kStatSkillScale, tier)}});
+            row({{"Increases base "}, {"Flower Health", kStatHealth},
+                 {" " + fromTo(kFlowerHealthSkillScale, tier)}});
             break;
         case SkillId::Damage:
             // One talent, two curves: a body slam on the stat table, every
@@ -457,9 +456,8 @@ std::vector<TipRow> description(SkillId skill, int tier) {
                  {" of summoned mobs " + fromTo(kHealthSkillScale, tier)}});
             break;
         case SkillId::Healing:
-            row({{"Increases "},
-                 {"Healing", kStatHeal},
-                 {" from your petals " + fromTo(kEffectSkillScale, tier)}});
+            row({{"Increases "}, {"Healing", kStatHeal},
+                 {" from your petals " + fromTo(kHealingSkillScale, tier)}});
             break;
         case SkillId::Absorbing:
             row({{"Increases absorb XP " + fromTo(kAbsorbSkillScale, tier)}});

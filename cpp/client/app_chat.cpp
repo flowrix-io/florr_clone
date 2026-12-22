@@ -432,6 +432,7 @@ constexpr ChatCommand kChatCommands[] = {
     {"/mod mute", "Bar a player from chat until unmuted: /mod mute <player>", kForMods},
     {"/mod unmute", "Let a muted player chat again: /mod unmute <player>", kForMods},
     {"/mod muted", "List muted accounts", kForMods},
+    {"/mod afk", "Send a player an AFK check (60s to finish it): /mod afk <player>", kForMods},
     {"/mod terms", "The chat filter: what was changed here, and how to change it", kForMods},
     {"/mod terms list", "Every term the chat filter blocks, and the words it allows", kForMods},
     {"/mod terms block", "Block a term: /mod terms block <word> [word|start|anywhere]", kForMods},

@@ -45,6 +45,8 @@ const char* const kPetalsJson = R"JSON({
   "uranium":  {"name":"Uranium","damage":4,"health":10,"size":1,"cooldown":2500,"count":1,"radiation":{"radius":160,"intervalMs":1000,"poisonDurationMs":2000,"selfPoisonScale":1},"color":"#63bf2e"},
   "sponge":   {"name":"Sponge","damage":0,"size":1,"cooldown":2000,"count":1,"spongeDamageDuration":3000,"color":"#FF96E0"},
   "root":     {"name":"Root","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"armorPerStack":12,"defendOnly":true,"color":"#B86C32"},
+  "wide_eye": {"name":"Wide Eye","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"noPhysics":true,"playerModifiers":{"attackRange":120},"color":"#000000"},
+  "lentil":   {"name":"Lentil","damage":1,"health":1,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"petalAttractionRadius":20},"color":"#000000"},
   "peas":     {"name":"Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000,"armDelay":0},"color":"#00FF00"},
   "armedpeas":{"name":"Armed Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000},"color":"#00FF00"},
   "fan":      {"name":"Fan","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":64,"fanAngle":0.2617993877991494,"speed":800,"distance":1000},"color":"#00FF00"},
@@ -557,7 +559,7 @@ TEST(yin_yangs_turn_the_ring_by_how_many_are_worn) {
 /// every instant both clocks share (every tenth of a second).
 /// Check that the ring step moves a petal as gardns does.
 /// Time O(setup + ticks * tickCost), space O(state).
-TEST(the_ring_step_moves_a_petal_as_gardns_does) {
+TEST(the_ring_step_moves_a_petal_on_its_own_bouncier_swing) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "basic");
@@ -570,8 +572,9 @@ TEST(the_ring_step_moves_a_petal_as_gardns_does) {
     const double knock = 100.0;
     rig.world.get<Transform>(petal).position = point + out * knock;
 
-    // gardn, Server/Process/Flower.cc and Motion.cc, per 20 Hz tick: friction
-    // DEFAULT_FRICTION * 1.5, acceleration half the gap.
+    // gardn's form (Server/Process/Flower.cc and Motion.cc), per 20 Hz tick,
+    // at our own bouncier figures: keep kRingPetalKeep, add kRingPetalPull of
+    // the gap.
     double gardnGap = knock;
     double gardnVelocity = 0.0;
     double deepest = 0.0;
@@ -581,8 +584,8 @@ TEST(the_ring_step_moves_a_petal_as_gardns_does) {
         rig.tick();
         if (tick % perTenth != 0) continue;
         for (int step = 0; step < 2; ++step) {
-            gardnVelocity *= 1.0 - 0.5;
-            gardnVelocity += 0.5 * (0.0 - gardnGap);
+            gardnVelocity *= kRingPetalKeep;
+            gardnVelocity += kRingPetalPull * (0.0 - gardnGap);
             gardnGap += gardnVelocity;
         }
         const Vec2 off = rig.position(petal) - point;
@@ -594,8 +597,9 @@ TEST(the_ring_step_moves_a_petal_as_gardns_does) {
         if (tick >= 2 * perTenth) worst = std::max(worst, std::fabs(ours - gardnGap));
     }
     CHECK(worst < knock * 0.025);
-    // And it is gardn's swing, not a settle: it goes a quarter past the point.
-    CHECK(deepest < -knock * 0.2);
+    // And it is a swing, not a settle: it goes well past the point -- more
+    // than gardn's quarter.
+    CHECK(deepest < -knock * 0.3);
 }
 
 /// The buttons set the ring at once to one of gardn's three states, and the
@@ -616,9 +620,10 @@ TEST(attacking_and_defending_set_the_ring_and_the_petals_travel_to_it) {
 
     rig.settleRing();
     // On a turning ring the step holds the petal a fixed fraction outside its
-    // point, chasing it round; about a hundredth at the base spin rate.
+    // point, chasing it round; under three hundredths at the base spin rate
+    // on our bouncier step (gardn's was about one).
     const double restOrbitRatio = rig.radiusOf(rig.petals(0).front()) / rig.ring().radius;
-    CHECK_NEAR(restOrbitRatio, 1.0, 0.02);
+    CHECK_NEAR(restOrbitRatio, 1.0, 0.035);
 
     rig.setFlags(net::InputAttack);
     rig.tick();
@@ -1018,6 +1023,42 @@ TEST(a_mob_in_reach_draws_a_petal_onto_its_edge) {
     }
 }
 
+/// A lentil build reaches a long way, and the ring's step would cross that in
+/// two or three ticks -- faster than the client draws it. A petal a mob has is
+/// flown there no faster than kAttractedPetalMaxSpeed, so the flight can be
+/// watched and a nearer mob is reached sooner.
+TEST(an_attracted_petal_flies_to_a_far_mob_no_faster_than_the_cap) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "basic");
+    for (int slot = 1; slot <= 4; ++slot) rig.equip(slot, "lentil", Rarity::Mythic);
+    rig.freezeRing();
+    rig.settleEquips();
+    rig.settleRing();
+    const Entity petal = rig.petals(0).front();
+    const Vec2 orbit = rig.position(petal);
+    const Vec2 away = (orbit - rig.position(rig.player)).normalized();
+    const double radius = 20.0;
+    const double clear = 200.0;   // inside four mythic lentils' 256
+    const Vec2 at = orbit + away * (clear + radius);
+    addAttractor(rig, at, radius);
+
+    double fastest = 0.0;
+    Vec2 last = rig.position(petal);
+    int ticks = 0;
+    for (; ticks < ticksFor(2.0); ++ticks) {
+        rig.tick();
+        fastest = std::max(fastest, (rig.position(petal) - last).length() / net::kTickSeconds);
+        last = rig.position(petal);
+        if ((rig.position(petal) - at).length() <= radius + 1.0) break;
+    }
+    CHECK(rig.world.get<PetalInstance>(petal).attractedTo != NULL_ENTITY);
+    CHECK(fastest <= kAttractedPetalMaxSpeed + 1e-6);
+    // And it still gets there: 200 units at 800 a second is a quarter second.
+    CHECK((rig.position(petal) - at).length() <= radius + 1.0);
+    CHECK(ticks * net::kTickSeconds >= clear / kAttractedPetalMaxSpeed - 2 * net::kTickSeconds);
+}
+
 /// A petal whose ring point is buried in a mob is put on its edge too.
 /// Check that a petal inside a mob is put on its edge.
 /// Time O(T), space O(S) (including contentLoaded() and restBeside()).
@@ -1050,7 +1091,7 @@ TEST(a_mob_moves_nothing_on_its_edge_or_beyond_its_reach) {
 /// the two meet, so nothing in it jolts.
 /// Check that a petal orbits a mob its ring passes and goes back after.
 /// Time O(setup + ticks * tickCost), space O(state).
-TEST(a_petal_orbits_a_mob_its_ring_passes_and_goes_back_after) {
+TEST(a_petal_drags_along_a_mob_its_ring_passes_and_goes_back_after) {
     if (!contentLoaded()) return;
     for (const double radius : {10.0, 30.0, 100.0}) {
         Rig rig;
@@ -1078,26 +1119,71 @@ TEST(a_petal_orbits_a_mob_its_ring_passes_and_goes_back_after) {
             last = rig.position(petal);
             lastVelocity = velocity;
             const double bearing = (rig.position(petal) - at).angle();
-            if (rig.world.get<PetalInstance>(petal).attractedTo != NULL_ENTITY) {
+            // Not over the middle of a small mob, where the bearing means
+            // nothing: the petal arrives carrying a little past its spot.
+            if (rig.world.get<PetalInstance>(petal).attractedTo != NULL_ENTITY &&
+                (rig.position(petal) - at).length() > radius * 0.5) {
                 around += wrapAngle(bearing - lastBearing);
             }
             lastBearing = bearing;
             if ((rig.position(petal) - at).length() < radius + petalRadius) ++touching;
         }
         CHECK(touching * net::kTickSeconds > 0.4);
-        // The ring turns the positive way; the circle, the other.
-        CHECK(around < 0.0);
-        if (radius == 10.0) CHECK(around < -2.0 * kPi * 0.8);
+        // Dragged after the ring's place -- the ring turns the positive way,
+        // round the mob that is the other -- but held back by friction,
+        // nowhere near the turn a frictionless petal makes round a small mob.
+        // A mob no bigger than the petal is too small to read a bearing off.
+        if (radius > petalRadius * 2.0) CHECK(around < 0.0);
+        CHECK(std::fabs(around) < kPi);
         CHECK(worst < 20000.0);
         // Gone on round the ring, and not yet back to the mob: on the ring --
-        // the steady orbit a turning ring's spring settles into, 1.02 out at
-        // gardn's 20 Hz and 0.97 at 30.
+        // the steady orbit a turning ring's spring settles into, about 1.03
+        // out on our bouncier step (gardn's was 1.02).
         rig.tick(ticksFor(1.0));
-        CHECK_NEAR(rig.radiusOf(petal), kRestOrbit, 1.1);
+        CHECK_NEAR(rig.radiusOf(petal), kRestOrbit, 2.2);
     }
 }
 
-/// A pile of mobs on one spot takes a petal as one: it circles one of them and
+/// A third eye's wide ring against a big mob close by: the petals' places run
+/// deep inside it, and the petals keep sliding round its edge after them
+/// instead of sitting where they landed (kPetalMobFriction).
+TEST(a_wide_ring_against_a_big_mob_does_not_leave_its_petal_stuck) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "basic");
+    rig.equip(1, "wide_eye");
+    rig.settleEquips();
+    rig.setFlags(net::InputAttack);
+    rig.settleRing();
+    const Entity petal = rig.petals(0).front();
+    const double ring = rig.radiusOf(petal);
+    // What the ring carries a petal in one tick. Under a seventh of it is a
+    // petal sitting still while its place turns away.
+    const double carried = kPetalSpinRate * ring * net::kTickSeconds;
+    for (const double radius : {ring * 0.6, ring * 1.6}) {
+        const Vec2 at = rig.position(rig.player) + Vec2{radius + 45.0, 0.0};
+        const Entity mob = addAttractor(rig, at, radius);
+        int held = 0;
+        int stuck = 0;
+        Vec2 last = rig.position(petal);
+        for (int i = 0; i < ticksFor(10.0); ++i) {
+            rig.tick();
+            const Vec2 now = rig.position(petal);
+            if (rig.world.get<PetalInstance>(petal).attractedTo == mob) {
+                ++held;
+                if (distance(now, last) < carried / 7.0) ++stuck;
+            }
+            last = now;
+        }
+        std::printf("  ring %.0f, mob %.0f: held %d, stuck %d\n", ring, radius, held, stuck);
+        CHECK(held > 20);
+        CHECK(stuck * 3 < held);
+        rig.world.destroy(mob);
+        rig.settleRing();
+    }
+}
+
+/// A pile of mobs on one spot takes a petal as one: it holds onto one of them and
 /// is not thrown about by the rest.
 /// Check that a pile of mobs holds a petal without flinging it.
 /// Time O(setup + ticks * tickCost), space O(state).
@@ -2972,7 +3058,9 @@ TEST(modifiers_are_summed_from_scratch_and_vanish_when_unequipped) {
     rig.equip(1, "lucky");
     rig.tick();
     CHECK_NEAR(rig.modifiers().luck, 5.0, 1e-9);
-    CHECK_NEAR(rig.modifiers().speedScale, 1.5 * 1.5, 1e-9);
+    // Speed boosts do not stack: only the best one on the bar counts
+    // (only_the_best_speed_boost_on_the_bar_counts).
+    CHECK_NEAR(rig.modifiers().speedScale, 1.5, 1e-9);
     CHECK_NEAR(rig.modifiers().magnetism, 100.0, 1e-9);
 
     rig.unequip(0);
@@ -4689,6 +4777,7 @@ TEST(a_stacked_bubble_pop_never_outruns_what_a_tick_can_carry) {
     rig.withMovement();
     for (int i = 0; i < kLoadoutActiveSlots; ++i) rig.equip(i, "bubble", Rarity::Apex);
     rig.settleEquips();
+    rig.tick(3);   // the best bubbles arm in a tick (bubbleArmMillis)
     rig.setFlags(net::InputDefend);
     rig.tick();
     // The petal's cap, written from the same movement constants it is written
@@ -4719,6 +4808,7 @@ TEST(defending_pops_a_bubble_and_pushes_the_flower) {
     rig.withMovement();
     rig.equip(0, "bubble");
     rig.settleEquips();
+    rig.tick(ticksFor(bubbleArmMillis(Rarity::Common) / 1000.0) + 1);   // until it is armed
     const Vec2 before = rig.position(rig.player);
     rig.setFlags(net::InputDefend);
     // The pop is MOMENTUM, not a jump. The ring is stepped after movement, so
@@ -4757,7 +4847,7 @@ TEST(every_bubble_throws_the_flower_gardns_distance_at_every_tier) {
         rig.equip(0, "vessel");
         rig.equip(1, id, tier);
         rig.settleEquips();
-        rig.tick();
+        rig.tick(ticksFor(bubbleArmMillis(tier) / 1000.0) + 1);   // until it is armed
         rig.setFlags(net::InputDefend);
         rig.setMove(0.0);
         rig.tick();
@@ -4772,6 +4862,39 @@ TEST(every_bubble_throws_the_flower_gardns_distance_at_every_tier) {
 
 // Check that a bubble pop never covers its reach in one tick.
 // Time O(setup + ticks * tickCost), space O(state).
+TEST(a_better_bubble_waits_less_before_it_may_pop) {
+    // The secondary reload: a tenth of a second less each tier, 0.1 s at super
+    // (the user's number), and never longer further up.
+    CHECK_NEAR(bubbleArmMillis(Rarity::Common), 800.0, 1e-9);
+    CHECK_NEAR(bubbleArmMillis(Rarity::Ultra), 200.0, 1e-9);
+    CHECK_NEAR(bubbleArmMillis(Rarity::Super), 100.0, 1e-9);
+    for (int r = 1; r < kRarityCount; ++r) {
+        const Rarity rarity = static_cast<Rarity>(r);
+        CHECK(bubbleArmMillis(rarity) > 0.0);
+        CHECK(bubbleArmMillis(rarity) <= bubbleArmMillis(static_cast<Rarity>(r - 1)));
+    }
+
+    // And the ring keeps to it: defending from the first tick, the pop comes
+    // once the wait is over and not before.
+    if (!contentLoaded()) return;
+    const auto waitOf = [](Rarity rarity) {
+        Rig rig;
+        rig.withMovement();
+        rig.equip(0, "bubble", rarity);
+        rig.setFlags(net::InputDefend);
+        int waited = 0;
+        for (int t = 0; t < ticksFor(20.0); ++t) {
+            rig.tick();
+            if (rig.velocity(rig.player).length() > 0.0) return waited * net::kTickMillis;
+            if (!rig.petals(0).empty()) ++waited;
+        }
+        return -1.0;
+    };
+    for (const Rarity rarity : {Rarity::Common, Rarity::Legendary, Rarity::Super}) {
+        CHECK_NEAR(waitOf(rarity), bubbleArmMillis(rarity), net::kTickMillis + 1e-6);
+    }
+}
+
 TEST(a_bubble_pop_never_covers_its_reach_in_one_tick) {
     if (!contentLoaded()) return;
     // The glide is the point, so it is asserted as a shape and not just as a
@@ -4781,6 +4904,7 @@ TEST(a_bubble_pop_never_covers_its_reach_in_one_tick) {
     rig.withMovement();
     rig.equip(0, "bubble");
     rig.settleEquips();
+    rig.tick(ticksFor(bubbleArmMillis(Rarity::Common) / 1000.0) + 1);   // until it is armed
     rig.setFlags(net::InputDefend);
     rig.tick();
     rig.setFlags(0);
@@ -5200,6 +5324,10 @@ TEST(summons_outlive_the_egg_that_broke_under_them) {
     rig.tick(100);
     CHECK_EQ(rig.petCount(), std::size_t(2));
 
+    // The hatch broke the egg (eggBreaksOnHatch); back on the ring it finds
+    // its squad out and hatches nothing.
+    CHECK(rig.tickUntil([&] { return !rig.slot(0).broken && !rig.petals(0).empty(); }));
+    CHECK_EQ(rig.petCount(), std::size_t(2));
     rig.damage(rig.petals(0).front(), 4.0);
     rig.tick();
     CHECK(rig.slot(0).broken);
@@ -5221,6 +5349,39 @@ TEST(summons_outlive_the_egg_that_broke_under_them) {
 
 // Check that a pet killed in the field is resummoned.
 // Time O(pets + T), space O(pets + S).
+TEST(an_egg_breaks_into_its_reload_when_it_hatches) {
+    if (!contentLoaded()) return;
+    // User's rule, 2026-12-15: the hatch uses the egg up. It reloads while the
+    // pets are out, and the pets stay.
+    Rig rig;
+    rig.equip(0, "summoner");
+    CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
+    rig.tick();
+    CHECK(rig.slot(0).broken);
+    CHECK(rig.petals(0).empty());
+    CHECK_EQ(rig.petCount(), std::size_t(2));
+    // Back on the ring with its squad still out: nothing more hatches, and it
+    // stays whole.
+    CHECK(rig.tickUntil([&] { return !rig.slot(0).broken && !rig.petals(0).empty(); }));
+    rig.tick(10);
+    CHECK(!rig.slot(0).broken);
+    CHECK_EQ(rig.petCount(), std::size_t(2));
+}
+
+TEST(only_the_best_speed_boost_on_the_bar_counts) {
+    if (!contentLoaded()) return;
+    // Powder does not stack (user's rule, 2026-12-15).
+    Rig rig;
+    rig.equip(0, "powder");
+    rig.tick();
+    const double one = rig.modifiers().speedScale;
+    CHECK(one > 1.0);
+    rig.equip(1, "powder");
+    rig.equip(2, "powder");
+    rig.tick();
+    CHECK_NEAR(rig.modifiers().speedScale, one, 1e-12);
+}
+
 TEST(a_pet_killed_in_the_field_is_resummoned) {
     if (!contentLoaded()) return;
     Rig rig;
@@ -5300,6 +5461,8 @@ TEST(a_pet_just_inside_the_recall_distance_is_kept) {
     // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
+    // The hatch broke the egg; it is back before the pets are moved.
+    CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }));
 
     Query<Pet> pets{rig.world};
     for (const Entity pet : pets.collect()) {
@@ -5801,6 +5964,8 @@ TEST(a_lost_pet_reloads_the_egg_that_hatched_it_and_no_other) {
     // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 4; }));
+    // Both eggs broke on the hatch; wait for them to be back.
+    CHECK(rig.tickUntil([&] { return !rig.slot(0).broken && !rig.slot(1).broken; }));
 
     Query<Pet> pets{rig.world};
     for (const Entity pet : pets.collect()) {
@@ -6464,8 +6629,9 @@ TEST(two_players_keep_separate_rings) {
         // The second flower's ring still turns -- it wears no anchor -- so its
         // shards hold the steady orbit a spring settles into rather than the
         // ring radius exactly.
-        // gardn's own 20 Hz step settles a 65-unit ring 1.02 out; 30 Hz, 0.97.
-        const double slack = instance.owner == rig.player ? 1e-6 : 1.1;
+        // gardn's own 20 Hz step settles a 65-unit ring 1.02 out; ours is
+        // bouncier (kRingPetalKeep / kRingPetalPull) and settles about 1.74 out.
+        const double slack = instance.owner == rig.player ? 1e-6 : 2.0;
         CHECK_NEAR((rig.world.get<Transform>(petal).position - owner).length(),
                    rig.world.get<PetalRing>(instance.owner).radius, slack);
     }
@@ -6583,8 +6749,8 @@ TEST(a_wing_lunges_past_the_ring_and_comes_back_while_attacking) {
     // little inside the bottom.
     const double low = *std::min_element(reach.begin(), reach.end());
     const double high = *std::max_element(reach.begin(), reach.end());
-    CHECK_NEAR(high, ring + kWingOrbitLungeReach, 5.0);
-    CHECK_NEAR(low, ring, 5.0);
+    CHECK_NEAR(high, ring + kWingOrbitLungeReach, 8.0);
+    CHECK_NEAR(low, ring, 8.0);
 
     // And it does it REPEATEDLY, on gardn's period: squaring the sine halves
     // it, so one out-and-back is pi / 2.5 = 1.26s rather than 2.5s.

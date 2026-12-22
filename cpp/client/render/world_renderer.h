@@ -421,6 +421,13 @@ class WorldRenderer {
         /// view of the world, not a change to it.
         bool hideOtherPetals = false;
         bool hideOtherPets = false;
+        /// Leaves out every wild mob (and its body segments and ring seeds)
+        /// below this tier, and every drop below `hideDropsBelow`: a rarity
+        /// index, Common (0) for "show everything". A view only, to save the
+        /// frame: hidden mobs still fight and hidden drops are still picked
+        /// up. Pets are never hidden by it.
+        int hideMobsBelow = 0;
+        int hideDropsBelow = 0;
         /// Damage numbers only for the viewer's own hits (net::DamageByViewer)
         /// and the hits its own flower takes, not every number in a shared
         /// fight. On by default: a boss mobbed by a dozen flowers buries the

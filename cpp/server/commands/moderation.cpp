@@ -12,7 +12,7 @@ using namespace command;
 namespace {
 constexpr const char* kModCommands =
     "Moderator commands: /mod mute <username>, /mod unmute <username>, /mod muted (who is "
-    "muted), /mod terms (the chat filter's terms). Open chat and select Delete beside a "
+    "muted), /mod afk <username> (send them an AFK check), /mod terms (the chat filter's terms). Open chat and select Delete beside a "
     "player message, then Confirm to remove it for everyone who received it.";
 constexpr const char* kTermCommands =
     "/mod terms list (every term), /mod terms block <word> [word|start|anywhere], /mod terms "

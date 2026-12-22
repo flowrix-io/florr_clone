@@ -303,10 +303,10 @@ TEST(elemental_venom_requires_two_applications_not_one_poison_and_its_ticks) {
     fight.combat.applyPoison(fight.world, fight.target, fight.flower, 100, 3000, 1020, {Element::Toxo});
     fight.events.clear();
     fight.combat.beginTick(fight.world, 1770, 0.75, fight.events);
-    // One flower keeps one poison, so the second bite refreshes the first: it
-    // ticks once, converted by Venom; then Venom's own pulse.
+    // Each bite is its own stack, so both tick, as one line (one source, one
+    // element), converted by Venom; then Venom's own pulse.
     CHECK_NEAR(fight.world.get<Health>(fight.target).current,
-               10000 - (100 + 75 * 1.25 + 10.5) * 2 / 3, 1e-8);
+               10000 - (100 + 2 * 75 * 1.25 + 10.5) * 2 / 3, 1e-8);
     CHECK_EQ(fight.events.events().size(), std::size_t{2});
     for (const auto& event : fight.events.events()) {
         CHECK_EQ(event.otherNetId, static_cast<unsigned>(Element::Venom));
@@ -356,12 +356,12 @@ TEST(elemental_sticks_spend_mana_and_drop_only_through_the_elemental_stick_row) 
         const auto index = data.petalIndex(stick.id);
         if (index == kInvalidIndex) { CHECK(false); continue; }
         CHECK_EQ(data.petal(index).element, stick.element);
-        const double damage = stick.element == Element::Glitch ? 50.0 : 100.0 * 2 / 3;
+        const double damage = stick.element == Element::Glitch ? 37.5 : 50.0;  // 3/4 of 50 and 66.7 (2026-12-15)
         CHECK_NEAR(data.petal(index).elementalDamage.value_or(-1), damage, 1e-8);
         CHECK_NEAR(data.petal(index).elementalHit().scale, 1.0, 1e-8);
         CHECK_NEAR(data.petalStats(index, Rarity::Common).damage, damage, 1e-8);
         CHECK_NEAR(data.petalStats(index, Rarity::Rare).damage, damage * petalStrengthScale(Rarity::Rare), 1e-8);
-        CHECK_NEAR(data.petalStats(index, Rarity::Common).requiredMana, 5.0, 1e-8);
+        CHECK_NEAR(data.petalStats(index, Rarity::Common).requiredMana, 6.0, 1e-8);
         CHECK_NEAR(data.petal(index).cooldownMillis, 900.0, 1e-8);
         CHECK(petalHasOwnSource(data.petal(index)));
         // Never a `random` row's pick and never named by a row: the

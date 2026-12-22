@@ -168,6 +168,13 @@ enum Slider : int { kRenderScale, kMobFramerate, kInterpolation };
 
 enum Button : int { kSaveControls, kResetControls, kResetTutorial, kGrantAdmin };
 
+enum Dropdown : int { kHideMobsBelow, kHideDropsBelow };
+
+/// The caption a "Hide ... below" choice shows: the tier, or "Show all".
+const char* hideBelowLabel(int choice) {
+    return choice <= 0 ? "Show all" : rarityLabel(static_cast<Rarity>(choice));
+}
+
 /// The Controls tab's rows are ControlAction's own order, and every binding
 /// they show lives in ClientSettings -- see controlMeta() in menus.h. The
 /// panel keeps none of them: a key the player rebinds here is read by the app
@@ -351,6 +358,11 @@ struct PanelState {
     /// does anything -- the same guard the talents panel's reset already uses.
     bool tutorialResetArmed = false;
     double tutorialResetArmedUntil = 0;
+    /// The open dropdown (Dropdown), or -1, and where its list is: rows
+    /// under the list ignore the cursor while it is open.
+    int dropOpen = -1;
+    Rect dropList{};
+    Rect dropBox{};
 };
 
 /// The one settings panel's state. See the note at the top of the file for
@@ -505,7 +517,77 @@ struct Painter {
     Vec2 mouse() const { return ctx.mouse(); }
     // Check whether the pointer is over the painter.
     // Time O(1), space O(1).
-    bool over(Rect r) const { return inView && r.contains(mouse()); }
+    /// An open dropdown's list sits over the rows under it, so they do not
+    /// see the cursor while it is there.
+    bool over(Rect r) const {
+        if (st.dropOpen >= 0 && st.dropList.contains(mouse())) return false;
+        return inView && r.contains(mouse());
+    }
+
+    /// The open dropdown's list, drawn after every row so it lies on top.
+    int dropId = -1;
+    int* dropValue = nullptr;
+    int dropCount = 0;
+
+    /// One dropdown row: the caption, and a box at the right showing the
+    /// choice; a click opens the list of `count` choices under it.
+    void dropdown(int id, const std::string& caption, int& value, int count) {
+        const Rect box{x + w - 120.0, cy + 1.0, 120.0, 26.0};
+        text(canvas(), caption, x, cy + 14.0, bodyStyle(13.0, kPaper, kInk));
+        const bool open = st.dropOpen == id;
+        insetSurface(canvas(), box, surfaceColour(open, over(box)));
+        text(canvas(), hideBelowLabel(value), box.x + 10.0, box.y + box.h * 0.5,
+             bodyStyle(12.0, kPaper, kInk));
+        // The arrow: down when shut, up when open.
+        const double ax = box.x + box.w - 14.0, ay = box.y + box.h * 0.5;
+        setFill(canvas(), kInk);
+        canvas().beginPath();
+        canvas().moveTo(static_cast<float>(ax - 5.0), static_cast<float>(ay + (open ? 3.0 : -3.0)));
+        canvas().lineTo(static_cast<float>(ax + 5.0), static_cast<float>(ay + (open ? 3.0 : -3.0)));
+        canvas().lineTo(static_cast<float>(ax), static_cast<float>(ay + (open ? -3.0 : 3.0)));
+        canvas().closePath();
+        canvas().fill();
+        if (click(box)) st.dropOpen = open ? -1 : id;
+        if (st.dropOpen == id) {
+            st.dropBox = box;
+            st.dropList = Rect{box.x, box.y + box.h, box.w, count * 22.0};
+            dropId = id;
+            dropValue = &value;
+            dropCount = count;
+        }
+        cy += kRowStride;
+    }
+
+    /// Draws the open dropdown's list over everything and answers its click.
+    /// A click anywhere else shuts it.
+    void dropdownList() {
+        if (dropId < 0 || dropValue == nullptr) {
+            if (st.dropOpen >= 0 && dropId < 0) st.dropOpen = -1;   // its tab is not showing
+            return;
+        }
+        const Rect list = st.dropList;
+        fillRound(canvas(), Rect{list.x - 3.0, list.y - 1.0, list.w + 6.0, list.h + 4.0}, 3.0,
+                  kSurroundFill);
+        for (int i = 0; i < dropCount; ++i) {
+            const Rect item{list.x, list.y + i * 22.0, list.w, 22.0};
+            const bool hovered = item.contains(mouse());
+            setFill(canvas(), i == *dropValue ? kSurfaceActive : (hovered ? kSurfaceHover : kSurfaceIdle));
+            canvas().fillRect(static_cast<float>(item.x), static_cast<float>(item.y),
+                              static_cast<float>(item.w), static_cast<float>(item.h - 1.0));
+            const std::uint32_t colour =
+                i == 0 ? kPaper : rarityColor(static_cast<Rarity>(i));
+            text(canvas(), hideBelowLabel(i), item.x + 10.0, item.y + item.h * 0.5,
+                 bodyStyle(12.0, colour, kInk));
+            if (hovered && ctx.released()) {
+                *dropValue = i;
+                st.dropOpen = -1;
+                consumed = true;
+            }
+        }
+        if (ctx.released() && !list.contains(mouse()) && !st.dropBox.contains(mouse())) {
+            st.dropOpen = -1;
+        }
+    }
 
     /// Records the press and reports whether this widget is the pressed one.
     /// The browser keeps its press on the widget it started on even as the
@@ -863,6 +945,10 @@ bool SettingsPanel::render(MenuContext& ctx) {
             p.checkbox(kHideOtherPetals, "Hide Other Players' Petals");
             p.checkbox(kHideOtherPets, "Hide Other Players' Pets");
             p.checkbox(kHideOtherDamage, "Hide Other Players' Damage");
+            p.dropdown(kHideMobsBelow, "Hide mobs below (less lag):",
+                       settings.render.hideMobsBelow, kHideBelowChoices);
+            p.dropdown(kHideDropsBelow, "Hide drops below (still picked up):",
+                       settings.render.hideDropsBelow, kHideBelowChoices);
             p.checkbox(kScreenShake, "Screen Shake");
             p.checkbox(kAntennaeZoomAnimation, "Antennae Zoom Animation");
             p.checkbox(kShowSuperMessages, "Show Super Spawn/Kill Messages");
@@ -972,6 +1058,8 @@ bool SettingsPanel::render(MenuContext& ctx) {
 
     st.contentHeight = p.cy - contentStart;
     canvas.restore();
+    // After the clip comes off, so a list near the bottom is not cut short.
+    p.dropdownList();
 
     // --- input the widgets did not take -------------------------------------
     if (!ctx.released()) return keepOpen;

@@ -136,10 +136,10 @@ double badgePad() {
 
 // Calculate the badges width.
 // Time O(items * bytes), space O(bytes).
-double badgesWidth(const std::vector<TooltipBadge>& badges) {
+double badgesWidth(const std::vector<TooltipBadge>& badges, bool alt) {
     double width = 0;
     for (const TooltipBadge& badge : badges) {
-        width += measure(badge.text, kBadgeSize) + badgePad();
+        width += measure(badge.shown(alt), kBadgeSize) + badgePad();
         if (badge.icon != TooltipIcon::None) width += kBadgeIcon;
     }
     return width;
@@ -305,14 +305,14 @@ void paintBadgeIcon(Canvas& canvas, TooltipIcon icon, double x, double y) {
 /// Render the badges.
 /// Time O(items + T), space O(S).
 void paintBadges(Canvas& canvas, const std::vector<TooltipBadge>& badges, double right,
-                 double centreY) {
-    double penX = right - badgesWidth(badges);
+                 double centreY, bool alt) {
+    double penX = right - badgesWidth(badges, alt);
     for (const TooltipBadge& badge : badges) {
         TextStyle style = labelStyle(kBadgeSize, badge.color);
         style.roundJoin = true;
-        paintRow(canvas, badge.text, penX + badgePad() * 0.5, centreY - rowHeight(kBadgeSize) * 0.5,
-                 style, 1.0);
-        penX += measure(badge.text, kBadgeSize) + badgePad();
+        paintRow(canvas, badge.shown(alt), penX + badgePad() * 0.5,
+                 centreY - rowHeight(kBadgeSize) * 0.5, style, 1.0);
+        penX += measure(badge.shown(alt), kBadgeSize) + badgePad();
         if (badge.icon == TooltipIcon::None) continue;
         paintBadgeIcon(canvas, badge.icon, penX, centreY - kBadgeIcon * 0.5);
         penX += kBadgeIcon;
@@ -367,7 +367,7 @@ TooltipLayout layoutRows(const std::vector<TooltipLine>& lines, bool alt) {
             }
             double width = measure(row.text, line.size);
             if (row.first && !line.badges.empty()) {
-                width += kBadgeGap + badgesWidth(line.badges);
+                width += kBadgeGap + badgesWidth(line.badges, alt);
             }
             out.textWidth = std::max(out.textWidth, width);
             out.rows.push_back(std::move(row));
@@ -438,7 +438,7 @@ Rect paintTooltip(Canvas& canvas, double x, double y, const std::vector<TooltipL
         const double top = y + kTooltipPadY + row.y;
         if (row.first && !row.line->badges.empty()) {
             paintBadges(canvas, row.line->badges, x + size.x - kTooltipPadX,
-                        top + rowHeight(row.line->size) * 0.5);
+                        top + rowHeight(row.line->size) * 0.5, alt);
         }
         if (!row.runs.empty()) {
             for (const TooltipRun& run : row.runs) {

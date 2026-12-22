@@ -58,6 +58,7 @@ std::string GameServer::commandHelp(const Session& session) const {
                 std::string(effectiveAdmin(session) ? "" : " or other moderators") + ")<br/>";
         help += "/mod unmute &lt;username&gt; - Let a muted player chat again<br/>";
         help += "/mod muted - List muted accounts<br/>";
+        help += "/mod afk &lt;username&gt; - Send a player an AFK check (60s to finish it)<br/>";
         help += "/mod terms - The chat filter: what was changed here, and how to change it<br/>";
         help += "/mod terms list - Every term the filter blocks, and the words it allows<br/>";
         help += "/mod terms block &lt;word&gt; [word|start|anywhere] - Block a term (default: "

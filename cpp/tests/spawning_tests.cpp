@@ -5045,6 +5045,7 @@ TEST(crafting_past_ultra_loses_a_tenth_of_a_point_a_tier) {
 // Time O(1), space O(1).
 TEST(an_apex_hits_three_times_an_eternal_and_lasts_eighty_times_as_long) {
     CHECK_NEAR(kMobHealthScale[rarityIndex(Rarity::Apex)], 8e8, 1e-3);
+    // 3x eternal, like every other step (2026-12-13; it was 50x).
     CHECK_NEAR(kMobDamageScale[rarityIndex(Rarity::Apex)], 6561.0 * 3.0, 1e-6);
     // Eternal is untouched.
     CHECK_NEAR(kMobHealthScale[rarityIndex(Rarity::Eternal)], 1e7, 1e-6);

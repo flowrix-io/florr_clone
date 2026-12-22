@@ -24,6 +24,7 @@
 #include "client/ui/text_input.h"
 #include "shared/core/text.h"
 #include "shared/game/config.h"
+#include "shared/game/constants.h"
 #include "shared/game/hel.h"
 #include "shared/game/petal_effects.h"
 
@@ -334,6 +335,16 @@ std::string reloadSeconds(double millis) {
     return buffer;
 }
 
+/// The same to the millisecond, for ALT: "0.07s" where the header rounds to
+/// "0.1s". Never fewer than the header's one decimal.
+std::string exactReloadSeconds(double millis) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof buffer, "%.3f", millis / 1000.0);
+    std::string text = buffer;
+    while (text.back() == '0' && text[text.size() - 2] != '.') text.pop_back();
+    return text + "s";
+}
+
 /// florr's colour markup around `text`, for a TooltipLine with `markup` set.
 /// Get the colour markup.
 /// Time O(bytes), space O(bytes).
@@ -404,20 +415,26 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             title.badges.push_back({oneDecimal(stats.requiredMana), kStatMana, TooltipIcon::Mana});
             title.badges.push_back({" +"});
         }
-        std::string reload = reloadSeconds(reloadScale.apply(stats, stats.reloadMillis));
+        const double reloadMillis = reloadScale.apply(stats, stats.reloadMillis);
+        std::string reload = reloadSeconds(reloadMillis);
+        std::string exactReload = exactReloadSeconds(reloadMillis);
         // An egg or a stick waits out a SECOND timer once it is on the ring
         // before the pet comes out (PetalSystem's actionIntervalMillis: the
         // petal's own unscaled reload times petSummonIntervalScale), so an
         // egg reads "5s + 0.5s". A shooter's is its arm delay: "2s + 0.5s".
-        const double charge = config.id == "dark_mark" ? darkMarkActivationMillis(rarity)
-                              : stats.mana > 0.0       ? stats.manaChargeMillis
-                              : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
-                              : config.hatchesPets()
-                                  ? stats.reloadMillis * config.petSummonIntervalScale
-                              : config.projectile.present ? config.projectile.armMillis
-                                                          : 0.0;
-        if (charge > 0.0) reload += " + " + reloadSeconds(charge);
-        title.badges.push_back({reload, kPaper, TooltipIcon::Reload});
+        const double charge =
+            config.id == "dark_mark"                 ? darkMarkActivationMillis(rarity)
+            : stats.mana > 0.0                       ? stats.manaChargeMillis
+            : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
+            : config.hatchesPets() ? stats.reloadMillis * config.petSummonIntervalScale
+            : config.projectile.present ? config.projectile.armMillis
+            : config.id == "bubble"     ? bubbleArmMillis(rarity)
+                                   : 0.0;
+        if (charge > 0.0) {
+            reload += " + " + reloadSeconds(charge);
+            exactReload += " + " + exactReloadSeconds(charge);
+        }
+        title.badges.push_back({reload, kPaper, TooltipIcon::Reload, exactReload});
     }
     lines.push_back(title);
     lines.push_back({rarityLabel(rarity), 14.0, rarityColor(rarity)});
@@ -642,8 +659,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         poison.labelColor = typed ? element.color : kStatPoison;
         poison.altText = format(true);
         lines.push_back(poison);
-        // One dose per player on a mob; different players' add up.
-        TooltipLine stacks{"Your poisons don't stack", 12.0};
+        // One dose per petal on a mob, all ticking together; the same petal
+        // hitting again refreshes its own (CombatSystem::applyPoison).
+        TooltipLine stacks{"Poison stacks with every petal", 12.0};
         stacks.alpha = 0.56;
         stacks.labelColor = kStatPoison;
         lines.push_back(stacks);

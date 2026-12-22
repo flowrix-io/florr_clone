@@ -318,7 +318,7 @@ void App::updateWorldView(double easeStep) {
             minimapStaticGlow_.reset();
             endlessMinimap_.clear();
             net_.view().snapAll();
-            camera_.snapTo(arrival);
+            followCamera(arrival);
         }
     }
 
@@ -466,7 +466,7 @@ Vec2 App::prepareWorld(double dt, double zoomTarget) {
     renderer_.update(dt);
     net_.ageChatBubbles(dt);
     const Vec2 selfDrawn = net_.selfPlaced() ? net_.view().selfDrawnPosition() : net_.arrival();
-    camera_.snapTo(selfDrawn);
+    followCamera(selfDrawn);
     prepareDarkness(selfDrawn);
     renderer_.setRift(net_.rift().open, net_.rift().realm, net_.rift().position, net_.rift().radius);
     renderer_.setWaveBiome(net_.trial().known ? net_.trial().biome : net_.wave().biome);

@@ -16,6 +16,7 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
+#include "client/afk_view.h"
 #include "client/app.h"
 
 #include <algorithm>
@@ -319,8 +320,11 @@ void App::sendInputFrame(double dt) {
     const bool overInvite = squadInviteShown() && hit(squadInviteLayout().card, pointer);
     // Nor is the Checkpoints dropdown under the minimap.
     const bool overCheckpointsUi = overCheckpoints(pointer);
-    if (!chatOpen_ && !menuOpen && !textDrag && !overInvite && !overCheckpointsUi &&
-        !menus_.capturesMouse(pointer) && !tutorial_.capturesMouse(pointer)) {
+    // Nor is the AFK check's card.
+    const bool overAfkCheck = afk_view::capturesMouse(pointer.x, pointer.y);
+    if (!chatOpen_ && !menuOpen && !textDrag && !overInvite && !overCheckpointsUi && !overAfkCheck &&
+        !menus_.capturesMouse(pointer) &&
+        !tutorial_.capturesMouse(pointer)) {
         // Pointer actions and explicit admin chords are rechecked against
         // server-held authority and the worn petal.
         if (window_.mouseDown(MouseButton::Left)) input.flags |= net::InputAdminDrag;

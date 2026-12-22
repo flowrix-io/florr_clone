@@ -10,6 +10,7 @@
 #include <string>
 
 #include "shared/core/types.h"
+#include "shared/game/rarity.h"
 #include "shared/game/tick_rate.h"
 #include "shared/net/protocol.h"
 
@@ -544,13 +545,19 @@ inline constexpr int kGardnPetalRate = 20;
 inline constexpr double kGardnPetalKeep = 0.5;
 inline constexpr double kGardnPetalPull = 0.5;
 
+/// Ours, bouncier than gardn's (the user's call, 2026-12-14: florr's ring
+/// springs more when the buttons go down or up and when a running flower
+/// stops). Per 20 Hz tick it keeps 0.65 of its velocity and adds 0.4 of the
+/// gap: a ring step overshoots by about 39% instead of gardn's 25%, settles in
+/// about 0.65 s instead of 0.45 s, and trails a running flower nearly as far.
+inline constexpr double kRingPetalKeep = 0.65;
+inline constexpr double kRingPetalPull = 0.4;
+
 /// The share of a petal's velocity it keeps from one tick to the next.
-/// gardn's 1 - 0.5 per 20 Hz tick.
-inline constexpr double kPetalFriction = tickrate::retainedPerTick(kGardnPetalKeep, kGardnPetalRate);
+inline constexpr double kPetalFriction = tickrate::retainedPerTick(kRingPetalKeep, kGardnPetalRate);
 /// The share of the gap to its target added to a petal's per-tick velocity.
-/// gardn's 0.5 per 20 Hz tick.
 inline constexpr double kPetalPull =
-    tickrate::ringPullPerTick(kGardnPetalKeep, kGardnPetalPull, kGardnPetalRate);
+    tickrate::ringPullPerTick(kRingPetalKeep, kRingPetalPull, kGardnPetalRate);
 /// What a homing petal -- rose, shell, orb -- is pushed toward its flower by,
 /// in units per tick per tick, in place of the pull: gardn's burst heal and
 /// shield set the acceleration to a flat `PLAYER_ACCELERATION * 4` toward the
@@ -600,6 +607,48 @@ inline constexpr double kPetalHomingTimeoutMillis = 1000.0;
 // No force of its own: it is the ring's step aimed somewhere else, so it is
 // as smooth as the ring. It replaced a force toward the edge, which landed a
 // petal in a zig-zag of bounces and could only hold it, never carry it round.
+
+/// The fastest a petal flies while a mob has it, units per second (the user's
+/// call, 2026-12-13). The ring's step crosses any gap in two or three ticks,
+/// so a lentil build's petals reached a mob 400 units off before the client
+/// had drawn them halfway there. Capped, the flight is one a player can watch,
+/// and it takes time: the nearer the mob, the sooner each petal lands and the
+/// sooner its reload starts. The same top speed as a homing dive
+/// (kPetalHomingPush). Never below twice the ring's own speed, so a petal
+/// circling a mob's edge keeps up with its point.
+inline constexpr double kAttractedPetalMaxSpeed = 800.0;
+/// ...and however fast the ring turns, never more than this: a ring spun by a
+/// stack of admin Fasters otherwise slings the petal round the mob too fast to
+/// ever touch it.
+inline constexpr double kAttractedPetalTopSpeed = 2400.0;
+
+/// Flower-vs-flower collision (MovementSystem::separatePlayers): the share of
+/// an overlap taken back each tick, and the most one pair moves in one.
+inline constexpr double kPlayerCollisionStiffness = 0.5;
+inline constexpr double kPlayerCollisionMaxPush = 25.0;
+
+/// Friction between a petal and the mob it is on, as florr has it. The petal
+/// slides along the mob's edge toward its place on the ring, but whatever of
+/// that pull presses it INTO the mob is taken off the part along the edge,
+/// this many units for every unit pressed. Light (the user's call,
+/// 2026-12-16): at 0.5 a third eye's wide ring, its places deep inside a big
+/// mob, left every petal stuck where it landed while the ring turned on.
+inline constexpr double kPetalMobFriction = 0.05;
+/// How fast what is left of the pull slides the petal, per second, as a
+/// share of that distance. Never faster than the ring carries it, or than
+/// kPetalMobSlideMinSpeed when the ring is slower than that.
+inline constexpr double kPetalMobSlideRate = 10.0;
+inline constexpr double kPetalMobSlideMinSpeed = 100.0;
+
+/// The plain bubble's secondary reload: once it is back on the ring it waits
+/// this long before defending can pop it, so a bubble spam has a beat between
+/// throws. Shorter the better the bubble (the user's call, 2026-12-16): 0.8 s
+/// at common, a tenth less each tier down to 0.1 s at super, and past it one
+/// server tick, the shortest wait there is.
+inline constexpr double bubbleArmMillis(Rarity rarity) {
+    const int tiersBelowSuper = rarityIndex(Rarity::Super) - rarityIndex(rarity);
+    return tiersBelowSuper >= 0 ? 100.0 * (1 + tiersBelowSuper) : net::kTickMillis;
+}
 
 // -- raindrop aura -----------------------------------------------------------
 //
@@ -735,6 +784,12 @@ inline constexpr double kMobSeparationPushHeadroom = 3.0;
 /// 20th of a second.
 inline constexpr double kLoosePetalContactStiffness = kSeparationShare;
 inline constexpr double kLoosePetalMaxPushPerTick = 2.0 * kMobSeparationMaxPushPerPair;
+
+/// The moon against a wild mob takes its whole overlap back at once, up to
+/// this much a tick (2000 a second, faster than any mob runs). The bound is
+/// only for a big moon put down on top of a mob, which would otherwise throw
+/// it hundreds of units in one tick.
+inline constexpr double kMoonMaxPushPerTick = tickrate::everyTickPerTick(100.0, 20);
 
 /// How much of an `overlap` one tick of soft contact takes back.
 /// Get the loose petal contact push.

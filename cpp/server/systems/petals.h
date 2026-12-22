@@ -791,9 +791,12 @@ class PetalSystem {
     /// of sandstorms each -- but capped per PLAYER (kMaxPetEntitiesPerPlayer).
     /// Maintain the pets.
     /// Time O(pets + T), space O(pets + S).
-    void maintainPets(World& world, const ContentRegistry& registry, Entity player, std::uint8_t slot,
-                      const PetalConfig& config, const PetalStats& stats, Rarity rarity,
-                      PetalSlotState& state);
+    ///
+    /// True when it hatched a squad this call (an egg then breaks: see
+    /// eggBreaksOnHatch).
+    bool maintainPets(World& world, const ContentRegistry& registry, Entity player,
+                      std::uint8_t slot, const PetalConfig& config, const PetalStats& stats,
+                      Rarity rarity, PetalSlotState& state);
     /// One action of a TIMED summoner (PetalConfig::petLifetimeMillis): pays
     /// `stats.petManaCost` and hatches `petCount` more -- or a roll, on a
     /// rolled petal -- however many it already has out. Nothing is hatched,

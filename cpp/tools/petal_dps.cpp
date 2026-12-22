@@ -24,6 +24,9 @@
 //                  [--armored] [--mobdamage 20] [--level N] [--mobshift -1|0|1]
 //                  [--targets 1,5] [--builds plain,lentil,mana]
 //                  [--content <dir with petals.json/mobs.json>] [--dummy]
+//                  [--talents damage=apex,reload=eternal,poison=apex]
+//                  [--slots lentil,gas] (an exact loadout, the rest empty; the
+//                   petal column then reads that list)
 // Prints CSV: petal,tier,build,targets,dps,heal_per_s,shown_dps
 //
 // shown_dps is what the client would read: the sum of the damage numbers the
@@ -106,32 +109,29 @@ int main(int argc, char** argv) {
     double seconds = 20.0;
     bool armored = false;
     bool dummy = false;
+    bool noAttack = false;
     double mobDamage = 20.0;
     int level = 0;
     int mobShift = 0;
     std::string contentDir;
     std::vector<int> targetSets = {1, 5};
     std::vector<std::string> builds = {"plain", "lentil"};
+    std::vector<std::string> talentArgs;
+    std::vector<std::string> slotNames;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        if (arg == "--petals" && i + 1 < argc)
-            petalFilter = splitCommas(argv[++i]);
-        else if (arg == "--tiers" && i + 1 < argc)
-            tierNames = splitCommas(argv[++i]);
-        else if (arg == "--seconds" && i + 1 < argc)
-            seconds = std::atof(argv[++i]);
-        else if (arg == "--armored")
-            armored = true;
-        else if (arg == "--dummy")
-            dummy = true;
-        else if (arg == "--mobdamage" && i + 1 < argc)
-            mobDamage = std::atof(argv[++i]);
-        else if (arg == "--level" && i + 1 < argc)
-            level = std::atoi(argv[++i]);
-        else if (arg == "--mobshift" && i + 1 < argc)
-            mobShift = std::atoi(argv[++i]);
-        else if (arg == "--content" && i + 1 < argc)
-            contentDir = argv[++i];
+        if (arg == "--petals" && i + 1 < argc) petalFilter = splitCommas(argv[++i]);
+        else if (arg == "--tiers" && i + 1 < argc) tierNames = splitCommas(argv[++i]);
+        else if (arg == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
+        else if (arg == "--armored") armored = true;
+        else if (arg == "--dummy") dummy = true;
+        else if (arg == "--noattack") noAttack = true;
+        else if (arg == "--mobdamage" && i + 1 < argc) mobDamage = std::atof(argv[++i]);
+        else if (arg == "--level" && i + 1 < argc) level = std::atoi(argv[++i]);
+        else if (arg == "--mobshift" && i + 1 < argc) mobShift = std::atoi(argv[++i]);
+        else if (arg == "--content" && i + 1 < argc) contentDir = argv[++i];
+        else if (arg == "--talents" && i + 1 < argc) talentArgs = splitCommas(argv[++i]);
+        else if (arg == "--slots" && i + 1 < argc) slotNames = splitCommas(argv[++i]);
         else if (arg == "--targets" && i + 1 < argc) {
             targetSets.clear();
             for (const std::string& n : splitCommas(argv[++i]))
@@ -190,6 +190,41 @@ int main(int argc, char** argv) {
     World& world = h.server.world();
     const Entity body = bodyNamed(world, "tester");
     if (body == NULL_ENTITY) return 1;
+    {
+        SkillSet& skills = world.ensure<PlayerSkillTree>(body).skills;
+        for (const std::string& t : talentArgs) {
+            const std::size_t eq = t.find('=');
+            if (eq == std::string::npos) continue;
+            const std::string key = t.substr(0, eq);
+            Rarity r = Rarity::Common;
+            if (!tryParseRarity(t.substr(eq + 1), r)) {
+                std::fprintf(stderr, "bad talent tier %s\n", t.c_str());
+                return 1;
+            }
+            bool found = false;
+            for (int k = 0; k < kSkillCount; ++k) {
+                if (key == kSkillKeys[static_cast<std::size_t>(k)] || key == kSkillLabels[static_cast<std::size_t>(k)]) {
+                    skills.set(static_cast<SkillId>(k), std::min(rarityIndex(r), kSkillTiers[static_cast<std::size_t>(k)] - 1));
+                    found = true;
+                }
+            }
+            if (!found) {
+                std::fprintf(stderr, "unknown talent %s\n", key.c_str());
+                return 1;
+            }
+        }
+    }
+    std::vector<std::uint16_t> slotPetals;
+    std::string slotLabel;
+    for (const std::string& name : slotNames) {
+        const std::uint16_t index = content().petalIndex(name);
+        if (index == kInvalidIndex) {
+            std::fprintf(stderr, "unknown petal %s\n", name.c_str());
+            return 1;
+        }
+        slotPetals.push_back(index);
+        slotLabel += (slotLabel.empty() ? "" : "+") + name;
+    }
     const Realm realm = world.get<Transform>(body).realm;
     const Vec2 home{mid, mid};
     SpawnSystem& spawner = GameServerPeer::spawning(h.server);
@@ -209,12 +244,16 @@ int main(int argc, char** argv) {
         petals.push_back(static_cast<std::uint16_t>(i));
     }
 
+    if (!slotPetals.empty()) {
+        petals = {slotPetals.front()};
+        builds = {"custom"};
+    }
     std::fprintf(stderr, "measuring %zu petals\n", petals.size());
     std::printf("petal,tier,build,targets,dps,heal_per_s,shown_dps\n");
     std::fflush(stdout);
 
     net::InputFrame input;
-    input.flags = net::InputAttack;
+    input.flags = noAttack ? 0 : net::InputAttack;
     input.viewportWidth = 1920;
     input.viewportHeight = 1080;
     input.aimAngle = 0.0;
@@ -274,8 +313,8 @@ int main(int argc, char** argv) {
                 const bool withMana = build == "mana";
                 for (const std::uint16_t petal : petals) {
                     const PetalConfig& config = content().petal(petal);
-                    if (withLentil && petal == lentil) continue;
-                    if (!petalComesAt(config, tier)) continue;
+                    if (withLentil && slotPetals.empty() && petal == lentil) continue;
+                    if (slotPetals.empty() && !petalComesAt(config, tier)) continue;
 
                     // Fresh rocks for every case: no poison, shred or debt
                     // carried over from the petal before.
@@ -337,10 +376,15 @@ int main(int argc, char** argv) {
                     pinRocks();
 
                     Loadout& loadout = world.get<Loadout>(body);
-                    for (int slot = 0; slot < kLoadoutActiveSlots; ++slot) {
-                        const std::uint16_t wear = (withLentil && slot == 0)              ? lentil
-                                                   : (withMana && slot >= 1 && slot <= 3) ? orb
-                                                                                          : petal;
+                    for (int slot = 0; slot < kLoadoutActiveSlots && !slotPetals.empty(); ++slot) {
+                        loadout.slots[slot] = static_cast<std::size_t>(slot) < slotPetals.size()
+                                                  ? LoadoutSlot{slotPetals[static_cast<std::size_t>(slot)], tier, 0.0, false}
+                                                  : LoadoutSlot{};
+                    }
+                    for (int slot = 0; slot < kLoadoutActiveSlots && slotPetals.empty(); ++slot) {
+                        const std::uint16_t wear = (withLentil && slot == 0) ? lentil
+                                                 : (withMana && slot >= 1 && slot <= 3) ? orb
+                                                                                       : petal;
                         loadout.slots[slot] = LoadoutSlot{wear, tier, 0.0, false};
                     }
 
@@ -372,9 +416,10 @@ int main(int argc, char** argv) {
                             if (!dummy) dealt += 1e15 - world.get<Health>(rock.entity).current;
                         }
                     }
-                    std::printf("%s,%s,%s,%d,%.6g,%.6g,%.6g\n", config.id.c_str(), tierName.c_str(),
-                                build.c_str(), targets, dealt / seconds, healed / seconds,
-                                shown / seconds);
+                    std::printf("%s,%s,%s,%d,%.6g,%.6g,%.6g\n",
+                                slotPetals.empty() ? config.id.c_str() : slotLabel.c_str(), tierName.c_str(),
+                                build.c_str(), targets, dealt / seconds,
+                                healed / seconds, shown / seconds);
                     std::fflush(stdout);
                     for (const Rock& rock : rocks) {
                         if (world.isAlive(rock.entity)) world.destroy(rock.entity);

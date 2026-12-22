@@ -5,6 +5,7 @@
 #include "client/render/art_cache.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten/heap.h>
+#include <emscripten/em_asm.h>
 #endif
 #include "client/app.h"
 
@@ -1077,14 +1078,23 @@ void App::drawBootFade(Canvas& canvas) {
     const double cover = std::clamp(
         (std::exp(-kBootFadeSteepness * std::max(t, 0.0)) - floor) / (1.0 - floor), 0.0, 1.0);
     if (cover <= 0) return;
+    // From the loading page's own grey (client/web/shell.html), so the page
+    // gives way to the game without a flash of another colour.
+    constexpr std::uint32_t kLoadingGrey = 0x171717u;
     canvas.save();
-    setFill(canvas, kInk, cover);
+    setFill(canvas, kLoadingGrey, cover);
     canvas.fillRect(0, 0, static_cast<float>(canvas.width()), static_cast<float>(canvas.height()));
     canvas.restore();
 }
 
 // Start the teleport iris.
 // Time O(1), space O(1).
+void App::followCamera(Vec2 target) {
+    const double zoom = camera_.zoom() > 1e-6 ? camera_.zoom() : 1.0;
+    const Vec2 drawn{camera_.viewportWidth() / zoom, camera_.viewportHeight() / zoom};
+    camera_.snapTo(net_.terrain().cameraCentre(target, drawn, net_.view().realm()));
+}
+
 void App::beginTeleportIris() {
     // Before anything has painted this frame: the window still holds the last
     // frame from before the jump, which is what the iris closes over.

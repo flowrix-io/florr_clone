@@ -279,6 +279,10 @@ inline constexpr std::uint8_t kChatAdminChannel = 1u << 5;
 /// Everything the settings menu owns. Kept in one struct so it can be written
 /// to disk and read back as a unit, and so nothing else has to know which of
 /// these the renderer reads and which the input layer does.
+/// Settings' "Hide mobs below" / "Hide drops below" choices: a rarity index,
+/// Common (show everything) through Apex (only Apex and up are drawn).
+inline constexpr int kHideBelowChoices = 10;
+
 struct ClientSettings {
     WorldRenderer::Options render;
     /// Player-chosen camera zoom, multiplied into whatever the loadout asks

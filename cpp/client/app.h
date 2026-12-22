@@ -454,6 +454,9 @@ class App {
     /// Prepare the lighting mask.
     /// Time O(items + entities + sources), space O(entities + items).
     void prepareDarkness(Vec2 selfDrawn);
+    /// Points the camera at `target`, held inside the map: at a side of it the
+    /// camera stops and the flower moves across the screen instead.
+    void followCamera(Vec2 target);
     /// The dark itself, multiplied over the world: florr's second stage.
     /// Under the death wash and the vignette.
     /// Render the darkness.
@@ -533,6 +536,8 @@ class App {
     // Render the squad invite.
     // Time O(bytes + pixels), space O(bytes + pixels).
     void drawSquadInvite(Canvas&);
+    /// The AFK check card (client/afk_view.h), drawn and stepped together.
+    void drawAfkCheck(Canvas&);
     /// Answers a press on the card's buttons. True when the press landed on
     /// the card at all, so it is not also a swing.
     /// Respond to a squad invitation.
@@ -1505,6 +1510,8 @@ class App {
     void drawBootFade(Canvas&);
     // Start the teleport iris.
     // Time O(1), space O(1).
+    /// Whether the page has been told the game drew its first frame.
+    bool firstFrameShown_ = false;
     void beginTeleportIris();
     // Render the teleport iris.
     // Time O(1), space O(1).

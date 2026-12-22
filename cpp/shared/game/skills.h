@@ -94,6 +94,22 @@ inline constexpr std::array<int, kLadderRarityCount> kTierCost = {
     1, 2, 3, 5, 8, 12, 18, 25, 26, 30,
 };
 
+/// The utility branches -- Petal Health, Flower Health, Pet Health, Healing,
+/// Absorption and Luck -- on a cheaper ladder (talent rebalance, 2026-12-15).
+/// Full Damage and full Reload took every point most players had, and nothing
+/// else on the tree was worth what it cost next to them. Every entry is at or
+/// under the ladder's, so no tree already bought ever costs MORE than it did:
+/// points are derived from level, and a price raised would take them back.
+inline constexpr std::array<int, kLadderRarityCount> kUtilityTierCost = {
+    1, 1, 2, 3, 5, 7, 10, 14, 16, 18,
+};
+
+inline constexpr bool isUtilityBranch(SkillId id) {
+    return id == SkillId::PetalHealth || id == SkillId::PlayerHealth ||
+           id == SkillId::PetHealth || id == SkillId::Healing || id == SkillId::Absorbing ||
+           id == SkillId::Luck;
+}
+
 /// The Duplicator branch is priced on its own: Duplicator 15, Triplicator 20.
 /// It sits past a mythic tier, so the ladder's own 1 and 2 would make the
 /// strongest node on the tree the cheapest one.
@@ -101,7 +117,9 @@ inline constexpr std::array<int, 2> kDuplicatorTierCost = {15, 20};
 
 /// Magnetism is priced on from where it forks: legendary Absorption's own
 /// price and the two ladder steps after it, not the ladder's opening 1-2-3.
-inline constexpr std::array<int, 3> kMagnetismTierCost = {5, 8, 12};
+/// Cut from 5-8-12 (2026-12-15): it cost a legendary's price for a reach
+/// nobody could see.
+inline constexpr std::array<int, 3> kMagnetismTierCost = {2, 4, 6};
 
 /// Prestige's one node. Priced as an endgame goal on its own rather than off
 /// the ladder: it opens a whole second world.
@@ -119,6 +137,7 @@ inline int skillTierCost(SkillId id, int tier) {
     if (id == SkillId::Duplicator) return t < kDuplicatorTierCost.size() ? kDuplicatorTierCost[t] : 0;
     if (id == SkillId::Magnetism) return t < kMagnetismTierCost.size() ? kMagnetismTierCost[t] : 0;
     if (id == SkillId::Prestige) return t == 0 ? kPrestigeCost : 0;
+    if (isUtilityBranch(id)) return t < kUtilityTierCost.size() ? kUtilityTierCost[t] : 0;
     return t < kTierCost.size() ? kTierCost[t] : 0;
 }
 
@@ -181,10 +200,10 @@ inline constexpr int kDuplicatorMinCopies = 2;
 inline constexpr int kMaxPetalCopies = 64;
 
 /// Pickup reach each Magnetism tier adds, in world units; each tier replaces
-/// the one below. Steps of a common antennae's 50, topping out under a third
-/// of a common magnet's 500 -- a talent that matched the petal would make the
-/// petal pointless.
-inline constexpr std::array<double, 3> kMagnetismBonus = {50.0, 100.0, 150.0};
+/// the one below. Tripled on 2026-12-15 (was 50/100/150, a reach nobody could
+/// see): the top tier is still under a common magnet's 500, so the petal --
+/// which climbs with its rarity -- keeps its place.
+inline constexpr std::array<double, 3> kMagnetismBonus = {150.0, 275.0, 400.0};
 
 /// What a Second Chance tier buys: the killing blow leaves the flower at 1 HP
 /// with this much invulnerability, then locks the talent out for the cooldown.
@@ -213,6 +232,20 @@ inline std::array<double, 2> secondChanceEffect(int tier) {
 /// A gentle curve -- these compound with level and with petal modifiers.
 inline constexpr std::array<double, kLadderRarityCount> kStatSkillScale = {
     1.05, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9,
+};
+
+/// Flower Health's own curve (2026-12-15): it used to share the stat curve
+/// above and topped out at 1.9x for a full branch, which bought less than a
+/// couple of cactus petals. Body damage keeps the stat curve.
+inline constexpr std::array<double, kLadderRarityCount> kFlowerHealthSkillScale = {
+    1.1, 1.2, 1.35, 1.55, 1.8, 2.1, 2.45, 2.85, 3.3, 3.8,
+};
+
+/// Healing's own curve: the branch has four tiers, and on the effect curve
+/// those came to +35% at most. Past the fourth the entries only fill the
+/// ladder; no tree reaches them.
+inline constexpr std::array<double, kLadderRarityCount> kHealingSkillScale = {
+    1.15, 1.35, 1.65, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0,
 };
 
 /// Applied to petal EFFECTS: healing output. Steeper than the stat curve.
@@ -302,7 +335,13 @@ struct SkillSet {
     double statScale(SkillId id) const { return scaleAt(kStatSkillScale, level(id)); }
     // Get the effect scale.
     // Time O(1), space O(1).
-    double effectScale(SkillId id) const { return scaleAt(kEffectSkillScale, level(id)); }
+    double statScale(SkillId id) const {
+        return scaleAt(id == SkillId::PlayerHealth ? kFlowerHealthSkillScale : kStatSkillScale,
+                       level(id));
+    }
+    double effectScale(SkillId id) const {
+        return scaleAt(id == SkillId::Healing ? kHealingSkillScale : kEffectSkillScale, level(id));
+    }
     /// Petal Health's or Pet Health's multiplier. See kHealthSkillScale.
     /// Calculate the health scale.
     /// Time O(1), space O(1).

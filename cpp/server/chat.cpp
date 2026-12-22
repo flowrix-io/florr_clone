@@ -217,12 +217,17 @@ void GameServer::handleChat(Session& session, net::Connection& connection, ByteR
     // player flooding everyone else, and a command's output goes back to its
     // sender alone -- billed to the chat bucket, four commands emptied it and
     // the console became one command every two seconds.
+    // An AFK check's answer: the client sends it, nobody types it, and it is
+    // never said or billed as a command.
+    if (handleAfkAnswer(session, connection, text)) return;
     if (!text.empty() && text[0] == '/') {
         if (!spend(session.commandAllowance)) {
             sendNotice(connection, net::NoticeSeverity::Warning,
                        "You are sending commands too quickly.");
             return;
         }
+        // "/mod afk <username>": here rather than in the moderator console.
+        if (handleModAfk(session, connection, text)) return;
         if (handleChatCommand(session, connection, text)) return;
     }
 
@@ -385,14 +390,15 @@ void GameServer::sendLocalChat(const Session& speaker, const std::string& text,
             const Transform* at = world_.tryGet<Transform>(viewpointOf(listener));
             if (at == nullptr || at->realm != from->realm) continue;
             // The listener's own screen, as the client reported it, centred
-            // on the body it is watching from -- the box replication streams
+            // where its camera is on the body it watches from -- the box replication streams
             // and the speech bubble is drawn inside.
             Vec2 viewport{kViewportWidth, kViewportHeight};
             if (const PlayerLocation* location = world_.tryGet<PlayerLocation>(listener.entity)) {
                 viewport = location->viewport;
             }
-            const double dx = std::abs(from->position.x - at->position.x);
-            const double dy = std::abs(from->position.y - at->position.y);
+            const Vec2 centre = terrain_->cameraCentre(at->position, viewport, at->realm);
+            const double dx = std::abs(from->position.x - centre.x);
+            const double dy = std::abs(from->position.y - centre.y);
             if (dx > viewport.x * 0.5 + margin || dy > viewport.y * 0.5 + margin) continue;
         }
         recipients.push_back(id);

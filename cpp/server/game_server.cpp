@@ -40,6 +40,9 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
+#include "shared/game/afk_check.h"
+#include "server/text.h"
+#include <cctype>
 #include "server/game_server.h"
 #include "server/universal_dash.h"
 #include "shared/game/universal_phase.h"
@@ -1215,6 +1218,15 @@ void GameServer::streamEndlessTerrain() {
 
 // Run the gameplay systems for this tick.
 // Time O(entities + T), space O(entities + S) (including simulation phases).
+void GameServer::lockCameras() {
+    Query<PlayerTag, Transform, PlayerLocation> flowers{world_};
+    flowers.each([&](Entity, PlayerTag&, Transform& transform, PlayerLocation& location) {
+        location.viewOffset =
+            terrain_->cameraCentre(transform.position, location.viewport, transform.realm) -
+            transform.position;
+    });
+}
+
 void GameServer::runSystems(double nowMillis, double dt) {
     // Order matters and is the tick's whole contract:
     //   bot intent -> players -> petals -> mob intent/movement -> projectiles
@@ -1271,6 +1283,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // The HUMAN list is what the arena and the maze are filled for: those are
     // generated realms with no bands, ModeSpawner stocks each one whole while
     // somebody is in it, and a bot has no business keeping one populated.
+    lockCameras();
     collectViewBoxes(world_, replicator_.viewportReach, observerViews_);
     movement_->observerReach = replicator_.viewportReach;
     activePlayers_.clear();
@@ -1390,6 +1403,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // tally. Runs before the reaper, while MobType is still readable.
     bankKills();
     stepFarmingBoost(nowMillis);
+    stepAfkChecks(nowMillis);
     // After every death of the tick is in, the dungeons' and the Undead's
     // included: each mob a flower or its pet killed is a totem stack.
     petals_->creditKills(world_, *combat_, nowMillis);
@@ -1592,6 +1606,18 @@ void GameServer::replicate(double nowMillis) {
                 frame.viewport = own->viewport;
             }
         }
+        // Worked out here rather than read off the body: a teleport this tick
+        // may have put it on another map since lockCameras ran.
+        frame.viewOffset = Vec2{};
+        if (const Transform* at = world_.tryGet<Transform>(viewpoint)) {
+            Vec2 drawn{kViewportWidth, kViewportHeight};
+            if (frame.viewport) {
+                drawn = *frame.viewport;
+            } else if (const PlayerLocation* location = world_.tryGet<PlayerLocation>(viewpoint)) {
+                drawn = location->viewport;
+            }
+            frame.viewOffset = terrain_->cameraCentre(at->position, drawn, at->realm) - at->position;
+        }
 
         const auto held = heldPickupCues_.find(session.connection);
         frame.heldEvents = held != heldPickupCues_.end() ? &held->second : nullptr;
@@ -1670,3 +1696,162 @@ void GameServer::broadcastDebugStats() {
 }
 
 } // namespace flix
+
+namespace flix {
+
+// -- AFK check (shared/game/afk_check.h) ---------------------------------------
+
+namespace {
+/// Played time between checks: somewhere in this window, fresh each time.
+constexpr double kAfkCheckMinMillis = 20.0 * 60.0 * 1000.0;
+constexpr double kAfkCheckMaxMillis = 40.0 * 60.0 * 1000.0;
+/// A flower that has not touched its movement for this long gets one now.
+constexpr double kAfkIdleMillis = 5.0 * 60.0 * 1000.0;
+/// ...but not again sooner than this after the last.
+constexpr double kAfkIdleGapMillis = 5.0 * 60.0 * 1000.0;
+}  // namespace
+
+void GameServer::stepAfkChecks(double nowMillis) {
+    for (auto& entry : sessions_) {
+        Session& session = entry.second;
+        if (session.connection == 0) continue;
+        AfkWatch& watch = afkWatch_[session.connection];
+        const double dt = watch.lastSeenMillis > 0 ? std::max(0.0, nowMillis - watch.lastSeenMillis) : 0.0;
+        watch.lastSeenMillis = nowMillis;
+        if (watch.dueAfterMillis <= 0) {
+            watch.dueAfterMillis = rng_.range(kAfkCheckMinMillis, kAfkCheckMaxMillis);
+        }
+        net::Connection* peer = listener_.find(session.connection);
+        if (!session.playing() || peer == nullptr) {
+            // Off the field: nothing is due, and an open check is dropped.
+            watch.id = 0;
+            continue;
+        }
+        if (watch.id != 0) {
+            if (nowMillis >= watch.deadlineMillis) {
+                // Out of time: back to the title screen, as an admin's kick.
+                watch.id = 0;
+                watch.playedMillis = 0;
+                watch.dueAfterMillis = rng_.range(kAfkCheckMinMillis, kAfkCheckMaxMillis);
+                leaveWorld(session);
+                ByteWriter w;
+                w.u8(static_cast<std::uint8_t>(net::ServerMessage::LeftWorld));
+                peer->send(w);
+                sendProfile(session, *peer);
+                sendNotice(*peer, net::NoticeSeverity::Info,
+                           std::string(afk_check::kTag) + "done");
+                sendNotice(*peer, net::NoticeSeverity::Warning,
+                           "You were sent back to the title screen for failing the AFK check.");
+            }
+            continue;
+        }
+        watch.playedMillis += dt;
+        const PlayerInput* input = world_.tryGet<PlayerInput>(session.entity);
+        const bool idle = input != nullptr && input->stillMillis >= kAfkIdleMillis &&
+                          watch.playedMillis >= kAfkIdleGapMillis;
+        if (watch.playedMillis < watch.dueAfterMillis && !idle) continue;
+
+        openAfkCheck(session, *peer, nowMillis);
+    }
+    // Forget connections that have gone.
+    for (auto it = afkWatch_.begin(); it != afkWatch_.end();) {
+        bool live = false;
+        for (const auto& entry : sessions_) live = live || entry.second.connection == it->first;
+        it = live ? std::next(it) : afkWatch_.erase(it);
+    }
+}
+
+void GameServer::openAfkCheck(Session& session, net::Connection& peer, double nowMillis) {
+    AfkWatch& watch = afkWatch_[session.connection];
+    watch.lastSeenMillis = nowMillis;
+    watch.id = nextAfkId_++;
+    if (nextAfkId_ == 0) nextAfkId_ = 1;
+    watch.path = afk_check::makePath([&](int n) {
+        return static_cast<int>(rng_.next() % static_cast<std::uint64_t>(n));
+    });
+    watch.sentMillis = nowMillis;
+    watch.deadlineMillis = nowMillis + afk_check::kAnswerSeconds * 1000.0;
+    watch.playedMillis = 0;
+    watch.dueAfterMillis = rng_.range(kAfkCheckMinMillis, kAfkCheckMaxMillis);
+    sendNotice(peer, net::NoticeSeverity::Info,
+               std::string(afk_check::kTag) + std::to_string(watch.id) + ":" +
+                   afk_check::encodePath(watch.path) + ":" +
+                   std::to_string(static_cast<int>(afk_check::kAnswerSeconds)));
+}
+
+bool GameServer::handleModAfk(Session& session, net::Connection& connection,
+                              const std::string& text) {
+    // "/mod afk <name>", any case. Anyone else's "/mod ..." goes on to the
+    // moderator console as before, which also says it is not there to a
+    // player who is not a moderator.
+    std::string lower = text;
+    for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string verb = "/mod afk";
+    if (lower.compare(0, verb.size(), verb) != 0 ||
+        (lower.size() > verb.size() && lower[verb.size()] != ' ')) {
+        return false;
+    }
+    if (!chatModerates(session)) return false;
+    std::string name = text.substr(verb.size());
+    name.erase(0, name.find_first_not_of(' '));
+    name.erase(name.find_last_not_of(' ') + 1);
+    if (name.empty() || name.find(' ') != std::string::npos) {
+        sendSystem(connection, "Usage: /mod afk &lt;username&gt; - sends that player an AFK check");
+        return true;
+    }
+    std::string wanted = name;
+    for (char& c : wanted) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    Session* target = nullptr;
+    for (auto& entry : sessions_) {
+        std::string user = entry.second.username;
+        for (char& c : user) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (user == wanted && entry.second.connection != 0) target = &entry.second;
+    }
+    const std::string shown = escapedMarkup(name);
+    net::Connection* peer = target != nullptr ? listener_.find(target->connection) : nullptr;
+    if (target == nullptr || peer == nullptr) {
+        sendSystem(connection, "Player \"" + shown + "\" is not online.");
+        return true;
+    }
+    if (!target->playing()) {
+        sendSystem(connection, escapedMarkup(target->username) +
+                                   " is not in the world right now, so there is nothing to check.");
+        return true;
+    }
+    if (const auto open = afkWatch_.find(target->connection);
+        open != afkWatch_.end() && open->second.id != 0) {
+        sendSystem(connection, escapedMarkup(target->username) + " already has an AFK check open.");
+        return true;
+    }
+    openAfkCheck(*target, *peer, clockMillis_);
+    sendSystem(connection, "Sent an AFK check to " + escapedMarkup(target->username) +
+                               ". They have " +
+                               std::to_string(static_cast<int>(afk_check::kAnswerSeconds)) +
+                               " seconds to finish it.");
+    return true;
+}
+
+bool GameServer::handleAfkAnswer(Session& session, net::Connection& connection,
+                                 const std::string& text) {
+    const std::string verb = std::string(afk_check::kAnswerVerb) + " ";
+    if (text.compare(0, verb.size(), verb) != 0) return false;
+    auto found = afkWatch_.find(session.connection);
+    if (found == afkWatch_.end() || found->second.id == 0) return true;
+    AfkWatch& watch = found->second;
+    const std::string rest = text.substr(verb.size());
+    const std::size_t space = rest.find(' ');
+    if (space == std::string::npos) return true;
+    const std::string id = rest.substr(0, space);
+    const std::vector<afk_check::Point> points = afk_check::decodePoints(rest.substr(space + 1));
+    const bool inTime = clockMillis_ - watch.sentMillis >= afk_check::kFastestMillis;
+    if (id == std::to_string(watch.id) && inTime && afk_check::judge(watch.path, points)) {
+        watch.id = 0;
+        sendNotice(connection, net::NoticeSeverity::Info, std::string(afk_check::kTag) + "done");
+        sendNotice(connection, net::NoticeSeverity::Good, "AFK check passed.");
+    } else {
+        sendNotice(connection, net::NoticeSeverity::Info, std::string(afk_check::kTag) + "retry");
+    }
+    return true;
+}
+
+}  // namespace flix

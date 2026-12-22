@@ -1858,6 +1858,8 @@ inline constexpr double kEggStarsPerXp = 10.0;
 inline constexpr double kMinEggPrice = 10.0;
 /// A generated egg's secondary reload: how often it hatches once on the ring.
 inline constexpr double kEggHatchMillis = 500.0;
+/// A generated egg's first reload: how long it takes to come back on the ring.
+inline constexpr double kEggReloadMillis = 10000.0;
 
 /// One synthesised `<mob>_egg`, exactly as src/petals.ts:784-820 builds it.
 ///
@@ -1882,9 +1884,10 @@ PetalConfig eggPetal(const std::string& mobId, const MobConfig& mob,
     p.damage = 10.0;
     p.health = 10.0;
     p.size = 1.0;
-    p.cooldownMillis = 5000.0;
+    // 10 s to come back on the ring (2026-12-14; was 5 s).
+    p.cooldownMillis = kEggReloadMillis;
     // The secondary reload -- how long the egg waits on the ring before its
-    // pet hatches again -- is half a second, not the full five-second reload
+    // pet hatches again -- is half a second, not the full ten-second reload
     // (user's rule, 2026-12-02).
     p.petSummonIntervalScale = kEggHatchMillis / p.cooldownMillis;
     p.count = 1;

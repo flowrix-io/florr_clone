@@ -176,7 +176,7 @@ TEST(a_talent_multiplier_is_neutral_until_a_tier_is_bought) {
     SkillSet skills;
     CHECK_NEAR(skills.statScale(SkillId::PlayerHealth), 1.0, 1e-9);
     skills.set(SkillId::PlayerHealth, rarityIndex(Rarity::Mythic));
-    CHECK_NEAR(skills.statScale(SkillId::PlayerHealth), 1.5, 1e-9);
+    CHECK_NEAR(skills.statScale(SkillId::PlayerHealth), kFlowerHealthSkillScale[5], 1e-9);
     CHECK_NEAR(skills.effectScale(SkillId::Healing), 1.0, 1e-9);
 }
 
@@ -404,12 +404,12 @@ TEST(magnetism_hangs_off_legendary_absorption_and_is_priced_on_its_own) {
     const int absorption = skills.spent();
     CHECK_NEAR(skills.magnetismBonus(), 0.0, 1e-12);
     skills.set(SkillId::Magnetism, 0);
-    CHECK_EQ(skills.spent() - absorption, 5);
-    CHECK_NEAR(skills.magnetismBonus(), 50.0, 1e-12);
-    skills.set(SkillId::Magnetism, 2);
-    CHECK_EQ(skills.spent() - absorption, 5 + 8 + 12);
-    // Each tier replaces the one below rather than stacking on it.
+    CHECK_EQ(skills.spent() - absorption, 2);
     CHECK_NEAR(skills.magnetismBonus(), 150.0, 1e-12);
+    skills.set(SkillId::Magnetism, 2);
+    CHECK_EQ(skills.spent() - absorption, 2 + 4 + 6);
+    // Each tier replaces the one below rather than stacking on it.
+    CHECK_NEAR(skills.magnetismBonus(), 400.0, 1e-12);
     CHECK(skillFromKey("magnetism") == SkillId::Magnetism);
 }
 
@@ -495,7 +495,7 @@ TEST(magnetism_is_bought_over_the_wire_after_legendary_absorption) {
             return p.skills.level(SkillId::Magnetism) == tier;
         }));
     }
-    CHECK_EQ(client.profile().talentPoints(), before - 5 - 8 - 12);
+    CHECK_EQ(client.profile().talentPoints(), before - 2 - 4 - 6);
 }
 
 // Check that a purchase path runs through every missing tier parent first.
@@ -510,7 +510,9 @@ TEST(a_purchase_path_runs_through_every_missing_tier_parent_first) {
     CHECK(path[2].id == SkillId::PlayerHealth && path[2].tier == rarityIndex(Rarity::Rare));
     CHECK(path[3].id == SkillId::SecondChance && path[3].tier == 0);
     CHECK(path[4].id == SkillId::SecondChance && path[4].tier == 1);
-    CHECK_EQ(skillPurchaseCost(skills, SkillId::SecondChance, 1), 1 + 2 + 3 + 1 + 2);
+    // Flower Health is on the utility ladder (kUtilityTierCost); Second
+    // Chance on the full one.
+    CHECK_EQ(skillPurchaseCost(skills, SkillId::SecondChance, 1), 1 + 1 + 2 + 1 + 2);
 
     // A parent already past the fork's tier adds nothing; an owned tier, or
     // one past the branch's top, is no purchase at all.
@@ -518,7 +520,7 @@ TEST(a_purchase_path_runs_through_every_missing_tier_parent_first) {
     CHECK_EQ(skillPurchaseCost(skills, SkillId::SecondChance, 0), 1);
     CHECK(skillPurchasePath(skills, SkillId::PlayerHealth, 1).empty());
     CHECK(skillPurchasePath(skills, SkillId::Magnetism, 3).empty());
-    CHECK_EQ(skillPurchaseCost(skills, SkillId::PlayerHealth, rarityIndex(Rarity::Mythic)), 8 + 12);
+    CHECK_EQ(skillPurchaseCost(skills, SkillId::PlayerHealth, rarityIndex(Rarity::Mythic)), 5 + 7);
 }
 
 // Check that a held node buys its whole path in one burst of requests.
@@ -2035,6 +2037,27 @@ TEST(an_egg_or_a_stick_card_shows_the_wait_before_its_pet_comes_out) {
 
 // Check that elemental petal cards show damage at the selected rarity.
 // Time O(items * bytes + items * lines + T), space O(bytes + S).
+TEST(holding_alt_shows_a_petals_exact_reload) {
+    CHECK(ensureShippedContent());
+    const std::uint16_t index = content().petalIndex("bubble");
+    const auto badgeAt = [&](Rarity rarity, double scale) {
+        return ui::petalTooltip(index, rarity, SkillSet{}, scale, 100.0).front().badges.back();
+    };
+    for (int r = 0; r <= rarityIndex(Rarity::Universal); ++r) {
+        const Rarity rarity = static_cast<Rarity>(r);
+        const ui::TooltipBadge badge = badgeAt(rarity, 1.0);
+        std::printf("  bubble %s: %s | %s\n", rarityName(rarity), badge.shown(false).c_str(),
+                    badge.shown(true).c_str());
+        CHECK_EQ(badge.shown(false), badge.text);
+        CHECK_EQ(badge.shown(true), badge.altText);
+    }
+    // Rounded away on the header, spelled out under ALT.
+    const double reload = content().petalStats(index, Rarity::Super).reloadMillis;
+    const ui::TooltipBadge quick = badgeAt(Rarity::Super, 70.0 / reload);
+    CHECK_EQ(quick.shown(false), std::string("0.1s + 0.1s"));
+    CHECK_EQ(quick.shown(true), std::string("0.07s + 0.1s"));
+}
+
 TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
     CHECK(ensureShippedContent());
     // Check the contents of the menu.
@@ -2047,9 +2070,9 @@ TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
             return line.text == label;
         });
     };
-    CHECK(shows("fire_stick", Rarity::Common, "Pyro elemental damage: 66.7"));
-    CHECK(shows("glitch_stick", Rarity::Common, "Crypto elemental damage: 50"));
-    CHECK(shows("fire_stick", Rarity::Rare, "Pyro elemental damage: 600"));
+    CHECK(shows("fire_stick", Rarity::Common, "Pyro elemental damage: 50"));
+    CHECK(shows("glitch_stick", Rarity::Common, "Crypto elemental damage: 37.5"));
+    CHECK(shows("fire_stick", Rarity::Rare, "Pyro elemental damage: 450"));
     CHECK(shows("raindrop", Rarity::Common, "Hydro elemental damage: 12.5 per aura hit"));
     CHECK(shows("blood_leaf", Rarity::Common, "Pyro elemental damage: 39.7 per blast"));
     CHECK(shows("battery", Rarity::Common, "Electro elemental damage: 42.5 per discharge"));

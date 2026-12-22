@@ -3227,7 +3227,7 @@ std::vector<Entity> assemblersIn(World& world) {
 
 // Check that the shipped assembler makes a sawblade out of fragments triangles and ram.
 // Time O(bytes + T), space O(bytes + S).
-TEST(the_shipped_assembler_makes_a_sawblade_out_of_fragments_triangles_and_ram) {
+TEST(the_shipped_assembler_makes_a_sawblade_out_of_fragments_and_triangles) {
     CHECK(ensureShippedContent());
     const std::uint16_t assembler = content().mobIndex("assembler");
     CHECK(assembler != kInvalidIndex);
@@ -3253,11 +3253,10 @@ TEST(the_shipped_assembler_makes_a_sawblade_out_of_fragments_triangles_and_ram) 
     CHECK(saw >= 0);
     if (saw < 0) return;
     const AssemblyRecipe& recipe = config.npc.recipes[static_cast<std::size_t>(saw)];
-    // Five fragments, ten triangles and one RAM (user, 2026-12-11).
-    CHECK_EQ(recipe.inputs.size(), std::size_t(3));
+    // Five fragments and ten triangles, no RAM (user, 2026-12-16).
+    CHECK_EQ(recipe.inputs.size(), std::size_t(2));
     CHECK_EQ(recipe.takes(content().petalIndex("fragment")), std::int64_t(5));
     CHECK_EQ(recipe.takes(content().petalIndex("triangle")), std::int64_t(10));
-    CHECK_EQ(recipe.takes(content().petalIndex("ram")), std::int64_t(1));
     CHECK_EQ(recipe.outputs.size(), std::size_t(1));
     // florr's counts come with them: three honey for a wax, a hundred
     // thousand rocks for a moon, three batteries for a battery and a bolt.

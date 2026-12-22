@@ -209,7 +209,9 @@ inline constexpr double kEscortSpawnScatter = 1.0;
 /// before it may wake (kInViewRespawnMinMillis) and a flower covers 300 units
 /// a second, so the distance the record was placed at says nothing about the
 /// distance it wakes at.
-inline constexpr double kMinSpawnDistance = 250.0;
+// Raised from 250 (2026-12-21): mobs were still waking close enough to land
+// on a flower before it could react.
+inline constexpr double kMinSpawnDistance = 400.0;
 
 /// A flower whose movement input has not changed for this long is AFK, and
 /// gives up its lap: kMinSpawnDistance -- and the arena's and the maze's own
@@ -508,6 +510,9 @@ class SpawnSystem {
         /// Half the reported viewport plus the spawn buffer, per axis: the box
         /// a mob has to be inside to count as seen.
         Vec2 half{kSpawnViewportHalfWidth, kSpawnViewportHalfHeight};
+        /// The middle of that box, from the flower (PlayerLocation::viewOffset).
+        Vec2 viewOffset;
+        Vec2 viewCentre() const { return position + viewOffset; }
         double luck = kNeutralSpawnLuck;
         /// The flower's own hitbox, which equipped size modifiers grow by up
         /// to several times. The spawn clearance is measured from its EDGE, so

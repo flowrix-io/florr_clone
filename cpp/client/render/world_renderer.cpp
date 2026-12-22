@@ -157,6 +157,17 @@ void drawSparkleGrain(Canvas& canvas, const Camera& camera, const EffectParticle
 // Time O(1), space O(1).
 bool WorldRenderer::hiddenInWorld(const RemoteEntity& entity) const {
     if (entity.isInvisibleMobPart()) return true;
+    // Settings' "Hide mobs below" / "Hide drops below".
+    if (options.hideMobsBelow > 0 &&
+        (entity.kind == net::EntityKind::Mob || entity.isRingPetal()) &&
+        (entity.spawnFlags & net::SpawnIsPet) == 0 &&
+        static_cast<int>(entity.rarity) < options.hideMobsBelow) {
+        return true;
+    }
+    if (options.hideDropsBelow > 0 && entity.kind == net::EntityKind::Drop &&
+        static_cast<int>(entity.rarity) < options.hideDropsBelow) {
+        return true;
+    }
     if ((entity.spawnFlags & net::SpawnForeign) == 0) return false;
     // A pet, or a shot one fired: the pet switch answers for both, so hiding
     // the pets does not leave their volleys flying out of nothing.
@@ -634,6 +645,14 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     };
     // Render the live.
     // Callback time O(T), space O(S) (including drawEntity()).
+    // The moon is the loose petal that lies on nothing: it goes over every mob
+    // body, after the mob layer's own, and under the mobs' bars, the flowers,
+    // the petals orbiting it and the loot -- so none of those is lost behind
+    // something this wide.
+    const auto isMoon = [this](const RemoteEntity& entity) {
+        return entity.isLoosePetal() && content_ != nullptr &&
+               petalAnchorsRing(content_->petal(entity.typeIndex));
+    };
     const auto drawLive = [&](const RemoteEntity& entity) {
         // Every entity draws at its own interpolated position, petals
         // included: WorldView has already anchored each ring to the
@@ -748,7 +767,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         }
         for (const auto& entry : entities) {
             const RemoteEntity& entity = entry.second;
-            if (layerOf(entity) != kind) continue;
+            if (layerOf(entity) != kind || isMoon(entity)) continue;
             if (foregroundNpc(entity)) {
                 foregroundNpcs.push_back(&entity);
                 continue;
@@ -766,7 +785,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
                 !sacrificed(entry.second)) drawLive(entry.second);
         }
         for (const DyingPetal& dying : dyingPetals_) {
-            if (layerOf(dying.entity) == kind) drawDyingPetal(dying);
+            if (layerOf(dying.entity) == kind && !isMoon(dying.entity)) drawDyingPetal(dying);
         }
         if (kind == net::EntityKind::Effect) {
             drawWebs(canvas, camera);
@@ -854,6 +873,12 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
             if (!sacrificed(entity) || layerOf(entity) != kind) continue;
             if (entity.isRingPetal() || isHole(entity.typeIndex)) continue;
             drawLive(entity);
+        }
+        for (const auto& entry : entities) {
+            if (isMoon(entry.second)) drawLive(entry.second);
+        }
+        for (const DyingPetal& dying : dyingPetals_) {
+            if (isMoon(dying.entity)) drawDyingPetal(dying);
         }
         chargeOps(ops_.mobs);
         for (const MobDraw& mob : mobLabels_)
