@@ -1,5 +1,7 @@
 // The `discoveredAreas` table's encoding (shared/game/discovery.h).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "shared/game/discovery.h"
 #include "shared/game/section_key.h"
 
@@ -16,13 +18,16 @@ constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 // One bit per discovered biome in each zone.
 constexpr int kMaxBiomes = 64;
 
+// Time O(1), space O(1).
 std::uint64_t zigzag(std::int64_t v) {
     return (static_cast<std::uint64_t>(v) << 1) ^ static_cast<std::uint64_t>(v >> 63);
 }
+// Time O(1), space O(1).
 std::int64_t unzigzag(std::uint64_t v) {
     return static_cast<std::int64_t>(v >> 1) ^ -static_cast<std::int64_t>(v & 1);
 }
 
+// Time O(digits), space O(bytes) (amortized).
 void putVarint(std::string& out, std::uint64_t v) {
     while (v >= 0x80) {
         out.push_back(static_cast<char>((v & 0x7f) | 0x80));
@@ -31,6 +36,7 @@ void putVarint(std::string& out, std::uint64_t v) {
     out.push_back(static_cast<char>(v));
 }
 
+// Time O(1), space O(1).
 bool getVarint(const std::string& in, std::size_t& at, std::uint64_t& v) {
     v = 0;
     for (int shift = 0; shift < 64; shift += 7) {
@@ -42,6 +48,7 @@ bool getVarint(const std::string& in, std::size_t& at, std::uint64_t& v) {
     return false;
 }
 
+// Time O(bytes), space O(bytes) (amortized).
 std::string toBase64(const std::string& bytes) {
     std::string out;
     out.reserve((bytes.size() * 4 + 2) / 3);
@@ -70,6 +77,7 @@ std::string toBase64(const std::string& bytes) {
     return out;
 }
 
+// Time O(bytes), space O(bytes) (amortized).
 bool fromBase64(const std::string& text, std::size_t from, std::string& out) {
     std::array<int, 256> value;
     value.fill(-1);
@@ -96,6 +104,7 @@ bool fromBase64(const std::string& text, std::size_t from, std::string& out) {
 
 } // namespace
 
+// Time O(n^2), space O(keys + zones + bytes) (amortized).
 std::string encodeDiscoveredAreas(std::vector<std::uint64_t> keys) {
     // (j, i, mask) per zone, in row order.
     struct Zone {
@@ -112,6 +121,7 @@ std::string encodeDiscoveredAreas(std::vector<std::uint64_t> keys) {
         zones.push_back({j, i, std::uint64_t{1} << biome});
     }
     std::sort(zones.begin(), zones.end(),
+              // Callback time O(1), space O(1).
               [](const Zone& a, const Zone& b) { return std::tie(a.j, a.i) < std::tie(b.j, b.i); });
     std::string bytes;
     bytes.reserve(zones.size() * 3);
@@ -135,6 +145,7 @@ std::string encodeDiscoveredAreas(std::vector<std::uint64_t> keys) {
     return kPrefix + toBase64(bytes);
 }
 
+// Time O(bytes), space O(bytes) (amortized).
 bool decodeDiscoveredAreas(const std::string& text, std::vector<std::uint64_t>& out) {
     out.clear();
     const std::string prefix = kPrefix;

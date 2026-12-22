@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -18,6 +19,7 @@ struct BoostView {
     std::map<Stack, std::int64_t> pendingLoot;
 
     // Returns true for HUD notices, including malformed ones, to keep them out of chat.
+    // Time O(bytes + entries * log items), space O(1).
     bool consume(const std::string& text);
 };
 

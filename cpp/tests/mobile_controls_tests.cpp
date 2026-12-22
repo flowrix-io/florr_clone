@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "client/ui/menus.h"
@@ -25,12 +28,15 @@ namespace {
 constexpr int kPhoneWidth = 1920;
 constexpr int kPhoneHeight = 887;
 
+// Time O(1), space O(1).
 TouchEvent began(std::int64_t id, double x, double y) {
     return {TouchPhase::Began, TouchPoint{id, static_cast<float>(x), static_cast<float>(y)}};
 }
+// Time O(1), space O(1).
 TouchEvent moved(std::int64_t id, double x, double y) {
     return {TouchPhase::Moved, TouchPoint{id, static_cast<float>(x), static_cast<float>(y)}};
 }
+// Time O(1), space O(1).
 TouchEvent ended(std::int64_t id, double x, double y) {
     return {TouchPhase::Ended, TouchPoint{id, static_cast<float>(x), static_cast<float>(y)}};
 }
@@ -41,13 +47,16 @@ TouchEvent ended(std::int64_t id, double x, double y) {
 struct Fixture {
     MobileControls controls;
 
+    // Time O(1), space O(1).
     Fixture() { controls.layout(kPhoneWidth, kPhoneHeight, inGameLoadoutBarHeight()); }
 
+    // Time O(events), space O(1).
     void feed(std::vector<TouchEvent> events) { controls.update(events); }
 };
 
 /// Every point the controls answer for, on a coarse grid. Used by the layout
 /// invariant below, which is about the region rather than the centres.
+/// Time O(1), space O(1) (amortized).
 std::vector<Vec2> hitPoints(const MobileControls& controls) {
     std::vector<Vec2> points;
     for (double y = 0; y < kPhoneHeight; y += 2.0) {
@@ -60,6 +69,7 @@ std::vector<Vec2> hitPoints(const MobileControls& controls) {
 
 } // namespace
 
+// Time O(1), space O(1).
 TEST(controls_that_have_never_been_laid_out_claim_nothing) {
     // The claim handler is asked about a contact before the first frame has
     // placed anything. Unplaced controls sit at the origin, and one that
@@ -69,6 +79,7 @@ TEST(controls_that_have_never_been_laid_out_claim_nothing) {
     CHECK(!fresh.hits(10, 10));
 }
 
+// Time O(events), space O(1).
 TEST(the_stick_reports_the_direction_it_is_pushed_and_how_far) {
     Fixture f;
     const Vec2 centre = f.controls.stickCentre();
@@ -98,6 +109,7 @@ TEST(the_stick_reports_the_direction_it_is_pushed_and_how_far) {
     CHECK_NEAR(stick.magnitude, 1.0, 1e-5);
 }
 
+// Time O(events), space O(1).
 TEST(a_nudge_inside_the_dead_zone_is_not_a_push) {
     Fixture f;
     const Vec2 centre = f.controls.stickCentre();
@@ -106,6 +118,7 @@ TEST(a_nudge_inside_the_dead_zone_is_not_a_push) {
     CHECK(!f.controls.stick(stick));
 }
 
+// Time O(events), space O(1).
 TEST(lifting_the_stick_recentres_it) {
     Fixture f;
     const Vec2 centre = f.controls.stickCentre();
@@ -120,6 +133,7 @@ TEST(lifting_the_stick_recentres_it) {
     CHECK(!f.controls.stick(stick));
 }
 
+// Time O(events), space O(1).
 TEST(the_stick_follows_only_the_finger_that_took_it) {
     Fixture f;
     const Vec2 centre = f.controls.stickCentre();
@@ -137,6 +151,7 @@ TEST(the_stick_follows_only_the_finger_that_took_it) {
     CHECK(f.controls.stick(stick));
 }
 
+// Time O(events), space O(1).
 TEST(the_attack_button_is_held_for_as_long_as_the_finger_is_down) {
     Fixture f;
     const Vec2 centre = f.controls.attackCentre();
@@ -154,6 +169,7 @@ TEST(the_attack_button_is_held_for_as_long_as_the_finger_is_down) {
     CHECK(!f.controls.attackPressed());
 }
 
+// Time O(events), space O(1).
 TEST(the_stick_and_a_button_are_held_by_two_fingers_at_once) {
     // The whole reason the raw touch stream exists rather than the mirrored
     // pointer: one mouse cannot be steering and firing at the same time.
@@ -170,6 +186,7 @@ TEST(the_stick_and_a_button_are_held_by_two_fingers_at_once) {
     CHECK(f.controls.attackPressed());
 }
 
+// Time O(events), space O(1).
 TEST(a_second_finger_on_a_held_control_is_not_a_second_press) {
     Fixture f;
     const Vec2 attackAt = f.controls.attackCentre();
@@ -183,6 +200,7 @@ TEST(a_second_finger_on_a_held_control_is_not_a_second_press) {
     CHECK(!f.controls.attackPressed());
 }
 
+// Time O(events), space O(1).
 TEST(reset_drops_every_contact) {
     Fixture f;
     const Vec2 stickAt = f.controls.stickCentre();
@@ -197,6 +215,7 @@ TEST(reset_drops_every_contact) {
     CHECK(!f.controls.retractPressed());
 }
 
+// Time O(1), space O(1).
 TEST(the_row_swap_button_stands_to_the_left_of_retract) {
     Fixture f;
     const Vec2 retract = f.controls.retractCentre();
@@ -206,6 +225,7 @@ TEST(the_row_swap_button_stands_to_the_left_of_retract) {
     CHECK_NEAR(rowSwap.y, retract.y, 1e-9);
 }
 
+// Time O(events), space O(1).
 TEST(a_tap_of_the_row_swap_button_is_one_swap_on_the_lift) {
     Fixture f;
     const Vec2 at = f.controls.rowSwapCentre();
@@ -230,6 +250,7 @@ TEST(a_tap_of_the_row_swap_button_is_one_swap_on_the_lift) {
     CHECK(!f.controls.takeRowSwap());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_held_row_swap_button_is_a_long_press_and_swaps_nothing) {
     Fixture f;
     const Vec2 at = f.controls.rowSwapCentre();
@@ -250,6 +271,7 @@ TEST(a_held_row_swap_button_is_a_long_press_and_swaps_nothing) {
     CHECK(f.controls.takeRowSwap());
 }
 
+// Time O(events), space O(1).
 TEST(reset_drops_a_row_swap_nothing_has_acted_on) {
     // A tap from the frame a panel opened must not swap the rows behind it.
     Fixture f;
@@ -265,6 +287,7 @@ TEST(reset_drops_a_row_swap_nothing_has_acted_on) {
     CHECK(!f.controls.takeRowSwap());
 }
 
+// Time O(controls), space O(1).
 TEST(the_controls_sit_clear_of_the_hud_they_share_the_bottom_of_the_screen_with) {
     // The three things already anchored to the bottom of a game: the loadout
     // bar across the middle, the icon column at x <= 73, and the chat column
@@ -281,6 +304,7 @@ TEST(the_controls_sit_clear_of_the_hud_they_share_the_bottom_of_the_screen_with)
     }
 }
 
+// Time O(width * events), space O(1).
 TEST(every_point_the_controls_answer_for_belongs_to_exactly_one_of_them) {
     // The invariant a narrow viewport threatens: a phone held upright has no
     // room for the three side by side at full size, and controls that simply
@@ -319,6 +343,7 @@ TEST(every_point_the_controls_answer_for_belongs_to_exactly_one_of_them) {
     }
 }
 
+// Time O(1), space O(1).
 TEST(a_landscape_viewport_is_laid_out_at_full_size) {
     // The shrink is for the case that cannot be laid out, and must not touch
     // the one that can: every landscape window has the room.
@@ -328,6 +353,7 @@ TEST(a_landscape_viewport_is_laid_out_at_full_size) {
     CHECK_NEAR(controls.attackCentre().x, kPhoneWidth - (30.0 + 46.0) * 2.4, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(an_unchosen_touch_setting_is_the_devices_to_answer) {
     ClientSettings settings;
     CHECK(!settings.requestMobileChosen);
@@ -343,8 +369,10 @@ TEST(an_unchosen_touch_setting_is_the_devices_to_answer) {
     CHECK(settings.touchControlsWanted(false));
 }
 
+// Time O(T), space O(S) (including update()).
 TEST(admin_touch_cursor_tracks_world_finger_independently_of_controls) {
     TouchCursor cursor;
+    // Callback time O(1), space O(1).
     const auto world = [](Vec2 at) { return at.x > 500; };
     cursor.update({began(1,100,100), began(2,800,300)}, world);
     CHECK(cursor.held());
@@ -381,6 +409,7 @@ constexpr double kTabletUnitsPerPoint = 1080.0 / 768.0;
 
 } // namespace
 
+// Time O(events), space O(1).
 TEST(a_tablet_lays_its_controls_out_in_its_own_points) {
     MobileControls phone;
     phone.layout(kPhoneWidth, kPhoneHeight, inGameLoadoutBarHeight());
@@ -406,6 +435,7 @@ TEST(a_tablet_lays_its_controls_out_in_its_own_points) {
     CHECK_NEAR(stick.magnitude, 1.0, 1e-6);
 }
 
+// Time O(1), space O(1).
 TEST(a_phone_past_the_ceiling_keeps_the_layout_it_was_tuned_for) {
     // A 667-point iPhone works out at 2.9 units a point. The clearances were
     // measured at 2.4, and the phone gets exactly that layout.
@@ -418,6 +448,7 @@ TEST(a_phone_past_the_ceiling_keeps_the_layout_it_was_tuned_for) {
     CHECK_NEAR(small.attackCentre().x, tuned.attackCentre().x, 1e-9);
 }
 
+// Time O(height * width + T), space O(1) (including update()).
 TEST(tablet_controls_sit_clear_of_the_hud_in_either_orientation) {
     // The same three neighbours as on a phone: the icon column, the chat
     // column and the loadout bar. The stick is smaller here, and its lift
@@ -456,6 +487,7 @@ TEST(tablet_controls_sit_clear_of_the_hud_in_either_orientation) {
     }
 }
 
+// Time O(T), space O(S) (including feed() and releaseLost()).
 TEST(a_finger_the_window_lost_without_an_end_lets_go_of_its_control) {
     // The page lost focus with the stick pushed and attack held: the window
     // dropped both contacts from its live set, and no end event came. The
@@ -485,12 +517,14 @@ TEST(a_finger_the_window_lost_without_an_end_lets_go_of_its_control) {
 
     // And the admin cursor's world finger, on the same terms.
     TouchCursor cursor;
+    // Callback time O(1), space O(1).
     cursor.update({began(9, 800, 300)}, [](Vec2) { return true; });
     CHECK(cursor.held());
     cursor.releaseLost({});
     CHECK(!cursor.held());
 }
 
+// Time O(controls), space O(1).
 TEST(a_card_is_reached_when_any_part_of_it_is_under_a_button) {
     Fixture f;
     // Every answering point is one a card there would be reached at, and a

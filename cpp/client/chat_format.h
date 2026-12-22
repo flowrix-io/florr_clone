@@ -13,6 +13,7 @@
 // capped near 180 bytes, and a colour span spelled `<span style="color:
 // #ff4444;">` would spend a sixth of it on one word.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -46,6 +47,7 @@ inline constexpr std::size_t kChatFormatColourCount =
     sizeof(kChatFormatColours) / sizeof(kChatFormatColours[0]);
 
 /// "#f44" when every channel is a doubled digit, "#ff4411" otherwise.
+/// Time O(bytes), space O(bytes) (amortized).
 std::string chatColourCode(std::uint32_t rgb);
 
 /// Applies `format` to `value` around `selection`, leaving the selection on the
@@ -55,11 +57,13 @@ std::string chatColourCode(std::uint32_t rgb);
 /// control pressed twice undoes itself; a colour pressed over another colour
 /// replaces it. Returns false, changing nothing, when the result would not fit
 /// in `maxBytes` or there was nothing to do.
+/// Time O(items * bytes + bytes^2), space O(bytes).
 bool applyChatFormat(std::string& value, ui::TextSelection& selection, ChatFormat format,
                      std::uint32_t colour, std::size_t maxBytes);
 
 /// `text` with every tag cut out -- "<" + optional "/" + a letter, through the
 /// next ">". Character references and a bare "<" are left alone.
+/// Time O(bytes^2), space O(bytes) (amortized).
 std::string stripChatTags(const std::string& text);
 
 } // namespace flix

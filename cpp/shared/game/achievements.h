@@ -27,6 +27,7 @@
 // that could drift from the first, and an account that did the work before
 // this panel existed can claim it straight away.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -53,10 +54,12 @@ inline constexpr std::array<std::uint32_t, kAchievementDifficultyCount> kAchieve
     0xD03CF0u, // insane  magenta
 };
 
+// Time O(1), space O(1).
 inline constexpr const char* achievementDifficultyLabel(AchievementDifficulty d) {
     const int i = static_cast<int>(d);
     return i >= 0 && i < kAchievementDifficultyCount ? kAchievementDifficultyLabels[i] : "Easy";
 }
+// Time O(1), space O(1).
 inline constexpr std::uint32_t achievementDifficultyColor(AchievementDifficulty d) {
     const int i = static_cast<int>(d);
     return i >= 0 && i < kAchievementDifficultyCount ? kAchievementDifficultyColors[i] : 0xFFFFFFu;
@@ -224,12 +227,14 @@ inline constexpr int kAchievementCount =
     static_cast<int>(sizeof(kAchievements) / sizeof(kAchievements[0]));
 
 namespace achievement_detail {
+// Time O(1), space O(1).
 constexpr int publicCount() {
     int n = 0;
     for (const AchievementDef& def : kAchievements)
         n += def.secret ? 0 : 1;
     return n;
 }
+// Time O(iterations), space O(1).
 constexpr bool sameId(const char* a, const char* b) {
     while (*a != '\0' && *a == *b) {
         ++a;
@@ -237,6 +242,7 @@ constexpr bool sameId(const char* a, const char* b) {
     }
     return *a == *b;
 }
+// Time O(iterations), space O(1).
 constexpr double completionistTarget() {
     for (const AchievementDef& def : kAchievements) {
         if (sameId(def.id, "completionist")) return def.target;
@@ -253,11 +259,14 @@ static_assert(achievement_detail::completionistTarget() == achievement_detail::p
 
 /// Every row's index, in the order the panel lists them: by rarity, Common
 /// first, then by difficulty, then in table order.
+/// Time O(items log items), space O(items).
 inline const std::vector<int>& achievementDisplayOrder() {
+    // Callback time O(items log items), space O(items).
     static const std::vector<int> order = [] {
         std::vector<int> out(static_cast<std::size_t>(kAchievementCount));
         for (int i = 0; i < kAchievementCount; ++i)
             out[static_cast<std::size_t>(i)] = i;
+        // Callback time O(1), space O(1).
         std::stable_sort(out.begin(), out.end(), [](int a, int b) {
             const AchievementDef& x = kAchievements[a];
             const AchievementDef& y = kAchievements[b];
@@ -270,6 +279,7 @@ inline const std::vector<int>& achievementDisplayOrder() {
 }
 
 /// The row of `id`, or -1.
+/// Time O(iterations), space O(1).
 inline int achievementIndex(const char* id) {
     for (int i = 0; i < kAchievementCount; ++i) {
         const char* a = kAchievements[i].id;

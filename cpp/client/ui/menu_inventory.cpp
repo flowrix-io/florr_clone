@@ -6,6 +6,9 @@
 // the grid, a Stack toggle and a search box above them, and a scroll thumb in
 // the strip the grid leaves free on the right.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -128,6 +131,7 @@ constexpr double kFavoriteStarInset = 9.0;
 constexpr double kFavoriteStarRadius = 6.5;
 constexpr std::uint32_t kFavoriteStar = 0xFFE15Au;
 
+// Time O(bytes * pattern), space O(bytes).
 bool matchesSearch(std::uint16_t petalIndex, const std::string& needle) {
     if (needle.empty()) return true;
     const PetalConfig& config = content().petal(petalIndex);
@@ -138,7 +142,9 @@ bool matchesSearch(std::uint16_t petalIndex, const std::string& needle) {
 /// Orders a run of cells: favourited petal types first, then alphabetically
 /// by display name, ignoring case. Ties (two petals sharing a name) fall back
 /// to the petal index so the order never shuffles between frames.
+/// Time O(entries log entries + T), space O(log entries + S).
 void sortCells(std::vector<Cell>& entries, const ClientSettings& settings) {
+    // Callback time O(bytes + petals), space O(bytes).
     std::sort(entries.begin(), entries.end(), [&](const Cell& a, const Cell& b) {
         const bool favA = settings.isFavoritePetal(content().petal(a.petalIndex).id);
         const bool favB = settings.isFavoritePetal(content().petal(b.petalIndex).id);
@@ -153,6 +159,7 @@ void sortCells(std::vector<Cell>& entries, const ClientSettings& settings) {
 /// Places `entries` as a centred five-column block starting at `y`, then
 /// advances `y` past it. The last row is centred on its own, which is what
 /// stops a trailing pair of petals from hugging the left edge.
+/// Time O(entries), space O(1) (amortized).
 void layoutRun(Grid& grid, const std::vector<Cell>& entries, double left, double innerWidth,
                double& y) {
     if (entries.empty()) return;
@@ -183,6 +190,7 @@ void layoutRun(Grid& grid, const std::vector<Cell>& entries, double left, double
 /// carries a petal index alone. Mobs drop no consumables, and the TypeScript
 /// build's speed boosts, health potions and shields became powder, roses and
 /// shells where an account loads (server/db.cpp).
+/// Time O(items + stacks + T), space O(items + stacks + S) (amortized).
 Grid buildGrid(const Profile& profile, const ClientSettings& settings, double innerWidth, bool stacked,
                const std::string& needle) {
     Grid grid;
@@ -241,6 +249,7 @@ Grid buildGrid(const Profile& profile, const ClientSettings& settings, double in
 ///
 /// Local rather than ui::scrollbar(), whose rounded, tracked, opaque bar is
 /// what the other panels are drawn with. This one has no track at all.
+/// Time O(1), space O(1).
 void scrollThumb(Canvas& canvas, Rect panel, double contentTop, double visibleH, double contentHeight,
                  double scroll) {
     if (contentHeight <= visibleH || visibleH <= 0) return;
@@ -257,6 +266,7 @@ void scrollThumb(Canvas& canvas, Rect panel, double contentTop, double visibleH,
 
 /// A whole number with no separators, for the ALT variant of a stat row. The
 /// browser prints the raw value there; commas would be a second abbreviation.
+/// Time O(bytes), space O(bytes).
 std::string exactNumber(double value) {
     char buffer[32];
     std::snprintf(buffer, sizeof buffer, "%.0f", value);
@@ -265,6 +275,7 @@ std::string exactNumber(double value) {
 
 /// A fraction as a percentage to a tenth, the tenth dropped when it is zero:
 /// a golden leaf's 17.5% would round to a figure florr never prints.
+/// Time O(bytes), space O(bytes).
 std::string percentNumber(double fraction) {
     char buffer[32];
     std::snprintf(buffer, sizeof buffer, "%g", std::round(fraction * 1000.0) / 10.0);
@@ -273,6 +284,7 @@ std::string percentNumber(double fraction) {
 
 /// One decimal, dropped when it is zero: a blueberry's 1.2 mana would read as
 /// 1 through abbreviate().
+/// Time O(bytes), space O(bytes).
 std::string oneDecimal(double value) {
     char buffer[32];
     std::snprintf(buffer, sizeof buffer, "%.1f", value);
@@ -284,21 +296,25 @@ std::string oneDecimal(double value) {
 /// A stat that can be small and fractional -- a grape's 3.1 poison -- with one
 /// decimal below ten, where rounding would lose most of it, and like every
 /// other row from there up.
+/// Time O(bytes), space O(bytes).
 std::string fineNumber(double value) {
     return std::fabs(value) < 10.0 ? oneDecimal(value) : abbreviate(value);
 }
 
 /// fineNumber's ALT variant: the whole number where the row abbreviates.
+/// Time O(bytes), space O(bytes).
 std::string fineExact(double value) {
     return std::fabs(value) < 10.0 ? oneDecimal(value) : exactNumber(value);
 }
 
+// Time O(bytes), space O(bytes).
 std::string elementalNumber(double value, bool exact = false) {
     if (std::fabs(value) < 1000.0) return oneDecimal(value);
     return exact ? exactNumber(value) : abbreviate(value);
 }
 
 /// Seconds as florr's header prints them: always one decimal, "2.0s".
+/// Time O(bytes), space O(bytes).
 std::string reloadSeconds(double millis) {
     char buffer[32];
     std::snprintf(buffer, sizeof buffer, "%.1fs", millis / 1000.0);
@@ -306,6 +322,7 @@ std::string reloadSeconds(double millis) {
 }
 
 /// florr's colour markup around `text`, for a TooltipLine with `markup` set.
+/// Time O(bytes), space O(bytes).
 std::string colourMarkup(const std::string& text, std::uint32_t rgb) {
     char open[24];
     std::snprintf(open, sizeof open, "<c val=\"#%06X\">", rgb & 0xFFFFFFu);
@@ -318,6 +335,7 @@ std::string colourMarkup(const std::string& text, std::uint32_t rgb) {
 /// number the player will actually see in the field, and the reload carries
 /// `reloadScale` -- the Reload talent and the bar's golden leaves -- for the
 /// same reason.
+/// Time O(bytes), space O(bytes) (amortized).
 std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rarity,
                                            const SkillSet& skills, const ReloadScale& reloadScale,
                                            double flowerHealth) {
@@ -339,8 +357,10 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     const bool hasPoison = stats.poisonPerSecond > 0.0 && stats.poisonDurationMillis > 0.0;
 
     std::vector<TooltipLine> lines;
+    // Callback time O(bytes), space O(bytes) (amortized).
     const auto addElementalDamage = [&](double base, const std::string& suffix = {}) {
         const double amount = base * talentDamage * elementalHit.scale * pieces;
+        // Callback time O(bytes), space O(bytes).
         const auto format = [&](bool exact) {
             if (rollsGlitchDamage && amount > 0.0) {
                 return elementalNumber(amount * 0.5, exact) + " ~ " +
@@ -589,7 +609,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         const double total = perSecond * stats.poisonDurationMillis / 1000.0;
         const std::string label =
             typed ? std::string(element.name) + " elemental damage over time: " : "Poison: ";
+        // Callback time O(bytes), space O(bytes).
         const auto format = [&](bool exact) {
+            // Callback time O(bytes), space O(bytes).
             const auto number = [&](double value) {
                 if (typed) return elementalNumber(value, exact);
                 return exact ? fineExact(value) : fineNumber(value);
@@ -688,6 +710,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // Both carry the Healing talent, as the server applies it to both.
     {
         const double talent = skills.effectScale(SkillId::Healing);
+        // Callback time O(bytes), space O(bytes) (amortized).
         const auto healLine = [&](const std::string& label, double amount, const std::string& unit) {
             const bool small = amount < 1000.0;
             TooltipLine line{label + (small ? oneDecimal(amount) : abbreviate(amount)) + unit, 12.0};
@@ -742,6 +765,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // Bandage, florr's three lines: how long Undead lasts, what the body hits
     // for meanwhile, and how long the flower then cannot be revived.
     if (stats.undeadMillis > 0.0) {
+        // Callback time O(bytes), space O(bytes).
         const auto seconds = [](double millis) {
             char buffer[32];
             std::snprintf(buffer, sizeof buffer, "%g", std::round(millis / 10.0) / 100.0);
@@ -936,6 +960,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // player comparing two tiers of it needs. One line per stat, only when
     // the petal moves it, in the stat's own colour.
     {
+        // Callback time O(bytes), space O(bytes) (amortized).
         const auto statLine = [&](const std::string& body, std::uint32_t colour,
                                   const std::string& alt = std::string()) {
             TooltipLine line{body, 12.0};
@@ -945,6 +970,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             lines.push_back(line);
         };
         // A multiplier as the change it makes: 1.25 is "+25%", 0.8 "-20%".
+        // Callback time O(bytes), space O(bytes).
         const auto change = [](double factor) {
             const double percent = (factor - 1.0) * 100.0;
             char buffer[32];
@@ -1002,6 +1028,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             statLine("Shield: " + abbreviate(stats.shield), kStatHealth,
                      "Shield: " + exactNumber(stats.shield));
         }
+        // Callback time O(bytes), space O(bytes).
         const auto seconds = [](double millis) {
             char buffer[32];
             std::snprintf(buffer, sizeof buffer, "%gs", std::round(millis / 100.0) / 10.0);
@@ -1032,6 +1059,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // their strikes, blasts, self-costs, volleys and summons, at this tier,
     // from the same figures PetalSystem runs on (petal_effects.h).
     {
+        // Callback time O(bytes), space O(bytes) (amortized).
         const auto effectLine = [&](const std::string& body, std::uint32_t colour,
                                     const std::string& alt = std::string()) {
             TooltipLine line{body, 12.0};
@@ -1042,6 +1070,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         };
         const double strength = petalStrengthScale(rarity);
         const double reach = adminReachScale(rarity);
+        // Callback time O(bytes), space O(bytes).
         const auto secs = [](double millis) {
             char buffer[32];
             std::snprintf(buffer, sizeof buffer, "%gs", std::round(millis / 100.0) / 10.0);
@@ -1153,6 +1182,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         // Summons: what comes out, how many, and how hard. A pet climbs the
         // PETAL ladder from its mob's base (PetalSystem::hatchPetBody), at the
         // petal's tier -- an apex one is three eternal pets instead.
+        // Callback time O(bytes), space O(bytes).
         const auto petLines = [&](std::uint16_t mobIndex, int count, bool scaled) {
             if (mobIndex == kInvalidIndex) return;
             const MobConfig& mob = content().mob(mobIndex);
@@ -1212,6 +1242,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
 
 } // namespace
 
+// Time O(1), space O(1).
 double InventoryPanel::preferredWidth() {
     // Five cells, their gaps, and the two unequal margins. The panel is sized
     // to the grid rather than the grid fitted to the panel, so a change to the
@@ -1219,6 +1250,7 @@ double InventoryPanel::preferredWidth() {
     return kColumns * kCellSize + (kColumns - 1) * kCellGap + kGridPadding + kGridGutter;
 }
 
+// Time O(1), space O(1).
 void InventoryPanel::reset() {
     // Only the hover and the field's focus. Scroll position, search text and
     // Stack mode all survive a close and reopen in the browser -- the panel is
@@ -1226,6 +1258,7 @@ void InventoryPanel::reset() {
     searchField_.blur();
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 bool InventoryPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Profile& profile = ctx.net.profile();
@@ -1471,6 +1504,7 @@ bool InventoryPanel::render(MenuContext& ctx) {
 
 namespace ui {
 
+// Time O(bytes), space O(bytes).
 std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity, const SkillSet& skills,
                                       const ReloadScale& reloadScale, double flowerHealth) {
     return petalTooltipLines(petalIndex, rarity, skills, reloadScale, flowerHealth);

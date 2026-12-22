@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/cluster/lease_journal.h"
 
 #include <cerrno>
@@ -12,16 +15,19 @@
 
 namespace flix::cluster {
 
+// Time O(bytes^2), space O(1).
 LeaseJournal::~LeaseJournal() {
     close();
 }
 
+// Time O(bytes^2), space O(1).
 void LeaseJournal::close() {
     flush();
     if (fd_ >= 0) ::close(fd_);
     fd_ = -1;
 }
 
+// Time O(n^2 log n), space O(bytes + depth) (amortized).
 bool LeaseJournal::open(const std::string& path, std::string& errorOut) {
     close();
     path_ = path;
@@ -72,6 +78,7 @@ bool LeaseJournal::open(const std::string& path, std::string& errorOut) {
     return true;
 }
 
+// Time O(bytes + nodes * log fields), space O(bytes + depth).
 std::string LeaseJournal::line(const std::string& user, const Entry& entry) {
     Json j = Json::object();
     j["s"] = Json(static_cast<double>(entry.seq));
@@ -82,6 +89,7 @@ std::string LeaseJournal::line(const std::string& user, const Entry& entry) {
     return j.dump(0) + "\n";
 }
 
+// Time O(n log n), space O(bytes + depth) (amortized).
 std::uint64_t LeaseJournal::record(char kind, const std::string& user, std::uint32_t lease,
                                    const std::string& row) {
     Entry e;
@@ -99,26 +107,31 @@ std::uint64_t LeaseJournal::record(char kind, const std::string& user, std::uint
     return seq_;
 }
 
+// Time O(n log n), space O(bytes + depth).
 std::uint64_t LeaseJournal::granted(const std::string& user, std::uint32_t lease,
                                     const std::string& row) {
     return record('g', user, lease, row);
 }
 
+// Time O(n log n), space O(bytes + depth).
 std::uint64_t LeaseJournal::changed(const std::string& user, std::uint32_t lease,
                                     const std::string& row) {
     return record('r', user, lease, row);
 }
 
+// Time O(n log n), space O(bytes + depth).
 std::uint64_t LeaseJournal::returned(const std::string& user, std::uint32_t lease,
                                      const std::string& row) {
     return record('e', user, lease, row);
 }
 
+// Time O(n log n), space O(bytes + depth).
 std::uint64_t LeaseJournal::patched(const std::string& user, std::uint32_t lease,
                                     const std::string& difference) {
     return record('p', user, lease, difference);
 }
 
+// Time O(bytes^2), space O(1).
 bool LeaseJournal::flush() {
     if (backlog_.empty() || fd_ < 0) return backlog_.empty() || path_.empty();
     if (!durable::appendWhole(fd_, bytes_, backlog_)) {
@@ -130,6 +143,7 @@ bool LeaseJournal::flush() {
     return true;
 }
 
+// Time O(1), space O(1).
 void LeaseJournal::sync(double nowMillis) {
     if (!unsynced_ || fd_ < 0 || nowMillis - lastSyncMillis_ < kSyncMillis) return;
     if (syncTicket_ != 0 && durable::syncState(syncTicket_) == 0) return;
@@ -138,10 +152,12 @@ void LeaseJournal::sync(double nowMillis) {
     unsynced_ = false;
 }
 
+// Time O(1), space O(1).
 void LeaseJournal::startFrom(std::uint64_t seq) {
     if (seq > seq_) seq_ = seq;
 }
 
+// Time O(n^2 log n), space O(1).
 void LeaseJournal::closeAll() {
     for (auto& entry : chains_)
         entry.second.closed = true;
@@ -153,6 +169,7 @@ void LeaseJournal::closeAll() {
     }
 }
 
+// Time O(n^2 log n + T), space O(S) (including compact()).
 void LeaseJournal::taken(std::uint64_t seq) {
     if (seq <= taken_) return;
     taken_ = seq;
@@ -176,6 +193,7 @@ void LeaseJournal::taken(std::uint64_t seq) {
     compact();
 }
 
+// Time O(entries + bytes + T), space O(bytes + S) (across all chains).
 void LeaseJournal::compact() {
     if (fd_ < 0 || bytes_ + backlog_.size() < kCompactBytes) {
         if (fd_ >= 0 && chains_.empty() && backlog_.empty() && bytes_ > 0) {
@@ -209,6 +227,7 @@ void LeaseJournal::compact() {
     backlog_.clear();
 }
 
+// Time O(n^2 + T), space O(bytes + strings + S) (amortized).
 std::vector<LeaseJournal::Recovery> LeaseJournal::unacknowledged(std::uint64_t takenSeq) const {
     std::vector<Recovery> out;
     for (const auto& [user, chain] : chains_) {

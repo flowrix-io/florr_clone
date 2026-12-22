@@ -11,6 +11,7 @@
 
 namespace flix {
 
+// Time O(1), space O(1).
 inline std::int64_t daysFromCivil(int y, unsigned m, unsigned d) {
     y -= m <= 2;
     const std::int64_t era = (y >= 0 ? y : y - 399) / 400;
@@ -21,6 +22,7 @@ inline std::int64_t daysFromCivil(int y, unsigned m, unsigned d) {
 }
 
 /// "YYYY-MM-DD".
+/// Time O(1), space O(1).
 inline std::string civilFromDays(std::int64_t days) {
     days += 719468;
     const std::int64_t era = (days >= 0 ? days : days - 146096) / 146097;

@@ -1,9 +1,13 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 namespace flix {
 namespace {
+// Time O(1), space O(1).
 bool integer(const Json& j, int lo, int hi, int& out) {
     const double v = j.asDouble(-1);
     if (!std::isfinite(v) || v < lo || v > hi || std::floor(v) != v) return false;
@@ -11,6 +15,7 @@ bool integer(const Json& j, int lo, int hi, int& out) {
     return true;
 }
 }
+// Time O(bytes + nodes * log fields + frames), space O(nodes + bytes + depth).
 void GameServer::sendAdminTools(Session& s, net::Connection& peer, const std::string& kind, bool ok,
                                 const std::string& message, const Json& data) {
     Json reply = data;
@@ -23,6 +28,7 @@ void GameServer::sendAdminTools(Session& s, net::Connection& peer, const std::st
     w.str(reply.dump());
     peer.send(w);
 }
+// Time O(n^2 + T), space O(bytes + nodes + S).
 void GameServer::handleAdminTools(Session& s, net::Connection& peer, ByteReader& reader) {
     const auto raw = reader.str();
     if (!reader.ok() || !s.authenticated() || raw.size() > 16384) return;

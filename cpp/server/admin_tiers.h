@@ -44,6 +44,7 @@
 // grant_admin -- keeps its own rule on top of this one (chat_commands.cpp).
 // And no tier changes an admin's password (Database::setPassword).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <string>
 
 namespace flix {
@@ -74,6 +75,7 @@ enum class AdminPower {
 };
 
 /// The lowest tier (the largest number) that still holds `power`.
+/// Time O(1), space O(1).
 constexpr int lowestTierWith(AdminPower power) {
     switch (power) {
         case AdminPower::UpdateServer:
@@ -100,22 +102,26 @@ constexpr int lowestTierWith(AdminPower power) {
 
 /// A tier an admin can be given in game -- granted, promoted or demoted to:
 /// 1 to 4. The owner's rank is not one of them.
+/// Time O(1), space O(1).
 constexpr bool validAdminTier(int tier) {
     return tier >= kTopAdminTier && tier <= kBottomAdminTier;
 }
 
 /// Whether an admin of `tier` holds `power`. Anything that is not a tier or
 /// the owner's rank holds nothing, so "not an admin" is refused too.
+/// Time O(1), space O(1).
 constexpr bool adminTierAllows(int tier, AdminPower power) {
     return tier >= kOwnerAdminTier && tier <= kBottomAdminTier && tier <= lowestTierWith(power);
 }
 
 /// "the server owner" or "tier 3", for "X is ..." and "(...)".
+/// Time O(bytes), space O(bytes).
 inline std::string adminTierLabel(int tier) {
     return tier == kOwnerAdminTier ? std::string("the server owner") : "tier " + std::to_string(tier);
 }
 
 /// "update the server", for a refusal's "Tier 3 admins cannot ...".
+/// Time O(1), space O(1).
 inline const char* adminPowerVerb(AdminPower power) {
     switch (power) {
         case AdminPower::UpdateServer:
@@ -141,6 +147,7 @@ inline const char* adminPowerVerb(AdminPower power) {
 }
 
 /// "Tier 3 admins cannot give petals (tiers 1-2 only)."
+/// Time O(bytes), space O(bytes).
 inline std::string adminTierRefusal(int tier, AdminPower power) {
     const int lowest = lowestTierWith(power);
     return "Tier " + std::to_string(tier) + " admins cannot " + adminPowerVerb(power) +

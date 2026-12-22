@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "client/render/world_renderer.h"
@@ -19,6 +21,7 @@ constexpr int kFrameSize = 160;
 constexpr Vec2 kAt{1000.0, 1000.0};
 constexpr std::uint32_t kPetalNetId = 31;
 
+// Time O(1), space O(1).
 RemoteEntity petalAt(Vec2 at) {
     RemoteEntity petal;
     petal.netId = kPetalNetId;
@@ -32,6 +35,7 @@ RemoteEntity petalAt(Vec2 at) {
 
 /// One frame `age` seconds after the snapshot erased the petal, cued as killed
 /// or -- `cued` false -- simply gone, as a petal that left view is.
+/// Time O(T), space O(S) (including setRealm() and ingestEvents()).
 std::vector<std::uint8_t> frameAfterErasing(double age, bool cued = true) {
     WorldView view;
     view.setRealm(Realm::Overworld);
@@ -53,6 +57,7 @@ std::vector<std::uint8_t> frameAfterErasing(double age, bool cued = true) {
 
 } // namespace
 
+// Time O(T), space O(S) (including frameAfterErasing() and differingPixels()).
 TEST(a_killed_petal_fades_out_where_it_was_growing_by_half) {
     // Erased with no cue: it left view, and nothing is drawn for it.
     const std::vector<std::uint8_t> nothing = frameAfterErasing(0.0, false);
@@ -66,6 +71,7 @@ TEST(a_killed_petal_fades_out_where_it_was_growing_by_half) {
     CHECK_EQ(testsupport::differingPixels(nothing, frameAfterErasing(0.13)), 0);
 }
 
+// Time O(T), space O(S) (including setRealm() and ingestEvents()).
 TEST(a_petal_that_left_view_plays_no_death) {
     WorldView view;
     view.setRealm(Realm::Overworld);

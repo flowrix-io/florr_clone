@@ -19,6 +19,7 @@
 // native one, under the Node the emscripten toolchain found on a web one. The
 // same input always gives the same bytes.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -32,11 +33,13 @@
 
 namespace {
 
+// Time O(bytes), space O(1).
 int fail(const std::string& message) {
     std::fprintf(stderr, "font_table: %s\n", message.c_str());
     return 1;
 }
 
+// Time O(bytes), space O(bytes).
 std::string hex64(std::uint64_t value) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "0x%016llxull", static_cast<unsigned long long>(value));
@@ -45,6 +48,7 @@ std::string hex64(std::uint64_t value) {
 
 } // namespace
 
+// Time O(items + bytes), space O(bytes + items) (amortized).
 int main(int argc, char** argv) {
     if (argc != 3) return fail("usage: font_table <face.ttf> <out.inc>");
     const std::string input = argv[1], output = argv[2];

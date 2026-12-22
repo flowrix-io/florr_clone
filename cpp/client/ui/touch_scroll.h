@@ -11,6 +11,7 @@
 // reports the scroll as a pan. What is left here is the list's half: saying
 // where it is, and taking the pan when the finger grabbed it.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <vector>
 
 #include "window.h"
@@ -24,11 +25,15 @@ namespace flix::ui {
 /// contract as TextFieldRegions.
 class TouchScrollRegions {
   public:
+    // Time O(1), space O(1).
     static TouchScrollRegions& instance();
 
     /// Drops last frame's set. Called once, at the top of the frame.
+    /// Time O(items), space O(1).
     void beginFrame() { boxes_.clear(); }
+    // Time O(1), space O(1) (amortized).
     void record(Rect box) { boxes_.push_back(box); }
+    // Time O(1), space O(1).
     const std::vector<Rect>& boxes() const { return boxes_; }
 
   private:
@@ -45,6 +50,7 @@ class TouchScrollRegions {
 /// Call it every frame the list is on screen, with the rect its content is
 /// clipped to -- minus a scrollbar that can be grabbed, since a finger that
 /// drags a thumb down means the opposite of one that drags the content down.
+/// Time O(1), space O(1).
 double touchScroll(const Window&, Rect view, bool scrollable);
 
 } // namespace flix::ui

@@ -16,6 +16,9 @@
 // and scaled by `side / 60`, which is what lets one call serve a 34px crafting
 // ring slot and a 70px inventory cell without either being a different design.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -96,6 +99,7 @@ inline constexpr double kItemTilePlateShade = 0.8;
 ///
 /// `facesInward` turns each icon of a stack to point at the cluster's centre
 /// instead of away from it, as the world draws a `clumpFacesInward` clump.
+/// Time O(T), space O(S) (including clusterShape()).
 void drawPetalCluster(Canvas&, const SpriteCache&, std::uint16_t petalIndex, Rarity rarity,
                       double sizeStat, int count, double cx, double cy, double maxDiameter,
                       double timeSeconds, bool facesInward = false);
@@ -115,6 +119,7 @@ struct PetalIconMetric {
     double diameter = 0;
     double tilt = 0;
 };
+// Time O(n^2), space O(bytes).
 PetalIconMetric petalIconMetric(std::uint16_t petalIndex, double sizeStat,
                                 const SpriteCache* sprites = nullptr);
 
@@ -190,6 +195,7 @@ struct ItemTile {
 
 /// Draws `tile` centred in `rect`, scaled from the 60x60 design cell to the
 /// shorter of the rect's sides.
+/// Time O(T), space O(S) (including draw calls).
 void drawItemTile(Canvas&, const SpriteCache&, Rect rect, const ItemTile& tile);
 
 /// The viewer's talent tree, which every item tile draws its stack by: a petal
@@ -199,12 +205,14 @@ void drawItemTile(Canvas&, const SpriteCache&, Rect rect, const ItemTile& tile);
 /// in, so no surface can be the one that forgot. The App binds it once to the
 /// profile NetClient keeps; unbound (a tool, a test) a tile draws the petal's
 /// own count.
+/// Time O(1), space O(1).
 void setViewerSkills(const SkillSet* skills);
 
 /// A stack count as a badge prints it: exact up to four digits, then cut to
 /// K/M/B -- "12.3K", "456K", "2.1B" -- so a stack of billions still fits on
 /// the tile it labels instead of running across its neighbours. Rounded DOWN:
 /// a badge never claims a petal the account does not have.
+/// Time O(bytes), space O(bytes).
 std::string stackCountText(std::uint64_t count);
 
 // ---------------------------------------------------------------------------
@@ -224,6 +232,7 @@ inline constexpr double kDropPulseAmount = 0.03;
 
 /// A drop's scale at `timeSeconds`, at `amount` of breath (the ground's own by
 /// default).
+/// Time O(1), space O(1).
 inline double dropPulse(double timeSeconds, double amount = kDropPulseAmount) {
     return 1.0 + std::sin(timeSeconds * kDropPulseRate) * amount;
 }

@@ -8,6 +8,10 @@
 // where renderSkinShapes would rotate it, or every rotated shape would compare
 // against the wrong picture.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "client/net_client.h"
@@ -27,6 +31,7 @@ using namespace flix;
 
 namespace {
 
+// Time O(bytes), space O(bytes).
 SkinShape circle(double x, double y, double r, const char* fill) {
     SkinShape s;
     s.t = SkinShapeType::Circle;
@@ -37,10 +42,12 @@ SkinShape circle(double x, double y, double r, const char* fill) {
     return s;
 }
 
+// Time O(T), space O(S) (including skinsLookAlike() and sampleSkinLook()).
 bool alike(const std::vector<SkinShape>& a, const std::vector<SkinShape>& b) {
     return skinsLookAlike(sampleSkinLook(a), sampleSkinLook(b));
 }
 
+// Time O(cells), space O(1).
 int paintedCells(const SkinLook& look) {
     int n = 0;
     for (const std::uint32_t c : look.cells) n += c != 0;
@@ -49,6 +56,7 @@ int paintedCells(const SkinLook& look) {
 
 /// The starter with a smile under its eyes, drawn bold enough (16 cells) to
 /// be a change with room to spare, rather than at the threshold.
+/// Time O(1), space O(1) (amortized).
 std::vector<SkinShape> starterWithMouth() {
     std::vector<SkinShape> shapes = starterSkinShapes();
     SkinShape mouth;
@@ -67,11 +75,13 @@ std::vector<SkinShape> starterWithMouth() {
     return shapes;
 }
 
+// Time O(T), space O(S) (including skinsLookSimilar() and sampleSkinLook()).
 bool similar(const std::vector<SkinShape>& a, const std::vector<SkinShape>& b) {
     return skinsLookSimilar(sampleSkinLook(a), sampleSkinLook(b));
 }
 
 /// The whole picture moved. A curve's end and control points are absolute.
+/// Time O(shapes), space O(1).
 std::vector<SkinShape> movedBy(std::vector<SkinShape> shapes, double dx, double dy) {
     for (SkinShape& s : shapes) {
         s.x += dx;
@@ -87,6 +97,7 @@ std::vector<SkinShape> movedBy(std::vector<SkinShape> shapes, double dx, double 
 }
 
 /// The whole picture resized about the flower's centre.
+/// Time O(shapes), space O(1).
 std::vector<SkinShape> resizedBy(std::vector<SkinShape> shapes, double factor) {
     for (SkinShape& s : shapes) {
         for (double* v : {&s.x, &s.y, &s.r, &s.rx, &s.ry, &s.x2, &s.y2, &s.cx1, &s.cy1, &s.cx2,
@@ -98,6 +109,7 @@ std::vector<SkinShape> resizedBy(std::vector<SkinShape> shapes, double factor) {
 }
 
 /// A face with enough on it that a small addition is small next to it.
+/// Time O(1), space O(1) (amortized).
 std::vector<SkinShape> blushingFace() {
     std::vector<SkinShape> shapes = starterWithMouth();
     shapes.push_back(circle(-14, 6, 4, "#ff66aa"));
@@ -107,8 +119,10 @@ std::vector<SkinShape> blushingFace() {
 
 /// The starter's body with its eyes screwed shut in two chevrons: no eye left
 /// where the starter has one, and about as little ink as a face can have.
+/// Time O(1), space O(1) (amortized).
 std::vector<SkinShape> squintingFace() {
     std::vector<SkinShape> shapes = {starterSkinShapes()[0]};
+    // Callback time O(1), space O(1) (amortized).
     const auto stroke = [&](double x, double y, double x2, double y2) {
         SkinShape line;
         line.t = SkinShapeType::Line;
@@ -127,6 +141,7 @@ std::vector<SkinShape> squintingFace() {
     return shapes;
 }
 
+// Time O(bytes), space O(bytes).
 SkinShape ellipse(double x, double y, double rx, double ry, const char* fill) {
     SkinShape s;
     s.t = SkinShapeType::Ellipse;
@@ -138,6 +153,7 @@ SkinShape ellipse(double x, double y, double rx, double ry, const char* fill) {
     return s;
 }
 
+// Time O(bytes), space O(bytes).
 SkinShape stroke(double x, double y, double x2, double y2, double width, const char* colour) {
     SkinShape s;
     s.t = SkinShapeType::Line;
@@ -150,6 +166,7 @@ SkinShape stroke(double x, double y, double x2, double y2, double width, const c
     return s;
 }
 
+// Time O(bytes), space O(bytes).
 SkinShape polygon(double y, std::vector<double> points, const char* fill) {
     SkinShape s;
     s.t = SkinShapeType::Polygon;
@@ -161,6 +178,7 @@ SkinShape polygon(double y, std::vector<double> points, const char* fill) {
 
 /// A catalog skin drawn the way players draw a detailed one: layered shades on a
 /// base circle one size up, whose edge is all that is left of it.
+/// Time O(bytes), space O(bytes) (amortized).
 std::vector<SkinShape> grinningFace() {
     std::vector<SkinShape> shapes = {
         circle(0, 0, 26, "#d9a000"),    circle(-1, -1, 24.5, "#f2b900"),
@@ -200,6 +218,7 @@ std::vector<SkinShape> grinningFace() {
 
 /// The reported copy of it, as it was pasted: the base circle shoved a hair and
 /// painted black, and the last few lines drawn twice.
+/// Time O(bytes), space O(bytes) (amortized).
 std::vector<SkinShape> grinningFaceCopy() {
     std::vector<SkinShape> shapes = grinningFace();
     shapes[0].x = -0.8;
@@ -211,13 +230,16 @@ std::vector<SkinShape> grinningFaceCopy() {
 }
 
 /// Under everything, so only its edge shows.
+/// Time O(shapes + bytes), space O(bytes) (amortized).
 std::vector<SkinShape> withRimUnder(std::vector<SkinShape> shapes, double r) {
     shapes.insert(shapes.begin(), circle(0, 0, r, "#000000"));
     return shapes;
 }
 
 /// Every colour on the skin `steps` off, on every channel.
+/// Time O(shapes * bytes), space O(bytes).
 std::vector<SkinShape> shadedBy(std::vector<SkinShape> shapes, int steps) {
+    // Callback time O(bytes), space O(bytes).
     const auto shade = [&](std::string& colour) {
         if (colour.empty()) return;
         const int value = static_cast<int>(std::strtol(colour.c_str() + 1, nullptr, 16));
@@ -237,12 +259,14 @@ std::vector<SkinShape> shadedBy(std::vector<SkinShape> shapes, int steps) {
     return shapes;
 }
 
+// Time O(1), space O(1) (amortized).
 std::vector<SkinShape> withEars(std::vector<SkinShape> shapes) {
     shapes.push_back(circle(-18, -18, 7, "#aa5500"));
     shapes.push_back(circle(18, -18, 7, "#aa5500"));
     return shapes;
 }
 
+// Time O(bytes), space O(bytes) (amortized).
 std::vector<SkinShape> withCrown(std::vector<SkinShape> shapes) {
     shapes.push_back(polygon(-25, {-12, 2, -14, -10, -6, -3, 0, -12, 6, -3, 14, -10, 12, 2}, "#ffd700"));
     return shapes;
@@ -250,12 +274,14 @@ std::vector<SkinShape> withCrown(std::vector<SkinShape> shapes) {
 
 } // namespace
 
+// Time O(T), space O(S) (including alike()).
 TEST(a_skin_looks_like_itself) {
     CHECK(alike(starterSkinShapes(), starterSkinShapes()));
     // Painting nothing visible is a look like any other.
     CHECK(alike({circle(0, 0, 0.5, "#123456")}, {circle(10, 0, 0.5, "#654321")}));
 }
 
+// Time O(items + T), space O(items + S) (including alike()).
 TEST(copies_that_only_differ_in_the_shape_list_look_alike) {
     // A shape hidden under the body changes the list and not the picture.
     std::vector<SkinShape> hidden = starterSkinShapes();
@@ -268,6 +294,7 @@ TEST(copies_that_only_differ_in_the_shape_list_look_alike) {
     CHECK(alike(starterSkinShapes(), swapped));
 }
 
+// Time O(items + T), space O(S) (including alike()).
 TEST(a_nudge_or_a_shade_is_not_a_new_skin) {
     std::vector<SkinShape> nudged = starterSkinShapes();
     for (SkinShape& s : nudged) s.x += 1.0;
@@ -286,6 +313,7 @@ TEST(a_nudge_or_a_shade_is_not_a_new_skin) {
     CHECK(alike(small, large));
 }
 
+// Time O(items + T), space O(S) (including alike()).
 TEST(a_change_anybody_would_see_is_a_new_skin) {
     CHECK(!alike(starterSkinShapes(), starterWithMouth()));
     // Even the thinnest smile the studio's own curve draws -- the smallest
@@ -309,6 +337,7 @@ TEST(a_change_anybody_would_see_is_a_new_skin) {
     CHECK(!alike(starterSkinShapes(), moved));
 }
 
+// Time O(T), space O(S) (including sampleSkinLook() and polygon()).
 TEST(a_look_counts_the_detail_on_the_body_and_not_the_body) {
     // The starter's detail is its two eyes: the body is its commonest colour
     // and the outline is its rim.
@@ -331,6 +360,7 @@ TEST(a_look_counts_the_detail_on_the_body_and_not_the_body) {
     CHECK_EQ(sampleSkinLook(shaded).detail, starter.detail);
 }
 
+// Time O(T), space O(S) (including sampleSkinLook() and movedBy()).
 TEST(a_skin_s_own_detail_leaves_out_the_starter_s_eyes) {
     // Every face drawn on the starter has its eyes, so they are nobody's.
     const SkinLook starter = sampleSkinLook(starterSkinShapes());
@@ -360,6 +390,7 @@ TEST(a_skin_s_own_detail_leaves_out_the_starter_s_eyes) {
     CHECK_EQ(busy.ownDetail, busy.detail);
 }
 
+// Time O(items + T), space O(items + S) (including sampleSkinLook() and similar()).
 TEST(a_thick_outline_is_a_skin_s_rim_and_not_its_detail) {
     // An outline twice as deep as the band round the starter: a rim, and the
     // eyes are still all that is on it. (Much past this the outline covers more
@@ -384,6 +415,7 @@ TEST(a_thick_outline_is_a_skin_s_rim_and_not_its_detail) {
     CHECK(similar({giant}, {orange}));
 }
 
+// Time O(T), space O(S) (including movedBy() and alike()).
 TEST(a_copy_moved_or_resized_is_similar_but_not_alike) {
     for (const Vec2 by : {Vec2{12, 0}, Vec2{-20, 15}, Vec2{0, 30}}) {
         const std::vector<SkinShape> moved = movedBy(blushingFace(), by.x, by.y);
@@ -402,6 +434,7 @@ TEST(a_copy_moved_or_resized_is_similar_but_not_alike) {
     CHECK(!similar(blushingFace(), resizedBy(blushingFace(), 1.5)));
 }
 
+// Time O(T), space O(S) (including alike() and similar()).
 TEST(a_little_added_to_a_detailed_skin_is_similar) {
     // "A little" next to what its author drew, the smile and the cheeks: the
     // eyes are the starter's. A nose of radius 5 adds half as much again.
@@ -414,6 +447,7 @@ TEST(a_little_added_to_a_detailed_skin_is_similar) {
     CHECK(similar(withNose, blushingFace()));
 }
 
+// Time O(T), space O(S) (including similar()).
 TEST(a_different_design_on_the_same_body_is_not_similar) {
     // Every eye replaced, with as little ink as the starter's own.
     CHECK(!similar(starterSkinShapes(), squintingFace()));
@@ -431,11 +465,13 @@ TEST(a_different_design_on_the_same_body_is_not_similar) {
                    {circle(0, 0, 25, "#123456"), circle(0, 0, 5, "#ffffff")}));
 }
 
+// Time O(items + T), space O(items + S) (including similar() and movedBy()).
 TEST(two_mouths_on_the_starter_are_two_skins) {
     // The live catalog's commonest false match: the eyes were most of the detail
     // on both, so the mouths, all that tells them apart, came in under half.
     // Drawn as the catalog's pair were, wide: a mouth 14 units across bends by
     // two cells, which the nudge cannot tell from straight.
+    // Callback time O(1), space O(1) (amortized).
     const auto withMouth = [](double y, double x2, double y2, Vec2 c1, Vec2 c2) {
         std::vector<SkinShape> shapes = starterSkinShapes();
         SkinShape mouth;
@@ -467,6 +503,7 @@ namespace {
 
 /// A skin a player reported refused (2026-11-11): a black globe badge on white,
 /// lettered "DNS", every white a shade or two off the next.
+/// Time O(bytes), space O(bytes) (amortized).
 std::vector<SkinShape> dnsBadge() {
     const char* const kPaths[][2] = {
         {"-25,-1.2,-24.8,-1.2,-24.7,-3.4,-24.4,-5.5,-23.8,-7.6,-23,-9.7,-22.1,-11.7,-20.9,-13.6,-18.2,-17.2,-16.6,-18.7,-14.9,-20.1,-13.2,-21.4,-11.3,-22.4,-8,-23.6,-2.3,-25,-25,-25", "#fcfcfc"},
@@ -503,6 +540,7 @@ std::vector<SkinShape> dnsBadge() {
 
 /// The catalog skin it was refused as: a bullseye of rings one or two units
 /// wide, which the grid samples into black-and-white noise.
+/// Time O(bytes), space O(bytes) (amortized).
 std::vector<SkinShape> bullseye() {
     std::vector<SkinShape> shapes;
     const struct { double r; const char* fill; const char* stroke; } kRings[] = {
@@ -525,6 +563,7 @@ std::vector<SkinShape> bullseye() {
 
 } // namespace
 
+// Time O(T), space O(S) (including sampleSkinLook() and dnsBadge()).
 TEST(a_busy_badge_in_near_white_shades_is_not_another_busy_skin) {
     // Every near-white on the badge used to count as detail, the body being one
     // exact white, which doubled its allowance; and two busy black-and-white
@@ -537,6 +576,7 @@ TEST(a_busy_badge_in_near_white_shades_is_not_another_busy_skin) {
     CHECK(similar(dnsBadge(), movedBy(dnsBadge(), 1.5, -1)));
 }
 
+// Time O(items + T), space O(items + S).
 TEST(a_skin_copied_with_a_new_rim_is_similar) {
     CHECK(similar(grinningFace(), grinningFaceCopy()));
     // The rim costs the same however little is on the skin, so the skins it
@@ -561,6 +601,7 @@ TEST(a_skin_copied_with_a_new_rim_is_similar) {
     CHECK(skinsLookAlikeLinedUp(starter, sampleSkinLook(withRimUnder(starterSkinShapes(), 28))));
 }
 
+// Time O(T), space O(S) (including similar() and shadedBy()).
 TEST(a_skin_copied_a_few_shades_off_is_similar_and_a_recolour_is_not) {
     for (const int steps : {25, 40, 48}) {
         CHECK(similar(blushingFace(), shadedBy(blushingFace(), steps)));
@@ -575,6 +616,7 @@ TEST(a_skin_copied_a_few_shades_off_is_similar_and_a_recolour_is_not) {
     CHECK(!alike(blushingFace(), shadedBy(blushingFace(), 25)));
 }
 
+// Time O(T), space O(S) (including sampleSkinLook() and skinsLookAlikeLinedUp()).
 TEST(a_new_outline_shape_is_a_new_skin) {
     // Ears and crowns are nothing but rim, and they are what somebody means by a
     // new skin even with the same face under them.
@@ -586,9 +628,11 @@ TEST(a_new_outline_shape_is_a_new_skin) {
     CHECK(!similar(withEars(starterSkinShapes()), withCrown(starterSkinShapes())));
 }
 
+// Time O(T), space O(S) (including sampleSkinLook() and similar()).
 TEST(line_art_skins_have_no_rim_to_forgive) {
     // Floating lines are all edge, with no body for a rim to go round. Drawn again
     // in another colour they are a recolour like any other, not a new outline.
+    // Callback time O(bytes), space O(bytes).
     const auto face = [](const char* colour) {
         return std::vector<SkinShape>{stroke(-16, -14, -8, -14, 2, colour),
                                       stroke(8, -14, 16, -14, 2, colour),
@@ -602,6 +646,7 @@ TEST(line_art_skins_have_no_rim_to_forgive) {
     CHECK(similar(face("#111111"), face("#303030")));
 }
 
+// Time O(T), space O(S) (including sampleSkinLook() and skinsLookAlikeLinedUp()).
 TEST(the_starter_is_refused_lined_up_but_on_the_narrow_allowance) {
     const SkinLook starter = sampleSkinLook(starterSkinShapes());
     CHECK(skinsLookAlikeLinedUp(starter, sampleSkinLook(movedBy(starterSkinShapes(), 20, 12))));
@@ -610,6 +655,7 @@ TEST(the_starter_is_refused_lined_up_but_on_the_narrow_allowance) {
     CHECK(!skinsLookAlikeLinedUp(starter, sampleSkinLook(starterWithMouth())));
 }
 
+// Time O(T), space O(S) (including sampleSkinLook() and skinLookDifference()).
 TEST(the_sampler_rotates_shapes_the_way_the_painter_does) {
     // renderSkinShapes translates, then rotate()s by `rot` degrees: a canvas
     // rotation, (x, y) -> (x cos - y sin, x sin + y cos). A rect of 14 x 4
@@ -624,6 +670,7 @@ TEST(the_sampler_rotates_shapes_the_way_the_painter_does) {
     rect.rot = 30;
     rect.fill = "#3a86ff";
 
+    // Callback time O(1), space O(1) (amortized).
     auto turned = [&](double degrees) {
         const double c = std::cos(degrees * kPi / 180.0), s = std::sin(degrees * kPi / 180.0);
         SkinShape poly;
@@ -646,6 +693,7 @@ TEST(the_sampler_rotates_shapes_the_way_the_painter_does) {
     CHECK(!skinsLookAlike(asRect, sampleSkinLook({turned(-30)})));
 }
 
+// Time O(cells + T), space O(S) (including sampleSkinLook() and paintedCells()).
 TEST(lines_and_curves_paint_their_outline_and_curves_their_fill) {
     SkinShape line;
     line.t = SkinShapeType::Line;
@@ -678,6 +726,7 @@ TEST(lines_and_curves_paint_their_outline_and_curves_their_fill) {
     CHECK(filled.at(50, 52) == 0u);
 }
 
+// Time O(T), space O(S) (including sampleSkinLook() and paintedCells()).
 TEST(the_worst_skin_samples_fast_enough_to_publish) {
     // Every shape at its limits and every polygon point used: the payload a
     // publish costs most to check. It runs on the tick, so it has to stay a
@@ -717,19 +766,24 @@ using flix::testsupport::connectClient;
 using flix::testsupport::Harness;
 using flix::testsupport::sawText;
 
+// Time O(bytes + T), space O(bytes + S).
 bool registerAs(Harness& h, NetClient& client, const char* name) {
     if (!connectClient(h, client)) return false;
     client.requestRegister(name, "hunter2!");
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; });
 }
 
 /// Publishes and steps until the server has answered in the Skins channel.
+/// Time O(bytes + T), space O(bytes + S) (including publishSkin() and stepUntil()).
 bool publish(Harness& h, NetClient& client, const char* name, const std::vector<SkinShape>& shapes) {
     const std::size_t before = client.chat().size();
     client.publishSkin(name, shapes);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.chat().size() > before; });
 }
 
+// Time O(bytes), space O(bytes).
 CustomSkin storedSkin(const char* id, const char* name, const char* author, double createdAt,
                       std::vector<SkinShape> shapes) {
     CustomSkin skin;
@@ -743,6 +797,7 @@ CustomSkin storedSkin(const char* id, const char* name, const char* author, doub
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(publishing_a_look_alike_is_refused_and_names_the_original) {
     Harness h("skin-dedupe-publish", {}, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -754,6 +809,7 @@ TEST(publishing_a_look_alike_is_refused_and_names_the_original) {
 
     CHECK(publish(h, first, "smiley", starterWithMouth()));
     CHECK(sawText(first, "Published \"smiley\""));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&first, &second}, [&] { return second.skinCatalog().size() == 1; }));
 
     // Somebody else's skin, one shade off.
@@ -781,6 +837,7 @@ TEST(publishing_a_look_alike_is_refused_and_names_the_original) {
     CHECK_EQ(h.server.database().storedTable("customSkins").keys().size(), static_cast<std::size_t>(2));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_skin_similar_to_one_in_the_catalog_is_refused) {
     Harness h("skin-dedupe-similar", {}, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -817,6 +874,7 @@ TEST(a_skin_similar_to_one_in_the_catalog_is_refused) {
     CHECK_EQ(h.server.database().storedTable("customSkins").keys().size(), static_cast<std::size_t>(2));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_copy_with_a_new_rim_is_refused_when_published_or_saved_over_another_skin) {
     Harness h("skin-dedupe-rim", {}, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -846,6 +904,7 @@ TEST(a_copy_with_a_new_rim_is_refused_when_published_or_saved_over_another_skin)
     // A different design on the way in, and an edit can't turn it into the copy.
     CHECK(publish(h, copier, "squint", squintingFace()));
     CHECK(sawText(copier, "Published \"squint\""));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&author, &copier}, [&] { return copier.skinCatalog().size() == 3; }));
     std::string squintId;
     for (const CustomSkin& skin : copier.skinCatalog()) {
@@ -855,13 +914,16 @@ TEST(a_copy_with_a_new_rim_is_refused_when_published_or_saved_over_another_skin)
     h.step(200, {&author, &copier});
     const std::size_t before = copier.chat().size();
     copier.editSkin(squintId, "squint", grinningFaceCopy());
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&copier}, [&] { return copier.chat().size() > before; }));
     CHECK(sawText(copier, "Change it a bit more before saving"));
 }
 
+// Time O(setup + T), space O(state + S).
 TEST(a_similar_skin_already_in_the_catalog_survives_a_restart) {
     // The fold erases rows, so it must stay on the narrow test: skins published
     // before the wider one are not the start-up pass's to delete.
+    // Callback time O(log fields + T), space O(S).
     Harness h("skin-dedupe-keeps-similar", [&](const std::string& path) {
         Database db;
         std::string error;
@@ -886,6 +948,7 @@ TEST(a_similar_skin_already_in_the_catalog_survives_a_restart) {
     CHECK(catalog.contains("sk_d"));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(clicking_publish_over_and_over_posts_one_skin) {
     Harness h("skin-dedupe-clicks", {}, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -907,8 +970,10 @@ TEST(clicking_publish_over_and_over_posts_one_skin) {
     CHECK_EQ(h.server.database().storedTable("customSkins").keys().size(), static_cast<std::size_t>(1));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_catalog_full_of_copies_is_folded_into_its_originals_at_start) {
     std::string wearerId, starterWearerId, keeperId;
+    // Callback time O(n + T), space O(bytes + items + S) (amortized).
     Harness h("skin-dedupe-fold", [&](const std::string& path) {
         Database db;
         std::string error;
@@ -970,16 +1035,19 @@ TEST(a_catalog_full_of_copies_is_folded_into_its_originals_at_start) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("wearer", "hunter2!");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     CHECK(flix::testsupport::browseAll(h, client));
     CHECK_EQ(client.skinBrowse().skins.size(), static_cast<std::size_t>(2));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(signing_in_leaves_the_skin_catalog_s_save_text_cached) {
     // Every sign-in reads the catalog, and every Browse page. Read through
     // rawTable it lost the table's cached text, so the next save dumped every
     // skin again: on the live database, a 370 ms tick on every save that
     // followed a sign-in.
+    // Callback time O(log fields + T), space O(S).
     Harness h("skin-catalog-cache", [&](const std::string& path) {
         Database db;
         std::string error;

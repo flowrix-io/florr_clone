@@ -33,6 +33,8 @@
 // even when unchanged, so that it comes out newer than its source -- see the
 // staging command for why that matters.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -42,6 +44,7 @@
 
 namespace {
 
+// Time O(bytes), space O(1).
 int fail(const std::string& message) {
     std::fprintf(stderr, "json_minify: %s\n", message.c_str());
     return 1;
@@ -49,6 +52,7 @@ int fail(const std::string& message) {
 
 /// The reader reports "<what> at offset N"; this says where N is in `text` as
 /// an editor counts it. Any other error is returned as given.
+/// Time O(bytes^2), space O(bytes).
 std::string placeError(const std::string& error, const std::string& text) {
     static const std::string kMarker = " at offset ";
     const std::size_t at = error.rfind(kMarker);
@@ -77,6 +81,7 @@ std::string placeError(const std::string& error, const std::string& text) {
 /// `text` without the whitespace outside its strings. Inside a string a
 /// backslash takes the byte after it along unexamined, so an escaped quote does
 /// not end the string.
+/// Time O(bytes^2), space O(bytes).
 std::string minify(const std::string& text) {
     std::string out;
     out.reserve(text.size());
@@ -102,6 +107,7 @@ std::string minify(const std::string& text) {
 
 } // namespace
 
+// Time O(arguments * bytes + T), space O(bytes + S).
 int main(int argc, char** argv) {
     if (argc < 3) return fail("usage: json_minify <out-dir> <file.json>...");
     const std::string outDir = argv[1];

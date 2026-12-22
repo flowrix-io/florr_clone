@@ -8,6 +8,8 @@
 // (renderPollResults, menu_poll.cpp). Everyone else never sees the tab row,
 // and their board is laid out exactly as it was before the tab existed.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -48,6 +50,7 @@ constexpr double kWheelStep = 100.0;
 
 /// Gold, silver, bronze. The only three rows that get a colour, because a
 /// board where every row is coloured has no podium.
+/// Time O(1), space O(1).
 std::uint32_t rankColor(int rank) {
     if (rank <= 3) {
         return kRarityColors[10 - rank];
@@ -57,6 +60,7 @@ std::uint32_t rankColor(int rank) {
 
 /// The board's own number format: tenths of a K, M, B or T (it stopped at M,
 /// so a big total read like 28482.0M).
+/// Time O(bytes), space O(bytes).
 std::string formatXp(double xp) {
     char buffer[32];
     if (xp >= 1e12)
@@ -74,6 +78,7 @@ std::string formatXp(double xp) {
 
 /// Trimmed by character count, not by pixel width, as the browser's board
 /// trimmed it: twenty characters fit, and a longer name keeps seventeen.
+/// Time O(bytes), space O(bytes).
 std::string displayName(const std::string& name) {
     return name.size() > 20 ? name.substr(0, 17) + "..." : name;
 }
@@ -87,6 +92,7 @@ struct BarDrag {
     double anchorScroll = 0;
 };
 
+// Time O(1), space O(1).
 BarDrag& barDrag() {
     static BarDrag drag;
     return drag;
@@ -94,16 +100,19 @@ BarDrag& barDrag() {
 
 } // namespace
 
+// Time O(1), space O(1).
 double LeaderboardPanel::preferredWidth() {
     return 500.0;
 }
 
+// Time O(1), space O(1).
 void LeaderboardPanel::reset() {
     scroll_ = {};
     requested_ = false;
     barDrag() = {};
 }
 
+// Time O(rows * bytes + T), space O(bytes + S).
 bool LeaderboardPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Rect panel = ctx.bounds;
@@ -212,6 +221,7 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
     panelClose(canvas, closeRect, closeRect.contains(mouse));
 
     if (admin) {
+        // Callback time O(bytes + pixels), space O(bytes + pixels).
         const auto tab = [&](Rect r, const char* label, bool active) {
             ButtonStyle style;
             style.fill = active ? 0x8C5E0Eu : kLeaderboardSkin.border;

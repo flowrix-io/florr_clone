@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "canvas.h"
@@ -24,6 +26,7 @@ constexpr double kFrameSeconds = 1.0 / 60.0;
 constexpr double kFrameMillis = 1000.0 / 60.0;
 
 /// Steps `bar` toward `health` (no shield) for `millis`, from `now`.
+/// Time O(items), space O(1).
 double run(HealthBarEase& bar, double health, double now, double millis) {
     for (const double end = now + millis; now < end; now += kFrameMillis) {
         bar.step(health, 0.0, now, kFrameSeconds);
@@ -39,6 +42,7 @@ constexpr std::uint32_t kPlate = 0x1C1C1Cu;
 
 /// A bar 220 by 20 in a plate 4 proud of it, on a grey ground, drawn at
 /// `alpha`.
+/// Time O(items), space O(1).
 std::vector<std::uint8_t> barFrame(double health, double lag, double alpha) {
     Canvas canvas = Canvas::createVirtual(kWidth, kHeight);
     ui::setFill(canvas, kGround);
@@ -62,12 +66,14 @@ std::vector<std::uint8_t> barFrame(double health, double lag, double alpha) {
 }
 
 /// One channel of the pixel at (x, 30), the bar's centre line.
+/// Time O(1), space O(1).
 int channel(const std::vector<std::uint8_t>& pixels, int x, int c) {
     return pixels[(static_cast<std::size_t>(30) * kWidth + static_cast<std::size_t>(x)) * 4 +
                   static_cast<std::size_t>(c)];
 }
 
 /// `colour` laid once over the ground at `alpha`, channel `c`.
+/// Time O(1), space O(1).
 double over(std::uint32_t colour, double alpha, int c) {
     const int shift = 16 - 8 * c;
     return alpha * ((colour >> shift) & 0xFF) + (1.0 - alpha) * ((kGround >> shift) & 0xFF);
@@ -75,6 +81,7 @@ double over(std::uint32_t colour, double alpha, int c) {
 
 } // namespace
 
+// Time O(items), space O(1).
 TEST(a_hit_leaves_a_red_trail_that_holds_and_then_drains) {
     HealthBarEase bar;
     bar.snap(1.0, 0.0);
@@ -100,6 +107,7 @@ TEST(a_hit_leaves_a_red_trail_that_holds_and_then_drains) {
     CHECK_NEAR(bar.lag, held, 1e-9);
 }
 
+// Time O(items), space O(1).
 TEST(healing_pulls_the_red_trail_up_with_the_green) {
     HealthBarEase bar;
     bar.snap(0.4, 0.0);
@@ -109,6 +117,7 @@ TEST(healing_pulls_the_red_trail_up_with_the_green) {
     CHECK_EQ(bar.lag, bar.health);
 }
 
+// Time O(items), space O(1).
 TEST(a_health_bar_shows_its_red_trail_only_while_there_is_one) {
     const std::vector<std::uint8_t> trail = barFrame(0.5, 0.75, 1.0);
     // Green over the first half, red over the next quarter, plate past it.
@@ -127,6 +136,7 @@ TEST(a_health_bar_shows_its_red_trail_only_while_there_is_one) {
     }
 }
 
+// Time O(items), space O(1).
 TEST(a_see_through_health_bar_blends_each_line_with_the_ground_once) {
     // Under the HUD's layer alpha every line is laid over the GROUND, as a
     // flattened layer would be. Stacked, the green would also take in the
@@ -142,10 +152,12 @@ TEST(a_see_through_health_bar_blends_each_line_with_the_ground_once) {
     }
 }
 
+// Time O(items), space O(1).
 TEST(a_health_bar_sits_in_the_plate_its_caller_gives_it) {
     // Every bar keeps the plate it always had: the rim above and below the
     // fill, and the plate's own end past the fill's, are the caller's colour.
     const std::vector<std::uint8_t> full = barFrame(1.0, 1.0, 1.0);
+    // Callback time O(1), space O(1).
     const auto at = [&](int x, int y, int c) {
         return full[(static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)) * 4 +
                     static_cast<std::size_t>(c)];
@@ -166,12 +178,14 @@ TEST(a_health_bar_sits_in_the_plate_its_caller_gives_it) {
 namespace {
 
 /// Steps `plate` toward `health` (no shield), shown, for `millis`.
+/// Time O(items), space O(1).
 void run(MobPlateEase& plate, double health, double millis) {
     for (double t = 0; t < millis; t += kFrameMillis) plate.step(health, 0.0, true, kFrameSeconds);
 }
 
 } // namespace
 
+// Time O(items), space O(1).
 TEST(a_mobs_plate_fades_in_over_an_empty_bar_that_fills) {
     MobPlateEase plate;
     CHECK_EQ(plate.opacity, 0.0);
@@ -188,6 +202,7 @@ TEST(a_mobs_plate_fades_in_over_an_empty_bar_that_fills) {
     CHECK(plate.lag <= plate.health + 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mobs_red_trail_holds_until_the_green_has_landed) {
     MobPlateEase plate;
     plate.snap(1.0, 0.0, true);
@@ -205,6 +220,7 @@ TEST(a_mobs_red_trail_holds_until_the_green_has_landed) {
     CHECK_NEAR(plate.lag, 0.4, 1e-3);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hidden_mob_plate_fades_out) {
     MobPlateEase plate;
     plate.snap(1.0, 0.0, true);

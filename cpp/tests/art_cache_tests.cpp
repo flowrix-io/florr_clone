@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 
 #include "client/render/art_cache.h"
@@ -48,12 +51,14 @@ const char* kAnimatedChild = R"SVG(<svg xmlns="http://www.w3.org/2000/svg" viewB
 
 } // namespace
 
+// Time O(bytes), space O(bytes).
 TEST(svg_document_reports_whether_it_animates) {
     CHECK(!SvgDocument::fromString(kStatic).animated());
     CHECK(SvgDocument::fromString(kAnimated).animated());
     CHECK(SvgDocument::fromString(kAnimatedChild).animated());
 }
 
+// Time O(bytes), space O(bytes).
 TEST(art_cache_is_a_no_op_off_the_web) {
 #ifndef __EMSCRIPTEN__
     // Caching these tiles was measured four times SLOWER against the software
@@ -83,7 +88,9 @@ namespace {
 constexpr std::uint32_t kSquareFill = 0xFFE869u;
 constexpr std::uint32_t kSquareStroke = 0xCFBC55u;
 constexpr std::uint32_t kSuperSquareFill = 0x8AFF69u;
+// Time O(T), space O(S).
 const ContentRegistry& squareContent() {
+    // Callback time O(bytes + T), space O(S) (including loadFixtureContent() and tempDir()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
         std::string error;
@@ -106,6 +113,7 @@ const ContentRegistry& squareContent() {
 
 } // namespace
 
+// Time O(T), space O(S) (including loadFixtureContent() and tempDir()).
 TEST(icosahedron_art_animates_in_the_actual_petal_renderer) {
     // An animated document of the icosahedron's kind -- a body turning on an
     // animateTransform -- written here: whether the shipped art moves is the
@@ -129,6 +137,7 @@ TEST(icosahedron_art_animates_in_the_actual_petal_renderer) {
     CHECK(art.animated());
     SpriteCache sprites;
     sprites.build(content, testsupport::dataDir());
+    // Callback time O(n^2), space O(bytes).
     const auto frame = [&](double time) {
         Canvas canvas = Canvas::createVirtual(64, 64);
         sprites.drawPetal(canvas, id, Rarity::Common, 32, 32, 64, 0, time);
@@ -137,6 +146,7 @@ TEST(icosahedron_art_animates_in_the_actual_petal_renderer) {
     CHECK(frame(0.0) != frame(0.75));
 }
 
+// Time O(items * bytes + T), space O(S).
 TEST(every_procedural_marker_in_the_shipped_mobs_compiles) {
     // The failure this pins is SILENT. An `image` naming a painter this build
     // does not have -- a typo, or a painter added to mobs.json and not to
@@ -170,6 +180,7 @@ TEST(every_procedural_marker_in_the_shipped_mobs_compiles) {
     CHECK(markers >= 7);
 }
 
+// Time O(bytes), space O(bytes).
 TEST(the_procedural_markers_name_painters_this_build_has) {
     // `$sponge:` is the odd one out: a palette marker expanded into a document
     // rather than a painter name, which is why this asks mobArtFor about the
@@ -187,6 +198,7 @@ TEST(the_procedural_markers_name_painters_this_build_has) {
     CHECK(mobArtFor("") == MobArt::None);
 }
 
+// Time O(T), space O(S) (including squareContent() and petalIndex()).
 TEST(a_super_square_is_repainted_green_with_a_derived_outline) {
     // A square repainted from super up (`rarityFills`): one fill colour named,
     // the outline worked out from it by the rule every gardn body's outline
@@ -198,10 +210,12 @@ TEST(a_super_square_is_repainted_green_with_a_derived_outline) {
     SpriteCache sprites;
     sprites.build(content, testsupport::dataDir());
 
+    // Callback time O(n^2), space O(bytes).
     const auto pixelsAt = [&](Rarity rarity) {
         Canvas canvas = Canvas::createVirtual(64, 64);
         sprites.drawPetal(canvas, square, rarity, 32, 32, 64, 0, 0);
         const std::vector<std::uint8_t> image = canvas.getImageData(0, 0, 64, 64);
+        // Callback time O(1), space O(1).
         const auto rgb = [&](int x, int y) {
             const std::size_t at = (static_cast<std::size_t>(y) * 64 + x) * 4;
             return (std::uint32_t{image[at]} << 16) | (std::uint32_t{image[at + 1]} << 8) |
@@ -221,6 +235,7 @@ TEST(a_super_square_is_repainted_green_with_a_derived_outline) {
     CHECK(outlineOf(0x8AFF69u) == 0x6ECC54u);
 }
 
+// Time O(T), space O(S) (including squareContent() and mobIndex()).
 TEST(the_square_mob_is_drawn_as_the_square_petal_is_at_every_tier) {
     // A mob drawn as the square petal (`$petal:square`) is the petal's own
     // sprite at the mob's tier, so the same box drawn either way is the same
@@ -235,6 +250,7 @@ TEST(the_square_mob_is_drawn_as_the_square_petal_is_at_every_tier) {
     SpriteCache sprites;
     sprites.build(content, testsupport::dataDir());
 
+    // Callback time O(T), space O(S).
     const auto pixels = [](const std::function<void(Canvas&)>& paint) {
         Canvas canvas = Canvas::createVirtual(64, 64);
         paint(canvas);
@@ -242,8 +258,10 @@ TEST(the_square_mob_is_drawn_as_the_square_petal_is_at_every_tier) {
     };
     for (const Rarity tier : {Rarity::Common, Rarity::Ultra, Rarity::Super, Rarity::Apex}) {
         const std::vector<std::uint8_t> asPetal =
+            // Callback time O(n^2), space O(bytes).
             pixels([&](Canvas& c) { sprites.drawPetal(c, petal, tier, 32, 32, 64, 0, 0); });
         const std::vector<std::uint8_t> asMob =
+            // Callback time O(T), space O(S) (including drawMob()).
             pixels([&](Canvas& c) { sprites.drawMob(c, mob, tier, 32, 32, 64, 0, 0); });
         CHECK(asMob == asPetal);
         const std::size_t middle = (32u * 64u + 32u) * 4u;
@@ -254,8 +272,10 @@ TEST(the_square_mob_is_drawn_as_the_square_petal_is_at_every_tier) {
     }
 
     // The bestiary's picture wears the tier of its cell.
+    // Callback time O(T), space O(S).
     const auto tile = [&](Rarity tier) {
         const std::vector<std::uint8_t> image = pixels(
+            // Callback time O(T), space O(S) (including drawMobPicture()).
             [&](Canvas& c) { sprites.drawMobPicture(c, mob, tier, 32, 32, 64, 48, 0); });
         const std::size_t middle = (32u * 64u + 32u) * 4u;
         return (std::uint32_t{image[middle]} << 16) | (std::uint32_t{image[middle + 1]} << 8) |
@@ -265,6 +285,7 @@ TEST(the_square_mob_is_drawn_as_the_square_petal_is_at_every_tier) {
     CHECK(tile(Rarity::Eternal) == kSuperSquareFill);
 }
 
+// Time O(sprites * bytes + T), space O(S).
 TEST(a_mob_drawn_as_a_petal_that_does_not_exist_is_a_plain_disc) {
     ContentRegistry content;
     std::string error;

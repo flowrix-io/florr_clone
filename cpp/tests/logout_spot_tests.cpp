@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "client/net_client.h"
@@ -19,25 +22,31 @@ using namespace flix;
 namespace {
 
 std::int64_t gSpotClock = 1'000'000'000'000;
+// Time O(1), space O(1).
 std::int64_t spotClock() { return gSpotClock; }
 
 using flix::testsupport::connectClient;
 using flix::testsupport::Harness;
 using flix::testsupport::loginAs;
 
+// Time O(T), space O(S) (including joinGame() and stepUntil()).
 bool joinAs(Harness& h, NetClient& client, const std::string& name) {
     client.joinGame(1280, 720, {}, name);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; });
 }
 
+// Time O(T), space O(S) (including connectClient() and requestRegister()).
 bool registerAndJoin(Harness& h, NetClient& client, const std::string& name) {
     if (!connectClient(h, client)) return false;
     client.requestRegister(name, "password9");
+    // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) return false;
     return joinAs(h, client, name);
 }
 
 /// Open floor well away from where the body stands, and moves the body there.
+/// Time O(T), space O(S) (including findOpenSpawn()).
 Vec2 walkAway(Harness& h, Entity body) {
     World& world = h.server.world();
     Transform& transform = world.get<Transform>(body);
@@ -51,6 +60,7 @@ Vec2 walkAway(Harness& h, Entity body) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_player_who_drops_while_alive_comes_back_where_they_were) {
     Harness h("logout-spot");
     if (!h.ready) { CHECK(false); return; }
@@ -87,6 +97,7 @@ TEST(a_player_who_drops_while_alive_comes_back_where_they_were) {
 
     // Used up: leaving by the menu and joining again is an ordinary door.
     back.leaveGame();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&back}, [&] { return back.status() != NetClient::Status::Playing; }));
     CHECK(joinAs(h, back, "roamer"));
     const Entity again = flix::testsupport::bodyNamed(world, "roamer");
@@ -95,6 +106,7 @@ TEST(a_player_who_drops_while_alive_comes_back_where_they_were) {
     CHECK(distance(world.get<Transform>(again).position, left) > 400.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_that_was_dead_when_its_player_dropped_is_not_put_back) {
     Harness h("logout-spot-dead");
     if (!h.ready) { CHECK(false); return; }
@@ -124,6 +136,7 @@ TEST(a_flower_that_was_dead_when_its_player_dropped_is_not_put_back) {
     CHECK_EQ(health.current, health.max);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_player_away_longer_than_two_minutes_comes_back_at_a_door) {
     Harness h("logout-spot-late");
     if (!h.ready) { CHECK(false); return; }
@@ -154,6 +167,7 @@ TEST(a_player_away_longer_than_two_minutes_comes_back_at_a_door) {
     db.setClock(nullptr);
 }
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_held_logout_spot_survives_a_restart_and_is_handed_out_once) {
     const std::string path = testsupport::tempUnique("florr-logout-spot", ".json");
     std::remove(path.c_str());
@@ -195,6 +209,7 @@ TEST(a_held_logout_spot_survives_a_restart_and_is_handed_out_once) {
     std::remove((path + ".tmp").c_str());
 }
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_logout_spot_older_than_two_minutes_is_forgotten) {
     Database db;
     db.setPasswordCost(4);

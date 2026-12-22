@@ -2,6 +2,9 @@
 // and kicking, the roster every member is sent, and squads raised from a
 // guild. The naming rules are server/guilds.h.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -15,18 +18,21 @@ namespace flix {
 namespace {
 
 /// The refusal for a display name validGuildDisplayName turns down.
+/// Time O(bytes), space O(bytes).
 std::string guildDisplayNameRule() {
     return "Guild name must be 1-" + std::to_string(kMaxGuildDisplayName) +
            " letters, digits, spaces or punctuation.";
 }
 
 /// Takes the member at `at` off the roster.
+/// Time O(log fields + members), space O(1).
 void removeGuildMember(Json& guild, int at) {
     std::vector<Json>& members = guild["memberUsernames"].items();
     members.erase(members.begin() + at);
 }
 
 /// Takes `username` off the officer list, if they are on it.
+/// Time O(log fields + items * bytes), space O(bytes).
 void removeGuildOfficer(Json& guild, const std::string& username) {
     const int at = guildOfficerIndex(guild, username);
     if (at < 0) return;
@@ -35,6 +41,7 @@ void removeGuildOfficer(Json& guild, const std::string& username) {
 }
 
 /// The line a guildmate is invited into `inviter`'s squad with.
+/// Time O(bytes), space O(bytes).
 std::string guildSquadInviteLine(const std::string& inviter) {
     return "<span style=\"color: #4fc3f7;\">@" + inviter +
            " (guild) invited you to their squad. Use /squad-accept or /squad-decline.</span>";
@@ -42,6 +49,7 @@ std::string guildSquadInviteLine(const std::string& inviter) {
 
 } // namespace
 
+// Time O(n^2 + T), space O(bytes + S) (including storedTable() and guildMemberIndex()).
 std::string GameServer::guildNameForUser(const std::string& username) const {
     if (username.empty()) return {};
     const Json& guilds = database_.storedTable("guilds");
@@ -52,12 +60,14 @@ std::string GameServer::guildNameForUser(const std::string& username) const {
     return {};
 }
 
+// Time O(bytes + T), space O(bytes + S) (including guildNameForUser() and sendNotice()).
 std::string GameServer::guildOf(const Session& session, net::Connection& connection) {
     std::string name = guildNameForUser(session.username);
     if (name.empty()) sendNotice(connection, net::NoticeSeverity::Warning, "You are not in a guild.");
     return name;
 }
 
+// Time O(log fields + bytes + T), space O(bytes + S).
 std::string GameServer::guildLedBy(const Session& session, net::Connection& connection,
                                    const char* action) {
     std::string name = guildOf(session, connection);
@@ -69,6 +79,7 @@ std::string GameServer::guildLedBy(const Session& session, net::Connection& conn
     }
     return name;
 }
+// Time O(log fields + bytes + T), space O(bytes + S).
 std::string GameServer::guildManagedBy(const Session& session, net::Connection& connection,
                                        const char* action) {
     std::string name = guildOf(session, connection);
@@ -81,6 +92,7 @@ std::string GameServer::guildManagedBy(const Session& session, net::Connection& 
     return name;
 }
 
+// Time O(n^2 + T), space O(bytes + S) (expected).
 ByteWriter GameServer::guildRosterMessage(const Json& guild) {
     const Json& members = guild["memberUsernames"];
 
@@ -112,11 +124,13 @@ ByteWriter GameServer::guildRosterMessage(const Json& guild) {
     return w;
 }
 
+// Time O(T), space O(S) (including biomeLabel() and biomeOfRealm()).
 std::string GameServer::guildLocation(const Session& session) const {
     if (playingElsewhere(session)) return biomeLabel(biomeOfRealm(session.elsewhere.state.realm));
     return biomeLabel(biomeOfEntity(session.entity));
 }
 
+// Time O(n^2 + T), space O(bytes + strings + S) (expected, amortized).
 void GameServer::serviceGuildPresence(double nowMillis) {
     // Once a second: a roster that names the biome a member is in is allowed
     // to be a second behind them, and a walk of every session every tick to
@@ -156,6 +170,7 @@ void GameServer::serviceGuildPresence(double nowMillis) {
         broadcastGuildRoster(guilds[guild]);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendNoGuild(net::Connection& connection) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::GuildUpdate));
@@ -163,6 +178,7 @@ void GameServer::sendNoGuild(net::Connection& connection) {
     connection.send(w);
 }
 
+// Time O(log fields + members * bytes + T), space O(bytes + S).
 void GameServer::broadcastGuildRoster(const Json& guild) {
     // Addressed member by member -- the roster is only sent to people in the
     // guild, and there is no room concept here to address them as a group --
@@ -177,6 +193,7 @@ void GameServer::broadcastGuildRoster(const Json& guild) {
     }
 }
 
+// Time O(log fields + T), space O(S).
 void GameServer::sendGuildState(const Session& session, net::Connection& connection) {
     const std::string name = guildNameForUser(session.username);
     if (name.empty()) {
@@ -188,6 +205,8 @@ void GameServer::sendGuildState(const Session& session, net::Connection& connect
     broadcastGuildRoster(database_.storedTable("guilds")[name]);
 }
 
+// Time O(log fields + members * bytes + T), space O(bytes + S).
+// Including connectionForUser() and sendChatTo().
 void GameServer::sendGuildSystem(const Json& guild, const std::string& text) {
     // The squad's notice, for a guild: on its own channel, with no author.
     const Json& members = guild["memberUsernames"];
@@ -198,6 +217,7 @@ void GameServer::sendGuildSystem(const Json& guild, const std::string& text) {
     }
 }
 
+// Time O(T), space O(S) (including guildCreate()).
 void GameServer::handleGuildCreate(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string tag = reader.str();
     const std::string displayName = reader.str();
@@ -205,6 +225,7 @@ void GameServer::handleGuildCreate(Session& session, net::Connection& connection
     guildCreate(session, connection, tag, displayName);
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 void GameServer::guildCreate(Session& session, net::Connection& connection, const std::string& raw,
                              const std::string& rawDisplayName) {
     if (!session.authenticated()) return;
@@ -254,6 +275,7 @@ void GameServer::guildCreate(Session& session, net::Connection& connection, cons
     broadcastGuildRoster(guilds[name]);
 }
 
+// Time O(T), space O(S) (including guildEdit()).
 void GameServer::handleGuildEdit(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string displayName = reader.str();
     const std::string description = reader.str();
@@ -261,6 +283,7 @@ void GameServer::handleGuildEdit(Session& session, net::Connection& connection, 
     guildEdit(session, connection, displayName, description);
 }
 
+// Time O(log fields + bytes + T), space O(bytes + S).
 void GameServer::guildEdit(Session& session, net::Connection& connection,
                            const std::optional<std::string>& rawDisplayName,
                            const std::optional<std::string>& rawDescription) {
@@ -310,12 +333,14 @@ void GameServer::guildEdit(Session& session, net::Connection& connection,
     broadcastGuildRoster(guild);
 }
 
+// Time O(T), space O(S) (including guildInvite()).
 void GameServer::handleGuildInvite(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string raw = reader.str();
     if (!reader.ok() || !session.authenticated()) return;
     guildInvite(session, connection, raw);
 }
 
+// Time O(log fields + bytes + T), space O(bytes + S) (expected).
 void GameServer::guildInvite(Session& session, net::Connection& connection, const std::string& raw) {
     if (!session.authenticated()) return;
 
@@ -373,6 +398,7 @@ void GameServer::guildInvite(Session& session, net::Connection& connection, cons
     }
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S) (expected).
 void GameServer::handleGuildAccept(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;
     const std::string key = lowerCase(session.username);
@@ -417,12 +443,14 @@ void GameServer::handleGuildAccept(Session& session, net::Connection& connection
     broadcastGuildRoster(guild);
 }
 
+// Time O(bytes + frames), space O(bytes) (expected).
 void GameServer::handleGuildDecline(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;
     guildInvites_.erase(lowerCase(session.username));
     sendNotice(connection, net::NoticeSeverity::Info, "Guild invite declined.");
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::handleGuildLeave(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;
     const std::string guildName = guildOf(session, connection);
@@ -435,6 +463,7 @@ void GameServer::handleGuildLeave(Session& session, net::Connection& connection)
     removeFromGuild(guildName, session.username, session.username + " has left the guild.");
 }
 
+// Time O(log fields + bytes + T), space O(bytes + S).
 void GameServer::removeFromGuild(const std::string& guildName, const std::string& username,
                                  const std::string& line) {
     Json& guilds = database_.rawTable("guilds");
@@ -469,12 +498,14 @@ void GameServer::removeFromGuild(const std::string& guildName, const std::string
     broadcastGuildRoster(guild);
 }
 
+// Time O(T), space O(S) (including guildKick()).
 void GameServer::handleGuildKick(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string raw = reader.str();
     if (!reader.ok() || !session.authenticated()) return;
     guildKick(session, connection, raw);
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 void GameServer::guildKick(Session& session, net::Connection& connection, const std::string& raw) {
     if (!session.authenticated()) return;
 
@@ -509,6 +540,7 @@ void GameServer::guildKick(Session& session, net::Connection& connection, const 
     broadcastGuildRoster(guild);
 }
 
+// Time O(T), space O(S) (including guildSetOfficer()).
 void GameServer::handleGuildSetOfficer(Session& session, net::Connection& connection,
                                        ByteReader& reader) {
     const std::string raw = reader.str();
@@ -517,6 +549,7 @@ void GameServer::handleGuildSetOfficer(Session& session, net::Connection& connec
     guildSetOfficer(session, connection, raw, officer);
 }
 
+// Time O(log fields + bytes + T), space O(bytes + S).
 void GameServer::guildSetOfficer(Session& session, net::Connection& connection, const std::string& raw,
                                  bool officer) {
     if (!session.authenticated()) return;
@@ -562,6 +595,7 @@ void GameServer::guildSetOfficer(Session& session, net::Connection& connection, 
     broadcastGuildRoster(guild);
 }
 
+// Time O(log fields + members * bytes + T), space O(bytes + S).
 void GameServer::handleGuildSquadAll(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;
     const std::string guildName = guildOf(session, connection);
@@ -613,6 +647,7 @@ void GameServer::handleGuildSquadAll(Session& session, net::Connection& connecti
                "Sent squad invites to " + std::to_string(invited) + " online guildmate(s).");
 }
 
+// Time O(T), space O(S) (including guildInviteToSquad()).
 void GameServer::handleGuildInviteToSquad(Session& session, net::Connection& connection,
                                           ByteReader& reader) {
     const std::string raw = reader.str();
@@ -620,6 +655,7 @@ void GameServer::handleGuildInviteToSquad(Session& session, net::Connection& con
     guildInviteToSquad(session, connection, raw);
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 void GameServer::guildInviteToSquad(Session& session, net::Connection& connection,
                                     const std::string& raw) {
     if (!session.authenticated()) return;
@@ -664,6 +700,7 @@ void GameServer::guildInviteToSquad(Session& session, net::Connection& connectio
     }
 }
 
+// Time O(members + T), space O(S) (including session and guild lookups).
 void GameServer::refreshGuildBodies() {
     guildBodies_.clear();
     guildOfUser_.clear();
@@ -706,6 +743,7 @@ void GameServer::refreshGuildBodies() {
     }
 }
 
+// Time O(bodies + bytes), space O(bytes + bodies) (expected, amortized).
 void GameServer::collectGuildBodies(const Session& session, std::vector<Entity>& out) const {
     out.clear();
     const auto key = guildOfUser_.find(lowerCase(session.username));
@@ -717,6 +755,7 @@ void GameServer::collectGuildBodies(const Session& session, std::vector<Entity>&
     }
 }
 
+// Time O(n log n), space O(bodies + log ids + bytes) (amortized).
 void GameServer::syncGuildMap(Session& session, net::Connection& connection,
                               const std::vector<Entity>& bodies) {
     std::vector<std::uint32_t> ids;

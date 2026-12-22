@@ -11,6 +11,8 @@
 // component. Tags are for what an entity fundamentally IS (a projectile, a
 // petal, a centipede segment), which changes at most once in its lifetime.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "component.h"
 #include "entity.h"
 #include "types.h"
@@ -37,48 +39,63 @@ struct Column {
     const ComponentInfo* info = nullptr;
     std::byte* data = nullptr;
 
+    // Time O(1), space O(1).
     void* at(std::size_t row) { return data + row * info->size; }
+    // Time O(1), space O(1).
     const void* at(std::size_t row) const { return data + row * info->size; }
 };
 
 /// All entities sharing exactly one component set.
 class Archetype {
   public:
+    // Time O(components), space O(components).
     Archetype(ComponentMask mask, std::vector<ComponentId> ids);
+    // Time O(rows * columns), space O(1).
     ~Archetype();
     Archetype(const Archetype&) = delete;
     Archetype& operator=(const Archetype&) = delete;
 
+    // Time O(1), space O(1).
     const ComponentMask& mask() const { return mask_; }
+    // Time O(1), space O(1).
     const std::vector<ComponentId>& componentIds() const { return ids_; }
+    // Time O(1), space O(1).
     std::size_t count() const { return count_; }
+    // Time O(1), space O(1).
     std::uint32_t index() const { return index_; }
 
+    // Time O(1), space O(1).
     bool has(ComponentId id) const { return id < kMaxComponents && columnOf_[id] >= 0; }
 
     /// Raw column for `id`, or nullptr when this archetype lacks it.
+    /// Time O(1), space O(1).
     Column* column(ComponentId id) {
         if (id >= kMaxComponents) return nullptr;
         const int slot = columnOf_[id];
         return slot < 0 ? nullptr : &columns_[static_cast<std::size_t>(slot)];
     }
 
+    // Time O(1), space O(1).
     template <class T>
     T* data() {
         Column* c = column(componentId<T>());
         return c ? reinterpret_cast<T*>(c->data) : nullptr;
     }
 
+    // Time O(1), space O(1).
     const Entity* entities() const { return entities_.data(); }
 
   private:
     friend class World;
 
     /// Appends a default-constructed row for `e` and returns its index.
+    /// Time O(columns), space O(1) (amortized).
     std::size_t addRow(Entity e);
     /// Swap-removes `row`. Returns the entity relocated into the hole, or
     /// NULL_ENTITY when `row` was last — the caller must repair its location.
+    /// Time O(columns), space O(1).
     Entity removeRow(std::size_t row);
+    // Time O(rows * columns), space O(capacity * columns) (when growing).
     void reserve(std::size_t capacity);
 
     ComponentMask mask_;
@@ -97,7 +114,9 @@ class Archetype {
 
 class World {
   public:
+    // Time O(components log components), space O(components) (amortized).
     World();
+    // Time O(entities + archetypes), space O(1).
     ~World();
     World(const World&) = delete;
     World& operator=(const World&) = delete;
@@ -105,10 +124,12 @@ class World {
     // -- entity lifecycle ---------------------------------------------------
 
     /// Creates an entity with no components.
+    /// Time O(1), space O(1) (amortized for fixed component types).
     Entity create();
 
     /// True when the handle names a live entity. A handle whose slot has since
     /// been recycled reports false, which is the point of the generation field.
+    /// Time O(1), space O(1).
     bool isAlive(Entity e) const {
         if (e == NULL_ENTITY) return false;
         const std::uint32_t i = entityIndex(e);
@@ -116,18 +137,22 @@ class World {
     }
 
     /// Destroys `e` and frees its slot. Safe on an already-dead handle.
+    /// Time O(1), space O(1) (amortized for fixed component types).
     bool destroy(Entity e);
 
     /// Live entity count.
+    /// Time O(1), space O(1).
     std::size_t size() const { return liveCount_; }
 
     /// Bumped on every create and destroy, so a derived view can tell in O(1)
     /// whether it is stale. Deliberately NOT bumped by add/remove: those move
     /// an entity between archetypes but cannot change which entities exist.
+    /// Time O(1), space O(1).
     std::uint64_t version() const { return structuralVersion_; }
 
     // -- components ---------------------------------------------------------
 
+    // Time O(1), space O(1).
     template <class T>
     bool has(Entity e) const {
         if (!isAlive(e)) return false;
@@ -136,6 +161,7 @@ class World {
 
     /// Adds `T` (default-constructed) and returns a reference to it. Returns
     /// the existing component untouched when already present.
+    /// Time O(1), space O(1) (expected amortized for fixed component types).
     template <class T>
     T& add(Entity e) {
         assertAlive(e, "add");
@@ -151,6 +177,7 @@ class World {
     }
 
     /// Adds `T` initialised to `value`, overwriting any existing component.
+    /// Time O(1), space O(1) (expected amortized for fixed component types).
     template <class T>
     T& add(Entity e, T value) {
         T& ref = add<T>(e);
@@ -159,6 +186,7 @@ class World {
     }
 
     /// Removes `T`. No-op when absent.
+    /// Time O(1), space O(1) (expected amortized for fixed component types).
     template <class T>
     void remove(Entity e) {
         assertAlive(e, "remove");
@@ -173,6 +201,7 @@ class World {
 
     /// Pointer to `e`'s `T`, or nullptr when the entity is dead or lacks it.
     /// Prefer this to has()+get(): one lookup instead of two.
+    /// Time O(1), space O(1).
     template <class T>
     T* tryGet(Entity e) {
         if (!isAlive(e)) return nullptr;
@@ -183,6 +212,7 @@ class World {
         return c ? reinterpret_cast<T*>(c->data) + slot.row : nullptr;
     }
 
+    // Time O(1), space O(1).
     template <class T>
     const T* tryGet(Entity e) const {
         return const_cast<World*>(this)->tryGet<T>(e);
@@ -191,6 +221,7 @@ class World {
     /// Two components of `e` off one entity lookup -- either pointer null when
     /// it lacks that one, both when it is dead. For the inner loops that ask
     /// every candidate for the same pair.
+    /// Time O(1), space O(1).
     template <class A, class B>
     std::pair<A*, B*> tryGetPair(Entity e) {
         if (!isAlive(e)) return {nullptr, nullptr};
@@ -204,6 +235,7 @@ class World {
 
     /// Reference to `e`'s `T`. Undefined behaviour if absent — use only where
     /// the query or prefab guarantees presence.
+    /// Time O(1), space O(1).
     template <class T>
     T& get(Entity e) {
         T* p = tryGet<T>(e);
@@ -212,6 +244,7 @@ class World {
     }
 
     /// Adds `T` when missing and returns it either way.
+    /// Time O(1), space O(1) (expected amortized for fixed component types).
     template <class T>
     T& ensure(Entity e) {
         if (T* p = tryGet<T>(e)) return *p;
@@ -220,7 +253,9 @@ class World {
 
     // -- archetype access for queries ---------------------------------------
 
+    // Time O(1), space O(1).
     const std::vector<std::unique_ptr<Archetype>>& archetypes() const { return archetypes_; }
+    // Time O(1), space O(1).
     std::size_t archetypeCount() const { return archetypes_.size(); }
 
   private:
@@ -231,9 +266,13 @@ class World {
         bool alive = false;
     };
 
+    // Time O(1), space O(1).
     void assertAlive(Entity e, const char* op) const;
+    // Time O(components log components), space O(components) (expected lookup after sorting).
     Archetype* getOrCreateArchetype(std::vector<ComponentId> ids);
+    // Time O(1), space O(1) (amortized for fixed component types).
     void moveEntity(Entity e, Archetype* from, Archetype* to);
+    // Time O(1), space O(1) (amortized for fixed component types).
     void releaseRow(Archetype* archetype, std::size_t row);
 
     std::vector<Slot> slots_;
@@ -258,10 +297,12 @@ class World {
 template <class... Ts>
 class Query {
   public:
+    // Time O(1), space O(1).
     explicit Query(World& world) : world_(&world), all_(maskOf<Ts...>()) {}
 
     /// Excludes entities carrying any of `Es`. Chainable at construction:
     ///     Query<Position, Velocity> movers{world}; movers.without<Frozen>();
+    /// Time O(1), space O(1).
     template <class... Es>
     Query& without() {
         none_ |= maskOf<Es...>();
@@ -274,6 +315,7 @@ class Query {
     /// Structural changes (create/destroy/add/remove) during iteration
     /// invalidate the column pointers. Queue them and apply after the loop —
     /// CommandBuffer exists for exactly this.
+    /// Time O(archetypes + matches + T), space O(archetypes + S) (including callbacks).
     template <class F>
     void each(F&& fn) {
         refresh();
@@ -292,6 +334,7 @@ class Query {
     /// Calls `fn(count, const Entity*, Ts*...)` once per matching archetype,
     /// handing over raw column pointers. For hot loops that want to hoist
     /// everything above the row loop, or to SIMD over a column.
+    /// Time O(archetypes + T), space O(archetypes + S) (including callbacks).
     template <class F>
     void chunks(F&& fn) {
         refresh();
@@ -307,6 +350,7 @@ class Query {
     /// Allocates, so this is for setup, teardown and the "act on everything
     /// matching, possibly destroying it" case — taking the snapshot first is
     /// what makes structural mutation safe there.
+    /// Time O(archetypes + matches), space O(archetypes + matches).
     std::vector<Entity>& collect(std::vector<Entity>& out) {
         out.clear();
         refresh();
@@ -317,12 +361,14 @@ class Query {
         return out;
     }
 
+    // Time O(archetypes + matches), space O(archetypes + matches).
     std::vector<Entity> collect() {
         std::vector<Entity> out;
         collect(out);
         return out;
     }
 
+    // Time O(archetypes), space O(archetypes) (including cache refresh).
     std::size_t count() {
         refresh();
         std::size_t n = 0;
@@ -332,6 +378,7 @@ class Query {
     }
 
     /// The first matching entity, or NULL_ENTITY. For singletons.
+    /// Time O(archetypes), space O(archetypes) (including cache refresh).
     Entity first() {
         refresh();
         for (const std::uint32_t ai : matched_) {
@@ -342,6 +389,7 @@ class Query {
     }
 
   private:
+    // Time O(archetypes), space O(archetypes) (constant on a cache hit).
     void refresh() {
         const std::size_t total = world_->archetypeCount();
         if (seenArchetypes_ == total) return;
@@ -379,33 +427,42 @@ class Query {
 /// alive, and still found by queries, until the reap.
 class CommandBuffer {
   public:
+    // Time O(1), space O(1).
     explicit CommandBuffer(World& world) : world_(&world) {}
 
+    // Time O(1), space O(1) (amortized).
     void destroy(Entity e) { destroys_.push_back(e); }
 
     /// Runs `fn(World&)` at flush time. The general escape hatch for "spawn
     /// this thing, but not from inside the loop that decided to".
+    /// Time O(1), space O(1) (amortized).
     void defer(std::function<void(World&)> fn) { deferred_.push_back(std::move(fn)); }
 
+    // Time O(1), space O(1) (amortized).
     template <class T>
     void addComponent(Entity e, T value) {
+        // Callback time O(1), space O(1).
         deferred_.push_back([e, v = std::move(value)](World& w) mutable {
             if (w.isAlive(e)) w.add<T>(e, std::move(v));
         });
     }
 
+    // Time O(1), space O(1) (amortized).
     template <class T>
     void removeComponent(Entity e) {
+        // Callback time O(1), space O(1).
         deferred_.push_back([e](World& w) {
             if (w.isAlive(e)) w.remove<T>(e);
         });
     }
 
+    // Time O(1), space O(1).
     bool empty() const { return destroys_.empty() && deferred_.empty(); }
 
     /// Whether `e` is queued to be destroyed at the next flush: still alive to
     /// every query, but already gone as far as anything about to be saved is
     /// concerned. A linear scan, for the odd entity rather than a whole pass.
+    /// Time O(pending), space O(1).
     bool destroying(Entity e) const {
         for (const Entity queued : destroys_) {
             if (queued == e) return true;
@@ -415,6 +472,7 @@ class CommandBuffer {
 
     /// Applies deferred work, then destroys. Destroys run last so a command
     /// that spawns a replacement for a dying entity is not itself undone.
+    /// Time O(commands + T), space O(commands + S) (including deferred work).
     void flush() {
         // Swap the queues out first: a deferred command may enqueue more work,
         // and appending to a vector being iterated would invalidate it.

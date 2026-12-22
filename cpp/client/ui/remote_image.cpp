@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/ui/remote_image.h"
 
 #include <cstdint>
@@ -20,6 +21,7 @@ struct Entry {
     std::uint64_t lastAsked = 0;
 };
 
+// Time O(1), space O(1).
 std::unordered_map<std::string, Entry>& entries() {
     static std::unordered_map<std::string, Entry> map;
     return map;
@@ -27,6 +29,7 @@ std::unordered_map<std::string, Entry>& entries() {
 
 std::uint64_t gClock = 0;
 
+// Time O(entries), space O(1).
 void evictOldest() {
     auto& map = entries();
     auto oldest = map.end();
@@ -38,6 +41,7 @@ void evictOldest() {
     map.erase(oldest);
 }
 
+// Time O(urlBytes + entries), space O(urlBytes) (eviction scans the cache).
 Entry& entryFor(const std::string& url) {
     auto& map = entries();
     auto found = map.find(url);
@@ -51,6 +55,7 @@ Entry& entryFor(const std::string& url) {
 
 } // namespace
 
+// Time O(urlBytes + entries), space O(urlBytes) (eviction scans the cache).
 RemoteImage remoteImage(const std::string& url) {
     RemoteImage out;
     const int state = canvasRemoteImageStatus(entryFor(url).handle, out.width, out.height);
@@ -60,6 +65,7 @@ RemoteImage remoteImage(const std::string& url) {
     return out;
 }
 
+// Time O(urlBytes + entries), space O(urlBytes) (eviction scans the cache).
 void drawRemoteImage(Canvas& canvas, const std::string& url, double x, double y, double w, double h) {
     canvas.drawRemoteImage(entryFor(url).handle, static_cast<float>(x), static_cast<float>(y),
                            static_cast<float>(w), static_cast<float>(h));
@@ -67,10 +73,12 @@ void drawRemoteImage(Canvas& canvas, const std::string& url, double x, double y,
 
 #else
 
+// Time O(1), space O(1) (native stub).
 RemoteImage remoteImage(const std::string&) {
     return {};
 }
 
+// Time O(1), space O(1) (native stub).
 void drawRemoteImage(Canvas&, const std::string&, double, double, double, double) {
 }
 

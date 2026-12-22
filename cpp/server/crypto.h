@@ -10,6 +10,7 @@
 // vectors instead of only round-tripping our own output -- a self-consistent
 // wrong implementation passes a round-trip test.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -25,14 +26,20 @@ namespace flix::crypto {
 /// key (admin_db::deriveKey).
 class Sha256 {
   public:
+    // Time O(1), space O(1).
     Sha256() { reset(); }
+    // Time O(1), space O(1).
     void reset();
+    // Time O(bytes), space O(1).
     void update(const void* data, std::size_t length);
+    // Time O(bytes), space O(1).
     void update(const std::string& data) { update(data.data(), data.size()); }
     /// Writes the digest and leaves the object unusable until reset().
+    /// Time O(1), space O(1).
     void finish(std::uint8_t out[32]);
 
   private:
+    // Time O(1), space O(1).
     void compress(const std::uint8_t block[64]);
 
     std::uint32_t state_[8];
@@ -41,12 +48,15 @@ class Sha256 {
     std::uint64_t totalBits_ = 0;
 };
 
+// Time O(bytes), space O(1).
 void sha256(const void* data, std::size_t length, std::uint8_t out[32]);
 
 /// Lowercase hex, matching Node's `createHash('sha256').digest('hex')` -- the
 /// session table in an existing inventory.json is keyed by exactly this.
+/// Time O(bytes), space O(1).
 std::string sha256Hex(const std::string& data);
 
+// Time O(bytes), space O(bytes) (including output).
 std::string toHex(const std::uint8_t* bytes, std::size_t length);
 
 // ---------------------------------------------------------------------------
@@ -68,6 +78,7 @@ inline constexpr std::size_t kBcryptMaxPasswordBytes = 72;
 
 /// Hashes `password` with a fresh random salt. Returns a 60-character
 /// `$2b$NN$...` string, or an empty string if `cost` is out of range.
+/// Time O(rounds + passwordBytes), space O(1) (for the configured round count).
 std::string bcryptHash(const std::string& password, int cost = kBcryptDefaultCost);
 
 /// True when `password` produced `stored`. Accepts `$2a$`, `$2b$` and `$2y$`;
@@ -75,14 +86,17 @@ std::string bcryptHash(const std::string& password, int cost = kBcryptDefaultCos
 /// 72 bytes exactly as `$2b$` does. `$2x$` -- the sign-extension bug variant --
 /// is deliberately refused rather than emulated. Malformed input returns
 /// false; nothing here throws.
+/// Time O(rounds + passwordBytes), space O(1) (for the configured round count).
 bool bcryptVerify(const std::string& password, const std::string& stored);
 
 /// True when `stored` has the shape of a bcrypt hash. The old server tested
 /// `startsWith('$2b$')` and so treated every `$2a$` hash as an unmigrated
 /// plaintext password; that is a bug, not a behaviour to carry across.
+/// Time O(1), space O(1).
 bool isBcryptHash(const std::string& stored);
 
 /// The cost encoded in a hash string, or -1 if it is not a bcrypt hash.
+/// Time O(1), space O(1).
 int bcryptCost(const std::string& stored);
 
 // ---------------------------------------------------------------------------
@@ -93,12 +107,14 @@ inline constexpr std::size_t kAeadTagBytes = 16;
 
 /// Encrypts `size` bytes of `in` into `out`, which takes `size + kAeadTagBytes`
 /// and may be `in`. A nonce must never be used twice under one key.
+/// Time O(bytes), space O(bytes) (including output).
 void aeadSeal(const std::uint8_t key[32], const std::uint8_t nonce[12], const void* aad,
               std::size_t aadSize, const std::uint8_t* in, std::size_t size, std::uint8_t* out);
 
 /// Undoes aeadSeal: `size` counts the tag, and `out` takes `size -
 /// kAeadTagBytes`. False, with `out` untouched, for anything the key's holder
 /// did not write.
+/// Time O(bytes), space O(bytes) (including output).
 bool aeadOpen(const std::uint8_t key[32], const std::uint8_t nonce[12], const void* aad,
               std::size_t aadSize, const std::uint8_t* in, std::size_t size, std::uint8_t* out);
 
@@ -115,18 +131,23 @@ bool aeadOpen(const std::uint8_t key[32], const std::uint8_t nonce[12], const vo
 /// the property that makes it unusable for a session token.
 class SecureRandom {
   public:
+    // Time O(1), space O(1).
     SecureRandom();
 
+    // Time O(bytes), space O(1).
     void bytes(void* out, std::size_t length);
+    // Time O(bytes), space O(bytes) (including output).
     std::string hex(std::size_t byteCount);
 
     /// False if /dev/urandom could not be read and the seed fell back to
     /// process entropy. Tokens are then only as unpredictable as the clock,
     /// which is not enough -- a server seeing this should refuse to serve
     /// rather than hand out guessable sessions.
+    /// Time O(1), space O(1).
     bool seededFromKernel() const { return kernelSeeded_; }
 
   private:
+    // Time O(1), space O(1).
     void refill();
 
     std::uint8_t key_[32]{};
@@ -137,10 +158,12 @@ class SecureRandom {
 };
 
 /// The process-wide token source.
+/// Time O(1), space O(1).
 SecureRandom& secureRandom();
 
 /// Compares without an early exit, so the time taken does not reveal how many
 /// leading bytes of a guessed token or hash were correct.
+/// Time O(bytes), space O(1).
 bool constantTimeEquals(const std::string& a, const std::string& b);
 
 } // namespace flix::crypto

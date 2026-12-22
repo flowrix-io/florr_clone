@@ -1,6 +1,8 @@
 // The rainbow petal's shots are drawn as one circle each, in the colour their
 // SVG document would have given them -- held here to that document, pixel for
 // pixel, across its whole four-second cycle.
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include <cstdint>
@@ -15,6 +17,7 @@
 
 using namespace flix;
 
+// Time O(items + T), space O(S).
 TEST(the_shipped_rainbow_is_drawn_by_the_fast_path) {
     const ContentRegistry& content = testsupport::shippedContent();
     const std::uint16_t rainbow = content.petalIndex("rainbow");
@@ -27,6 +30,7 @@ TEST(the_shipped_rainbow_is_drawn_by_the_fast_path) {
     CHECK_EQ(plain, 1);
 }
 
+// Time O(items + T), space O(S) (amortized).
 TEST(a_rainbow_shot_is_the_colour_its_document_paints) {
     const ContentRegistry& content = testsupport::shippedContent();
     const std::uint16_t rainbow = content.petalIndex("rainbow");

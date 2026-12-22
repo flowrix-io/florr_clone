@@ -5,6 +5,7 @@
 // and the operator-only Admin tier above it. Rarity curves use the same ordered
 // table, with no string comparisons in any hot path.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <array>
 #include <cstdint>
 #include <string>
@@ -72,19 +73,24 @@ inline constexpr std::array<std::uint32_t, kRarityCount> kRarityColors = {
     0xFFB020u, // admin      gold
 };
 
+// Time O(1), space O(1).
 inline constexpr int rarityIndex(Rarity r) {
     return static_cast<int>(r);
 }
+// Time O(1), space O(1).
 inline constexpr const char* rarityName(Rarity r) {
     return rarityIndex(r) < kRarityCount ? kRarityNames[rarityIndex(r)] : "common";
 }
 /// The key the account database files `r` under (kRaritySaveKeys).
+/// Time O(1), space O(1).
 inline constexpr const char* raritySaveKey(Rarity r) {
     return rarityIndex(r) < kRarityCount ? kRaritySaveKeys[rarityIndex(r)] : "common";
 }
+// Time O(1), space O(1).
 inline constexpr const char* rarityLabel(Rarity r) {
     return rarityIndex(r) < kRarityCount ? kRarityLabels[rarityIndex(r)] : "Common";
 }
+// Time O(1), space O(1).
 inline constexpr std::uint32_t rarityColor(Rarity r) {
     return rarityIndex(r) < kRarityCount ? kRarityColors[rarityIndex(r)] : 0xFFFFFFu;
 }
@@ -112,15 +118,18 @@ inline constexpr std::array<double, kRarityCount> kRarityMass = {
     3.0,  4.0,  6.5, 9.0, 14.0, // mythic .. apex
     20.0, 20.0,                 // universal, admin
 };
+// Time O(1), space O(1).
 inline constexpr double rarityMass(Rarity rarity) {
     return kRarityMass[static_cast<std::size_t>(rarityIndex(rarity))];
 }
 
 /// The rung a tier reads the ladder's tables and curves at: itself, or apex
 /// for universal and Admin.
+/// Time O(1), space O(1).
 inline constexpr Rarity ladderRarity(Rarity r) {
     return rarityIndex(r) < kLadderRarityCount ? r : kTopLadderRarity;
 }
+// Time O(1), space O(1).
 inline constexpr int ladderIndex(Rarity r) {
     return rarityIndex(ladderRarity(r));
 }
@@ -128,19 +137,23 @@ inline constexpr int ladderIndex(Rarity r) {
 /// Parses a rarity name exactly as the tier table spells it ("epic", not
 /// "Epic"). False, with `out` untouched, for anything else: for the readers
 /// that must tell an unknown name from a real "common" and say so.
+/// Time O(bytes), space O(1).
 bool tryParseRarity(const std::string& name, Rarity& out);
 
 /// Parses a config/database rarity string. Unknown text reads as Common, so a
 /// hand-edited save or an older record degrades instead of failing to load.
+/// Time O(bytes), space O(1).
 Rarity parseRarity(const std::string& name);
 
 /// One rung up, stopping at apex: no upgrade -- a craft, an oracle, a lucky
 /// drop -- ever reaches universal.
+/// Time O(1), space O(1).
 inline constexpr Rarity upgradeRarity(Rarity r) {
     const int i = rarityIndex(r);
     return i + 1 < kLadderRarityCount ? static_cast<Rarity>(i + 1) : r;
 }
 
+// Time O(1), space O(1).
 inline constexpr Rarity downgradeRarity(Rarity r) {
     const int i = rarityIndex(r);
     return i > 0 ? static_cast<Rarity>(i - 1) : r;
@@ -148,12 +161,14 @@ inline constexpr Rarity downgradeRarity(Rarity r) {
 
 /// Any tier, universal and Admin included: what a rarity read off the wire or out of a
 /// save becomes.
+/// Time O(1), space O(1).
 inline constexpr Rarity clampRarity(int index) {
     return static_cast<Rarity>(clamp(index, 0, kRarityCount - 1));
 }
 
 /// A tier on the ladder: what rarity ARITHMETIC -- a nest's offset, a spawn
 /// roll, a mob's floor -- becomes, so no sum ever lands a mob on universal.
+/// Time O(1), space O(1).
 inline constexpr Rarity clampLadderRarity(int index) {
     return static_cast<Rarity>(clamp(index, 0, kLadderRarityCount - 1));
 }
@@ -166,6 +181,7 @@ inline constexpr Rarity clampLadderRarity(int index) {
 /// it stands, and the bot controller rallies a raid on it. ULTRA IS BELOW IT
 /// on purpose -- an ultra is a hard mob you find, a super is a thing the whole
 /// server is told about.
+/// Time O(1), space O(1).
 inline constexpr bool isBossRarity(Rarity r) {
     return rarityIndex(r) >= rarityIndex(Rarity::Super);
 }
@@ -174,6 +190,7 @@ inline constexpr bool isBossRarity(Rarity r) {
 /// ULTRA. A super ant hole or queen ant is the boss; what it sends out is
 /// never a boss of its own, or one super hole would be a stream of super
 /// ants, each announced, each worth a super's loot.
+/// Time O(1), space O(1).
 inline constexpr Rarity minionRarity(Rarity asked) {
     return rarityIndex(asked) > rarityIndex(Rarity::Ultra) ? Rarity::Ultra : asked;
 }
@@ -198,6 +215,7 @@ inline constexpr std::array<double, kLadderRarityCount> kMobDamageScale = {
 
 /// kMobDamageScale for any rarity: universal and Admin read apex's, as a mob
 /// asked for at those tiers is built (buildMobStats).
+/// Time O(1), space O(1).
 inline constexpr double mobDamageScale(Rarity r) {
     return kMobDamageScale[static_cast<std::size_t>(ladderIndex(clampRarity(rarityIndex(r))))];
 }
@@ -220,6 +238,7 @@ inline constexpr std::array<double, kLadderRarityCount> kMobArmorScale = {
 /// (30, 40, 50, 60, 100, 160, 256, 420) -- within ~8% everywhere but epic,
 /// which the curve puts at 69 where the list's +10 steps turn into x1.6 ones.
 /// Eternal and apex follow the curve on from super.
+/// Callback time O(1), space O(1).
 inline constexpr std::array<double, kLadderRarityCount> kMobSizeScale = [] {
     std::array<double, kLadderRarityCount> scale{};
     double growth = 1.0;
@@ -245,6 +264,7 @@ inline constexpr std::array<double, kLadderRarityCount> kPetSizeScale = {
 /// Linear rather than geometric on purpose: kMobSizeScale only grows ~1.23x from
 /// common to uncommon, so a geometric pull-down would make an uncommon smaller
 /// than a common. Linear keeps the effective size growing at every step.
+/// Time O(1), space O(1).
 inline double mobSizeRamp(Rarity r, double scaleAtEternal) {
     constexpr double kEternalIndex = static_cast<double>(static_cast<int>(Rarity::Eternal));
     return 1.0 - (1.0 - scaleAtEternal) * (ladderIndex(r) / kEternalIndex);
@@ -254,12 +274,14 @@ inline double mobSizeRamp(Rarity r, double scaleAtEternal) {
 /// upgrading a petal one tier keeps pace with the mobs one tier up. The other
 /// numbers that ride the 3x ladder without being health or damage -- a bur's
 /// armour strip, a root's stack -- read it here, so universal gives them apex.
+/// Time O(1), space O(1).
 inline double petalStatScale(Rarity r) {
     return std::pow(3.0, ladderIndex(r));
 }
 
 /// What universal's health and damage are over apex's.
 /// Icosahedron's maximum distinct ricochet targets, including first contact.
+/// Time O(1), space O(1).
 inline constexpr int icosahedronMaxHits(Rarity r) {
     constexpr std::array<int, kRarityCount> limits = {4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32};
     return limits[static_cast<std::size_t>(rarityIndex(clampRarity(rarityIndex(r))))];
@@ -269,14 +291,17 @@ inline constexpr int icosahedronMaxHits(Rarity r) {
 /// -- two at common, eleven at apex. Universal and Admin read apex's, as every
 /// other non-strength figure does. The glitch form, the cutter and the battery
 /// are not capped; this is the plain lightning petal's alone.
+/// Time O(1), space O(1).
 inline constexpr int lightningStrikeTargets(Rarity r) {
     return ladderIndex(r) + 2;
 }
 
 /// Multipliers for scripted effects that do not read PetalStats.
+/// Time O(1), space O(1).
 inline constexpr double adminEffectScale(Rarity r) {
     return r == Rarity::Admin ? 10.0 : 1.0;
 }
+// Time O(1), space O(1).
 inline constexpr double adminReachScale(Rarity r) {
     return r == Rarity::Admin ? 3.0 : 1.0;
 }
@@ -294,6 +319,7 @@ inline constexpr double kAdminStrengthBoost = 1.4142135623730951 * 25.0;
 
 /// What a tier's health and damage are over its ladder rung's: 3 for
 /// universal, kAdminStrengthBoost for Admin, 1 on the ladder.
+/// Time O(1), space O(1).
 inline double strengthBoost(Rarity r) {
     return r == Rarity::Admin       ? kAdminStrengthBoost
            : r == Rarity::Universal ? kUniversalStrengthBoost
@@ -314,11 +340,13 @@ enum class StatScaling : std::uint8_t { Normal, Rift };
 inline constexpr std::array<double, kLadderRarityCount> kRiftScale = {
     1.0, 1.3, 1.8, 2.3, 2.9, 3.6, 4.4, 5.4, 6.4, 6.4,
 };
+// Time O(1), space O(1).
 inline double riftScale(Rarity r) {
     return kRiftScale[static_cast<std::size_t>(ladderIndex(clampRarity(rarityIndex(r))))];
 }
 /// Mob health on the Rift: the ladder cubed, as florr's mob health getter
 /// takes pow(rift, 3) where it would read its own table.
+/// Time O(1), space O(1).
 inline double riftMobHealthScale(Rarity r) {
     const double rung = riftScale(r);
     return rung * rung * rung;
@@ -326,6 +354,7 @@ inline double riftMobHealthScale(Rarity r) {
 
 /// Petal HEALTH and DAMAGE per tier -- petalStatScale, with universal at
 /// 3 times apex and Admin at kAdminStrengthBoost times it.
+/// Time O(1), space O(1).
 inline double petalStrengthScale(Rarity r) {
     return petalStatScale(r) * strengthBoost(r);
 }
@@ -335,6 +364,7 @@ inline double petalStrengthScale(Rarity r) {
 /// Healing that kept tripling would outpace every damage source in the game
 /// at the top tiers and make a maxed loadout unkillable; the softer tail keeps
 /// high-rarity healing strong without ending combat.
+/// Time O(1), space O(1).
 inline double petalHealScale(Rarity r) {
     constexpr int kMythic = static_cast<int>(Rarity::Mythic);
     const int i = ladderIndex(r);
@@ -354,6 +384,7 @@ inline double petalHealScale(Rarity r) {
 /// build worse. Mixing tiers is where the decision lives, and 2x rather than
 /// the 3x of damage is what keeps that decision from being absurd: a magic
 /// petal one tier down is expensive to feed, not unfeedable.
+/// Time O(1), space O(1).
 inline double petalManaScale(Rarity r) {
     return std::pow(2.0, ladderIndex(r));
 }
@@ -367,12 +398,14 @@ inline double petalManaScale(Rarity r) {
 /// camera petals such as observer the same visible gain every time. Petals
 /// authored far from 1 can run through zero near the top of the ladder;
 /// loadoutCameraZoom's floor catches those generic camera values.
+/// Time O(1), space O(1).
 inline double petalZoomScale(Rarity r) {
     return std::pow(4.0 / 3.0, ladderIndex(r));
 }
 
 /// Antennae's effective vision-range multiplier from the requested output
 /// table. Apex keeps the eternal-tier cap.
+/// Time O(1), space O(1).
 inline double antennaeVisionRangeScale(Rarity r) {
     static constexpr std::array<double, kLadderRarityCount> kVisionScale = {
         1.0, 1.0, 1.25, 4.0 / 3.0, 10.0 / 7.0, 2.0, 20.0 / 7.0, 5.0, 10.0, 10.0,
@@ -383,6 +416,7 @@ inline double antennaeVisionRangeScale(Rarity r) {
 /// Passive player modifiers (luck, magnetism, extra max health) scale linearly
 /// from 1x at common to 4x at eternal. Geometric scaling here would make a
 /// single high-tier utility petal worth more than a whole loadout.
+/// Time O(1), space O(1).
 inline double petalModifierScale(Rarity r) {
     constexpr double kEternalIndex = static_cast<double>(static_cast<int>(Rarity::Eternal));
     return 1.0 + (ladderIndex(r) / kEternalIndex) * 3.0;
@@ -402,6 +436,7 @@ inline double petalModifierScale(Rarity r) {
 /// Neither of the other passive curves can produce this: petalModifierScale
 /// would take a -25% to -100% by eternal -- mobs blind to the flower -- and the
 /// zoom curve grows away from 1 rather than towards 0.
+/// Time O(1), space O(1).
 inline double petalAggroRangeScale(double authored, Rarity r) {
     return std::pow(authored, ladderIndex(r) + 1);
 }
@@ -416,6 +451,7 @@ inline constexpr double kAttackRangePerTier = 50.0;
 /// legendary and +50 a tier, so
 ///
 ///   legendary 40, mythic 90, ultra 140, super 190, eternal 240, apex 290.
+/// Time O(1), space O(1).
 inline double petalAttackRange(double authored, Rarity r, Rarity floor) {
     if (!(authored > 0.0)) return 0.0;
     const int above = ladderIndex(r) - ladderIndex(floor);
@@ -431,6 +467,7 @@ inline double petalAttackRange(double authored, Rarity r, Rarity floor) {
 /// Not petalModifierScale: that curve stops at 4x by eternal, and a dodge
 /// chance is the one modifier stated as a flat step per tier. Clamped because
 /// a chance past 1 is not a stronger dodge, it is a flower nothing can touch.
+/// Time O(1), space O(1).
 inline double petalEvasionScale(double authored, Rarity r) {
     return clamp(authored * (ladderIndex(r) + 1), 0.0, 1.0);
 }
@@ -443,6 +480,7 @@ inline double petalEvasionScale(double authored, Rarity r) {
 /// What crafting began as, and still what the DROP rolls are built from (see
 /// dropUpgradeChance and dropDowngradeChance) -- so crafting can be retuned
 /// without moving a single drop rate.
+/// Time O(1), space O(1).
 inline double dropLadderChance(Rarity tier) {
     return 0.64 / std::pow(2.0, rarityIndex(tier));
 }
@@ -451,6 +489,7 @@ inline double dropLadderChance(Rarity tier) {
 /// tier from a base of 64% up to ultra -> super's 1%, so common->uncommon is
 /// routine; past ultra it stops halving: super -> eternal is 0.9%, and
 /// eternal -> apex is pinned at 0.5%, so apex crafts stay rare.
+/// Time O(1), space O(1).
 inline double craftSuccessChance(Rarity from) {
     const int i = rarityIndex(from);
     const int ultra = rarityIndex(Rarity::Ultra);
@@ -462,6 +501,7 @@ inline double craftSuccessChance(Rarity from) {
 /// Whether anything -- the forge or the oracle -- crafts out of this tier.
 /// Not apex, which has no rung above it, and not universal, which is only
 /// ever given.
+/// Time O(1), space O(1).
 inline constexpr bool craftsOutOf(Rarity from) {
     return rarityIndex(from) < rarityIndex(kTopLadderRarity);
 }
@@ -489,6 +529,7 @@ inline constexpr std::array<int, kRarityCount> kOracleCraftCost = {
     0,    // admin: give command only
 };
 
+// Time O(1), space O(1).
 inline constexpr int oracleCraftCost(Rarity from) {
     return rarityIndex(from) < kRarityCount ? kOracleCraftCost[rarityIndex(from)] : 0;
 }
@@ -498,6 +539,7 @@ inline constexpr int oracleCraftCost(Rarity from) {
 /// Read only for the one GRADED drop of a kill -- see
 /// LootSystem::finishDropRarity. The extra rows a mob hands out on top of it
 /// are never promoted; they are flat chaff two tiers down.
+/// Time O(1), space O(1).
 inline double dropUpgradeChance(Rarity mobRarity) {
     if (rarityIndex(mobRarity) >= kLadderRarityCount - 1) return 0.0;
     return dropLadderChance(mobRarity) / 3.0;
@@ -522,6 +564,7 @@ inline double dropUpgradeChance(Rarity mobRarity) {
 /// and it would never leave a mythic.
 inline constexpr double kMaxDropUpgradeChance = 0.75;
 
+// Time O(1), space O(1).
 inline double dropUpgradeMultiplier(Rarity mobRarity) {
     switch (mobRarity) {
         case Rarity::Uncommon:
@@ -560,6 +603,7 @@ inline constexpr double kUniversalUltraDropChance = 0.08;
 /// are made, not found. Every path that hands a drop the mob's own tier (a
 /// `sameTier` bonus row) is held to it, as the apex table above already is.
 inline constexpr Rarity kTopDropRarity = Rarity::Eternal;
+// Time O(1), space O(1).
 inline constexpr Rarity capDropRarity(Rarity r) {
     return rarityIndex(r) > rarityIndex(kTopDropRarity) ? kTopDropRarity : r;
 }
@@ -567,6 +611,7 @@ inline constexpr Rarity capDropRarity(Rarity r) {
 /// What a mob's tier multiplies dropDowngradeChance by. A super's graded drop
 /// never slips a tier, so it is a super or an ultra. Shared so the gallery
 /// tooltip quotes what the server rolls.
+/// Time O(1), space O(1).
 inline double dropDowngradeMultiplier(Rarity mobRarity) {
     return mobRarity == Rarity::Super ? 0.0 : 1.0;
 }
@@ -574,6 +619,7 @@ inline double dropDowngradeMultiplier(Rarity mobRarity) {
 /// The lowest tier a mob's ONE graded drop may land at, as a rarity index:
 /// a rare mob's one tier under it, an epic or better two -- except a super,
 /// whose graded drop is held to ultra, one tier under it.
+/// Time O(1), space O(1).
 inline int gradedDropFloor(Rarity mobRarity) {
     const int tier = rarityIndex(mobRarity);
     if (mobRarity == Rarity::Super) return tier - 1;
@@ -586,11 +632,13 @@ inline int gradedDropFloor(Rarity mobRarity) {
 /// tiers under it -- comes out one tier higher instead. Only a super's: its
 /// chaff is an ultra 60% of the time and a mythic otherwise, so a super kill
 /// leaves more ultras than mythics.
+/// Time O(1), space O(1).
 inline double chaffUpgradeChance(Rarity mobRarity) {
     return mobRarity == Rarity::Super ? 0.6 : 0.0;
 }
 
 /// Chance a drop rolls one tier below the mob that dropped it.
+/// Time O(1), space O(1).
 inline double dropDowngradeChance(Rarity mobRarity) {
     const int i = rarityIndex(mobRarity);
     if (i <= 0) return 0.0;
@@ -603,6 +651,7 @@ inline double dropDowngradeChance(Rarity mobRarity) {
 /// How much of a slow lands on a mob: full at equal rarity, a third per tier
 /// the mob is above the slow's source, never more than full. Out-rareing a mob
 /// buys reliability, never a slow stronger than the petal was designed for.
+/// Time O(1), space O(1).
 inline double stallPower(Rarity source, Rarity target) {
     return std::min(1.0, std::pow(3.0, ladderIndex(source) - ladderIndex(target)));
 }
@@ -611,6 +660,7 @@ inline double stallPower(Rarity source, Rarity target) {
 /// equal rarity, 3x for every tier the attacker is BELOW the salt and a third
 /// for every tier above -- a rare salt repays a common bite 9x over and a
 /// legendary one at a ninth. stallPower's ladder without its ceiling.
+/// Time O(1), space O(1).
 inline double reflectionScale(Rarity salt, Rarity attacker) {
     return std::pow(3.0, ladderIndex(salt) - ladderIndex(attacker));
 }

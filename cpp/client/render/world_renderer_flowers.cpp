@@ -2,6 +2,9 @@
 // wears, the size and health-bar colour it is drawn with, and the corpse a
 // dead one leaves.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/render/world_renderer_internal.h"
 
 #include <algorithm>
@@ -38,6 +41,7 @@ constexpr double kWornCrownScale = kFlowerArtRadius / 30.0;
 
 /// The worn crown, in the flower's radius-25 art space and upright -- florr's
 /// sits on top of the head whichever way the flower faces.
+/// Time O(bytes), space O(bytes).
 void drawWornCrown(Canvas& canvas) {
     static const SvgDocument crown = SvgDocument::fromString(kWornCrownSvg);
     if (crown.empty()) return;
@@ -59,6 +63,7 @@ constexpr std::uint32_t kUndeadBody = 0x83B05Du;
 /// Whether a flower is drawn wrapped in the bandage: for as long as it wears
 /// one (user, 2026-10-22: "always show the bandage drawing when it is
 /// equipped"), and while it is Undead.
+/// Time O(1), space O(1).
 bool wrappedInBandage(std::uint8_t faceFlags, std::uint16_t equipFlags) {
     return (faceFlags & FaceUndead) != 0 || (equipFlags & EquipBandage) != 0;
 }
@@ -69,7 +74,9 @@ bool wrappedInBandage(std::uint8_t faceFlags, std::uint16_t equipFlags) {
 constexpr double kWornCentreScale = 1.65 * (kFlowerArtRadius + 1.5) / kFlowerArtRadius;
 
 /// Straight per-channel lerp, rounded the way the browser build rounds it.
+/// Time O(1), space O(1).
 std::uint32_t lerpColor(std::uint32_t from, std::uint32_t to, double t) {
+    // Callback time O(1), space O(1).
     const auto channel = [t](std::uint32_t a, std::uint32_t b) {
         return static_cast<std::uint32_t>(
             clamp(std::round(a + (static_cast<double>(b) - a) * t), 0.0, 255.0));
@@ -80,6 +87,7 @@ std::uint32_t lerpColor(std::uint32_t from, std::uint32_t to, double t) {
 
 } // namespace
 
+// Time O(T), space O(S) (including draw calls).
 void WorldRenderer::drawFlower(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
                                Vec2 at, double timeSeconds) const {
     const double zoom = camera.zoom();
@@ -92,6 +100,7 @@ void WorldRenderer::drawFlower(Canvas& canvas, const RemoteEntity& entity, const
     if (radius <= 0.5) return;
     const double scale = radius / kFlowerArtRadius;
 
+    // Callback time O(T), space O(S) (including drawFlowerBody()).
     const auto paintBody = [&](Canvas& target) {
         // Charging a pad: the body turns, face and all. Inside the glitch's
         // buffer as much as outside it, as the reference applied the spin
@@ -130,12 +139,14 @@ void WorldRenderer::drawFlower(Canvas& canvas, const RemoteEntity& entity, const
     canvas.restore();
 }
 
+// Time O(1), space O(1).
 void WorldRenderer::drawDirtClods(Canvas& canvas, Vec2 screen, double radius, std::uint32_t seed,
                                   double timeSeconds) const {
     // Each clod is thrown out of the rim on its own bearing, arcs up and
     // falls back, fading as it lands, then goes again from a new bearing.
     // Stateless: a pure function of the clock and the flower, so every
     // client draws the same dirt and nothing is kept between frames.
+    // Callback time O(1), space O(1).
     const auto hash = [](std::uint32_t x) {
         x ^= x >> 16;
         x *= 0x7feb352du;
@@ -144,6 +155,7 @@ void WorldRenderer::drawDirtClods(Canvas& canvas, Vec2 screen, double radius, st
         x ^= x >> 16;
         return x;
     };
+    // Callback time O(1), space O(1).
     const auto unit = [&](std::uint32_t x) { return (hash(x) & 0xFFFFu) / 65535.0; };
     for (int i = 0; i < kDirtClodCount; ++i) {
         const double offset = static_cast<double>(i) / kDirtClodCount;
@@ -168,6 +180,7 @@ void WorldRenderer::drawDirtClods(Canvas& canvas, Vec2 screen, double radius, st
     }
 }
 
+// Time O(1), space O(1).
 double WorldRenderer::playerSizeMultiplier(const RemoteEntity& entity) const {
     // The server multiplies the level's own hitbox radius by the loadout's
     // size modifiers before replicating it, so the multiplier is what is left
@@ -180,11 +193,13 @@ double WorldRenderer::playerSizeMultiplier(const RemoteEntity& entity) const {
     return clamp(entity.radius / base, 0.0, kMaxPlayerSizeScale);
 }
 
+// Time O(1), space O(1).
 std::uint32_t invulnerableFadeColor(double secondsSinceShield) {
     const double t = clamp(secondsSinceShield / kInvulnerableFadeSeconds, 0.0, 1.0);
     return lerpColor(kInvulnerableHealth, ui::kHealth, t);
 }
 
+// Time O(items), space O(1) (expected).
 std::uint32_t WorldRenderer::healthBarColor(const RemoteEntity& entity, double timeSeconds) const {
     // A flower that left view while shielded never gets its fade frame, so
     // bound the table rather than let one leak per disconnect.
@@ -207,6 +222,7 @@ std::uint32_t WorldRenderer::healthBarColor(const RemoteEntity& entity, double t
     return invulnerableFadeColor(since);
 }
 
+// Time O(T), space O(S) (including hitTint() and drawDeadFlower()).
 void WorldRenderer::drawCorpse(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
                                Vec2 at, double timeSeconds) const {
     const double zoom = camera.zoom();
@@ -228,6 +244,7 @@ void WorldRenderer::drawCorpse(Canvas& canvas, const RemoteEntity& entity, const
     canvas.restore();
 }
 
+// Time O(T), space O(S) (including draw calls).
 void WorldRenderer::drawDeadFlower(Canvas& canvas, std::uint16_t equipFlags, double mouth,
                                    double timeSeconds, const std::string& skinId) const {
     // A skinned flower dies in its skin: snapping back to the plain yellow
@@ -239,10 +256,12 @@ void WorldRenderer::drawDeadFlower(Canvas& canvas, std::uint16_t equipFlags, dou
     drawFace(canvas, FaceDeadEyes, equipFlags, 0, 0, mouth, timeSeconds);
 }
 
+// Time O(items * bytes), space O(1).
 const CustomSkin* WorldRenderer::wornSkin(const RemoteEntity& entity) const {
     return skinById(entity.equippedSkinId);
 }
 
+// Time O(items * bytes), space O(1).
 const CustomSkin* WorldRenderer::skinById(const std::string& id) const {
     if (id.empty() || skinCatalog_ == nullptr) return nullptr;
     for (const CustomSkin& skin : *skinCatalog_) {
@@ -255,6 +274,7 @@ const CustomSkin* WorldRenderer::skinById(const std::string& id) const {
     return nullptr;
 }
 
+// Time O(T), space O(S) (including draw calls).
 void WorldRenderer::drawFlowerBody(Canvas& canvas, const RemoteEntity& entity,
                                    double timeSeconds) const {
     // Underground (a popped shovel): a silhouette, painted under the
@@ -288,6 +308,7 @@ void WorldRenderer::drawFlowerBody(Canvas& canvas, const RemoteEntity& entity,
     drawDefaultFlower(canvas, entity, timeSeconds);
 }
 
+// Time O(bytes + T), space O(1).
 void WorldRenderer::paintSkin(Canvas& canvas, const CustomSkin& skin) const {
     // Through the bitmap cache, because a skin is the most expensive thing
     // on a flower by a wide margin and none of it moves. It is a list of
@@ -313,6 +334,7 @@ void WorldRenderer::paintSkin(Canvas& canvas, const CustomSkin& skin) const {
     variant = variant * 1099511628211ull + skin.shapes.size();
     variant = variant * 1099511628211ull + static_cast<std::uint64_t>(skin.editedAt);
     if (!drawCachedPicture(canvas, &skin, variant, -reach, -reach, reach * 2.0, reach * 2.0,
+                           // Callback time O(T), space O(1) (including renderSkinShapes()).
                            [&](Canvas& bitmap) {
                                bitmap.translate(static_cast<float>(reach), static_cast<float>(reach));
                                renderSkinShapes(bitmap, skin.shapes, kFlowerArtRadius);
@@ -321,6 +343,7 @@ void WorldRenderer::paintSkin(Canvas& canvas, const CustomSkin& skin) const {
     }
 }
 
+// Time O(n^2), space O(bytes).
 void WorldRenderer::drawDefaultFlower(Canvas& canvas, const RemoteEntity& entity,
                                       double timeSeconds) const {
     // The server sends 14.5 idle and 4 while attacking or defending; the face
@@ -330,6 +353,7 @@ void WorldRenderer::drawDefaultFlower(Canvas& canvas, const RemoteEntity& entity
              timeSeconds);
 }
 
+// Time O(n^2), space O(bytes).
 void WorldRenderer::drawCutterBlade(Canvas& canvas, std::uint16_t equipFlags,
                                     double timeSeconds) const {
     if (!sprites_ || !content_) return;
@@ -352,6 +376,7 @@ void WorldRenderer::drawCutterBlade(Canvas& canvas, std::uint16_t equipFlags,
                         std::fmod(timeSeconds * kPetalSpinRate * speed, kTau), timeSeconds);
 }
 
+// Time O(n^2), space O(bytes).
 void WorldRenderer::drawUndeadWrap(Canvas& canvas, double timeSeconds) const {
     if (!sprites_ || !content_) return;
     const std::uint16_t index = content_->petalIndex("bandage");
@@ -363,6 +388,7 @@ void WorldRenderer::drawUndeadWrap(Canvas& canvas, double timeSeconds) const {
     sprites_->drawPetal(canvas, index, Rarity::Common, 0, 0, box, 0, timeSeconds);
 }
 
+// Time O(n^2), space O(bytes).
 void WorldRenderer::drawFace(Canvas& canvas, std::uint8_t faceFlags, std::uint16_t equipFlags,
                              double eyeX, double eyeY, double mouth, double timeSeconds,
                              std::uint32_t bodyColor) const {
@@ -530,6 +556,7 @@ void WorldRenderer::drawFace(Canvas& canvas, std::uint8_t faceFlags, std::uint16
     if (equipFlags & EquipCrown) drawWornCrown(canvas);
 }
 
+// Time O(1), space O(1).
 double WorldRenderer::disguiseRadius(const RemoteEntity& entity) const {
     if (content_ == nullptr || entity.disguiseMob >= content_->mobCount()) return entity.radius;
     const double radius = content_->mobStats(entity.disguiseMob, entity.disguiseRarity).radius;
@@ -537,6 +564,7 @@ double WorldRenderer::disguiseRadius(const RemoteEntity& entity) const {
     return radius * std::max(1.0, content_->mob(entity.disguiseMob).visualScale);
 }
 
+// Time O(T), space O(S) (including drawMobBody() and drawMobLabel()).
 bool WorldRenderer::drawDisguisedFlower(Canvas& canvas, const RemoteEntity& entity,
                                         const Camera& camera, Vec2 at, double timeSeconds) const {
     if (content_ == nullptr || entity.disguiseMob >= content_->mobCount()) return false;

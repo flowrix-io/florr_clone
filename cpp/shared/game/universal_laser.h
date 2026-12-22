@@ -7,24 +7,29 @@
 
 namespace flix {
 // Reserved visual helpers for old snapshots. New encounters have no lasers.
+// Time O(1), space O(1).
 inline bool universalUsesLasers(const MobConfig&, std::uint8_t) { return false; }
 
 inline constexpr double kUniversalLaserWarningMillis = 2000.0;
+// Time O(1), space O(1).
 inline constexpr double universalLaserRate(std::uint8_t phase) {
     return phase == 4 ? kTau / 10.0 : kTau / 20.0;
 }
 struct UniversalLaserShape {
     double inner, outer, halfWidth;
 };
+// Time O(1), space O(1).
 inline UniversalLaserShape universalLaserShape(double radius, double visualScale) {
     const double inner = radius * std::max(1.0, visualScale);
     return {inner, inner + std::max(1400.0, radius * 2.5), std::max(14.0, radius * .012)};
 }
+// Time O(1), space O(1).
 inline double universalLaserAngle(std::uint8_t phase, double ageMillis) {
     return std::max(0.0, ageMillis - kUniversalLaserWarningMillis) * .001 * universalLaserRate(phase);
 }
 // Exact angular sweep of two opposite finite capsules. Testing the swept arc
 // prevents a thin beam from jumping over a flower between simulation ticks.
+// Time O(1), space O(1).
 inline bool universalLaserHits(Vec2 offset, double targetRadius, UniversalLaserShape shape,
                                double fromAngle, double toAngle) {
     const double radius = offset.length();

@@ -27,6 +27,7 @@
 // Nothing here touches the database; GameServer::sendDailyStreak counts the
 // holdings, rolls, and grants.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -76,6 +77,7 @@ inline constexpr double kDailyRewardSecondCap = 0.65;
 inline constexpr double kDailyRewardSecondScale = 500000.0;
 
 /// The streak's multiplier on both of the top two chances.
+/// Time O(1), space O(1).
 inline double dailyRewardLuck(int streak) {
     return 1.0 + std::clamp(streak, 0, kDailyRewardLuckStreakCap) * kDailyRewardLuckPerDay;
 }
@@ -83,6 +85,7 @@ inline double dailyRewardLuck(int streak) {
 /// The highest ladder tier held at least once, capped at
 /// kDailyRewardTopRarity -- an account holding only apex rolls at eternal, not
 /// at common; common for an empty bag.
+/// Time O(1), space O(1).
 inline Rarity dailyRewardBest(const DailyRewardTotals& totals) {
     for (int i = kLadderRarityCount - 1; i > 0; --i) {
         if (totals[static_cast<std::size_t>(i)] >= 1.0) {
@@ -101,6 +104,7 @@ struct DailyRewardOdds {
     std::array<double, 3> chance{};
 };
 
+// Time O(1), space O(1).
 inline DailyRewardOdds dailyRewardOdds(const DailyRewardTotals& totals, int streak) {
     DailyRewardOdds odds;
     odds.best = dailyRewardBest(totals);
@@ -126,6 +130,7 @@ inline DailyRewardOdds dailyRewardOdds(const DailyRewardTotals& totals, int stre
 /// egg of a mob its config forbids eggs of; anything that only exists above the
 /// ladder; and anything whose lowest tier is above the account's best, which
 /// would be a tier it never reached handed over for logging in.
+/// Time O(bytes), space O(bytes).
 inline bool dailyRewardMayGive(std::uint16_t petalIndex, Rarity best) {
     if (petalIndex >= content().petalCount()) return false;
     const PetalConfig& petal = content().petal(petalIndex);
@@ -150,6 +155,7 @@ inline bool dailyRewardMayGive(std::uint16_t petalIndex, Rarity best) {
 /// The seed for one account's roll on one UTC day (days since the epoch).
 /// FNV-1a over the id, as the assemblers hash their map: an account id is a
 /// string, and two accounts must not share a day's draw.
+/// Time O(bytes), space O(1).
 inline std::uint64_t dailyRewardSeed(const std::string& userId, std::int64_t day) {
     std::uint64_t hash = 1469598103934665603ull;
     for (const unsigned char c : userId)
@@ -161,12 +167,14 @@ inline std::uint64_t dailyRewardSeed(const std::string& userId, std::int64_t day
 struct DailyRewardPetal {
     std::uint16_t petalIndex = kNoPetal;
     Rarity rarity = Rarity::Common;
+    // Time O(1), space O(1).
     bool given() const { return petalIndex != kNoPetal; }
 };
 
 /// The day's petal for `userId` holding `totals` on day `streak` of a streak,
 /// drawn from the petals `pool` marks common enough to give. A petal that does not come as low as the rolled tier comes at its own
 /// lowest instead, which is never above the best (dailyRewardMayGive).
+/// Time O(items * bytes), space O(items + bytes) (amortized).
 inline DailyRewardPetal rollDailyRewardPetal(const DailyRewardTotals& totals, int streak,
                                              const std::string& userId, std::int64_t day,
                                              const DailyRewardPool& pool) {

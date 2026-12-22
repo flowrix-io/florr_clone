@@ -10,6 +10,8 @@
 // both read the same field, so the client shows a price and the server
 // recomputes it and ignores whatever the client claimed.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -25,6 +27,7 @@ namespace flix {
 
 /// Each tier is 3.5x the last, so the ladder outruns star income far faster
 /// than crafting does -- buying your way to legendary is meant to be absurd.
+/// Time O(1), space O(1).
 inline double shopPrice(std::uint16_t petalIndex, Rarity rarity) {
     return std::floor(content().petal(petalIndex).price * std::pow(3.5, rarityIndex(rarity)));
 }
@@ -32,6 +35,7 @@ inline double shopPrice(std::uint16_t petalIndex, Rarity rarity) {
 /// By id. An id no petal answers to has no price at all and quotes zero --
 /// there is no longer a default for it to fall through to, because the load
 /// that would have needed one is refused (ContentRegistry::loadFiles).
+/// Time O(bytes), space O(bytes).
 inline double shopPrice(const std::string& petalId, Rarity rarity) {
     const std::uint16_t index = content().petalIndex(petalId);
     return index == kInvalidIndex ? 0.0 : shopPrice(index, rarity);
@@ -42,6 +46,7 @@ inline double shopPrice(const std::string& petalId, Rarity rarity) {
 /// and for killing things, and a standing star price would make both
 /// pointless. The store's two eternal cards an hour (kShopOfferTiers) are the
 /// one way stars buy an eternal. Universal is only ever given.
+/// Time O(1), space O(1).
 inline bool shopSellsRarity(Rarity rarity) {
     return rarityIndex(rarity) < rarityIndex(Rarity::Eternal);
 }
@@ -51,6 +56,7 @@ inline bool shopSellsRarity(Rarity rarity) {
 /// does the egg of a mob its config forbids eggs for. Both filters
 /// are the browser's (src/shop.ts:466-469): dropping either one lands the
 /// catalogue on the wrong number of cards.
+/// Time O(bytes), space O(bytes).
 inline bool petalSellable(std::uint16_t petalIndex) {
     if (petalIndex >= content().filePetalCount()) return false;
     const PetalConfig& petal = content().petal(petalIndex);
@@ -70,6 +76,7 @@ inline bool petalSellable(std::uint16_t petalIndex) {
 
 /// The store's catalogue: petalSellable, less one that only comes from a
 /// tier the shop does not sell, which has no card.
+/// Time O(bytes), space O(bytes).
 inline bool shopSellsPetal(std::uint16_t petalIndex) {
     return petalSellable(petalIndex) && shopSellsRarity(content().petal(petalIndex).minRarity);
 }
@@ -104,6 +111,7 @@ inline constexpr std::array<Rarity, kShopOfferCount> kShopOfferTiers = {
 };
 
 /// Seconds since the epoch: the one clock the offers hang off.
+/// Time O(1), space O(1).
 inline std::int64_t shopClockNow() {
     return std::chrono::duration_cast<std::chrono::seconds>(
                std::chrono::system_clock::now().time_since_epoch())
@@ -113,6 +121,7 @@ inline std::int64_t shopClockNow() {
 /// Which rotation a moment falls in. Floor division, not the language's
 /// truncation: a clock set before 1970 would otherwise give the two hours
 /// either side of the epoch the same rotation.
+/// Time O(1), space O(1).
 inline std::int64_t shopRotation(std::int64_t unixSeconds) {
     const std::int64_t quotient = unixSeconds / kShopRotationSeconds;
     return (unixSeconds < 0 && quotient * kShopRotationSeconds != unixSeconds) ? quotient - 1
@@ -120,6 +129,7 @@ inline std::int64_t shopRotation(std::int64_t unixSeconds) {
 }
 
 /// When that rotation ends, in the same seconds-since-epoch.
+/// Time O(1), space O(1).
 inline std::int64_t shopRotationEnd(std::int64_t rotation) {
     return (rotation + 1) * kShopRotationSeconds;
 }
@@ -145,6 +155,7 @@ inline constexpr std::int64_t kAssemblerRotationGraceSeconds = 60;
 /// The ordinary recipe the assembler at `mapId`, `tier` offers in `rotation`
 /// (shopRotation): one of the recipes that are not shared extras and that it
 /// may make there at all (AssemblyRecipe::availableAt), uniformly.
+/// Time O(recipes + bytes + T), space O(recipes) (including availableAt()).
 inline std::uint8_t assemblerRecipe(const std::vector<AssemblyRecipe>& recipes, std::int64_t rotation,
                                     const std::string& mapId, Rarity tier) {
     std::vector<std::uint8_t> pool;
@@ -164,9 +175,11 @@ inline std::uint8_t assemblerRecipe(const std::vector<AssemblyRecipe>& recipes, 
 
 /// Whether that assembler offers ordinary recipe `index` at `unixSeconds`:
 /// the hour's, or the neighbouring hour's within the grace of the turn.
+/// Time O(T), space O(S).
 inline bool assemblerOffersAt(const std::vector<AssemblyRecipe>& recipes, std::size_t index,
                               std::int64_t unixSeconds, const std::string& mapId, Rarity tier) {
     const std::int64_t rotation = shopRotation(unixSeconds);
+    // Callback time O(T), space O(S) (including assemblerRecipe()).
     const auto offers = [&](std::int64_t r) {
         return assemblerRecipe(recipes, r, mapId, tier) == index;
     };
@@ -195,6 +208,7 @@ struct ShopOffer {
 /// Pure, and deterministic to the star: the same rotation index produces the
 /// same cards on every machine that loaded the same petals.json. That is what
 /// lets the client price a card the server will agree to.
+/// Time O(items * bytes), space O(items + bytes) (amortized).
 inline std::vector<ShopOffer> shopOffers(std::int64_t rotation) {
     std::vector<ShopOffer> offers;
 
@@ -255,6 +269,7 @@ struct ShopWatch {
     /// The first rotation not looked at for it yet.
     std::int64_t since = 0;
 
+    // Time O(1), space O(1).
     bool matches(const ShopOffer& offer) const {
         return offer.petalIndex == petalIndex &&
                (tier == kShopWatchAnyTier || tier == rarityIndex(offer.rarity));
@@ -263,6 +278,7 @@ struct ShopWatch {
 
 /// Whether the store can ever show this petal at this tier, kShopWatchAnyTier
 /// meaning at any of them: what may be watched for at all.
+/// Time O(bytes), space O(bytes).
 inline bool shopMayOffer(std::uint16_t petalIndex, int tier) {
     if (!shopSellsPetal(petalIndex)) return false;
     for (const Rarity offered : kShopOfferTiers) {
@@ -276,6 +292,7 @@ inline bool shopMayOffer(std::uint16_t petalIndex, int tier) {
 /// earliest one a watch has not looked at that offers what it wants. Only the
 /// rotations a lock would still be holding are looked at, so the answer is
 /// the same whether or not anybody was signed in when the petal appeared.
+/// Time O(rotations * offers * watches + T), space O(offers + S) (including offer comparisons).
 inline std::int64_t watchedShopRotation(const std::vector<ShopWatch>& watches, std::int64_t current) {
     std::int64_t first = current + 1;
     for (const ShopWatch& watch : watches)
@@ -297,6 +314,7 @@ inline std::int64_t watchedShopRotation(const std::vector<ShopWatch>& watches, s
 
 /// Stars awarded for killing a mob of this tier. Mythic is the floor: below it
 /// a kill is worth XP and loot only, which is what makes a star mean something.
+/// Time O(1), space O(1).
 inline int starsForKill(Rarity mobRarity) {
     switch (mobRarity) {
         case Rarity::Mythic:
@@ -326,6 +344,7 @@ inline int starsForKill(Rarity mobRarity) {
 
 /// Kill coins for one kill of a mob of this tier, paid to each player with
 /// loot rights on it, as starsForKill is. Universal is the event boss.
+/// Time O(1), space O(1).
 inline int killCoinsForKill(Rarity mobRarity) {
     switch (mobRarity) {
         case Rarity::Eternal:
@@ -357,6 +376,7 @@ struct KillCoinRoll {
 /// One roll: a tier by kKillCoinRollOdds, then a petal that comes at that
 /// tier, uniformly. A tier no petal comes at falls to the next one down.
 /// kNoPetal only when no petal may be rolled at all.
+/// Time O(items * bytes), space O(items + bytes) (amortized).
 inline KillCoinRoll rollKillCoinPetal(Rng& rng) {
     double total = 0.0;
     for (const double odds : kKillCoinRollOdds)

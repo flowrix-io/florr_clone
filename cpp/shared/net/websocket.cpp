@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "shared/net/websocket.h"
 
 #include <cctype>
@@ -10,10 +13,12 @@ namespace {
 
 constexpr const char* kAcceptGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
+// Time O(1), space O(1).
 std::uint32_t rotl(std::uint32_t v, int n) {
     return (v << n) | (v >> (32 - n));
 }
 
+// Time O(1), space O(1).
 std::mt19937& random() {
     // The mask and the key only have to be unpredictable to a proxy in the
     // middle, which is what RFC 6455 has them for; nothing secret rests on them.
@@ -21,12 +26,14 @@ std::mt19937& random() {
     return engine;
 }
 
+// Time O(bytes), space O(1).
 std::string lower(std::string s) {
     for (char& c : s)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
 }
 
+// Time O(iterations + bytes), space O(bytes).
 std::string trim(const std::string& s) {
     std::size_t a = 0, b = s.size();
     while (a < b && (s[a] == ' ' || s[a] == '\t'))
@@ -38,6 +45,7 @@ std::string trim(const std::string& s) {
 
 } // namespace
 
+// Time O(items + bytes), space O(bytes) (amortized).
 std::string sha1(const std::string& data) {
     std::uint32_t h[5] = {0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u};
     std::string m = data;
@@ -93,10 +101,12 @@ std::string sha1(const std::string& data) {
     return out;
 }
 
+// Time O(items * bytes), space O(bytes).
 std::string base64(const std::string& data) {
     static const char* table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
     std::size_t i = 0;
+    // Callback time O(1), space O(1).
     const auto byte = [&](std::size_t at) { return static_cast<unsigned char>(data[at]); };
     for (; i + 2 < data.size(); i += 3) {
         const std::uint32_t v =
@@ -121,10 +131,12 @@ std::string base64(const std::string& data) {
     return out;
 }
 
+// Time O(items * bytes), space O(bytes).
 std::string acceptFor(const std::string& key) {
     return base64(sha1(key + kAcceptGuid));
 }
 
+// Time O(items * bytes), space O(bytes).
 std::string newKey() {
     std::string raw(16, '\0');
     for (char& c : raw)
@@ -132,6 +144,7 @@ std::string newKey() {
     return base64(raw);
 }
 
+// Time O(items), space O(1).
 std::size_t headEnd(const std::byte* data, std::size_t size) {
     for (std::size_t i = 3; i < size; ++i) {
         if (data[i - 3] == std::byte{'\r'} && data[i - 2] == std::byte{'\n'} &&
@@ -142,11 +155,13 @@ std::size_t headEnd(const std::byte* data, std::size_t size) {
     return 0;
 }
 
+// Time O(bytes * log strings), space O(bytes).
 std::string Head::header(const std::string& lowercaseName) const {
     const auto at = headers.find(lowercaseName);
     return at == headers.end() ? std::string() : at->second;
 }
 
+// Time O(n^2 log n + T), space O(bytes + S) (including lower() and trim()).
 bool parseHead(const std::string& text, Head& out) {
     out = Head{};
     std::size_t at = 0;
@@ -169,6 +184,7 @@ bool parseHead(const std::string& text, Head& out) {
     return !out.first.empty();
 }
 
+// Time O(bytes), space O(bytes).
 std::string request(const std::string& host, const std::string& path, const std::string& key) {
     return "GET " + path +
            " HTTP/1.1\r\n"
@@ -184,6 +200,7 @@ std::string request(const std::string& host, const std::string& path, const std:
            "Sec-WebSocket-Protocol: binary\r\n\r\n";
 }
 
+// Time O(items * bytes), space O(bytes).
 std::string switching(const std::string& key) {
     return "HTTP/1.1 101 Switching Protocols\r\n"
            "Upgrade: websocket\r\n"
@@ -194,10 +211,12 @@ std::string switching(const std::string& key) {
            "Sec-WebSocket-Protocol: binary\r\n\r\n";
 }
 
+// Time O(1), space O(1).
 std::string badRequest() {
     return "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n";
 }
 
+// Time O(items + bytes), space O(items) (amortized).
 void encode(std::vector<std::byte>& out, std::uint8_t opcode, const std::byte* data, std::size_t size,
             bool mask) {
     out.push_back(static_cast<std::byte>(0x80u | (opcode & 0x0Fu)));
@@ -230,6 +249,7 @@ void encode(std::vector<std::byte>& out, std::uint8_t opcode, const std::byte* d
     }
 }
 
+// Time O(items + bytes), space O(bytes + items).
 Decoded decode(const std::byte* data, std::size_t size, bool fromClient, Frame& out,
                std::size_t& consumed, std::string& error) {
     if (size < 2) return Decoded::NeedMore;

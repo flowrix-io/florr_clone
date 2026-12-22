@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cmath>
 #include <vector>
 #include "shared/game/config.h"
@@ -13,6 +14,7 @@ inline constexpr double kUniversalRingOrbitSpeed = 4.5;
 // variants, percentage-damage petals or high-damage missiles/stingers.
 // Resolve the actual Universal stats too, so a later balance change cannot
 // silently turn an allowed entry into an extreme-damage encounter weapon.
+// Time O(petals), space O(petals).
 inline std::vector<std::uint16_t> universalPetalPool(const ContentRegistry& content) {
     const auto basic = content.petalIndex("basic");
     if (basic == kInvalidIndex) return {};
@@ -31,6 +33,7 @@ inline std::vector<std::uint16_t> universalPetalPool(const ContentRegistry& cont
     return pool;
 }
 
+// Time O(1), space O(1).
 inline PetalRingSpec universalPetalRingSpec(const std::vector<std::uint16_t>& petals) {
     PetalRingSpec spec;
     spec.present = true;

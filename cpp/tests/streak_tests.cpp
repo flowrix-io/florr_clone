@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include <cstdio>
@@ -18,6 +20,7 @@ namespace {
 /// The database's clock hook takes a plain function pointer, so the time the
 /// tests want lives here rather than in a capture.
 std::int64_t gNowMillis = 0;
+// Time O(1), space O(1).
 std::int64_t testClock() { return gNowMillis; }
 
 constexpr std::int64_t kDay = 86400000;
@@ -28,6 +31,7 @@ constexpr std::int64_t kDay = 86400000;
 /// back over.
 struct ScratchFile {
     std::string path = testsupport::tempUnique("florr-streak", ".json");
+    // Time O(bytes), space O(bytes).
     ~ScratchFile() {
         std::remove(path.c_str());
         std::remove((path + ".tmp").c_str());
@@ -41,6 +45,7 @@ struct Fixture {
     std::string path;
     std::string userId;
 
+    // Time O(bytes + T), space O(bytes + S) (including load() and createUser()).
     Fixture() {
         path = file.path;
         std::remove(path.c_str());
@@ -55,6 +60,7 @@ struct Fixture {
 
 } // namespace
 
+// Time O(T), space O(S) (including Fixture() and processDailyStreak()).
 TEST(a_first_login_claims_day_one_and_pays_one_star) {
     gNowMillis = 20000 * kDay + 3600000;   // some day, an hour past midnight
     Fixture f;
@@ -70,6 +76,7 @@ TEST(a_first_login_claims_day_one_and_pays_one_star) {
     CHECK_EQ(first.streakExpiresAtMillis, 20002 * kDay);
 }
 
+// Time O(T), space O(S) (including Fixture() and processDailyStreak()).
 TEST(a_second_login_the_same_day_pays_nothing) {
     gNowMillis = 20000 * kDay;
     Fixture f;
@@ -84,6 +91,7 @@ TEST(a_second_login_the_same_day_pays_nothing) {
     CHECK_EQ(f.db.progress(f.userId).stars, 1);
 }
 
+// Time O(T), space O(S) (including Fixture() and processDailyStreak()).
 TEST(consecutive_days_climb_the_streak_and_the_reward) {
     gNowMillis = 20000 * kDay;
     Fixture f;
@@ -102,6 +110,7 @@ TEST(consecutive_days_climb_the_streak_and_the_reward) {
     CHECK_EQ(f.db.progress(f.userId).stars, expectedStars);
 }
 
+// Time O(T), space O(S) (including Fixture() and processDailyStreak()).
 TEST(a_missed_day_resets_the_streak_to_one) {
     gNowMillis = 20000 * kDay;
     Fixture f;
@@ -119,6 +128,7 @@ TEST(a_missed_day_resets_the_streak_to_one) {
     CHECK_EQ(broken.starsAwarded, 1);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including Fixture() and processDailyStreak()).
 TEST(an_unreadable_streak_date_restarts_rather_than_crashing) {
     gNowMillis = 20000 * kDay;
     Fixture f;
@@ -133,6 +143,7 @@ TEST(an_unreadable_streak_date_restarts_rather_than_crashing) {
     CHECK_EQ(f.db.progress(f.userId).lastStreakDate, std::string("2024-10-04"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including Fixture() and processDailyStreak()).
 TEST(the_stored_date_is_the_utc_calendar_day) {
     // 1970-01-01 is day zero; 20000 days later is 2024-10-04.
     gNowMillis = 0;
@@ -151,6 +162,7 @@ TEST(the_stored_date_is_the_utc_calendar_day) {
 // The flower's name
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes).
 TEST(a_flower_name_is_trimmed_capped_and_never_empty) {
     CHECK_EQ(sanitizePlayerName("Rose"), std::string("Rose"));
     CHECK_EQ(sanitizePlayerName("   "), std::string("Unnamed"));
@@ -163,6 +175,7 @@ TEST(a_flower_name_is_trimmed_capped_and_never_empty) {
     CHECK_EQ(sanitizePlayerName("a\nb\tc"), std::string("abc"));
 }
 
+// Time O(bytes), space O(bytes).
 TEST(a_flower_name_cut_at_the_cap_stays_valid_utf8) {
     // Nineteen ASCII then a three-byte character: the cap lands inside it, and
     // half a sequence on the wire is worse than a shorter name.

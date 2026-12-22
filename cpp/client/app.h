@@ -3,6 +3,9 @@
 // App::frame in app_frame.cpp to follow one pass through input and drawing.
 // Each screen keeps its layout and hit tests together in its own app_*.cpp.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -179,25 +182,31 @@ struct AppConfig {
 
 class App {
   public:
+    // Time O(1), space O(1).
     App();
+    // Time O(1), space O(1).
     ~App();
 
     /// Opens the window, which paints the loader. start() does this itself; a
     /// page calls it first and yields, so the loader is seen while the rest
     /// loads (client/web/after_paint.h).
+    /// Time O(bytes), space O(bytes).
     bool openWindow(const AppConfig&, std::string& errorOut);
 
     /// Loads content, opens the window, and connects. Returns false with
     /// `errorOut` set if any of those cannot be done.
+    /// Time O(contentBytes + T), space O(contentBytes + S) (including resource loading).
     bool start(const AppConfig&, std::string& errorOut);
 
     /// Runs until the window closes.
+    /// Time O(iterations + T), space O(S) (including step() and shutdown()).
     void run();
 
     /// One frame. Returns false once the app is finished -- the window closed,
     /// or a --frames run reached its count. run() is a loop over this; the
     /// emscripten build cannot own the loop (the browser does) and drives this
     /// from a requestAnimationFrame callback instead.
+    /// Time O(events + T), space O(S) (including the frame).
     bool step();
 
     /// Writes the settings and session files.
@@ -205,53 +214,88 @@ class App {
     /// Separate from shutdown() because the browser build has no way out to
     /// save on: the tab is closed or reloaded and step() is simply never
     /// called again, so the page's unload handler calls this instead.
+    /// Time O(T), space O(S) (including save() and settingsPath()).
     void persist();
 
     /// Finishes: saves, as persist() does. run() does this on the way out; the
     /// emscripten build calls it when step() first returns false.
+    /// Time O(T), space O(S) (including persist()).
     void shutdown();
 
   private:
     // The order of these phases is in app_frame.cpp.
+    // Time O(events + T), space O(S) (including updates and drawing).
     void frame(double dt);
+    // Time O(1), space O(1).
     static double cappedRenderScale(const Window&, double chosen);
+    // Time O(1), space O(1).
     bool showingWorld() const;
+    // Time O(items + T), space O(S) (including refreshPetal() and refreshMob()).
     void refreshDesigns();
+    // Time O(bands + items * bytes), space O(bands + bytes).
     void beginInputFrame();
+    // Time O(bytes + items log items), space O(items).
     void updateFrameStats();
+    // Time O(1), space O(1).
     Canvas& prepareCanvas();
+    // Time O(T), space O(S) (including update() and releaseLost()).
     void updateTouchControls(double dt);
+    // Time O(n^2), space O(1).
     void updateWorldView(double easeStep);
+    // Time O(T), space O(S) (including updateConnecting() and updateLogin()).
     void updateScreen(double dt);
+    // Time O(n^3), space O(bytes).
     double updateRenderOptions(bool inWorld);
+    // Time O(T), space O(S) (including nearbyNpc() and leaveToTitle()).
     void handleMenuRequests(bool inWorld);
+    // Time O(items * bytes), space O(bytes).
     void beginDraw();
+    // Time O(T), space O(S) (including tallyRunLoot() and applyLootAdjustments()).
     Vec2 prepareWorld(double dt, double zoomTarget);
+    // Time O(n^3), space O(bytes).
     void prepareZoomCache(double target);
+    // Time O(n^3), space O(height).
     void drawWorldOverlays(Canvas& canvas);
+    // Time O(T), space O(S) (including drawChat() and drawWorldMap()).
     void drawGamePanels(Canvas& canvas, double dt);
+    // Time O(T), space O(S) (including drawTitleBackground() and drawLogin()).
     void drawTitlePanels(Canvas& canvas, double dt);
+    // Time O(bytes + frames), space O(bytes).
     void pingIfDue();
+    // Time O(items), space O(1).
     void collectCanvasStats();
 
+    // Time O(bytes + T), space O(bytes + S) (including poll() and onReconnected()).
     void pollNetwork();
 
+    // Time O(bytes + frames), space O(bytes).
     void updateConnecting();
+    // Time O(bytes + T), space O(bytes + S).
     void updateLogin(double dt);
+    // Time O(items * bytes + doors * bytes + T), space O(bytes + S).
     void updateLobby();
+    // Time O(T), space O(S) (including updateWorldMap() and celebrateDiscoveries()).
     void updatePlaying(double dt);
+    // Time O(T), space O(S) (including pressSquadInvite() and scrollChat()).
     void updateDead(double dt);
+    // Time O(n), space O(bytes).
     void updateSessionReplaced();
 
+    // Time O(bytes + T), space O(bytes + S).
     void drawLogin(Canvas&, double time);
+    // Time O(items * bytes + choices * bytes + T), space O(bytes + S).
     void drawLobby(Canvas&, double time);
+    // Time O(items + T), space O(S).
     void updateTrialPicker();
+    // Time O(items * bytes + T), space O(bytes + S).
     void drawTrialPicker(Canvas&);
     /// What the lobby becomes between Ready and the server's answer: the
     /// connecting screen's layout with "Loading..." under the title.
+    /// Time O(T), space O(S) (including drawTitleStatus()).
     void drawLoading(Canvas&, double time);
     /// The title with one status line under it -- the connecting screen and
     /// the loading screen, which differ only in the line.
+    /// Time O(T), space O(S) (including text() and drawStatsCounters()).
     void drawTitleStatus(Canvas&, const std::string& status);
     /// The lobby's name field, Ready button and the two-row spawn picker,
     /// laid out once so the interaction pass and the draw pass cannot
@@ -272,6 +316,7 @@ class App {
         /// mirror: empty until the account has discovered the trials.
         Rect trials;
     };
+    // Time O(n^3), space O(bytes + choices + height).
     LobbyLayout lobbyLayout(int viewWidth, int viewHeight) const;
     /// One button of the picker's first row: a biome, or one of the three
     /// synthetic choices that stand alone. `choices` indexes spawnChoices_.
@@ -283,74 +328,98 @@ class App {
     };
     /// The first row, in order: every distinct biome the doors are filed
     /// under (in spawnChoices_ order), then the maze.
+    /// Time O(n^3), space O(bytes + choices) (amortized).
     std::vector<PickerTab> pickerTabs() const;
     /// Whether the next join goes to the prestige biomes: the arrow is up AND
     /// the profile holds the talent. The arrow alone is a preference that
     /// outlives a talent reset; this is what the picker and the join act on.
+    /// Time O(1), space O(1).
     bool prestigeOn() const;
     /// The tab a spawn choice id is filed under -- the first tab for the
     /// empty choice and for any id no staged map defines.
+    /// Time O(n^3), space O(bytes + choices).
     std::string pickerTabOf(const std::string& choiceId) const;
     /// What an empty spawn choice becomes: the first tab's first door.
+    /// Time O(n^3), space O(bytes + choices).
     std::string defaultSpawnChoice() const;
     /// The title screen's chat line, bottom-left, under the icon column.
+    /// Time O(1), space O(1).
     static Rect titleChatBox(int viewWidth, int viewHeight);
+    // Time O(T), space O(S) (including drawChat() and drawChatField()).
     void drawTitleChat(Canvas&, double time);
     /// The daily-login card, top-right. Painted last, over the panels, exactly
     /// as the browser build's own always-on-top widget is.
+    /// Time O(bytes + T), space O(bytes + S).
     void drawDailyStreak(Canvas&, double time);
     /// The account's level and progress into it, as a gauge between the
     /// spawn picker and the loadout bar.
+    /// Time O(bytes + items + pixels), space O(bytes + pixels).
     void drawTitleXpBar(Canvas&, const Rect& track);
     /// The yellow Prestige arrow left of the picker's tab row: up to join
     /// the prestige biomes, down to come back. Not shown until the talent is
     /// bought.
+    /// Time O(bytes + pixels), space O(bytes + pixels).
     void drawPrestigeButton(Canvas&, const Rect& box, bool hovered, bool pressed);
+    // Time O(bytes + pixels), space O(bytes + pixels).
     void drawTrialsButton(Canvas&, const Rect& box, bool hovered, bool pressed);
     /// The frame/ping/position readout in the bottom-right corner. On the
     /// title screens it is the frame counter alone: there is no world behind
     /// them for the other lines to report on.
+    /// Time O(n^2 + T), space O(bytes + S) (amortized).
     void drawStatsCounters(Canvas&, bool titleScreen);
     /// The client's recent log lines (client/console_log.h) down the left
     /// side, when Show Console Logs is on. `inGame` keeps them above the chat.
+    /// Time O(n^2 + T), space O(lines + bytes + S) (including textWidth() and textAtAlpha()).
     void drawConsoleLogs(Canvas&, bool inGame);
     /// Whether that readout is up. Two switches turn it on: the Settings
     /// panel's "Show Performance Stats", which is where a player finds it and
     /// which persists, and --stats, which is how a scripted run photographs it
     /// without a settings file.
+    /// Time O(1), space O(1).
     bool statsVisible() const;
     /// Draws the scrolling title texture behind all non-game screens.
+    /// Time O(tiles^2 + choices * bytes + T), space O(bytes + S).
     void drawTitleBackground(Canvas&, double time);
     /// Steps and draws the petals drifting over that texture.
+    /// Time O(petals + T), space O(S) (including drawPetal()).
     void drawTitlePetals(Canvas&, double time);
+    // Time O(entities + bytes + T), space O(bytes + S) (expected).
     void drawHud(Canvas&, double time);
     /// The edges of the screen going dark as the flower runs out of health.
     /// Over the world and under the HUD, like the death wash.
+    /// Time O(items + height * width), space O(height).
     void drawLowHealthVignette(Canvas&);
     /// A dark map's lights (MapData::isDark), stepped for this frame and
     /// handed to the renderer, which draws no entity outside them -- florr's
     /// first stage, see client/render/darkness.h. Before the world is drawn.
+    /// Time O(items + entities + sources), space O(entities + items).
     void prepareDarkness(Vec2 selfDrawn);
     /// The dark itself, multiplied over the world: florr's second stage.
     /// Under the death wash and the vignette.
+    /// Time O(n^3), space O(height).
     void drawDarkness(Canvas&);
     /// How dark that vignette should be this frame, 0 to 1, before easing.
+    /// Time O(1), space O(1).
     double lowHealthTarget() const;
     /// The screen-top health bars a super, eternal or apex mob in view gets,
     /// one under the other, name above each. Ultras are not bosses: they wear
     /// the ordinary bar under the body like every other mob. Returns the y
     /// under the last row, or 0 when there are none.
+    /// Time O(n^2 + T), space O(n + S) (amortized).
     double drawBossBars(Canvas&, bool altHeld);
     /// An admin's announcement as a banner at the top of the screen, starting
     /// below `clearOf` when something is already there, for eight seconds
     /// after it arrives (kAnnouncementSeconds, app_hud.cpp). The game's HUD and
     /// the title screen both raise it: an announcement is for everyone signed in.
+    /// Time O(bytes + pixels), space O(bytes + pixels).
     void drawAdminAnnouncement(Canvas&, double clearOf = 0.0);
+    // Time O(bytes + pixels), space O(bytes + pixels).
     void drawUniversalAnnouncement(Canvas&, double clearOf);
     /// The nearest NPC in view offering a service whose skin is within
     /// kNpcServiceReach of `self` -- its service None when there is none.
     /// What turns the craft key into the oracle's or the trader's panel while
     /// the flower stands at one, and says which assembler it is at.
+    /// Time O(entities), space O(1).
     NearbyNpc nearbyNpc(Vec2 self) const;
     /// Puts the session back together after the socket came back.
     ///
@@ -359,6 +428,7 @@ class App {
     /// connection are all gone. The account is not: the session token outlives
     /// the socket, so it is presented again and the player lands back on the
     /// title screen ready to play rather than on a dead world.
+    /// Time O(bytes + T), space O(bytes + S).
     void onReconnected();
 
     /// The commands the SERVER has no say in: two panel toggles -- the admin
@@ -367,12 +437,14 @@ class App {
     /// `/forcelocalplayerflags`. True when the line was one of them and must
     /// not be sent -- everything else, squad and guild lines included, is the
     /// server's to answer.
+    /// Time O(bytes + T), space O(bytes + S) (expected, amortized).
     bool handleClientCommand(const std::string& message);
 
     /// The party bars: one small block per squadmate, stacked under the main
     /// HUD. Nothing at all when the player squads alone, which is the normal
     /// case and is why the block starts where the main HUD ends rather than
     /// reserving room for itself.
+    /// Time O(members * bytes + T), space O(bytes + S) (expected).
     void drawSquadHud(Canvas&, double time);
     /// The squad invite card under the HUD: the card and its two buttons.
     struct SquadInviteLayout {
@@ -382,17 +454,22 @@ class App {
     };
     /// Where the card is drawn THIS frame -- partway in from the left while it
     /// slides in -- so a press lands on the button where it is painted.
+    /// Time O(1), space O(1).
     SquadInviteLayout squadInviteLayout() const;
     /// Whether the card is up: an invite is waiting and has not lapsed.
+    /// Time O(1), space O(1).
     bool squadInviteShown() const;
+    // Time O(bytes + pixels), space O(bytes + pixels).
     void drawSquadInvite(Canvas&);
     /// Answers a press on the card's buttons. True when the press landed on
     /// the card at all, so it is not also a swing.
+    /// Time O(buttons + bytes + frames), space O(bytes).
     bool pressSquadInvite();
     /// One HUD avatar: the flower `netId` belongs to, drawn at `radius` around
     /// (`centreX`, `centreY`) with its own colour, face, equipment and skin.
     /// Falls back to the plain yellow face when that body is not in the stream
     /// -- a squadmate between a death and a respawn has nothing else to show.
+    /// Time O(T), space O(S) (including hitTint() and drawDeadFlower()).
     void drawHudFlower(Canvas&, std::uint32_t netId, double centreX, double centreY, double radius,
                        double time);
     /// The Infinite's Checkpoints dropdown under the minimap
@@ -405,15 +482,20 @@ class App {
         std::array<Rect, kMaxCheckpoints> remove{};
         Rect place;
     };
+    // Time O(1), space O(1).
     CheckpointsLayout checkpointsLayout() const;
     /// Whether the toggle is up: a flower in an endless realm with its HUD on.
+    /// Time O(1), space O(1).
     bool checkpointsShown() const;
+    // Time O(bytes + T), space O(bytes + S).
     void drawCheckpoints(Canvas&);
     /// Asks for the list on the way into an endless realm, closes the card on
     /// the way out, and answers a press on the toggle or the card. True when
     /// the press landed on either, so it is not also a swing.
+    /// Time O(rows + T), space O(S).
     bool updateCheckpoints();
     /// Whether `pointer` is over the toggle or the open card.
+    /// Time O(1), space O(1).
     bool overCheckpoints(Vec2 pointer) const;
     /// The Infinite's fullscreen map (app_world_map.cpp,
     /// shared/game/discovery.h): opened by clicking the minimap, it shows
@@ -428,110 +510,148 @@ class App {
         Rect recentre;
         Rect explore; ///< the Explore switch, in the header
     };
+    // Time O(1), space O(1).
     WorldMapLayout worldMapLayout() const;
     /// Whether the map may be opened: a living flower in an endless realm
     /// that shows a minimap, with the HUD on.
+    /// Time O(1), space O(1).
     bool worldMapAvailable() const;
     /// The minimap's box on screen.
+    /// Time O(1), space O(1).
     Rect minimapRect() const;
+    // Time O(1), space O(1).
     void openWorldMap();
     /// Opens the map on a press on the minimap; while it is open, answers
     /// every press, drag, wheel and Escape. True while the map is open.
+    /// Time O(n), space O(bytes).
     bool updateWorldMap();
+    // Time O(tiles + sections + vertices + T), space O(tiles + S) (including cache misses and drawing).
     void drawWorldMap(Canvas&);
     /// Bakes the areas of zones in view the map has not got yet, nearest
     /// first, within `budgetMillis` this frame.
+    /// Time O(n^2 + T), space O(n^2 + S) (expected, amortized).
     void bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1, double budgetMillis);
     /// While the map is shut in an endless realm, bakes what it would open
     /// on round the flower, a little a frame, so it opens already drawn.
+    /// Time O(T), space O(S) (including bakeWorldMapZones()).
     void prebakeWorldMap();
     /// Notes the zones the latest discovered-areas answer covered
     /// (worldMapAnswered_).
+    /// Time O(items^2), space O(1) (expected).
     void noteWorldMapAnswers();
     /// Paints zone (i, j)'s ground into its block's picture
     /// (worldMapGround_), making the picture if it has none.
+    /// Time O(T), space O(S) (including ground()).
     void paintWorldMapGround(int i, int j);
     /// Takes the areas this flower has just discovered (AreaDiscovered) and
     /// starts their celebrations: a burst over the minimap's caption now, and
     /// one over the area on the fullscreen map when it is next on it.
+    /// Time O(n^2 + T), space O(S) (amortized).
     void celebrateDiscoveries();
     /// The minimap caption's burst and pop, drawn over the caption at
     /// `centre`.
+    /// Time O(items), space O(1).
     void drawCaptionCelebration(Canvas&, Vec2 centre);
     /// The caption's scale this frame: 1, or more while it pops.
+    /// Time O(1), space O(1).
     double captionPop() const;
     /// The minimap in the top-right corner -- 200 design units square, the
     /// whole of the map the flower is standing on fitted into it -- with its
     /// gold border and its map caption.
+    /// Time O(n^2 + T), space O(bytes + S) (expected).
     void drawMinimap(Canvas&);
     /// The maze realm's map: the whole layout rasterised, corridors light and
     /// tinted by depth band, walls dark, with the same player dots the
     /// overworld map draws. Replaces the world minimap inside the maze.
+    /// Time O(entities + bytes + T), space O(bytes + S).
     void drawMazeMinimap(Canvas&, bool altHeld);
     /// The arena realm has no map to show; the reference puts the live
     /// scoreboard in the minimap's corner instead.
+    /// Time O(n^2 + T), space O(n + S) (including text() and arenaScoreLabel()).
     void drawArenaLeaderboard(Canvas&);
     /// The maze minimap's baked static layer, rebuilt when the maze rotates.
+    /// Time O(items^2), space O(1).
     const Canvas* mazeMinimapStatic();
     /// The static layers of the minimap -- background, ALT spawn bands, the
     /// map's collision geometry, teleporter dots -- baked once per map rather
     /// than rescanned every frame. `rarityGlow` picks between the two bakes,
     /// with the bands and without; it is NOT part of the key, so ALT never
     /// rebakes anything.
+    /// Time O(T), space O(S) (including bakeMinimap()).
     const Canvas* minimapStatic(bool rarityGlow);
     /// An endless realm's minimap, a chunk at a time: chunk (cx, cy)'s two
     /// variants (see minimapStatic_), baked on first use and kept while the
     /// flower is near. Null while not baked yet and `mayBake` is false.
+    /// Time O(items + T), space O(S) (including bakeMinimap()).
     const Canvas* endlessMinimapChunk(int cx, int cy, bool rarityGlow, bool mayBake);
     /// Bakes the minimap of one window -- the whole realm, or `chunks` x
     /// `chunks` endless chunks from (windowX, windowY) -- into a plain and an
     /// ALT (spawn band) variant.
+    /// Time O(tiles + vertices + T), space O(pixels + S) (including drawing the terrain).
     void bakeMinimap(bool endless, int windowX, int windowY, int chunks, std::unique_ptr<Canvas>& plain,
                      std::unique_ptr<Canvas>& glow);
+    // Time O(bytes + T), space O(bytes + S) (expected).
     void drawDeathCard(Canvas&, double time);
     /// The waves' top of the screen, and what a dead flower is told.
+    /// Time O(n^3 + T), space O(n + S) (amortized).
     void drawWaveHud(Canvas&, double time);
+    // Time O(n^2), space O(bytes + pixels).
     void drawTrialHud(Canvas&, double time);
     /// What the gauge is showing, eased after the server's few reports a second.
     double waveGaugeTimer_ = 0.0;
     double waveGaugeRed_ = 0.0;
     double waveGaugeAt_ = 0.0;
     /// The "Collected this run" panel the death card puts over the minimap.
+    /// Time O(n^3 + T), space O(bytes + S).
     void drawRunLoot(Canvas&, double time);
     /// Counts this frame's pickups by the viewer's own flower into runLoot_.
     /// Before the renderer drains the events, which it does every frame.
+    /// Time O(events * log items), space O(1).
     void tallyRunLoot();
+    // Time O(items log items + items * log loot), space O(1).
     void applyLootAdjustments();
+    // Time O(n^2 + T), space O(bytes + S) (amortized).
     void drawChat(Canvas&, double time);
     /// The channel strip over the open chat: a tab per channel, its checkbox
     /// filtering the transcript and its name choosing where Enter sends.
+    /// Time O(bytes + pixels), space O(bytes + pixels).
     void drawChatTabs(Canvas&, double bottom);
     /// The chat input slot, shared by the title screen and the game so the two
     /// cannot drift apart.
+    /// Time O(T), space O(S) (including chatPrefix() and inputField()).
     void drawChatField(Canvas&, Rect box, double time);
     /// The format bar along the bottom of the open chat box
     /// (client/chat_format.h): its "Aa" toggle at the line's right end and,
     /// while it is up, the bar itself.
+    /// Time O(bytes + T), space O(bytes + S).
     void drawChatFormat(Canvas&, Rect field, double time);
     /// One frame of the bar's presses and the Ctrl+B/I/U shortcuts. True when
     /// a press landed on the toggle or the bar, which the field must not also
     /// take as a press outside it.
+    /// Time O(items * bytes + bytes^2), space O(bytes).
     bool editChatFormat(std::size_t maxBytes);
     /// Whether `point` is on the toggle or the open bar, as last painted.
+    /// Time O(1), space O(1).
     bool chatFormatCaptures(Vec2 point) const;
+    // Time O(bytes + T), space O(bytes + S) (including text() and drawTitleStatus()).
     void drawConnectionState(Canvas&, double time);
+    // Time O(bytes + pixels), space O(bytes + pixels).
     void drawSessionReplaced(Canvas&, double time);
     /// The red strip across the top of a live game whose socket has dropped.
     /// The world and the HUD keep drawing underneath, as the reference's do.
+    /// Time O(bytes + pixels), space O(bytes + pixels).
     void drawDisconnectBanner(Canvas&);
     /// The socket is down and the screen is carrying on without it: dropped,
     /// or being redialled. What puts the banner up.
+    /// Time O(1), space O(1).
     bool connectionLost() const;
     /// Leaves the world for the title screen: what Continue and the exit
     /// button both do.
+    /// Time O(n), space O(bytes).
     void leaveToTitle();
     /// leaveToTitle's own half: the screen, without telling the server --
     /// for a body the server has already taken out of the world.
+    /// Time O(1), space O(1).
     void returnToTitle();
 
     /// Builds this frame's input from the keyboard and mouse and sends it.
@@ -539,32 +659,39 @@ class App {
     /// Nothing local acts on it: the flower's drawn position is the server's,
     /// eased (see client/interpolation.h). Producing one of these is the only
     /// thing the client does with a movement key.
+    /// Time O(items * bytes), space O(bytes).
     bool adminCursorEquipped() const;
+    // Time O(T), space O(S) (including adminCursorEquipped() and overTextLastFrame()).
     void sendInputFrame(double dt);
 
     /// Whether a text field is taking this frame's keystrokes -- the chat
     /// line, a login field, or a panel's own search/code box. While one is,
     /// a key is a character and nothing else: no movement, no hotkey.
+    /// Time O(1), space O(1).
     bool keyboardCaptured() const;
 
     /// Whether this frame's press landed on the closed chat slot, which opens
     /// it. The keyboard shortcut is the other way in, and the only way there
     /// used to be -- which left the chat unreachable on a device with no
     /// keyboard to press Enter on.
+    /// Time O(buttons), space O(1).
     bool pressedChatBox() const;
     /// Whether the `/` key was pressed this frame: it opens the chat line
     /// the way most games with a chat do.
+    /// Time O(1), space O(1).
     bool chatSlashPressed() const;
     /// Opens the chat line with a single `/` already in the draft, caret
     /// after it -- ready to type a command. Used when `/` opened the line;
     /// the key's own typed character does not also land, because chat is
     /// closed on the frame that opens it and editChatLine() first runs the
     /// frame after, by when that character is gone.
+    /// Time O(1), space O(1).
     void openChatWithSlash();
 
     /// Takes this frame's wheel for the transcript, and says whether it did.
     /// The wheel is the camera's zoom everywhere else, and reading back
     /// through the chat must not also pull the view in and out.
+    /// Time O(buttons), space O(1).
     bool scrollChat();
 
     /// The caret and selection of the three places one can be. Exclusive by
@@ -595,61 +722,78 @@ class App {
     /// draws one bullet per BYTE, so a caret dragged into the middle of one
     /// would sit off its own glyph, and there is nothing worth selecting in a
     /// field that shows no text.
+    /// Time O(events * bytes), space O(bytes).
     void editText(std::string& target, std::size_t maxLength, ui::TextFieldState& state,
                   bool masked = false);
     /// Resolves this frame's text drag, paints the highlight and runs the
     /// right-click menu. Last of everything: the runs it selects against are
     /// recorded as the panels paint, and its own card goes over them.
+    /// Time O(bytes + T), space O(bytes + S) (amortized).
     void updateTextSelection(Canvas&);
 
     /// The auth form's field at `index`, or null when there is none there.
+    /// Time O(bytes), space O(bytes).
     std::string* authValue(int index);
     /// Moves the caret to another auth field, taking its contents whole.
+    /// Time O(bytes), space O(bytes).
     void focusAuthField(int index);
     /// Sends one line through the chosen channel: as typed on Local, or as the
     /// channel's command elsewhere. A line that is already a command goes as
     /// typed whatever the channel.
+    /// Time O(bytes + T), space O(bytes + S).
     void sendChatLine(const std::string& line);
     /// One frame of chat editing: typing, the slash-command list's keys, and
     /// send or cancel. Shared by the lobby and the game so the box behaves
     /// identically on both.
+    /// Time O(n + T), space O(bytes + S) (amortized).
     void editChatLine();
 
     /// Runs one of the auth form's actions. Named after the TypeScript form's
     /// `AuthAction`, and answering the same set of verbs it did.
+    /// Time O(n), space O(bytes).
     void submitAuth(const std::string& action);
     /// Points the socket at whatever the Advanced Settings field says, if that
     /// is somewhere else. True when a reconnect has started, in which case the
     /// caller must wait for the handshake before asking the server anything.
+    /// Time O(n), space O(bytes).
     bool retargetServer();
 
     /// Joins with this client's viewport, spawn choice and flower name. One
     /// place, so the auto-login path and the Ready button cannot send
     /// different things.
     /// Does nothing while a join is already waiting for its answer.
+    /// Time O(bytes + frames), space O(bytes).
     void startGame();
     /// Off the lobby and into the world, on the frame the join is answered.
+    /// Time O(loot + entities * samples), space O(1).
     void enterGame();
 
     /// Ends the session and goes back to the auth form: the server revokes the
     /// token, the client forgets the account, and the stored token on disk
     /// goes with it so a restart does not walk straight back in.
+    /// Time O(n), space O(bytes).
     void logout();
     /// The app's half of a logout, wherever it came from: off whatever screen
     /// this is and onto a blank login form, with the token file emptied. Sends
     /// nothing -- NetClient has already dealt with the server and the account.
+    /// Time O(1), space O(1).
     void showLoggedOut();
     /// The app's half of being replaced by a sign-in elsewhere: off whatever
     /// screen this is and onto the one offering to play here instead. The
     /// token is left alone, on disk and in NetClient -- it is still good, and
     /// it is what playing here resumes with.
+    /// Time O(1), space O(1).
     void showSessionReplaced();
 
+    // Time O(bytes), space O(bytes).
     void loadSession();
+    // Time O(1), space O(1).
     void saveSession() const;
 
     /// Where the display switches, the zoom and the menu keys are remembered.
+    /// Time O(bytes), space O(bytes).
     std::string settingsPath() const;
+    // Time O(bytes), space O(bytes).
     std::string skinDraftPath() const;
 
     /// A token read from disk at startup. Held rather than sent immediately:
@@ -679,6 +823,7 @@ class App {
     /// picker changes which one tiles behind the menu, exactly as choosing a
     /// biome does in the browser build.
     std::unordered_map<std::string, std::shared_ptr<SvgDocument>> titleBackgrounds_;
+    // Time O(bytes), space O(bytes) (expected).
     const SvgDocument* titleBackground(const std::string& backdrop);
     WorldRenderer renderer_;
     /// The map's annotation layer. The client reads the same bundle the server
@@ -804,6 +949,7 @@ class App {
     ProfilingStats profiling_;
     int menuStripAccum_ = 0, menuBarAccum_ = 0, menuPanelAccum_ = 0;
     /// Charges everything emitted since the last mark to `phase`.
+    /// Time O(1), space O(1).
     void markPhaseOps(OpPhase phase);
 
     /// When the next heartbeat ping is due. The reference sends one a second
@@ -835,6 +981,7 @@ class App {
     /// The star of the daily-login card, one document per fill colour. Built
     /// on demand, because the colour depends on the streak.
     std::unordered_map<std::uint32_t, std::shared_ptr<SvgDocument>> streakStars_;
+    // Time O(bytes), space O(bytes) (expected).
     const SvgDocument* streakStar(std::uint32_t fill);
     /// When the streak card first had a state to draw, which is what its
     /// post-claim wobble is measured from. Negative until then.
@@ -876,6 +1023,7 @@ class App {
     double autoAuthSentAt_ = -1;
     /// True while that sign-in is still worth waiting for: sent, unanswered,
     /// on a socket that is still up, and not past kAutoAuthPatienceSeconds.
+    /// Time O(1), space O(1).
     bool authInFlight() const;
 
     // -- lobby ---------------------------------------------------------------
@@ -1049,6 +1197,7 @@ class App {
     bool hudHidden_ = false;
     // Keep loot in display order so the death card can draw just the visible rows.
     struct LootOrder {
+        // Time O(bytes), space O(1).
         bool operator()(const BoostView::Stack& a, const BoostView::Stack& b) const;
     };
     std::map<BoostView::Stack, std::uint32_t, LootOrder> runLoot_;
@@ -1153,18 +1302,23 @@ class App {
         std::unique_ptr<Canvas> snapshot;
     };
     SceneWipe wipe_;
+    // Time O(1), space O(1).
     void beginSceneWipe(bool toGame);
+    // Time O(T), space O(S) (including drawTitleBackground() and drawLoading()).
     void drawSceneWipe(Canvas&);
     /// True once the incoming scene has something worth revealing.
+    /// Time O(1), space O(1).
     bool wipeReadyToReveal() const;
     /// A copy of what the window shows, in backing-store pixels, for a wipe to
     /// hold up. Taken before anything has painted this frame, it is the last
     /// frame whole. Null when the window has no pixels yet.
+    /// Time O(1), space O(1).
     std::unique_ptr<Canvas> snapshotWindow();
 #ifdef __EMSCRIPTEN__
     /// Drops every picture kept on a canvas, for when the page has lost them
     /// (canvasCheckContexts). What holds one on to a Canvas between frames goes
     /// here, or it comes back blank after a GPU crash and stays that way.
+    /// Time O(1), space O(1).
     void dropCanvasCaches();
 #endif
 
@@ -1195,8 +1349,11 @@ class App {
     /// black cover thins out exponentially over kBootFadeSeconds.
     /// Negative until the first frame stamps it.
     double bootFadeStartSeconds_ = -1;
+    // Time O(1), space O(1).
     void drawBootFade(Canvas&);
+    // Time O(1), space O(1).
     void beginTeleportIris();
+    // Time O(1), space O(1).
     void drawTeleportIris(Canvas&);
 
     // -- menus ---------------------------------------------------------------
@@ -1228,12 +1385,15 @@ class App {
     bool gpuAccelerationApplied_ = false;
     /// Whether the touch controls are up this frame: the setting, resolved
     /// against the device, and a game with no panel standing over them.
+    /// Time O(1), space O(1).
     bool touchControlsVisible() const;
     /// Whether this device plays by touch, whatever screen or panel is up.
+    /// Time O(1), space O(1).
     bool touchControlsWanted() const;
     /// Publishes where this frame's text fields are, so a touch landing on one
     /// can raise the on-screen keyboard from inside its own gesture. See
     /// Window::setSoftKeyboardRegions.
+    /// Time O(items + regions), space O(regions + items) (amortized).
     void publishKeyboardRegions();
 
     // -- input -------------------------------------------------------------

@@ -20,6 +20,8 @@
 // glow -- still applies. A mob of the petal's tier or above, or any super or
 // higher, sees through it and hunts as ever (PlayerVisuals::fools).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/game_server.h"
 
 #include "server/game_server_internal.h"
@@ -27,9 +29,11 @@
 
 namespace flix {
 
+// Time O(players + T), space O(S).
 void GameServer::serviceDisguises() {
     const ContentRegistry& registry = content();
     Query<PlayerTag, Transform, Loadout, PlayerVisuals> players{world_};
+    // Callback time O(T), space O(S) (including equippedPetal() and rollDisguise()).
     players.each([&](Entity body, PlayerTag&, Transform& at, Loadout& loadout, PlayerVisuals& visuals) {
         // A mimic beside a disguise is a disguise too, at the mimic's tier, as
         // it is every other worn effect (equippedPetal). Two worn: the better

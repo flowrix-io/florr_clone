@@ -57,6 +57,8 @@
 // promise. The shipped data stays the authority: a kept entry never replaces
 // an entry the files already have.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -128,6 +130,7 @@ double g_reloadAtMillis = 0;
 /// runtime hides that element when main() runs, so a failure has to unhide
 /// it: stderr goes to the console, which nobody double-clicking a file reads.
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(void, offline_report, (const char* textPtr), {
     const status = document.getElementById('loadingScreen');
     if (!status) return;
@@ -140,6 +143,7 @@ EM_JS(void, offline_report, (const char* textPtr), {
 /// same Ubuntu the client measures with. Loaded from the bytes directly:
 /// there is no URL to give it, and none is needed.
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(void, offline_register_font, (const char* familyPtr, const char* weightPtr,
                                      const char* data, int size), {
     if (typeof FontFace === 'undefined' || !document.fonts) return;
@@ -157,9 +161,11 @@ EM_JS(void, offline_register_font, (const char* familyPtr, const char* weightPtr
 // clang-format on
 
 // clang-format off
+// Time O(1), space O(1).
 EM_JS(void, offline_reload, (), { location.reload(); });
 // clang-format on
 
+// Time O(bytes), space O(bytes).
 void registerFont(const std::string& path, const char* weight) {
     std::string bytes;
     if (!flix::readFile(path, bytes)) {
@@ -169,10 +175,12 @@ void registerFont(const std::string& path, const char* weight) {
     offline_register_font("Ubuntu", weight, bytes.data(), static_cast<int>(bytes.size()));
 }
 
+// Time O(bytes), space O(bytes).
 void mirrorDatabase() {
     flix::web::mirrorFile(g_databaseKey, g_databasePath);
 }
 
+// Time O(bytes), space O(bytes).
 bool writeText(const std::string& path, const std::string& text) {
     std::FILE* file = std::fopen(path.c_str(), "wb");
     if (file == nullptr) return false;
@@ -183,6 +191,7 @@ bool writeText(const std::string& path, const std::string& text) {
 /// Writes the kept designs into the data, before either half loads it. A
 /// merge the loader would then refuse is undone, so no kept design can stop
 /// the page from starting: the game starts without the designs instead.
+/// Time O(bytes + T), space O(bytes + S) (including parsing and content validation).
 void applyStoredCreations() {
     if (g_creationsPath.empty()) return;
     std::string text;
@@ -213,6 +222,7 @@ void applyStoredCreations() {
 
 /// AppConfig::addCreation. Everything is checked before anything is kept:
 /// the id, then the whole content as it would load with the design in it.
+/// Time O(bytes + T), space O(bytes + S) (including parsing and content validation).
 bool addCreation(const std::string& sessionToken, flix::SkinKind kind, const std::string& id,
                  const std::string& entryJson, std::string& message) {
     if (kind == flix::SkinKind::Skin) {
@@ -305,6 +315,7 @@ bool addCreation(const std::string& sessionToken, flix::SkinKind kind, const std
 /// Everything the page would lose if it went away now. Called from the
 /// pagehide handler, where there is no shutdown() coming: the tab is closing
 /// or reloading, and the next frame will simply never be asked for.
+/// Time O(bytes + T), space O(bytes + S) (including persistence).
 void flushAll() {
     if (g_server) {
         g_server->persistAll();
@@ -313,6 +324,7 @@ void flushAll() {
     if (g_app) g_app->persist();
 }
 
+// Time O(tickCost + frameCost + T), space O(peakState) (including any scheduled save).
 void frame(void*) {
     if (!g_server->step()) {
         // step() says no exactly once: a scheduled restart has fired, after
@@ -351,6 +363,7 @@ void frame(void*) {
 flix::AppConfig g_clientConfig;
 
 /// Starts both halves, once the loader has been painted.
+/// Time O(contentBytes + T), space O(contentBytes + S) (including client and server setup).
 void startGame() {
     flix::AppConfig& clientConfig = g_clientConfig;
 
@@ -407,6 +420,7 @@ void startGame() {
     // because this hook is set; no message carries the grant, so there is
     // nothing here for a network build to reach. The client hands over its
     // session token, which the server resolves to the account itself.
+    // Callback time O(1), space O(1).
     clientConfig.setAdmin = [](const std::string& sessionToken, bool enabled) {
         return g_server != nullptr && g_server->setLocalAdmin(sessionToken, enabled);
     };
@@ -434,6 +448,7 @@ void startGame() {
 
 } // namespace
 
+// Time O(setup + frames * frameCost), space O(state) (over the session).
 int main(int argc, char** argv) {
     // The page forwards the handful of client switches the online shell does,
     // for the same scripted runs; the rest of the client's options describe a
@@ -441,6 +456,7 @@ int main(int argc, char** argv) {
     flix::AppConfig& clientConfig = g_clientConfig;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
+        // Callback time O(1), space O(1).
         const auto next = [&](const char* name) -> const char* {
             if (i + 1 >= argc) {
                 std::fprintf(stderr, "%s needs a value\n", name);

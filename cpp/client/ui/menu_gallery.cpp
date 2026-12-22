@@ -11,6 +11,9 @@
 // upgrade/downgrade pipeline the server rolls, run forwards and displayed as
 // per-rarity percentages.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <optional>
 #include <array>
@@ -157,6 +160,7 @@ constexpr double kIconInset = kCellRim * 0.5 + 2.0;
 /// so an apex column there would always be empty.
 constexpr int kTierColumns = kLadderRarityCount + 1;
 /// A column's rarity: the ladder's tiers, then Universal.
+/// Time O(1), space O(1).
 constexpr Rarity galleryRarity(int column) {
     return column < kLadderRarityCount ? static_cast<Rarity>(column) : Rarity::Universal;
 }
@@ -193,6 +197,7 @@ struct Cell {
 /// Every string on this panel is stroked with a ROUND join: the reference sets
 /// `ctx.lineJoin = 'round'` before the title and never puts it back, so the
 /// whole frame inherits it.
+/// Time O(1), space O(1).
 TextStyle galleryStyle(double size, std::uint32_t fill) {
     TextStyle style;
     style.size = size;
@@ -203,6 +208,7 @@ TextStyle galleryStyle(double size, std::uint32_t fill) {
 }
 
 /// Gallery counts share the full stat suffix range, retaining lowercase k.
+/// Time O(bytes), space O(bytes).
 std::string abbreviateNumber(double value) {
     std::string out = abbreviate(value);
     if (!out.empty() && out.back() == 'K') out.back() = 'k';
@@ -251,6 +257,7 @@ struct DropDef {
 /// initialised from is the one handle the UI layer has on it. A client without
 /// the file finds no table and the tooltip degrades to its text rows rather
 /// than failing.
+/// Time O(bytes), space O(bytes).
 std::string dataDirectory() {
     const std::string& dir = Fonts::dataDirectory();
     return dir.empty() ? std::string(".") : dir;
@@ -276,7 +283,9 @@ struct MobRows {
     std::vector<double> speed;
 };
 
+// Time O(n^2), space O(items + bytes + depth).
 const MobRows& mobRows() {
+    // Callback time O(n^2), space O(items + bytes + depth) (amortized).
     static const MobRows rows = [] {
         MobRows out;
         out.speed.reserve(content().mobCount());
@@ -312,6 +321,7 @@ const MobRows& mobRows() {
     return rows;
 }
 
+// Time O(n^3 + T), space O(bytes + S) (amortized).
 std::vector<std::vector<DropDef>> loadDropTables() {
     std::vector<std::vector<DropDef>> byMob(content().mobCount());
     Json root;
@@ -367,6 +377,7 @@ std::vector<std::vector<DropDef>> loadDropTables() {
         const std::uint16_t egg = content().petalIndex(eggId);
         if (egg == kInvalidIndex) continue;
         std::vector<DropDef>& rows = byMob[i];
+        // Callback time O(1), space O(1).
         auto existing = std::find_if(rows.begin(), rows.end(), [&](const DropDef& row) {
             return row.petalIndex == egg && row.rarity == Rarity::Common;
         });
@@ -387,6 +398,7 @@ std::vector<std::vector<DropDef>> loadDropTables() {
 
 /// Parsed once, on the first tooltip. Content is immutable after load, so the
 /// resolved indices cannot go stale.
+/// Time O(T), space O(S) (including loadDropTables()).
 const std::vector<DropDef>& mobDropTable(std::uint16_t mobIndex) {
     static const std::vector<std::vector<DropDef>> tables = loadDropTables();
     static const std::vector<DropDef> kNone;
@@ -396,31 +408,37 @@ const std::vector<DropDef>& mobDropTable(std::uint16_t mobIndex) {
 /// Crafting success at a tier, as a PERCENTAGE. The shared
 /// `craftSuccessChance` is the same ladder expressed as a fraction; the drop
 /// arithmetic below mixes it with literal 100s and needs this scale.
+/// Time O(1), space O(1).
 double craftPercent(int tier) {
     return 64.0 / std::pow(2.0, tier);
 }
 
 /// The tier's column in the drop table, or -1 for a rarity items never take.
+/// Time O(1), space O(1).
 int dropTier(Rarity r) {
     const int i = rarityIndex(r);
     return i < kDropTiers ? i : -1;
 }
 
+// Time O(1), space O(1).
 double upgradePercent(Rarity r) {
     const int i = dropTier(r);
     return (i < 0 || i >= kDropTiers - 1) ? 0.0 : craftPercent(i) / 3.0;
 }
 
+// Time O(1), space O(1).
 double downgradePercent(Rarity r) {
     const int i = dropTier(r);
     return i <= 0 ? 0.0 : 100.0 / (1.0 + craftPercent(i - 1));
 }
 
+// Time O(1), space O(1).
 Rarity tierAbove(Rarity r) {
     const int i = dropTier(r);
     return (i >= 0 && i < kDropTiers - 1) ? static_cast<Rarity>(i + 1) : r;
 }
 
+// Time O(1), space O(1).
 Rarity tierBelow(Rarity r) {
     const int i = dropTier(r);
     return i > 0 ? static_cast<Rarity>(i - 1) : r;
@@ -455,6 +473,7 @@ struct DropRow {
 /// A Universal encounter's table is an apex's -- the server rolls it at apex
 /// rules -- so it is asked for as Apex with `universal` set, which swaps in a
 /// bonus row's Universal chance.
+/// Time O(items^2 + T), space O(items + S) (amortized).
 std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
                                      std::array<bool, kDropTiers>& usedTiers, bool universal = false) {
     std::vector<DropRow> rows;
@@ -477,6 +496,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // it is the one thing the floor must not lift.
     const int minTier = gradedDropFloor(mobRarity);
 
+    // Callback time O(items + rows * bytes), space O(1) (amortized).
     const auto push = [&](const DropDef& drop, Rarity rarity, double probability, int floorTier = 0) {
         if (probability <= 0) return;
         int column = dropTier(rarity);
@@ -489,6 +509,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
             return;
         }
         if (!drop.pool.empty() &&
+            // Callback time O(1), space O(1).
             std::none_of(drop.pool.begin(), drop.pool.end(), [&](std::uint16_t petal) {
                 return petalComesAt(content().petal(petal), static_cast<Rarity>(column));
             })) {
@@ -522,6 +543,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // its base, every branch held up to the mob's floor. Branches the floor
     // lifts onto one square are one outcome for a copy, so they are summed
     // before the copies are.
+    // Callback time O(items + rows * bytes), space O(1).
     const auto outcomes = [&](Rarity base, double baseProb, const DropDef& drop) {
         const double up =
             std::min(kMaxDropUpgradeChance * 100.0, upgradePercent(base) * upgradeMultiplier);
@@ -530,6 +552,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
             downgradePercent(base) * dropDowngradeMultiplier(mobRarity) * (100.0 - up) / 100.0;
         const double same = std::max(0.0, 100.0 - up - down);
         std::array<double, kDropTiers> perCopy{};
+        // Callback time O(1), space O(1).
         const auto land = [&](Rarity rarity, double percent) {
             const int column = dropTier(rarity);
             if (column >= 0) perCopy[static_cast<std::size_t>(std::max(column, minTier))] += percent;
@@ -537,6 +560,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
         // An apex grades off its own fixed table (kApexEternalDropChance),
         // and its ultra sits below the floor on purpose, so it is placed
         // directly rather than through `land`.
+        // Callback time O(1), space O(1).
         const auto place = [&](Rarity rarity, double percent) {
             const int column = dropTier(rarity);
             if (column >= 0) perCopy[static_cast<std::size_t>(column)] += percent;
@@ -563,6 +587,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // A bonus row is its own chance at every tier, graded as the featured
     // row is: its authored rarity on a common or unusual mob, and above that
     // a tier under the mob 90% of the time.
+    // Callback time O(rows + T), space O(1).
     const auto addBonusRows = [&] {
         for (const DropDef* drop : bonusRows) {
             const double chance = clamp(
@@ -599,6 +624,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     for (const DropDef* dropRow : table) {
         const DropDef& drop = *dropRow;
         const double probability = clamp(drop.probability, 0.0, 1.0);
+        // Callback time O(1), space O(1).
         auto found = std::find_if(merged.begin(), merged.end(), [&](const auto& row) {
             return row.first->type == drop.type && row.first->itemType == drop.itemType;
         });
@@ -650,6 +676,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
 /// with NO groove behind it. The reference draws only the thumb, so an
 /// unscrolled panel shows one short bar in the top corner rather than a track
 /// running the height of the card.
+/// Time O(1), space O(1).
 void galleryScrollbar(Canvas& canvas, Rect track, double contentHeight, double scroll,
                       double maxScroll) {
     const double thumbHeight = std::max(20.0, track.h * (track.h / contentHeight));
@@ -661,6 +688,7 @@ void galleryScrollbar(Canvas& canvas, Rect track, double contentHeight, double s
     canvas.fill();
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void drawDropCard(Canvas& canvas, const SpriteCache& sprites, double cellX, double rowY, Rarity rarity,
                   const DropCell& cell, int copies, double timeSeconds) {
     const double cardX = cellX + (kDropCellW - kCardSize) * 0.5;
@@ -705,6 +733,7 @@ struct ScrollDrag {
     double startOffset = 0;
 };
 
+// Time O(1), space O(1).
 ScrollDrag& scrollDrag() {
     static ScrollDrag drag;
     return drag;
@@ -735,6 +764,7 @@ constexpr double kCardFadeOutSeconds = 0.12;
 
 } // namespace
 
+// Time O(bytes + T), space O(bytes + depth + S) (including mobIndex() and mobPictureSpan()).
 double galleryMobDiameter(const ContentRegistry& content, const SpriteCache& sprites,
                           std::uint16_t mobIndex) {
     const MobConfig& config = content.mob(mobIndex);
@@ -769,6 +799,7 @@ double galleryMobDiameter(const ContentRegistry& content, const SpriteCache& spr
     return 2.0 * std::min(radius, kGardnMobRadiusCap) * kGardnMobScale * visualScale;
 }
 
+// Time O(T), space O(S) (including draw calls).
 void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const SpriteCache& sprites,
                     const WorldRenderer& renderer, std::uint16_t mobIndex, Rarity rarity, Rect plate,
                     double timeSeconds) {
@@ -815,6 +846,7 @@ void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const Sprite
                            timeSeconds, radius);
 }
 
+// Time O(n^2 + T), space O(bytes + S) (amortized).
 void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds, std::uint16_t mob,
                   Rarity rarity, Rect cellOnScreen, double minTop, double opacity,
                   std::unique_ptr<Canvas>& layer) {
@@ -831,6 +863,7 @@ void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds
         lines.push_back(std::move(body));
     }
     const double statGap = config.description.empty() ? 10.0 : 4.0;
+    // Callback time O(1), space O(1) (amortized).
     const auto stat = [&](std::string body, double gapBefore,
                           std::optional<std::uint32_t> labelColor = std::nullopt) {
         TooltipLine line{std::move(body), 12.0, kPaper, gapBefore};
@@ -951,24 +984,29 @@ void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds
     if (faded) endLayer(canvas, card, layerBox, opacity);
 }
 
+// Time O(n^2), space O(items + bytes + depth).
 const std::vector<std::uint16_t>& galleryMobOrder() {
     return mobRows().order;
 }
 
+// Time O(1), space O(1).
 double GalleryPanel::preferredWidth() {
     return kCardWidth;
 }
 
+// Time O(1), space O(1).
 double GalleryPanel::preferredHeight() {
     return kCardHeight;
 }
 
+// Time O(1), space O(1).
 void GalleryPanel::reset() {
     // Deliberately empty. The browser panel's scroll offset is a member that
     // toggling never touches, so reopening the bestiary returns the player to
     // the row they were reading rather than to the bees.
 }
 
+// Time O(rows * columns + cells * bytes + T), space O(rows * columns + bytes + S) (amortized).
 bool GalleryPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Profile& profile = ctx.net.profile();

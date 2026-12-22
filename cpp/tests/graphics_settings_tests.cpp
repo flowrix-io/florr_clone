@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "client/console_log.h"
@@ -21,7 +23,9 @@ constexpr int kFrameSize = 160;
 constexpr Vec2 kAt{1000.0, 1000.0};
 constexpr std::uint32_t kMobNetId = 77;
 
+// Time O(T), space O(S).
 const SpriteCache& shippedSprites() {
+    // Callback time O(T), space O(S) (including build() and shippedContent()).
     static const SpriteCache sprites = [] {
         SpriteCache cache;
         cache.build(testsupport::shippedContent(), testsupport::dataDir());
@@ -30,6 +34,7 @@ const SpriteCache& shippedSprites() {
     return sprites;
 }
 
+// Time O(bytes + T), space O(bytes + S) (including mobIndex() and shippedContent()).
 RemoteEntity mobAt(const char* id, Vec2 at) {
     RemoteEntity mob;
     mob.netId = kMobNetId;
@@ -41,11 +46,13 @@ RemoteEntity mobAt(const char* id, Vec2 at) {
     return mob;
 }
 
+// Time O(T), space O(S) (including shippedContent() and shippedSprites()).
 void useShippedArt(WorldRenderer& renderer) {
     renderer.setContent(&testsupport::shippedContent());
     renderer.setSprites(&shippedSprites());
 }
 
+// Time O(T), space O(S) (including draw()).
 std::vector<std::uint8_t> frameOf(WorldRenderer& renderer, const WorldView& view,
                                   double timeSeconds) {
     Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
@@ -55,6 +62,7 @@ std::vector<std::uint8_t> frameOf(WorldRenderer& renderer, const WorldView& view
 
 /// The frame just after a ladybug the renderer had drawn is killed, with the
 /// death animation on or off.
+/// Time O(T), space O(S) (including useShippedArt() and setRealm()).
 std::vector<std::uint8_t> frameAfterKill(bool animation) {
     WorldRenderer renderer;
     useShippedArt(renderer);
@@ -78,6 +86,7 @@ std::vector<std::uint8_t> frameAfterKill(bool animation) {
 
 } // namespace
 
+// Time O(T), space O(S) (including useShippedArt() and setRealm()).
 TEST(a_killed_mob_balloons_out_only_with_the_death_animation_on) {
     WorldRenderer empty;
     useShippedArt(empty);
@@ -90,10 +99,12 @@ TEST(a_killed_mob_balloons_out_only_with_the_death_animation_on) {
     CHECK_EQ(testsupport::differingPixels(blank, frameAfterKill(false)), 0);
 }
 
+// Time O(T), space O(S) (including differingPixels()).
 TEST(mob_animation_fps_holds_a_pose_for_the_length_of_its_frame) {
     // A sandstorm spins on its own clock, which moves on by however far the
     // frame clock did since it was last drawn. Three frames of one renderer:
     // first sight at 1.0 s, then 1.15 s, then 1.25 s.
+    // Callback time O(T), space O(S) (including useShippedArt() and setRealm()).
     const auto frames = [](double fps) {
         WorldRenderer renderer;
         useShippedArt(renderer);
@@ -116,6 +127,7 @@ TEST(mob_animation_fps_holds_a_pose_for_the_length_of_its_frame) {
     CHECK(testsupport::differingPixels(stepped[1], stepped[2]) > 0);
 }
 
+// Time O(bytes + lines), space O(bytes).
 TEST(a_logged_line_reaches_the_on_screen_console) {
     clientLog(LogLevel::Warning, "[test] console line %d", 42);
     const std::vector<ConsoleLine> lines = consoleLines();

@@ -6,6 +6,10 @@
 // catalogue files designs as their own kind: listed apart from skins, never
 // worn, and compared for look-alikes only with their own kind.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "svg.h"
@@ -31,6 +35,7 @@ using flix::testsupport::sawText;
 
 namespace {
 
+// Time O(bytes), space O(bytes).
 std::vector<SkinShape> petalShapes(const char* fill = "#3a86ff") {
     SkinShape body;
     body.t = SkinShapeType::Circle;
@@ -58,6 +63,7 @@ std::vector<SkinShape> petalShapes(const char* fill = "#3a86ff") {
 
 /// The staged data's mobs.json and petals.json, copied into `dir` with
 /// `petal` and `mob` added under their ids (an empty id adds nothing).
+/// Time O(n log n), space O(bytes + depth).
 bool stageContent(const std::string& dir, const std::string& petalId, const Json& petal,
                   const std::string& mobId, const Json& mob) {
     Json petals, mobs;
@@ -70,6 +76,7 @@ bool stageContent(const std::string& dir, const std::string& petalId, const Json
 }
 
 /// `artist` and `viewer`, both password hunter2!.
+/// Time O(T), space O(S) (including load() and createUser()).
 void seedAccounts(const std::string& path) {
     Database db;
     std::string error;
@@ -82,14 +89,17 @@ void seedAccounts(const std::string& path) {
 }
 
 /// Publishes one design and steps until the server answers in the chat.
+/// Time O(bytes + T), space O(bytes + S).
 bool publish(Harness& h, NetClient& client, const char* name, const std::vector<SkinShape>& shapes,
              SkinKind kind, const CreationStats& stats = {}) {
     h.step(static_cast<int>(3 * net::kTicksPerSecond), {&client});
     const std::uint64_t mark = client.chatSequence();
     client.publishSkin(name, shapes, kind, stats);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.chatSequence() != mark; });
 }
 
+// Time O(skins * bytes), space O(1).
 const CustomSkin* listed(const NetClient& client, const std::string& name) {
     for (const CustomSkin& skin : client.skinBrowse().skins) {
         if (skin.name == name) return &skin;
@@ -99,6 +109,7 @@ const CustomSkin* listed(const NetClient& client, const std::string& name) {
 
 } // namespace
 
+// Time O(bytes), space O(bytes).
 TEST(a_design_is_filed_under_its_name_as_an_id) {
     CHECK_EQ(creationId("Big Rock!"), std::string("big_rock"));
     CHECK_EQ(creationId("  zap--zap  2 "), std::string("zap_zap_2"));
@@ -115,6 +126,7 @@ TEST(a_design_is_filed_under_its_name_as_an_id) {
     CHECK(creationIdRefusal(SkinKind::Petal, "zap").empty());
 }
 
+// Time O(bytes + T), space O(S) (including creationSvg()).
 TEST(a_designs_picture_is_an_svg_of_the_board_body) {
     const std::string svg = creationSvg(petalShapes());
     // The board's body circle is the viewBox, so the sprite fits the body to
@@ -130,6 +142,7 @@ TEST(a_designs_picture_is_an_svg_of_the_board_body) {
     CHECK_NEAR(doc.viewBoxWidth(), 50.0, 1e-6);
 }
 
+// Time O(n + T), space O(bytes + S).
 TEST(an_exported_petal_and_mob_load_as_content) {
     CreationStats petalStats = defaultCreationStats(SkinKind::Petal);
     petalStats.damage = 35;
@@ -196,6 +209,7 @@ TEST(an_exported_petal_and_mob_load_as_content) {
     CHECK_EQ(pasted["zap_petal"].dump(), petal.dump());
 }
 
+// Time O(bytes + T), space O(bytes + S) (including sanitizeCreationStats()).
 TEST(stats_out_of_range_are_brought_into_it) {
     CreationStats wild;
     wild.damage = 1e30;
@@ -216,6 +230,7 @@ TEST(stats_out_of_range_are_brought_into_it) {
     CHECK_EQ(petal.group, std::string("anthell"));
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 TEST(the_offline_merge_adds_designs_but_never_replaces_shipped_content) {
     const std::string dir = flix::testsupport::tempDir("creation-merge");
     CHECK(flix::testsupport::writeText(dir + "/petals.json",
@@ -242,6 +257,7 @@ TEST(the_offline_merge_adds_designs_but_never_replaces_shipped_content) {
     CHECK_EQ(mobs["bee"]["name"].asString(), std::string("Bee"));
 }
 
+// Time O(log fields + T), space O(S).
 TEST(a_design_crosses_the_wire_and_the_database_with_its_stats) {
     CustomSkin design;
     design.id = "sk_zap";
@@ -282,6 +298,7 @@ TEST(a_design_crosses_the_wire_and_the_database_with_its_stats) {
     CHECK_EQ(back.remaining(), std::size_t(0));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including parseSkinDraft() and skinDraftText()).
 TEST(the_studio_draft_keeps_every_kinds_board) {
     SkinDraft draft;
     draft.kind = SkinKind::Petal;
@@ -317,6 +334,7 @@ TEST(the_studio_draft_keeps_every_kinds_board) {
     CHECK(text.find("parked") == std::string::npos);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(designs_are_their_own_catalogue_and_are_never_worn) {
     Harness h("creation-catalogue", seedAccounts, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -341,6 +359,7 @@ TEST(designs_are_their_own_catalogue_and_are_never_worn) {
 
     // Each listing holds its own kind only.
     viewer.browseSkins(SkinSort::Newest, "", true, SkinKind::Petal);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&viewer, &artist}, [&] { return viewer.skinBrowse().loaded; }));
     CHECK_EQ(viewer.skinBrowse().skins.size(), std::size_t(1));
     // A copy: the listing is replaced when the skins are browsed below.
@@ -363,6 +382,7 @@ TEST(designs_are_their_own_catalogue_and_are_never_worn) {
         const std::string id = petal->id;
         const std::uint64_t mark = viewer.chatSequence();
         viewer.equipSkin(id);
+        // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&viewer}, [&] { return viewer.chatSequence() != mark; }));
         CHECK(sawText(viewer, "Only skins can be worn."));
         CHECK(h.server.database().findProgress(
@@ -374,6 +394,7 @@ TEST(designs_are_their_own_catalogue_and_are_never_worn) {
         h.step(static_cast<int>(3 * net::kTicksPerSecond), {&artist});
         const std::uint64_t before = artist.chatSequence();
         artist.editSkin(id, "Zap", petalShapes(), faster);
+        // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&artist}, [&] { return artist.chatSequence() != before; }));
         CHECK(sawText(artist, "Saved \"Zap\""));
         const CustomSkin row =

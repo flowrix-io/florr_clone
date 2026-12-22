@@ -15,6 +15,9 @@
 // both ran, and a payload one accepted and the other rejected would have been
 // a skin that rendered on half the players.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -48,7 +51,9 @@ enum class SkinShapeType : std::uint8_t { Circle, Ellipse, Rect, Polygon, Line, 
 /// Linear runs along `gangle`; Radial runs from the shape's middle outwards.
 enum class SkinGradient : std::uint8_t { None, Linear, Radial };
 inline constexpr int kSkinGradientCount = 3;
+// Time O(1), space O(1).
 const char* skinGradientName(SkinGradient);
+// Time O(1), space O(1).
 bool parseSkinGradient(const std::string& word, SkinGradient& out);
 
 /// One drawing primitive, in player-local space.
@@ -76,6 +81,7 @@ struct SkinShape {
 
 /// The colour halfway along a gradient, as #rrggbb: what a solid-colour
 /// reader (an SVG export, the likeness check) paints a gradient as.
+/// Time O(bytes), space O(bytes).
 std::string skinGradientMid(const SkinShape& s);
 
 /// What a catalogue entry is a picture OF. The studio draws all three with the
@@ -88,12 +94,15 @@ inline constexpr int kSkinKindCount = 3;
 
 /// "skin", "petal", "mob": the database's spelling, and the word a message
 /// to the author uses.
+/// Time O(1), space O(1).
 const char* skinKindName(SkinKind);
+// Time O(1), space O(1).
 bool parseSkinKind(const std::string& word, SkinKind& out);
 
 /// How a designed mob behaves -- the three `ai_type`s worth offering a
 /// designer. The others (sandstorm, stationary) are content's own business.
 enum class CreationAi : std::uint8_t { Passive, Neutral, Hostile };
+// Time O(1), space O(1).
 const char* creationAiName(CreationAi);
 
 inline constexpr std::size_t kMaxCreationDescriptionLen = 120;
@@ -131,12 +140,14 @@ struct CreationDrop {
     bool sameTier = false;
     bool fixedRarity = false;
 
+    // Time O(bytes), space O(1).
     bool operator==(const CreationDrop& o) const {
         return petal == o.petal && chance == o.chance && rarity == o.rarity &&
                minQuantity == o.minQuantity && maxQuantity == o.maxQuantity && bonus == o.bonus &&
                minMobRarity == o.minMobRarity && maxMobRarity == o.maxMobRarity &&
                sameTier == o.sameTier && fixedRarity == o.fixedRarity;
     }
+    // Time O(bytes), space O(1).
     bool operator!=(const CreationDrop& o) const { return !(*this == o); }
 };
 
@@ -178,12 +189,14 @@ struct CreationStats {
     /// through, capped where it caps them.
     std::string entry;
 
+    // Time O(bytes), space O(1).
     bool operator==(const CreationStats& o) const {
         return description == o.description && damage == o.damage && health == o.health &&
                size == o.size && reloadSeconds == o.reloadSeconds && count == o.count &&
                speed == o.speed && ai == o.ai && xp == o.xp && group == o.group && drops == o.drops &&
                entry == o.entry;
     }
+    // Time O(bytes), space O(1).
     bool operator!=(const CreationStats& o) const { return !(*this == o); }
 };
 
@@ -191,6 +204,7 @@ struct CreationStats {
 struct CreationLimits {
     double minDamage, maxDamage, minHealth, maxHealth, minSize, maxSize;
 };
+// Time O(1), space O(1).
 CreationLimits creationLimits(SkinKind);
 inline constexpr double kMinCreationReloadSeconds = 0.1;
 inline constexpr double kMaxCreationReloadSeconds = 30.0;
@@ -199,6 +213,7 @@ inline constexpr double kMaxCreationSpeed = 2.0;
 inline constexpr double kMaxCreationXp = 10000.0;
 
 /// A fresh design's numbers: a basic petal's, a ladybug's.
+/// Time O(1), space O(1).
 CreationStats defaultCreationStats(SkinKind);
 /// Every number clamped into creationLimits() (a NaN becomes the default),
 /// the description cut to printable ASCII and kMaxCreationDescriptionLen, the
@@ -207,6 +222,7 @@ CreationStats defaultCreationStats(SkinKind);
 /// (an empty one dropped; `c++` stays `c++`) and each chance clamped to 0..1;
 /// a petal's are cleared.
 /// `entry` cut to sanitizeCreationEntry's.
+/// Time O(drops * bytes + T), space O(bytes + drops + S) (amortized).
 CreationStats sanitizeCreationStats(SkinKind, CreationStats);
 
 /// A design's extra entry keys made safe to load (creation_json.cpp): an
@@ -218,9 +234,11 @@ CreationStats sanitizeCreationStats(SkinKind, CreationStats);
 /// multiply bodies -- shots, pets, summons, spawned broods -- are capped.
 /// A note per key dropped or number changed goes to `notes` when given.
 /// Compact JSON, or "" for nothing left or more than kMaxCreationEntryBytes.
+/// Time O(bytes + T), space O(bytes + S).
 std::string sanitizeCreationEntry(SkinKind kind, const std::string& text,
                                   std::vector<std::string>* notes = nullptr);
 /// The same over a parsed object; null for nothing left.
+/// Time O(keys * log fields + keys * bytes), space O(bytes).
 Json sanitizeCreationEntryJson(SkinKind kind, const Json& entry,
                                std::vector<std::string>* notes = nullptr);
 
@@ -272,28 +290,35 @@ inline constexpr int kMaxSkinFetch = 16;
 
 /// The search as both ends run it: trimmed, lower-cased and cut to
 /// kMaxSkinSearchBytes. Empty matches everything.
+/// Time O(bytes), space O(bytes).
 std::string skinSearchNeedle(const std::string& search);
 /// Whether a skin named `name` by `author` holds `needle` (a
 /// skinSearchNeedle) in either, in any case. Ids are not searched; players
 /// never see one.
+/// Time O(bytes * pattern), space O(bytes).
 bool skinMatchesSearch(const std::string& name, const std::string& author, const std::string& needle);
 
+// Time O(1), space O(1).
 const char* skinShapeTypeName(SkinShapeType);
+// Time O(1), space O(1).
 bool parseSkinShapeType(const std::string& word, SkinShapeType& out);
 
 /// True for exactly "#rrggbb". Anything else -- a named colour, a gradient
 /// spelling, a script fragment -- is not a colour as far as a skin is
 /// concerned.
+/// Time O(1), space O(1).
 bool isSkinHexColor(const std::string&);
 
 /// Collapses a name to a safe, length-limited display string. The reference's
 /// filter is `/[^\w \-]/g`, and its `\w` is ASCII only, so a multi-byte letter
 /// is dropped rather than kept.
+/// Time O(bytes), space O(bytes).
 std::string sanitizeSkinName(const std::string& raw);
 
 /// Clamps one shape into range, or returns false when it is unusable. Only two
 /// things are rejected outright: an unknown type, and a polygon with fewer
 /// than three points. Everything else is brought into range.
+/// Time O(points + bytes), space O(bytes + points) (amortized).
 bool sanitizeSkinShape(SkinShape in, SkinShape& out);
 
 /// The outcome of validating an authored payload. `error` is the FIRST problem
@@ -304,10 +329,12 @@ struct SkinCheck {
     std::string name;
     std::vector<SkinShape> shapes;
 
+    // Time O(1), space O(1).
     bool ok() const { return error.empty(); }
 };
 
 /// `kind` only words the errors ("Petal needs a name.").
+/// Time O(items + bytes + T), space O(bytes + S) (amortized).
 SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& shapes,
                        SkinKind kind = SkinKind::Skin);
 
@@ -315,15 +342,21 @@ SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& sh
 // Whole-struct, no deltas: a skin crosses the wire on publish and on login,
 // never per frame, so there is nothing here worth compressing.
 
+// Time O(pairs + bytes), space O(bytes).
 void writeSkinShape(ByteWriter&, const SkinShape&);
+// Time O(pairs + bytes), space O(bytes + pairs) (amortized).
 bool readSkinShape(ByteReader&, SkinShape& out);
+// Time O(drops * bytes), space O(bytes).
 void writeCreationStats(ByteWriter&, const CreationStats&);
 /// Reads one whole record, so the reader stays in step; the numbers are as
 /// sent, to be sanitised by whoever trusts them.
+/// Time O(drops * bytes), space O(bytes) (amortized).
 bool readCreationStats(ByteReader&, CreationStats& out);
 /// The skin, then `u8 kind`, then -- for a Petal or a Mob -- its
 /// CreationStats. (Version 119.)
+/// Time O(width + bytes + T), space O(bytes + S).
 void writeCustomSkin(ByteWriter&, const CustomSkin&);
+// Time O(n + T), space O(bytes + shapes + S) (amortized).
 bool readCustomSkin(ByteReader&, CustomSkin& out);
 
 // --- JSON --------------------------------------------------------------
@@ -332,10 +365,14 @@ bool readCustomSkin(ByteReader&, CustomSkin& out);
 // build saves still diffs cleanly against one the old server wrote. A Petal
 // or a Mob adds `kind` and `stats`; a Skin writes neither.
 
+// Time O(n^2), space O(bytes + depth).
 Json creationStatsToJson(const CreationStats&);
 /// Sanitised for `kind`, as every number read off disk is.
+/// Time O(n^2 + T), space O(bytes + S) (amortized).
 CreationStats creationStatsFromJson(SkinKind kind, const Json&);
+// Time O(n^2 + T), space O(bytes + S).
 Json skinToJson(const CustomSkin&);
+// Time O(n^2 + T), space O(bytes + S) (amortized).
 CustomSkin skinFromJson(const Json&);
 
 } // namespace flix

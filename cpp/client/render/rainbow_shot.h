@@ -3,6 +3,7 @@
 //
 // Shared by the world renderer and the test that holds it to the document.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -26,6 +27,7 @@ inline constexpr const char* kRainbowArt =
     "#ff7f00;#ffff00;#00ff00;#0000ff;#4b0082;#9400d3;#ff0000\"dur=\"4s\"repeatCount="
     "\"indefinite\"/></circle></svg>";
 
+// Time O(bytes), space O(bytes).
 inline bool isPlainRainbowArt(const PetalConfig& config) {
     if (!config.rarityFills.empty()) return false;
     std::string compact;
@@ -39,6 +41,7 @@ inline bool isPlainRainbowArt(const PetalConfig& config) {
 /// The rainbow's fill at `timeSeconds`, worked exactly as the SVG library
 /// works an <animate> on fill (cpp_canvas svg.cpp animPhase + mixColor): in
 /// float, evenly spaced key times, linear in RGB, each channel rounded.
+/// Time O(bytes), space O(1).
 inline std::uint32_t rainbowFill(double timeSeconds) {
     static constexpr std::uint8_t kKeys[8][3] = {
         {0xff, 0x00, 0x00}, {0xff, 0x7f, 0x00}, {0xff, 0xff, 0x00}, {0x00, 0xff, 0x00},
@@ -49,6 +52,7 @@ inline std::uint32_t rainbowFill(double timeSeconds) {
     const float t = static_cast<float>(timeSeconds);
     if (t < 0) return 0x000000u; // before the timeline, the circle's own fill: black
     const float f = std::fmod(t, dur) / dur;
+    // Callback time O(1), space O(1).
     const auto keyTime = [](int i) { return static_cast<float>(i) / (n - 1); };
     int key = 0;
     while (key + 2 < n && f >= keyTime(key + 1))

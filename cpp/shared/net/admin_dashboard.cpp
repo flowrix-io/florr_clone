@@ -1,7 +1,9 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "shared/net/admin_dashboard.h"
 
 namespace flix::net {
 
+// Time O(bytes), space O(bytes).
 void writeAdminDashboardPlayer(ByteWriter& w, const AdminDashboardPlayer& row) {
     w.u32(row.connection);
     w.str(row.username);
@@ -10,6 +12,7 @@ void writeAdminDashboardPlayer(ByteWriter& w, const AdminDashboardPlayer& row) {
     w.u8(row.flags);
 }
 
+// Time O(bytes), space O(bytes).
 bool readAdminDashboardPlayer(ByteReader& r, AdminDashboardPlayer& out) {
     out.connection = r.u32();
     out.username = r.str();
@@ -21,12 +24,14 @@ bool readAdminDashboardPlayer(ByteReader& r, AdminDashboardPlayer& out) {
     return r.ok();
 }
 
+// Time O(1), space O(1).
 void writeAdminDashboardStack(ByteWriter& w, const AdminDashboardStack& stack) {
     w.u16(stack.petalIndex);
     w.u8(static_cast<std::uint8_t>(stack.rarity));
     w.u32(stack.count);
 }
 
+// Time O(1), space O(1).
 bool readAdminDashboardStack(ByteReader& r, AdminDashboardStack& out) {
     out.petalIndex = r.u16();
     out.rarity = clampRarity(r.u8());

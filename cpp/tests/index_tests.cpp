@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 
 #include <algorithm>
@@ -14,6 +17,7 @@
 
 using namespace flix;
 
+// Time O(T), space O(S) (including apply() and subtractStaged()).
 TEST(inventory_counts_follow_additions_deletions_and_copies) {
     Inventory bag;
     bag.apply({{5, Rarity::Epic, {8}}, {9, Rarity::Rare, {0}}, {5, Rarity::Epic, {12}}});
@@ -34,6 +38,7 @@ TEST(inventory_counts_follow_additions_deletions_and_copies) {
     CHECK(bag.empty());
 }
 
+// Time O(stacks + T), space O(stacks + S) (including push_back() and apply()).
 TEST(inventory_keeps_legacy_stack_positions_when_a_group_changes_twice) {
     Inventory bag;
     bag.push_back({6, Rarity::Common, 20});
@@ -61,6 +66,7 @@ TEST(inventory_keeps_legacy_stack_positions_when_a_group_changes_twice) {
     CHECK_EQ(bag.size(), 4u);
 }
 
+// Time O(n log n), space O(items + log rows + keys) (amortized).
 TEST(snapshot_key_order_matches_numeric_order_across_reused_buffers) {
     std::mt19937_64 random(72);
     std::vector<std::uint32_t> rows, scratch;
@@ -85,6 +91,7 @@ TEST(snapshot_key_order_matches_numeric_order_across_reused_buffers) {
     }
 }
 
+// Time O(contributors), space O(contributors).
 TEST(bounty_index_survives_respawn_merging_reset_and_reuse) {
     Bounty ledger;
     for (Entity i = 1; i <= 32; ++i)
@@ -105,6 +112,7 @@ TEST(bounty_index_survives_respawn_merging_reset_and_reuse) {
     CHECK_EQ(ledger.contributors().size(), 1u);
 }
 
+// Time O(items + T), space O(S) (including selectLootRecipients()).
 TEST(crowded_squad_ties_keep_first_hit_order_and_pay_split_owners_once) {
     SquadEntityIndex squads;
     std::vector<Bounty::Share> hits;
@@ -124,6 +132,7 @@ TEST(crowded_squad_ties_keep_first_hit_order_and_pay_split_owners_once) {
     CHECK(paid.empty());
 }
 
+// Time O(T), space O(S) (including removeIf() and clear()).
 TEST(band_census_tracks_swaps_transformations_and_recycled_entities) {
     BandCensus census;
     const auto a = makeEntity(1, 1);
@@ -139,6 +148,7 @@ TEST(band_census_tracks_swaps_transformations_and_recycled_entities) {
     CHECK_EQ(census.count(1, 7), 2);
     CHECK_EQ(census.count(1, 8), 0);
     CHECK_EQ(census.count(2, 7), 1);
+    // Callback time O(1), space O(1).
     census.removeIf([](const auto& row) { return row.zone == 1; });
     CHECK_EQ(census.count(1, 7), 0);
     census.remove(3);
@@ -147,11 +157,13 @@ TEST(band_census_tracks_swaps_transformations_and_recycled_entities) {
     CHECK_EQ(census.count(2, 7), 0);
 }
 
+// Time O(n), space O(S + candidates) (including add() and occupied()).
 TEST(spawn_spacing_matches_circle_distances_across_cells_and_realms) {
     Terrain terrain;
     SpawnSpacing spacing;
     spacing.reset(terrain);
     std::mt19937 random(222);
+    // Callback time O(1), space O(1).
     const auto point = [&]() { return Vec2{double(random() % 60000), double(random() % 60000)}; };
     std::vector<SpatialGrid::FiledCircle> samples;
     for (int i = 0; i < 1200; ++i) {
@@ -161,6 +173,7 @@ TEST(spawn_spacing_matches_circle_distances_across_cells_and_realms) {
     for (int i = 0; i < 1000; ++i) {
         const auto at = point();
         const double radius = random() % 100;
+        // Callback time O(1), space O(1).
         const bool expected = std::any_of(samples.begin(), samples.end(), [&](const auto& sample) {
             const double reach = radius + sample.radius + 20;
             return distanceSq(at, sample.position) < reach * reach;
@@ -175,6 +188,7 @@ TEST(spawn_spacing_matches_circle_distances_across_cells_and_realms) {
     CHECK(spacing.occupied(Realm::Overworld, {1043, 1024}, 5, 5));
 }
 
+// Time O(T), space O(S) (including insert() and queryOverlapping()).
 TEST(spatial_buckets_reuse_storage_without_leaking_between_realms_or_ticks) {
     SpatialGrid grid(100);
     std::vector<Entity> hits;
@@ -206,6 +220,7 @@ TEST(spatial_buckets_reuse_storage_without_leaking_between_realms_or_ticks) {
     CHECK(hits.empty());
 }
 
+// Time O(n), space O(n + S).
 TEST(spatial_splits_refresh_after_each_insert_and_clear) {
     SpatialGrid grid;
     std::vector<Entity> hits;
@@ -222,6 +237,7 @@ TEST(spatial_splits_refresh_after_each_insert_and_clear) {
     CHECK(hits == std::vector<Entity>{99});
 }
 
+// Time O(T), space O(S) (including insert() and queryRect()).
 TEST(spatial_candidate_only_queries_keep_order_and_deduplicate) {
     SpatialGrid grid(100, SpatialGrid::Storage::CandidatesOnly);
     std::vector<Entity> hits;

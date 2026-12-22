@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // The client's log: every line the client reports about itself at run time
 // -- a sprite that would not load, a map the server sent that could not be
 // built, a link the browser blocked. Each line goes to stderr, as it always
@@ -33,6 +34,7 @@ inline constexpr double kConsoleLineSeconds = 10.0;
 
 /// Formats a line printf-style, writes it to stderr with a newline, and keeps
 /// it for the on-screen console.
+/// Time O(lines + bytes), space O(bytes) (amortized).
 void clientLog(LogLevel level, const char* format, ...)
 #if defined(__GNUC__) || defined(__clang__)
     __attribute__((format(printf, 2, 3)))
@@ -41,6 +43,7 @@ void clientLog(LogLevel level, const char* format, ...)
 
 /// The lines kept, oldest first. A copy: a line may be logged from any
 /// thread.
+/// Time O(1), space O(1).
 std::vector<ConsoleLine> consoleLines();
 
 } // namespace flix

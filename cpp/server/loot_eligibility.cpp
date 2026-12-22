@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "server/loot_eligibility.h"
 
 #include <unordered_map>
@@ -6,6 +7,7 @@ namespace flix {
 
 namespace {
 
+// Time O(1), space O(1).
 bool moreDamage(const Bounty::Share& a, const Bounty::Share& b) {
     return a.damage > b.damage;
 }
@@ -18,11 +20,13 @@ struct Contender {
 
 using Damage = std::unordered_map<Entity, double>;
 
+// Time O(1), space O(1) (expected).
 double damageOf(const Damage& damage, Entity body) {
     const auto found = damage.find(body);
     return found == damage.end() ? 0.0 : found->second;
 }
 
+// Time O(groups + members + contributors log contributors), space O(groups + contributors) (expected).
 std::vector<Contender> rankSquads(const std::vector<Bounty::Share>& contributors,
                                   const SquadEntityIndex& squads, Damage& damage) {
     std::vector<Contender> ranked;
@@ -51,12 +55,14 @@ std::vector<Contender> rankSquads(const std::vector<Bounty::Share>& contributors
     // lives counts only if their old flower took part in this fight.
     for (auto& row : ranked) {
         if (!row.squad) continue;
+        // Callback time O(1), space O(1).
         const int people = contenderSize(*row.squad, [&](const SquadBody& member) {
             return !member.away || damageOf(damage, member.body) > 0;
         });
         row.score /= std::max(1, people);
     }
     std::stable_sort(ranked.begin(), ranked.end(),
+                     // Callback time O(1), space O(1).
                      [](const Contender& a, const Contender& b) { return a.score > b.score; });
     return ranked;
 }
@@ -64,6 +70,7 @@ std::vector<Contender> rankSquads(const std::vector<Bounty::Share>& contributors
 // An active player can share a squad's win without hitting the mob. A bot
 // or a player between lives must have fought. If the cap splits a squad,
 // the members who dealt the most damage get the remaining slots.
+// Time O(members log members), space O(members) (expected).
 void rankMembers(const std::vector<SquadBody>& squad, const Damage& damage,
                  std::vector<SquadBody>& members) {
     members.clear();
@@ -71,6 +78,7 @@ void rankMembers(const std::vector<SquadBody>& squad, const Damage& damage,
         if ((!member.banks() || member.away) && damageOf(damage, member.body) <= 0) continue;
         members.push_back(member);
     }
+    // Callback time O(1), space O(1).
     std::stable_sort(members.begin(), members.end(), [&](const SquadBody& a, const SquadBody& b) {
         return damageOf(damage, a.body) > damageOf(damage, b.body);
     });
@@ -78,6 +86,7 @@ void rankMembers(const std::vector<SquadBody>& squad, const Damage& damage,
 
 } // namespace
 
+// Time O(contributors log contributors), space O(contributors) (linear when already sorted).
 void rankContributors(const World& world, const Bounty* bounty, Credit credit,
                       std::vector<Bounty::Share>& ranked) {
     ranked.clear();
@@ -94,17 +103,21 @@ void rankContributors(const World& world, const Bounty* bounty, Credit credit,
     }
 }
 
+// Time O(contributors log contributors + members log members + groups), space O(contributors + members + groups).
+// Expected.
 void selectLootRecipients(const std::vector<Bounty::Share>& contributors, int slots,
                           const SquadEntityIndex* squads, std::vector<Entity>& out, double minScore) {
     out.clear();
     if (slots <= 0 || contributors.empty()) return;
     const auto limit = static_cast<std::size_t>(slots);
     // The output has at most 35 entries. Keep the common solo path allocation-free.
+    // Callback time O(items), space O(1).
     const auto paid = [&](Entity player) {
         return std::find(out.begin(), out.end(), player) != out.end();
     };
     const bool hasSquad =
         squads && std::any_of(contributors.begin(), contributors.end(),
+                              // Callback time O(1), space O(1).
                               [&](const auto& hit) { return squads->group.count(hit.player) != 0; });
     if (!hasSquad) {
         std::vector<Bounty::Share> sorted;

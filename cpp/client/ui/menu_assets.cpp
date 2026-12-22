@@ -19,6 +19,8 @@
 // The state is at file scope, as the database editor's is: there is one panel,
 // and closing it does not throw away a half-edited file.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <algorithm>
 #include <cstdio>
 #include <memory>
@@ -181,21 +183,25 @@ struct State {
     Scroller bootList;
 };
 
+// Time O(1), space O(1).
 State& state() {
     static State s;
     return s;
 }
 
+// Time O(1), space O(1).
 std::string& dataDirectory() {
     static std::string dir = "data";
     return dir;
 }
 
+// Time O(1), space O(1).
 std::string& settingsFile() {
     static std::string path;
     return path;
 }
 
+// Time O(bytes), space O(bytes).
 std::vector<Place> places() {
 #ifdef __EMSCRIPTEN__
     return {
@@ -217,6 +223,7 @@ std::vector<Place> places() {
 
 // --- small helpers ----------------------------------------------------------
 
+// Time O(1), space O(1).
 TextStyle label(double size, std::uint32_t fill = kPaper, Align align = Align::Left) {
     TextStyle style;
     style.size = size;
@@ -228,6 +235,7 @@ TextStyle label(double size, std::uint32_t fill = kPaper, Align align = Align::L
 }
 
 /// A clickable rect, cut down to the part of it inside `view`.
+/// Time O(1), space O(1).
 Rect clipTo(Rect r, Rect view) {
     const double x0 = std::max(r.x, view.x);
     const double y0 = std::max(r.y, view.y);
@@ -236,6 +244,7 @@ Rect clipTo(Rect r, Rect view) {
     return {x0, y0, std::max(0.0, x1 - x0), std::max(0.0, y1 - y0)};
 }
 
+// Time O(1), space O(1).
 void clipCanvas(Canvas& canvas, Rect r) {
     canvas.beginPath();
     canvas.rect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
@@ -245,6 +254,7 @@ void clipCanvas(Canvas& canvas, Rect r) {
 
 /// `path` cut from the FRONT until it fits: the end of a path is the part
 /// that says where you are.
+/// Time O(bytes^2), space O(bytes).
 std::string ellipsizeFront(const std::string& path, double size, double width) {
     if (measure(path, size) <= width) return path;
     const std::string dots = "\xE2\x80\xA6";
@@ -257,17 +267,20 @@ std::string ellipsizeFront(const std::string& path, double size, double width) {
     return dots;
 }
 
+// Time O(bytes), space O(bytes).
 void setStatus(State& s, const std::string& message, bool ok, double now) {
     s.status = message;
     s.statusOk = ok;
     s.statusAt = now;
 }
 
+// Time O(bytes), space O(1).
 bool isArmed(const State& s, const std::string& what, double now) {
     return s.armed == what && now - s.armedAt <= kArmSeconds;
 }
 
 /// The first click arms `what`; a second within kArmSeconds confirms it.
+/// Time O(bytes), space O(bytes).
 bool confirmArmed(State& s, const std::string& what, double now) {
     if (isArmed(s, what, now)) {
         s.armed.clear();
@@ -279,6 +292,7 @@ bool confirmArmed(State& s, const std::string& what, double now) {
 }
 
 /// Whether a file at `path` is kept by browser storage rather than memory.
+/// Time O(1), space O(1).
 bool inStorage(const std::string& path) {
 #ifdef __EMSCRIPTEN__
     const std::string root = web::kStorageDirectory;
@@ -290,6 +304,7 @@ bool inStorage(const std::string& path) {
 }
 
 /// What saving the file at `path` means, for the footer.
+/// Time O(bytes), space O(1).
 std::string locationNote(const std::string& path) {
     const bool settings = !settingsFile().empty() && path == settingsFile();
 #ifdef __EMSCRIPTEN__
@@ -309,11 +324,13 @@ std::string locationNote(const std::string& path) {
 
 // --- files ------------------------------------------------------------------
 
+// Time O(entries + T), space O(S) (including listDirectory()).
 void relist(State& s) {
     s.listError.clear();
     if (!assets::listDirectory(s.dir, s.entries, s.listError)) s.entries.clear();
 }
 
+// Time O(bytes + T), space O(bytes + S) (including relist()).
 void enterDirectory(State& s, const std::string& dir) {
     s.dir = dir;
     s.list.offset = 0;
@@ -322,6 +339,7 @@ void enterDirectory(State& s, const std::string& dir) {
     relist(s);
 }
 
+// Time O(items + entries * bytes + T), space O(bytes + S) (amortized).
 void loadBoot(State& s) {
     s.tools.clear();
     s.choice = web::storedBootChoice();
@@ -340,12 +358,14 @@ void loadBoot(State& s) {
     }
 }
 
+// Time O(T), space O(S) (including enterDirectory() and places()).
 void start(State& s) {
     s.started = true;
     s.place = 0;
     enterDirectory(s, places().front().path);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void openFile(State& s, const std::string& path, double now) {
     std::string bytes;
     std::string error;
@@ -364,6 +384,7 @@ void openFile(State& s, const std::string& path, double now) {
     s.armed.clear();
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void saveFile(MenuContext& ctx, State& s) {
     OpenFile& f = s.file;
     std::string error;
@@ -386,6 +407,7 @@ void saveFile(MenuContext& ctx, State& s) {
 }
 
 /// Opens `path` in the Files tab, from wherever it is called.
+/// Time O(items * bytes + T), space O(bytes + S).
 void showFile(State& s, const std::string& path, double now) {
     s.tab = Tab::Files;
     const std::vector<Place> spots = places();
@@ -402,6 +424,7 @@ void showFile(State& s, const std::string& path, double now) {
 
 // --- boot -------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes).
 void useBootScript(State& s, const std::string& path, const std::string& source, double now) {
     std::string error;
     if (!web::storeBootChoice(path, source, error)) {
@@ -414,6 +437,7 @@ void useBootScript(State& s, const std::string& path, const std::string& source,
               now);
 }
 
+// Time O(bytes), space O(bytes).
 void useGame(State& s, double now) {
     std::string error;
     if (!web::clearBootChoice(error)) {
@@ -427,11 +451,13 @@ void useGame(State& s, double now) {
 
 // --- drawing ----------------------------------------------------------------
 
+// Time O(1), space O(1).
 void folderIcon(Canvas& canvas, double x, double cy) {
     fillRound(canvas, Rect{x, cy - 5.0, 7.0, 4.0}, 1.5, kFolderInk);
     fillRound(canvas, Rect{x, cy - 3.5, 15.0, 10.0}, 2.0, kFolderInk);
 }
 
+// Time O(1), space O(1).
 void fileIcon(Canvas& canvas, double x, double cy, std::uint32_t ink) {
     fillRound(canvas, Rect{x + 2.0, cy - 7.0, 11.0, 14.0}, 2.0, ink, 0.85);
     setFill(canvas, kInk, 0.25);
@@ -440,6 +466,7 @@ void fileIcon(Canvas& canvas, double x, double cy, std::uint32_t ink) {
     canvas.fillRect(static_cast<float>(x + 4.5), static_cast<float>(cy + 3.0), 4.0f, 1.0f);
 }
 
+// Time O(bytes + iterations), space O(bytes).
 std::uint32_t fileInk(const std::string& name) {
     switch (assets::syntaxFor(name)) {
         case assets::Syntax::Json:
@@ -454,6 +481,7 @@ std::uint32_t fileInk(const std::string& name) {
     return 0xDDDDDDu;
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 double badge(Canvas& canvas, const std::string& word, double x, double cy, std::uint32_t ink) {
     const double width = measure(word, 10.0) + 10.0;
     fillRound(canvas, Rect{x, cy - 8.0, width, 16.0}, 4.0, kInk, 0.35);
@@ -461,6 +489,7 @@ double badge(Canvas& canvas, const std::string& word, double x, double cy, std::
     return width;
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 void drawPreview(Canvas& canvas, const OpenFile& f, Rect box, double now) {
     fillRound(canvas, box, 6.0, kPreviewFill);
     const Rect art{box.x + 14.0, box.y + 14.0, box.w - 28.0, box.h - 44.0};
@@ -484,11 +513,13 @@ void drawPreview(Canvas& canvas, const OpenFile& f, Rect box, double now) {
 
 // --- the tabs ---------------------------------------------------------------
 
+// Time O(items * bytes + regions * bytes + T), space O(bytes + S).
 void filesTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) {
     Canvas& canvas = ctx.canvas;
     Window& window = ctx.window;
     const Vec2 mouse = ctx.mouse();
     const double now = ctx.timeSeconds;
+    // Callback time O(1), space O(1) (amortized).
     const auto addRegion = [&](Rect r, Act act, int index = -1) {
         if (r.w > 0 && r.h > 0) regions.push_back({r, act, index});
     };
@@ -648,6 +679,7 @@ void filesTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) 
     {
         const double cy = toolbar.y + toolbar.h * 0.5;
         double bx = toolbar.right();
+        // Callback time O(bytes + pixels), space O(bytes + pixels).
         const auto action = [&](const std::string& caption, Act act, ChipStyle style, double w,
                                 bool enabled = true) {
             const Rect r{bx - w, cy - kChipHeight * 0.5, w, kChipHeight};
@@ -696,9 +728,11 @@ void filesTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) 
     if (previewBox.w > 0) drawPreview(canvas, f, previewBox, now);
 }
 
+// Time O(items * bytes + options * bytes + T), space O(bytes + items + S) (amortized).
 void bootTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) {
     Canvas& canvas = ctx.canvas;
     const Vec2 mouse = ctx.mouse();
+    // Callback time O(1), space O(1) (amortized).
     const auto addRegion = [&](Rect r, Act act, int index = -1) {
         if (r.w > 0 && r.h > 0) regions.push_back({r, act, index});
     };
@@ -706,6 +740,7 @@ void bootTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) {
     fillRound(canvas, body, 6.0, kInk, 0.18);
     const double x = body.x + 18.0;
     double y = body.y + 22.0;
+    // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto line = [&](const std::string& words, std::uint32_t ink = kMutedInk, double size = 13.0) {
         text(canvas, words, x, y, label(size, ink));
         y += size + 8.0;
@@ -801,6 +836,7 @@ void bootTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) {
         }
 
         double bx = row.right() - 10.0;
+        // Callback time O(bytes + pixels), space O(bytes + pixels).
         const auto action = [&](const std::string& caption, Act act, const ChipStyle& style, double w,
                                 int index) {
             const Rect r{bx - w, cy - kChipHeight * 0.5, w, kChipHeight};
@@ -850,18 +886,22 @@ void bootTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) {
 // The panel
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 double AssetsPanel::preferredWidth() {
     return kWidth;
 }
+// Time O(1), space O(1).
 double AssetsPanel::preferredHeight() {
     return kHeight;
 }
 
+// Time O(bytes), space O(bytes).
 void AssetsPanel::setPaths(const std::string& dataDir, const std::string& settings) {
     dataDirectory() = dataDir.empty() ? std::string("data") : dataDir;
     settingsFile() = settings;
 }
 
+// Time O(T), space O(S) (including start() and relist()).
 void AssetsPanel::reset() {
     State& s = state();
     // What was open stays open, edits and all; only what cannot outlive the
@@ -877,6 +917,7 @@ void AssetsPanel::reset() {
     loadBoot(s);
 }
 
+// Time O(regions + bytes + T), space O(bytes + S).
 bool AssetsPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Rect panel = ctx.bounds;
@@ -890,6 +931,7 @@ bool AssetsPanel::render(MenuContext& ctx) {
     if (!s.armed.empty() && now - s.armedAt > kArmSeconds) s.armed.clear();
 
     std::vector<Hit> regions;
+    // Callback time O(1), space O(1) (amortized).
     const auto addRegion = [&](Rect r, Act act, int index = -1) {
         if (r.w > 0 && r.h > 0) regions.push_back({r, act, index});
     };

@@ -6,6 +6,10 @@
 // production catalogue outgrew kMaxFrameBytes the server cut it short, and the
 // newest skins were missing from everybody's Browse tab.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "client/net_client.h"
@@ -33,6 +37,7 @@ namespace {
 /// A colour no other skin of the fixture comes near: steps of 36 on each
 /// channel are past the look-alike fold's colour slack, so the start-up fold
 /// keeps every skin. 512 of them.
+/// Time O(bytes), space O(bytes).
 std::string colourOf(int index) {
     char fill[8];
     std::snprintf(fill, sizeof fill, "#%02x%02x%02x", (index % 8) * 36, (index / 8 % 8) * 36,
@@ -40,6 +45,7 @@ std::string colourOf(int index) {
     return fill;
 }
 
+// Time O(bytes), space O(bytes).
 std::string idOf(int index) {
     char id[16];
     std::snprintf(id, sizeof id, "sk_%03d", index);
@@ -50,6 +56,7 @@ std::string idOf(int index) {
 /// kMaxSkinsPerUser). Oldest first in the file's key order, as a live
 /// catalogue is, so the newest are the end of the file -- the ones that went
 /// missing.
+/// Time O(bytes), space O(bytes).
 CustomSkin discSkin(int index, const std::string& name = {}, const std::string& author = "painter") {
     SkinShape body;
     body.t = SkinShapeType::Circle;
@@ -66,6 +73,7 @@ CustomSkin discSkin(int index, const std::string& name = {}, const std::string& 
 
 /// A skin as large as the studio lets one be: every shape a polygon with the
 /// most points a polygon may have.
+/// Time O(bytes + shapes), space O(bytes + shapes) (amortized).
 CustomSkin heavySkin(int index) {
     SkinShape polygon;
     polygon.t = SkinShapeType::Polygon;
@@ -81,6 +89,7 @@ CustomSkin heavySkin(int index) {
 }
 
 /// Opens a database file, lets `fill` add to it, and saves it.
+/// Time O(T), space O(S) (including load() and save()).
 template <typename F>
 void seed(const std::string& path, F fill) {
     Database db;
@@ -93,12 +102,15 @@ void seed(const std::string& path, F fill) {
 }
 
 /// Asks for one page of the listing and waits for it.
+/// Time O(T), space O(S) (including browseSkins() and stepUntil()).
 bool loadPage(Harness& h, NetClient& client, SkinSort sort, const std::string& search,
               bool more) {
     client.browseSkins(sort, search, more);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return !client.skinBrowse().pending; });
 }
 
+// Time O(skins), space O(skins) (amortized).
 std::vector<std::string> idsOf(const std::vector<CustomSkin>& skins) {
     std::vector<std::string> ids;
     for (const CustomSkin& skin : skins) ids.push_back(skin.id);
@@ -107,9 +119,12 @@ std::vector<std::string> idsOf(const std::vector<CustomSkin>& skins) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_browse_tab_loads_the_skin_catalogue_two_hundred_at_a_time) {
     constexpr int kTotal = 2 * kSkinPageSize + 1;
+    // Callback time O(T), space O(S) (including seed()).
     Harness h("skin-pages", [](const std::string& path) {
+        // Callback time O(log fields + T), space O(S).
         seed(path, [](Database& db) {
             db.createUser("viewer", "hunter2!");
             Json& catalog = db.rawTable("customSkins");
@@ -156,8 +171,11 @@ TEST(the_browse_tab_loads_the_skin_catalogue_two_hundred_at_a_time) {
     CHECK(viewer.findSkin(idOf(0)) != nullptr);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_server_searches_and_orders_the_browse_listing) {
+    // Callback time O(T), space O(S) (including seed()).
     Harness h("skin-browse-orders", [](const std::string& path) {
+        // Callback time O(bytes + log fields + T), space O(bytes + S).
         seed(path, [](Database& db) {
             const std::string viewer = db.createUser("viewer", "hunter2!").account->id;
             Json& catalog = db.rawTable("customSkins");
@@ -172,6 +190,7 @@ TEST(the_server_searches_and_orders_the_browse_listing) {
             // first; 2 last at -1.
             const char* voters[] = {"voter_a", "voter_b", "voter_c"};
             for (const char* name : voters) db.createUser(name, "hunter2!");
+            // Callback time O(bytes * log strings), space O(bytes).
             const auto vote = [&](const char* name, int skin, SkinVote v) {
                 db.progress(db.findUser(name)->id).skinVotes[idOf(skin)] = v;
             };
@@ -211,13 +230,17 @@ TEST(the_server_searches_and_orders_the_browse_listing) {
     // Unstarring takes a skin out of the Favorites listing at once.
     CHECK(browseAll(h, viewer, {}, SkinSort::Favorites));
     viewer.favoriteSkin(idOf(3), false);
+    // Callback time O(bytes), space O(1).
     CHECK(h.stepUntil({&viewer}, [&] { return !viewer.isFavoriteSkin(idOf(3)); }));
     CHECK(idsOf(viewer.skinBrowse().skins) == (std::vector<std::string>{idOf(1)}));
     CHECK_EQ(viewer.skinBrowse().total, 1u);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_skin_on_a_flower_in_view_is_fetched_without_browsing) {
+    // Callback time O(T), space O(S) (including seed()).
     Harness h("skin-fetch", [](const std::string& path) {
+        // Callback time O(bytes + log fields + T), space O(bytes + S).
         seed(path, [](Database& db) {
             const std::string author = db.createUser("wearer", "hunter2!").account->id;
             db.createUser("watcher", "hunter2!");
@@ -232,6 +255,7 @@ TEST(a_skin_on_a_flower_in_view_is_fetched_without_browsing) {
     // The wearer's own skin comes with the sign-in, and only that one.
     NetClient wearer;
     CHECK(loginAs(h, wearer, "wearer", "hunter2!"));
+    // Callback time O(items * bytes), space O(1).
     CHECK(h.stepUntil({&wearer}, [&] { return wearer.findSkin(idOf(7)) != nullptr; }));
     CHECK_EQ(wearer.equippedSkinId(), idOf(7));
     CHECK_EQ(wearer.skinCatalog().size(), std::size_t(1));
@@ -241,12 +265,15 @@ TEST(a_skin_on_a_flower_in_view_is_fetched_without_browsing) {
     for (NetClient* client : {&wearer, &watcher}) {
         client->joinGame(1280, 720);
         CHECK(h.stepUntil({&wearer, &watcher},
+                          // Callback time O(1), space O(1).
                           [&] { return client->status() == NetClient::Status::Playing; }));
     }
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&wearer, &watcher}, [&] { return wearer.view().self().netId != 0; }));
     const std::uint32_t wearerId = wearer.view().self().netId;
 
     // The watcher never opened the studio, and still draws the skin.
+    // Callback time O(items * bytes), space O(1) (expected).
     CHECK(h.stepUntil({&wearer, &watcher}, [&] {
         const auto seen = watcher.view().entities().find(wearerId);
         return seen != watcher.view().entities().end() && seen->second.equippedSkinId == idOf(7) &&
@@ -256,11 +283,14 @@ TEST(a_skin_on_a_flower_in_view_is_fetched_without_browsing) {
     CHECK(!watcher.skinBrowse().loaded);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_page_of_large_skins_stops_short_of_the_frame_limit) {
     // 64 skins of the largest kind are about 1.6 MB: two hundred of them
     // would be a frame the client drops, and with it the connection.
     constexpr int kTotal = 64;
+    // Callback time O(T), space O(S) (including seed()).
     Harness h("skin-pages-large", [](const std::string& path) {
+        // Callback time O(log fields + T), space O(S).
         seed(path, [](Database& db) {
             db.createUser("viewer", "hunter2!");
             Json& catalog = db.rawTable("customSkins");
@@ -293,9 +323,12 @@ TEST(a_page_of_large_skins_stops_short_of_the_frame_limit) {
     CHECK_EQ(seen.size(), static_cast<std::size_t>(kTotal));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_skin_published_while_browsing_goes_on_top_of_newest_and_pages_stay_whole) {
     constexpr int kTotal = kSkinPageSize + 20;
+    // Callback time O(T), space O(S) (including seed()).
     Harness h("skin-pages-live", [](const std::string& path) {
+        // Callback time O(log fields + T), space O(S).
         seed(path, [](Database& db) {
             db.createUser("viewer", "hunter2!");
             db.createUser("artist", "hunter2!");
@@ -310,6 +343,7 @@ TEST(a_skin_published_while_browsing_goes_on_top_of_newest_and_pages_stay_whole)
     CHECK(loginAs(h, viewer, "viewer", "hunter2!"));
     CHECK(loginAs(h, artist, "artist", "hunter2!"));
     viewer.browseSkins(SkinSort::Newest, "", false);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&viewer, &artist}, [&] { return viewer.skinBrowse().loaded; }));
     CHECK_EQ(viewer.skinBrowse().skins.size(), static_cast<std::size_t>(kSkinPageSize));
 
@@ -320,6 +354,7 @@ TEST(a_skin_published_while_browsing_goes_on_top_of_newest_and_pages_stay_whole)
     body.r = 24;
     body.fill = "#33ccff";
     artist.publishSkin("fresh", {body});
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&viewer, &artist}, [&] {
         return viewer.skinBrowse().skins.front().name == "fresh";
     }));
@@ -337,6 +372,7 @@ TEST(a_skin_published_while_browsing_goes_on_top_of_newest_and_pages_stay_whole)
 // into the text editor) used to write every value but announce only the whole
 // pairs, so the reader fell one float behind and every later shape -- and the
 // publish -- came out as garbage.
+// Time O(bytes + pairs), space O(bytes + pairs).
 TEST(an_odd_polygon_value_does_not_desync_the_shapes_after_it) {
     SkinShape polygon;
     polygon.t = SkinShapeType::Polygon;
@@ -364,6 +400,7 @@ TEST(an_odd_polygon_value_does_not_desync_the_shapes_after_it) {
 
 // A gradient rides the wire and the file whole, and a full-size skin -- past
 // a byte's worth of shapes -- keeps every one.
+// Time O(shapes + bytes + T), space O(shapes + bytes + S).
 TEST(a_gradient_and_a_full_size_skin_survive_the_wire_and_the_file) {
     SkinShape g;
     g.t = SkinShapeType::Rect;
@@ -399,6 +436,7 @@ TEST(a_gradient_and_a_full_size_skin_survive_the_wire_and_the_file) {
     CHECK_EQ(file.shapes.back().gangle, 0.0);
 }
 
+// Time O(n + T), space O(bytes + nodes + S) (amortized).
 TEST(a_gradient_missing_a_colour_is_a_solid_fill) {
     SkinShape s;
     s.t = SkinShapeType::Circle;

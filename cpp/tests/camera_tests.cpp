@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "client/camera.h"
@@ -38,7 +40,9 @@ struct Fixture {
     std::string error;
 };
 
+// Time O(T), space O(S).
 const Fixture& fixture() {
+    // Callback time O(bytes + T), space O(bytes + S) (including loadFixtureContent() and tempDir()).
     static const Fixture state = [] {
         Fixture f;
         f.ok = test::loadFixtureContent(f.registry, testsupport::tempDir("flix_camera_tests"),
@@ -48,6 +52,7 @@ const Fixture& fixture() {
     return state;
 }
 
+// Time O(bytes + T), space O(bytes + S) (including fixture()).
 bool contentLoaded() {
     if (!fixture().ok) {
         ::testing::reportFailure(__FILE__, __LINE__,
@@ -56,6 +61,7 @@ bool contentLoaded() {
     return fixture().ok;
 }
 
+// Time O(bytes + T), space O(bytes + S) (including petalIndex() and fixture()).
 Profile::Slot slot(const char* id, Rarity rarity = Rarity::Common) {
     Profile::Slot s;
     s.petalIndex = fixture().registry.petalIndex(id);
@@ -64,17 +70,20 @@ Profile::Slot slot(const char* id, Rarity rarity = Rarity::Common) {
 }
 
 /// A profile with `count` slots, every one of them empty.
+/// Time O(slots), space O(slots).
 Profile emptyBar(std::size_t count = static_cast<std::size_t>(kLoadoutActiveSlots) * 2) {
     Profile p;
     p.loadout.assign(count, Profile::Slot{});
     return p;
 }
 
+// Time O(T), space O(S) (including loadoutCameraZoom() and fixture()).
 double zoomOf(const Profile& p) { return loadoutCameraZoom(p, fixture().registry); }
 
 /// The multiplier a tier applies to the authored figure's distance from 1:
 /// 4/3 per tier, geometric, so each upgrade widens the view by as much as the
 /// last one did. See petalZoomScale.
+/// Time O(1), space O(1).
 double scaled(double authored, Rarity rarity) {
     return 1.0 + (authored - 1.0) * petalZoomScale(rarity);
 }
@@ -84,6 +93,7 @@ constexpr double kZoomFloor = 0.3;
 
 } // namespace
 
+// Time O(T), space O(S) (including contentLoaded() and zoomOf()).
 TEST(a_bar_with_no_antennae_or_observer_asks_the_camera_for_nothing) {
     if (!contentLoaded()) return;
     CHECK_NEAR(zoomOf(Profile{}), 1.0, 1e-12);
@@ -94,6 +104,7 @@ TEST(a_bar_with_no_antennae_or_observer_asks_the_camera_for_nothing) {
     CHECK_NEAR(zoomOf(p), 1.0, 1e-12);
 }
 
+// Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(antennae_and_observer_zoom_the_camera_out_by_their_authored_figure) {
     if (!contentLoaded()) return;
     Profile p = emptyBar();
@@ -103,6 +114,7 @@ TEST(antennae_and_observer_zoom_the_camera_out_by_their_authored_figure) {
     CHECK_NEAR(zoomOf(p), 0.85, 1e-12);
 }
 
+// Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(two_of_them_show_the_better_one_and_never_stack) {
     if (!contentLoaded()) return;
     Profile p = emptyBar();
@@ -118,6 +130,7 @@ TEST(two_of_them_show_the_better_one_and_never_stack) {
     CHECK_NEAR(zoomOf(p), 0.1, 1e-12);
 }
 
+// Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(rarity_widens_the_view_by_four_thirds_a_tier) {
     if (!contentLoaded()) return;
     Profile p = emptyBar();
@@ -143,6 +156,7 @@ TEST(rarity_widens_the_view_by_four_thirds_a_tier) {
     }
 }
 
+// Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(the_view_is_floored_where_the_browser_floored_it) {
     if (!contentLoaded()) return;
     Profile p = emptyBar();
@@ -163,6 +177,7 @@ TEST(the_view_is_floored_where_the_browser_floored_it) {
     CHECK_NEAR(zoomOf(p), 0.3, 1e-12);
 }
 
+// Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(storage_grants_no_zoom) {
     if (!contentLoaded()) return;
     Profile p = emptyBar();
@@ -174,6 +189,7 @@ TEST(storage_grants_no_zoom) {
     CHECK_NEAR(zoomOf(p), 0.85, 1e-12);
 }
 
+// Time O(T), space O(S) (including contentLoaded() and emptyBar()).
 TEST(a_slot_the_content_does_not_know_is_skipped) {
     if (!contentLoaded()) return;
     Profile p = emptyBar();
@@ -182,6 +198,7 @@ TEST(a_slot_the_content_does_not_know_is_skipped) {
     CHECK_NEAR(zoomOf(p), 0.92, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(the_camera_multiplies_the_setting_by_what_the_loadout_asks) {
     Camera camera;
     camera.setViewport(1920, 1080);

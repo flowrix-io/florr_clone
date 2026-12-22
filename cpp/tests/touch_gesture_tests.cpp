@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "test.h"
 
 #include "touch_gesture.h"
@@ -33,11 +34,13 @@ struct Rig {
     bool held = false;
     double now = 0;
 
+    // Time O(1), space O(1).
     Rig() {
         gesture.setRegions({kList});
         gesture.setUnitsPerPoint(1.0);
     }
 
+    // Time O(1), space O(1).
     void apply(const TouchScrollGesture::Mouse& out, Frame& f) {
         if (out.moved) { x = out.x; y = out.y; }
         if (out.press) { held = true; f.pressed = true; }
@@ -45,6 +48,7 @@ struct Rig {
     }
 
     /// Advances the clock by `dt` and runs one frame with these contacts.
+    /// Time O(events), space O(1).
     Frame frame(double dt, std::vector<TouchEvent> events = {}) {
         now += dt;
         Frame f;
@@ -66,18 +70,22 @@ struct Rig {
 
 constexpr double kFrame = 1.0 / 60.0;
 
+// Time O(1), space O(1).
 TouchEvent began(double x, double y) {
     return {TouchPhase::Began, TouchPoint{1, static_cast<float>(x), static_cast<float>(y)}};
 }
+// Time O(1), space O(1).
 TouchEvent moved(double x, double y) {
     return {TouchPhase::Moved, TouchPoint{1, static_cast<float>(x), static_cast<float>(y)}};
 }
+// Time O(1), space O(1).
 TouchEvent ended(double x, double y) {
     return {TouchPhase::Ended, TouchPoint{1, static_cast<float>(x), static_cast<float>(y)}};
 }
 
 } // namespace
 
+// Time O(events), space O(1).
 TEST(a_finger_off_every_list_presses_the_moment_it_lands) {
     // Everything that is not a list keeps the mirror it always had: the HUD,
     // the loadout bar and the world must not start answering a frame late.
@@ -97,6 +105,7 @@ TEST(a_finger_off_every_list_presses_the_moment_it_lands) {
     CHECK_NEAR(up.x, 60.0, 1e-4);
 }
 
+// Time O(events), space O(1).
 TEST(a_tap_on_a_list_is_a_press_and_a_release_where_it_landed) {
     Rig rig;
     const Frame down = rig.frame(kFrame, {began(400, 400)});
@@ -117,10 +126,12 @@ TEST(a_tap_on_a_list_is_a_press_and_a_release_where_it_landed) {
     CHECK(!up.pan.active);
 }
 
+// Time O(events), space O(1).
 TEST(a_vertical_drag_on_a_list_scrolls_it_and_presses_nothing) {
     Rig rig;
     bool everPressed = false;
     double scrolled = 0;
+    // Callback time O(1), space O(1).
     const auto take = [&](const Frame& f) {
         everPressed = everPressed || f.pressed || f.released || f.held;
         if (f.pan.active) scrolled += f.pan.dy;
@@ -145,6 +156,7 @@ TEST(a_vertical_drag_on_a_list_scrolls_it_and_presses_nothing) {
     CHECK_NEAR(scrolled, 70.0, 1e-3);
 }
 
+// Time O(events), space O(1).
 TEST(a_sideways_drag_on_a_list_presses_where_it_landed_and_drags_from_there) {
     // How a petal comes out of the inventory without a long press, and how a
     // slider in a scrolled settings list moves at all.
@@ -174,6 +186,7 @@ TEST(a_sideways_drag_on_a_list_presses_where_it_landed_and_drags_from_there) {
     CHECK_NEAR(up.x, 490.0, 1e-4);
 }
 
+// Time O(events), space O(1).
 TEST(holding_still_on_a_list_presses_after_the_hold_time) {
     // Long-press is how a phone picks something up out of a list.
     Rig rig;
@@ -196,6 +209,7 @@ TEST(holding_still_on_a_list_presses_after_the_hold_time) {
     CHECK(rig.frame(kFrame, {ended(400, 500)}).released);
 }
 
+// Time O(events), space O(1).
 TEST(a_flicked_list_coasts_to_a_stop_in_the_direction_it_was_thrown) {
     Rig rig;
     rig.frame(kFrame, {began(400, 700)});
@@ -224,6 +238,7 @@ TEST(a_flicked_list_coasts_to_a_stop_in_the_direction_it_was_thrown) {
     CHECK(!rig.frame(kFrame).pan.active);
 }
 
+// Time O(events), space O(1).
 TEST(a_list_let_go_of_at_rest_does_not_coast) {
     Rig rig;
     rig.frame(kFrame, {began(400, 700)});
@@ -234,6 +249,7 @@ TEST(a_list_let_go_of_at_rest_does_not_coast) {
     CHECK(!rig.frame(kFrame).pan.active);
 }
 
+// Time O(events), space O(1).
 TEST(a_finger_landing_on_a_coasting_list_stops_it) {
     Rig rig;
     rig.frame(kFrame, {began(400, 700)});
@@ -250,6 +266,7 @@ TEST(a_finger_landing_on_a_coasting_list_stops_it) {
     CHECK(!after.held);
 }
 
+// Time O(1), space O(1).
 TEST(a_text_field_on_a_list_is_pressed_at_once) {
     // The keyboard only comes up for a tap the page is left to finish, and the
     // field has to see its press on that same frame.
@@ -262,6 +279,7 @@ TEST(a_text_field_on_a_list_is_pressed_at_once) {
     CHECK(rig.held);
 }
 
+// Time O(events), space O(1).
 TEST(the_slop_is_measured_in_points_not_design_units) {
     // A phone's design space is ~2.4 units to the CSS pixel, and a finger's
     // wobble is the same size whatever the design space is.
@@ -275,6 +293,7 @@ TEST(the_slop_is_measured_in_points_not_design_units) {
     CHECK(pan.pan.active);
 }
 
+// Time O(events), space O(1).
 TEST(a_press_and_a_move_on_one_frame_press_where_the_finger_landed) {
     // A fast swipe that starts on a button: both events arrive between two
     // frames, and the press has to land on the button, not where the finger
@@ -286,6 +305,7 @@ TEST(a_press_and_a_move_on_one_frame_press_where_the_finger_landed) {
     CHECK_NEAR(rig.frame(kFrame).x, 90.0, 1e-4);
 }
 
+// Time O(events), space O(1).
 TEST(cancel_drops_a_held_finger_and_a_fling_without_an_edge) {
     Rig rig;
     rig.frame(kFrame, {began(400, 700)});
@@ -303,6 +323,7 @@ TEST(cancel_drops_a_held_finger_and_a_fling_without_an_edge) {
     CHECK(!rig.gesture.scrolling());
 }
 
+// Time O(events), space O(1).
 TEST(a_pointer_left_behind_by_a_pan_is_not_pointing_at_anything) {
     // After a scroll the pointer rests over whatever the list slid under the
     // finger. Hover-only chrome (the gallery's card) has to stay down until

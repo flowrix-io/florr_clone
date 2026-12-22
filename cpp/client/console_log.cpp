@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/console_log.h"
 
 #include <cstdarg>
@@ -9,11 +10,13 @@ namespace flix {
 
 namespace {
 
+// Time O(1), space O(1).
 std::mutex& consoleMutex() {
     static std::mutex m;
     return m;
 }
 
+// Time O(1), space O(1).
 std::deque<ConsoleLine>& consoleStore() {
     static std::deque<ConsoleLine> lines;
     return lines;
@@ -21,6 +24,7 @@ std::deque<ConsoleLine>& consoleStore() {
 
 } // namespace
 
+// Time O(lines + bytes), space O(bytes) (amortized).
 void clientLog(LogLevel level, const char* format, ...) {
     char buffer[1024];
     va_list args;
@@ -36,6 +40,7 @@ void clientLog(LogLevel level, const char* format, ...) {
         lines.pop_front();
 }
 
+// Time O(1), space O(1).
 std::vector<ConsoleLine> consoleLines() {
     std::lock_guard<std::mutex> lock(consoleMutex());
     const std::deque<ConsoleLine>& lines = consoleStore();

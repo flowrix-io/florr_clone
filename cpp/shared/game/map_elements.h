@@ -20,6 +20,9 @@
 // of each -- one tile grid inside Terrain, one MapData here -- and the realm
 // id is the index that ties them together.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -70,6 +73,7 @@ struct ZoneMobEntry {
 /// as "no distribution" and answers with the map's own default group.
 /// `warningOut`, when given, collects what was skipped, because a mistyped
 /// distribution is otherwise a band that silently spawns the wrong thing.
+/// Time O(bytes^2), space O(bytes) (amortized).
 std::vector<ZoneMobEntry> parseMobDistribution(const std::string& text, std::string* warningOut);
 
 /// True when `at` is inside a zone outline, boundary INCLUDED.
@@ -79,9 +83,11 @@ std::vector<ZoneMobEntry> parseMobDistribution(const std::string& text, std::str
 /// inclusively on every edge -- a mob standing exactly on a zone's border has
 /// always been in that zone, and a polygon that dropped it would be a silent
 /// behaviour change at every seam between two difficulty bands.
+/// Time O(vertices), space O(1).
 bool zoneContains(const Rect& bounds, const std::vector<Vec2>& polygon, Vec2 at);
 
 /// The outline's area.
+/// Time O(vertices), space O(1).
 double zoneArea(const Rect& bounds, const std::vector<Vec2>& polygon);
 
 enum class MapElementKind : std::uint8_t {
@@ -173,6 +179,7 @@ struct MapElement {
     /// These are the ONLY source of ambient mobs on a map. Ground no band
     /// covers grows nothing at all, so a map with no band on it is an empty
     /// map -- deliberately, and its load line says so.
+    /// Time O(1), space O(1).
     bool isSpawnBand() const { return kind == MapElementKind::Spawn && hasDifficulty; }
 
     /// True when it only says WHAT lives on this ground, and owns nothing.
@@ -190,6 +197,7 @@ struct MapElement {
     /// sections used to decide what lived where implicitly, by geography
     /// nobody could move; a region says it, in the map, in a shape an author
     /// can drag.
+    /// Time O(1), space O(1).
     bool isMobRegion() const {
         return kind == MapElementKind::Spawn && !hasDifficulty && !mobDistribution.empty();
     }
@@ -198,6 +206,7 @@ struct MapElement {
     /// `singular`. Asked by everything that reads a band as GROUND -- the two
     /// rarity overlays, the bots' choice of hunting ground -- because a
     /// singular band is not ground, it is one creature's range.
+    /// Time O(1), space O(1).
     bool isSingularBand() const { return isSpawnBand() && singular; }
 
     /// Player spawn points only: the id a teleporter or a saved preference
@@ -259,6 +268,7 @@ struct MapElement {
     double padRadius = kTeleporterArtRadius;
     /// Teleporters only: padRadius against the default size, which is what
     /// kTeleporterRadius and kTeleporterSuctionRadius are stated for.
+    /// Time O(1), space O(1).
     double padScale() const { return padRadius / kTeleporterArtRadius; }
 
     /// NPCs only: WHICH NPC stands here, from the object's `npc` property --
@@ -277,6 +287,7 @@ struct MapElement {
 
     /// NPCs only: the object is an AREA rather than a point, and the NPC
     /// stands somewhere inside it, picked afresh every time it is placed.
+    /// Time O(1), space O(1).
     bool npcRoams() const { return bounds.w > 0.0 && bounds.h > 0.0; }
 
     /// The centre of the BOUNDING BOX, which for a concave outline can be a
@@ -285,12 +296,15 @@ struct MapElement {
     /// centroid, and a rectangle's centre could already land inside a wall.
     /// Anything that needs a point a body can stand on goes through
     /// MapData::spawnInElement.
+    /// Time O(1), space O(1).
     Vec2 centre() const { return {bounds.x + bounds.w * 0.5, bounds.y + bounds.h * 0.5}; }
 
     /// True when `at` is inside the outline, boundary included.
+    /// Time O(vertices), space O(1).
     bool contains(Vec2 at) const { return zoneContains(bounds, polygon, at); }
 
     /// The outline's area, which is what a band's mob target is scaled by.
+    /// Time O(vertices), space O(1).
     double area() const { return zoneArea(bounds, polygon); }
 };
 
@@ -322,15 +336,19 @@ class MapData {
     /// The map's id is its file stem unless setId() already named it, so a map
     /// loaded straight off a path -- a test, a tool -- still resolves the
     /// defaults below rather than falling back to an empty string.
+    /// Time O(T), space O(S) (including load() and reset()).
     bool loadTiled(const std::string& path, std::string& errorOut, Realm realm = Realm::Overworld,
                    MapArt art = MapArt::Keep);
     /// The same, from a map already read (see Terrain::loadTiledMap). `path`
     /// is still where it came from: the id defaults to its stem, and
     /// sourcePath() reports it.
+    /// Time O(n^2 + T), space O(bytes + tiles + S) (amortized).
     bool loadTiled(const TiledMap& map, const std::string& path, std::string& errorOut,
                    Realm realm = Realm::Overworld, MapArt art = MapArt::Keep);
 
+    // Time O(1), space O(1).
     bool loaded() const { return !elements_.empty(); }
+    // Time O(1), space O(1).
     const std::vector<MapElement>& elements() const { return elements_; }
 
     /// The bands clause of this map's load line: how many bands it carries and
@@ -341,14 +359,18 @@ class MapData {
     /// The words matter: bands are the ONLY source of ambient mobs, so a
     /// bandless map is an empty world, and the line is the only thing standing
     /// between that and a reader deciding the spawner is broken.
+    /// Time O(elements + bytes), space O(bytes).
     std::string bandSummary() const;
 
     /// Which realm this map's coordinates are in.
+    /// Time O(1), space O(1).
     Realm realm() const { return realm_; }
 
     /// The map's id -- its file stem, which is what a teleporter's `targetMap`
     /// names and what qualifies a spawn point id.
+    /// Time O(1), space O(1).
     const std::string& id() const { return id_; }
+    // Time O(bytes), space O(bytes).
     void setId(std::string id) { id_ = std::move(id); }
 
     /// The file stem this map was loaded from. The same as id() for every map
@@ -356,7 +378,9 @@ class MapData {
     /// file into N realms, each a private copy of the same place (a dungeon
     /// one party at a time is inside), and those are told apart by id --
     /// `termite_mound`, `termite_mound#2`, ... -- while all sharing this.
+    /// Time O(1), space O(1).
     const std::string& templateId() const { return templateId_.empty() ? id_ : templateId_; }
+    // Time O(bytes), space O(bytes).
     void setTemplateId(std::string id) { templateId_ = std::move(id); }
 
     /// True for a map's PRESTIGE twin (shared/game/prestige.h): the same file
@@ -365,6 +389,7 @@ class MapData {
     /// so the same mobs live in it; its doors are never offered on their own
     /// -- a join reaches one by asking for the plain door with the prestige
     /// flag set.
+    /// Time O(1), space O(1).
     bool prestige() const { return prestige_; }
 
     /// The `.tmj` this was read from, as it was passed to loadTiled(). Empty
@@ -375,6 +400,7 @@ class MapData {
     /// geometry from its own copy of the map (Terrain::loadCollisionShapes),
     /// and it needs to be able to say which file that was without the manifest
     /// being read a second time somewhere else.
+    /// Time O(1), space O(1).
     const std::string& sourcePath() const { return sourcePath_; }
 
     /// The world of an ENDLESS realm (shared/game/generated_map.h), or null
@@ -382,16 +408,21 @@ class MapData {
     /// its width and height are the realm's (kEndlessTiles), its one element
     /// is its door, and its ground is the world's chunks, which the terrain,
     /// the renderer and the spawner each ask the world for.
+    /// Time O(1), space O(1).
     GeneratedWorld* endless() const { return endless_.get(); }
+    // Time O(1), space O(1).
     const std::shared_ptr<GeneratedWorld>& endlessWorld() const { return endless_; }
+    // Time O(1), space O(1).
     const GeneratedMapSpec* generated() const;
     /// Makes this the endless realm `world` bakes.
+    /// Time O(1), space O(1).
     void setEndless(std::shared_ptr<GeneratedWorld> world);
 
     /// What this map is called on screen, from its `displayName` property.
     /// Empty falls back to the id. The minimap's caption is its one reader
     /// (App::drawMinimap); the spawn picker labels doors by their own `label`
     /// and files them by biome, and never reads this.
+    /// Time O(1), space O(1).
     const std::string& displayName() const { return displayName_; }
 
     /// The biome this map belongs to: what the picker files its doors under
@@ -401,6 +432,7 @@ class MapData {
     /// map should not have to say its own name twice, and every map that never
     /// declares one still lands in a tab of its own rather than in a nameless
     /// bucket shared with every other silent map.
+    /// Time O(1), space O(1).
     const std::string& biome() const { return biome_; }
 
     /// The mob group a spawn band with no `mobs` distribution of its own, and
@@ -410,10 +442,12 @@ class MapData {
     /// `garden.tmj` grows garden mobs with nothing authored at all. A group
     /// mobs.json does not define is reported once by the spawner, which is
     /// where the content registry is; it cannot be checked here.
+    /// Time O(1), space O(1).
     const std::string& defaultMobGroup() const { return defaultMobGroup_; }
 
     /// Whether the minimap is shown on this map: florr's own `minimap` map
     /// property, true unless the map says false. The pyramid hides it.
+    /// Time O(1), space O(1).
     bool showsMinimap() const { return minimap_; }
 
     /// Whether this map is dark: it names a `darkness` colour. Everywhere but
@@ -421,49 +455,60 @@ class MapData {
     /// mobs -- the world is shaded down toward that colour and nothing on the
     /// ground shows (client/render/darkness.h). The pyramid is; every other
     /// map is lit.
+    /// Time O(1), space O(1).
     bool isDark() const { return dark_; }
     /// The dark's colour, 0xRRGGBB, florr's own per-map value: the pyramid's
     /// is #120D00. Meaningless unless isDark().
+    /// Time O(1), space O(1).
     std::uint32_t darkColor() const { return darkColor_; }
 
     /// Health every living flower in this map loses per second just for being
     /// here, landed as a green glitch drip (CombatSystem::tickRealmDamage).
     /// From the map's `glitchDamagePerSecond` property; 0 -- the default --
     /// for every map but the folder.
+    /// Time O(1), space O(1).
     double glitchDamagePerSecond() const { return glitchDamagePerSecond_; }
 
     /// The map's size in TILES. The map decides: the overworld is 128 tiles
     /// across and a termite mound's dungeon 32, and nothing here assumes
     /// either.
+    /// Time O(1), space O(1).
     int width() const { return width_; }
+    // Time O(1), space O(1).
     int height() const { return height_; }
 
     /// Every distinct artwork this map's tiles name, by bare file name. A
     /// cell's `art` indexes into this; the renderer resolves a name to a
     /// sprite once and keeps it.
+    /// Time O(1), space O(1).
     const std::vector<std::string>& artFiles() const { return artFiles_; }
 
     /// The map's tile layers, BOTTOM TO TOP: the order to draw them in. Each
     /// holds width()*height() cells, row-major. Layer names are carried for
     /// tooling and mean nothing to the game.
+    /// Time O(1), space O(1).
     const std::vector<TiledLayer>& layers() const { return layers_; }
 
     /// The collision shapes of the tile a cell's `type` names, UNTURNED (see
     /// orientTileShapes), or none for an empty cell. What the minimap paints a
     /// `minimap_solid` layer's tiles with.
+    /// Time O(1), space O(1).
     const std::vector<TiledShape>& tileShapes(std::int32_t type) const;
 
     /// The cell at a tile coordinate on one layer, or an empty cell when the
     /// coordinate is off the map. Bounds-checked because the renderer walks a
     /// viewport, not a grid, and a camera past the edge is normal.
+    /// Time O(1), space O(1).
     TiledCell cellAt(std::size_t layer, int tx, int ty) const;
 
     /// The map's player spawn points, in button order (`order`, then map
     /// order). This is the picker's list AND the teleporter's: a pad arrives
     /// at one of these by id.
+    /// Time O(1), space O(1).
     const std::vector<const MapElement*>& playerSpawns() const { return playerSpawns_; }
 
     /// The spawn point called `spawnId`, or null.
+    /// Time O(spawns * bytes), space O(1).
     const MapElement* playerSpawn(const std::string& spawnId) const;
 
     /// Where a player joining this map without naming a spawn point should
@@ -474,10 +519,12 @@ class MapData {
     /// optional only because the geometry half is useful without a world; a
     /// live server that omits it drops fresh flowers on top of whatever is
     /// standing there.
+    /// Time O(n + T), space O(elements + S) (amortized).
     Vec2 defaultSpawn(Rng&, const Terrain&, const std::vector<MobDisc>* mobs = nullptr) const;
 
     /// Where a player who asked for `spawnId` should appear, or false when this
     /// map has no such spawn point with room to drop someone into.
+    /// Time O(T), space O(S) (including playerSpawn() and findOpenPoint()).
     bool spawnAt(const std::string& spawnId, Rng&, const Terrain&, Vec2& out,
                  const std::vector<MobDisc>* mobs = nullptr) const;
 
@@ -486,6 +533,7 @@ class MapData {
     /// of several candidates, the one furthest from those already chosen, so a
     /// population covers the whole shape instead of clumping where the dice
     /// fell. False (and nothing appended) when there is no such spawn point.
+    /// Time O(bytes * points + T), space O(bytes + points + S) (amortized).
     bool spreadAt(const std::string& spawnId, int count, Rng&, const Terrain&,
                   std::vector<Vec2>& out) const;
 
@@ -497,6 +545,7 @@ class MapData {
     /// the corner a fresh account starts in. That is a different policy over
     /// the same placement test, so the test is exposed rather than a third
     /// policy being added here.
+    /// Time O(T), space O(S) (including findOpenPoint()).
     bool spawnInElement(const MapElement&, Rng&, const Terrain&, Vec2& out,
                         const std::vector<MobDisc>* mobs = nullptr) const;
 
@@ -520,6 +569,7 @@ class MapData {
     /// suction included -- for five, so it does not fall straight back through
     /// the one it arrived on. Only the first pad the flower is standing on
     /// gets to act, but every pad's suction is applied on the way there.
+    /// Time O(elements), space O(1).
     TeleportStep stepTeleporters(Vec2 centre, double deltaSeconds, double nowMillis,
                                  TeleporterState& state) const;
 
@@ -532,10 +582,12 @@ class MapData {
     /// spawn point list from it. The Tiled reader rebuilds a map's objects into
     /// that shape rather than parsing them a second way, so there is one
     /// answer to what an annotation means.
+    /// Time O(n^2 log n + T), space O(n + S) (amortized).
     void adopt(const Json& array);
 
     /// Resets everything a load replaces, so a failed load cannot leave half
     /// of the previous map behind.
+    /// Time O(n), space O(1).
     void reset(Realm realm);
 
     /// Picks a point inside `area`'s OUTLINE a flower can safely be dropped on:
@@ -544,6 +596,7 @@ class MapData {
     /// which happens -- some zones are drawn over terrain that later became a
     /// wall, and a polygon covering little of its own bounding box needs more
     /// luck than a rectangle did.
+    /// Time O(T), space O(S) (including contains() and bodyInsideWall()).
     bool findOpenPoint(const MapElement& area, Rng&, const Terrain&, Vec2& out,
                        const std::vector<MobDisc>* mobs) const;
 
@@ -624,42 +677,54 @@ class WorldMaps {
     /// A directory without maps.json is refused: the manifest is what names
     /// the maps and their realm order. The test harnesses and the offline
     /// build stage one like any other data directory.
+    /// Time O(files + maps + T), space O(maps + S) (including parsing and collision data).
     bool load(const std::string& dataDir, Terrain* terrain, std::string& errorOut,
               MapArt art = MapArt::Keep);
 
     /// Installs a single already-loaded map as the overworld. For harnesses
     /// that build their world in memory rather than from a directory.
+    /// Time O(maps + T), space O(S) (including setId() and index()).
     void adoptSingle(MapData map);
 
     /// Installs several already-loaded maps, `maps[i]` as worldRealm(i). The
     /// same harness use as adoptSingle(), for a test that needs two realms.
+    /// Time O(maps * bytes + T), space O(bytes + S) (including setId() and index()).
     void adoptMaps(std::vector<MapData> maps);
 
+    // Time O(1), space O(1).
     int count() const { return static_cast<int>(maps_.size()); }
+    // Time O(1), space O(1).
     bool empty() const { return maps_.empty(); }
 
     /// The map in a realm, or null for the arena, the maze and any realm no
     /// map was staged for.
+    /// Time O(1), space O(1).
     const MapData* forRealm(Realm realm) const;
+    // Time O(1), space O(1).
     MapData* forRealm(Realm realm);
 
     /// The realm a map id names, or Realm::Overworld with `found` false.
+    /// Time O(bytes), space O(1) (expected).
     Realm realmOfId(const std::string& mapId, bool& found) const;
 
     /// Every realm loaded from the file stem `templateId`, in realm order:
     /// one for an ordinary map, N for a manifest entry with `"copies": N`.
     /// Empty when no such map was staged.
+    /// Time O(maps * bytes), space O(maps) (amortized).
     std::vector<Realm> copiesOf(const std::string& templateId) const;
 
     /// The prestige twin of the map in `plain`, with `found` false (and
     /// `plain` returned) for a realm that has none: the arena, the maze, an
     /// instanced copy, or a twin already.
+    /// Time O(1), space O(1).
     Realm prestigeRealm(Realm plain, bool& found) const;
 
     /// True when `realm` is a prestige twin.
+    /// Time O(1), space O(1).
     bool isPrestige(Realm realm) const;
 
     /// The maps, in load order. `maps()[i]` is realm `worldRealm(i)`.
+    /// Time O(1), space O(1).
     const std::vector<MapData>& maps() const { return maps_; }
 
     /// Every PICKABLE player spawn rectangle on every map, in button order.
@@ -667,21 +732,25 @@ class WorldMaps {
     /// against. A door marked `pickable = false` -- a biome sublevel's -- is
     /// not here: it is reached through a pad, and MapData::playerSpawn()
     /// still finds it for that.
+    /// Time O(1), space O(1).
     const std::vector<SpawnChoice>& spawnChoices() const { return spawnChoices_; }
 
     /// The choice `id` names, or null. Accepts both the qualified
     /// `<map>:<spawn>` form and a bare spawn id that only one map defines.
     /// PICKABLE doors only: this is what a join request is matched against.
+    /// Time O(entries * bytes), space O(1).
     const SpawnChoice* choice(const std::string& id) const;
 
     /// Every door on every map, pickable or not, in the same order and with
     /// the same ids as spawnChoices() would give them. What a pad arrives at
     /// and what an admin may join by name; a normal join never resolves
     /// through this.
+    /// Time O(1), space O(1).
     const std::vector<SpawnChoice>& doors() const { return doors_; }
 
     /// The door `id` names, pickable or not, or null. Same id forms as
     /// choice().
+    /// Time O(entries * bytes), space O(1).
     const SpawnChoice* door(const std::string& id) const;
 
     /// Where a teleporter leads: the realm and the arrival point.
@@ -693,21 +762,25 @@ class WorldMaps {
     /// Resolves a pad's `targetMap`/`targetSpawn` into somewhere a body can be
     /// put down. False when the pad names a map that is not staged, which is a
     /// map bug rather than a runtime condition -- it is reported at load.
+    /// Time O(T), space O(S) (including realmOfId() and spawnAt()).
     bool resolveTeleporter(const MapElement& pad, Rng&, const Terrain&, Destination& out,
                            const std::vector<MobDisc>* mobs = nullptr) const;
 
     /// Every pad whose destination this server cannot honour, as sentences a
     /// server operator can act on. Empty on a healthy set of maps.
+    /// Time O(1), space O(1).
     const std::vector<std::string>& warnings() const { return warnings_; }
 
     /// The Custom mode's world (kCustomRealm): the endless generator, seeded
     /// off the manifest's generated realm, which load() makes the realm's
     /// ground bounded to kCustomReachTiles. Null when the manifest has no
     /// generated realm. The client bakes the same ground from its own.
+    /// Time O(1), space O(1).
     const std::shared_ptr<GeneratedWorld>& customWorld() const { return customWorld_; }
 
   private:
     /// Rebuilds spawnChoices_ and warnings_ from the loaded maps.
+    /// Time O(maps + elements + doors + T), space O(maps + elements + S) (including link construction).
     void index();
 
     /// Points every pad that names a partner (`to`) at that partner: its map
@@ -715,11 +788,13 @@ class WorldMaps {
     /// names no pad is reported and leaves the pad leading nowhere. Returns
     /// every pad some link arrives at, so an arrival-only pad is not reported
     /// as leading nowhere.
+    /// Time O(maps + elements + T), space O(pads + S) (including destination lookup).
     std::unordered_set<const MapElement*> linkPads();
 
     /// Points every pad on a prestige twin that leads to a plain map with a
     /// twin of its own at that twin instead, so a flower in the prestige world
     /// stays in it from one biome to the next.
+    /// Time O(maps + elements * keyBytes + T), space O(S) (including pad updates).
     void retargetPrestigePads();
 
     std::vector<MapData> maps_;

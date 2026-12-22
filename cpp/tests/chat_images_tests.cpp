@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "shared/game/chat_images.h"
@@ -11,6 +13,7 @@ using flix::filterChatImages;
 // below are the ways a URL can name one host to this check and another to
 // the browser that fetches it.
 
+// Time O(bytes + items), space O(bytes).
 TEST(chat_images_listed_hosts_and_their_subdomains_pass) {
     CHECK(chatImageUrlAllowed("https://media.tenor.com/abc/cat.gif"));
     CHECK(chatImageUrlAllowed("https://tenor.com/view/x.gif"));
@@ -21,6 +24,7 @@ TEST(chat_images_listed_hosts_and_their_subdomains_pass) {
     CHECK(chatImageUrlAllowed("https://i.giphy.com"));
 }
 
+// Time O(bytes + items), space O(bytes).
 TEST(chat_images_other_hosts_are_refused) {
     CHECK(!chatImageUrlAllowed("https://example.com/a.png"));
     CHECK(!chatImageUrlAllowed("https://eviltenor.com/a.gif"));
@@ -31,6 +35,7 @@ TEST(chat_images_other_hosts_are_refused) {
     CHECK(!chatImageUrlAllowed("https://media.discordapp.net/attachments/1/2/a.png"));
 }
 
+// Time O(bytes + items), space O(bytes).
 TEST(chat_images_only_https) {
     CHECK(!chatImageUrlAllowed("http://media.tenor.com/a.gif"));
     CHECK(!chatImageUrlAllowed("//media.tenor.com/a.gif"));
@@ -40,6 +45,7 @@ TEST(chat_images_only_https) {
     CHECK(!chatImageUrlAllowed(""));
 }
 
+// Time O(bytes + items), space O(bytes).
 TEST(chat_images_urls_a_browser_reads_differently_are_refused) {
     // Credentials: the host is what follows the '@'.
     CHECK(!chatImageUrlAllowed("https://tenor.com@evil.example/a.gif"));
@@ -57,6 +63,7 @@ TEST(chat_images_urls_a_browser_reads_differently_are_refused) {
     CHECK(!chatImageUrlAllowed("https://media.tenor.com:99999/a.gif"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including filterChatImages()).
 TEST(chat_images_filter_keeps_listed_pictures_and_text) {
     const std::string line = "hi <img src=\"https://media.tenor.com/a.gif\"> there";
     const auto filtered = filterChatImages(line);
@@ -66,6 +73,7 @@ TEST(chat_images_filter_keeps_listed_pictures_and_text) {
     CHECK_EQ(filterChatImages("2 < 3 <b>x</b> <imgur>").text, std::string("2 < 3 <b>x</b> <imgur>"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including filterChatImages()).
 TEST(chat_images_filter_cuts_unlisted_pictures) {
     const auto filtered = filterChatImages(
         "a<img src=\"https://evil.example/x.png\">b<IMG SRC='https://i.giphy.com/y.png'>c"
@@ -74,6 +82,7 @@ TEST(chat_images_filter_cuts_unlisted_pictures) {
     CHECK_EQ(filtered.text, std::string("ab<IMG SRC='https://i.giphy.com/y.png'>cde"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including filterChatImages()).
 TEST(chat_images_filter_reads_entities_in_src) {
     // "&#58;" is ':' -- the decoded URL is what the client would fetch.
     CHECK_EQ(filterChatImages("<img src=\"https&#58;//evil.example/a.png\">").removed, 1);

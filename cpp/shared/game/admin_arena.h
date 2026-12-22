@@ -22,6 +22,9 @@
 //   arena_walls   has_collision: the wall theme's tile on every cell the host
 //                 walled, and on every boundary cell the base left open.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <cstdint>
 #include <string>
@@ -50,6 +53,7 @@ inline constexpr std::array<AdminArenaTheme, 5> kAdminArenaThemes{
      {"desert", "desert_c_0.svg", "dirt_c_0.svg", 0xD9CFA4u},
      {"computer", "computer_ground_black.svg", "computer_ground_green.svg", 0x0F3D2Au},
      {"jungle", "grass2_c_0.svg", "dirt_c_0.svg", 0x15A12Fu}}};
+// Time O(bytes), space O(1).
 inline int adminArenaTheme(const std::string& name) {
     for (std::size_t i = 0; i < kAdminArenaThemes.size(); ++i)
         if (name == kAdminArenaThemes[i].name) return static_cast<int>(i);
@@ -76,6 +80,7 @@ struct AdminArenaLayout {
     std::uint8_t wall = 0;
     std::vector<std::uint8_t> edits; ///< cols*rows AdminArenaEdit, row-major
 
+    // Time O(1), space O(1).
     bool valid() const {
         return cols >= kAdminArenaMinSize && rows >= kAdminArenaMinSize && cols <= kAdminArenaMaxSize &&
                rows <= kAdminArenaMaxSize && floor < kAdminArenaThemes.size() &&
@@ -92,11 +97,14 @@ inline constexpr const char* kAdminArenaMapId = "admin_arena";
 /// path it was loaded as. False, with the reason, for a layout that is not
 /// valid(), a base that is not staged or is another size, or a theme tile the
 /// tileset lacks; the caller then has no arena map and keeps the coarse grid.
+/// Time O(n^2 + T), space O(bytes + nodes + S).
 bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, TiledMap& out,
                         std::string& pathOut, std::string& errorOut);
 
 /// The edit grid as saved in the `adminArena` table: one digit per cell.
+/// Time O(items + bytes), space O(bytes) (amortized).
 std::string adminArenaEditsToText(const std::vector<std::uint8_t>& edits);
+// Time O(bytes + items), space O(items + bytes) (amortized).
 bool adminArenaEditsFromText(const std::string& text, std::size_t expected,
                              std::vector<std::uint8_t>& out);
 

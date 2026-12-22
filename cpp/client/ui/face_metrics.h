@@ -14,6 +14,7 @@
 // of metrics; the native one uses these whenever the face it loaded is that
 // file, and its own Font otherwise (text.cpp).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -23,6 +24,7 @@ namespace flix::ui::face_metrics {
 /// FNV-1a over a font file's bytes. The table carries its source's, which is
 /// how the native client knows whether the face it loaded is the one the table
 /// describes.
+/// Time O(items), space O(1).
 inline std::uint64_t fingerprint(const std::uint8_t* data, std::size_t size) {
     std::uint64_t hash = 0xcbf29ce484222325ull;
     for (std::size_t i = 0; i < size; ++i) {
@@ -33,15 +35,20 @@ inline std::uint64_t fingerprint(const std::uint8_t* data, std::size_t size) {
 }
 
 /// Whether `data` is the font file the table was made from.
+/// Time O(items), space O(1).
 bool describes(const std::uint8_t* data, std::size_t size);
 
 /// Font::measure. When `covered` is given it is set to Font::covers(utf8),
 /// found on the same pass.
+/// Time O(bytes * log glyphs), space O(1) (linear with the fixed font table).
 float measure(const std::string& utf8, float pixelSize, bool* covered = nullptr);
 /// Font::covers.
+/// Time O(bytes * log glyphs), space O(1) (linear with the fixed font table).
 bool covers(const std::string& utf8);
 /// Font::ascent and Font::descent.
+/// Time O(1), space O(1).
 float ascent(float pixelSize);
+// Time O(1), space O(1).
 float descent(float pixelSize);
 
 } // namespace flix::ui::face_metrics

@@ -3,6 +3,8 @@
 // past it. Drawn through the real renderer from the event the server sends,
 // and read back as pixels.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "canvas.h"
@@ -36,6 +38,7 @@ struct Shot {
 
 /// The frame `seconds` after a blast reaching `kReach` went off at kAt, or
 /// with no blast at all for `seconds` < 0.
+/// Time O(ticks + items * bytes + T), space O(bytes + S) (amortized).
 Shot explosionFrame(double seconds) {
     Shot shot{{}, testsupport::frameCamera(kFrameSize, kAt)};
     WorldView view;
@@ -76,6 +79,7 @@ struct Census {
     double farthest = 0;   ///< world distance of the farthest changed pixel
 };
 
+// Time O(1), space O(1).
 Census census(const Shot& bare, const Shot& blast) {
     Census out;
     const double zoom = blast.camera.zoom();
@@ -99,6 +103,7 @@ Census census(const Shot& bare, const Shot& blast) {
 
 } // namespace
 
+// Time O(T), space O(S) (including explosionFrame()).
 TEST(an_explosion_throws_grey_smoke_and_hot_sparks_out_from_its_centre) {
     const Shot bare = explosionFrame(-1.0);
     const Census early = census(bare, explosionFrame(0.1));

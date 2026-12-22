@@ -2,6 +2,9 @@
 // flower out, and which server has which biome. See server/cluster/gateway.h and cpp/docs/ARCHITECTURE.md,
 // "Sharding".
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/cluster/gateway.h"
 
 #include <algorithm>
@@ -44,12 +47,14 @@ constexpr std::size_t kMaxHeldFrames = 256;
 /// How long a stopping gateway waits for its servers' last word.
 constexpr double kDrainMillis = 3000.0;
 
+// Time O(1), space O(1).
 ByteWriter begin(ToServer message) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(message));
     return w;
 }
 
+// Time O(bytes), space O(bytes).
 ByteWriter clientFrame(net::ConnectionId client, const std::byte* data, std::size_t size) {
     ByteWriter w(size + 8);
     w.u8(static_cast<std::uint8_t>(ToServer::ClientFrame));
@@ -59,6 +64,7 @@ ByteWriter clientFrame(net::ConnectionId client, const std::byte* data, std::siz
 }
 
 /// A client's frame past its message id, however much of it has been read.
+/// Time O(1), space O(1).
 ByteReader frameBody(const ByteReader& frame) {
     ByteReader r(frame.begin(), frame.size());
     r.u8();
@@ -67,6 +73,7 @@ ByteReader frameBody(const ByteReader& frame) {
 
 /// The unmodelled tables a simulation server reads, sent to every one of them
 /// as they change.
+/// Time O(1), space O(1).
 bool sharedTable(const std::string& key) {
     return key == "guilds" || key == "chatTerms";
 }
@@ -78,6 +85,7 @@ constexpr const char* kBiomeTables[] = {"bossClocks", "sacrificeSpawn", "adminAr
 
 /// The host part of a peer address ("1.2.3.4:5678", "::ffff:1.2.3.4:5678"),
 /// as a URL would have it.
+/// Time O(bytes), space O(bytes).
 std::string hostOfPeer(const std::string& peer) {
     std::string host = peer;
     const std::size_t colon = host.rfind(':');
@@ -87,6 +95,7 @@ std::string hostOfPeer(const std::string& peer) {
     return host;
 }
 
+// Time O(1), space O(1).
 ByteWriter attachedAnswer(bool ok) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::Attached));
@@ -100,6 +109,7 @@ ByteWriter attachedAnswer(bool ok) {
 // Starting and stopping
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + T), space O(bytes + S).
 bool GameServer::startGateway(std::string& errorOut) {
     if (config_.clusterSecret.empty()) {
         errorOut = "a sharded game needs a cluster secret";
@@ -113,6 +123,7 @@ bool GameServer::startGateway(std::string& errorOut) {
     gwBuildBiomes();
     gwReadDistribution();
     gwReadDomains();
+    // Callback time O(servers * bytes), space O(1) (expected).
     database_.onRowWritten = [this](Database::Part part, const std::string& key) {
         for (const auto& entry : gateway_->servers) {
             if (!entry.second.copying) continue;
@@ -122,6 +133,7 @@ bool GameServer::startGateway(std::string& errorOut) {
     };
     // An acknowledgement of a server's rows goes out on the link only behind
     // the journal line that holds them.
+    // Callback time O(T), space O(S) (including flushJournal()).
     g.door.beforeWrite = [this] { database_.flushJournal(); };
     // The game's own port, for clients and servers both. The sessions are
     // adopted connections whose frames go wherever their client's socket is
@@ -135,6 +147,7 @@ bool GameServer::startGateway(std::string& errorOut) {
     // Its servers' links are WebSockets at /link.
     g.door.webSockets = true;
     if (!g.door.start(config_.port, errorOut)) return false;
+    // Callback time O(servers + bytes + T), space O(bytes + S) (including blob() and gwSend()).
     database_.onTableWritten = [this](const std::string& key, const std::string& text) {
         if (!sharedTable(key)) return;
         ByteWriter w = begin(ToServer::Table);
@@ -146,6 +159,7 @@ bool GameServer::startGateway(std::string& errorOut) {
     };
     // A mute, a promotion, a rename: the servers that know the account are
     // told as the journal is.
+    // Callback time O(n^2 + T), space O(S).
     database_.onAccountWritten = [this](const std::string& key) {
         const Account* account = std::as_const(database_).findUser(key);
         if (account == nullptr) return;
@@ -165,11 +179,14 @@ bool GameServer::startGateway(std::string& errorOut) {
     return true;
 }
 
+// Time O(maps + bytes + T), space O(bytes + S).
 void GameServer::gwBuildBiomes() {
     Gateway& g = *gateway_;
     g.biomeOf.fill(-1);
+    // Callback time O(biomes * bytes), space O(bytes) (amortized).
     const auto add = [&](const std::string& name, Realm realm, double cost) {
         auto at = std::find_if(g.biomes.begin(), g.biomes.end(),
+                               // Callback time O(bytes), space O(1).
                                [&](const Gateway::Biome& b) { return b.name == name; });
         if (at == g.biomes.end()) {
             Gateway::Biome biome;
@@ -196,6 +213,7 @@ void GameServer::gwBuildBiomes() {
     add(kAdminArenaSpawnChoice, kAdminArenaRealm, 0.1);
 }
 
+// Time O(maps * bytes), space O(maps).
 bool GameServer::ubiquitousRealm(Realm realm) const {
     // Generated per run or copied per party, and reached only from a realm
     // beside them: every server has its own, and no flower is ever sent to
@@ -207,6 +225,7 @@ bool GameServer::ubiquitousRealm(Realm realm) const {
     return !map->prestige() && worldMaps_.copiesOf(map->templateId()).size() > 1;
 }
 
+// Time O(sessions + T), space O(S).
 bool GameServer::gwDraining() {
     Gateway& g = *gateway_;
     if (g.drainUntilMillis < 0) {
@@ -223,6 +242,7 @@ bool GameServer::gwDraining() {
 // The links
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including gwPassEdits() and flush()).
 void GameServer::gwFlush() {
     gwPassEdits();
     // What the sessions queued, into the sockets and links it goes out on:
@@ -231,6 +251,7 @@ void GameServer::gwFlush() {
     gateway_->door.flush();
 }
 
+// Time O(T), space O(S) (including bySlot() and send()).
 void GameServer::gwSend(int slot, const ByteWriter& message) {
     Gateway::Server* server = gateway_->bySlot(slot);
     if (server == nullptr) return;
@@ -239,6 +260,7 @@ void GameServer::gwSend(int slot, const ByteWriter& message) {
     }
 }
 
+// Time O(log items), space O(1).
 void GameServer::gwLinkOpened(net::Connection& link) {
     // A whole table's rows may be queued for one server at once.
     link.maxPendingBytes = cluster::kLinkMaxPending;
@@ -249,9 +271,11 @@ void GameServer::gwLinkOpened(net::Connection& link) {
     gateway_->servers[link.id()] = std::move(server);
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uint8_t message) {
     Gateway& g = *gateway_;
     Gateway::Server& server = g.servers[link.id()];
+    // Callback time O(bytes + frames + items), space O(bytes).
     const auto refuse = [&](const std::string& why) {
         std::fprintf(stderr, "[cluster] refused a server from %s: %s\n", link.peer().c_str(),
                      why.c_str());
@@ -386,6 +410,7 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
     return refuse("it spoke out of turn");
 }
 
+// Time O(n^2 + T), space O(bytes + iterations + S) (expected, amortized).
 void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
     Gateway& g = *gateway_;
     const auto found = g.servers.find(link.id());
@@ -407,6 +432,7 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
     const int slot = found->second.slot;
 
     // A client this server may speak to or about: one it has been told of.
+    // Callback time O(log items), space O(1).
     const auto clientOf = [&](net::ConnectionId id) -> Session* {
         Session* session = sessionFor(id);
         return session != nullptr && session->elsewhere.told.count(slot) != 0 ? session : nullptr;
@@ -752,6 +778,7 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             const int to = session->elsewhere.slot;
             squad.members.erase(
                 std::remove_if(squad.members.begin(), squad.members.end(),
+                               // Callback time O(1), space O(1).
                                [&](net::ConnectionId member) { return sessionFor(member) == nullptr; }),
                 squad.members.end());
             if (squad.members.empty()) break;
@@ -771,6 +798,7 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
     }
 }
 
+// Time O(1), space O(1).
 void GameServer::gwNoteSquad(Session& session, int slot, std::uint8_t message, std::uint8_t first) {
     Session::Elsewhere& e = session.elsewhere;
     const auto kind = static_cast<net::ServerMessage>(message);
@@ -785,6 +813,7 @@ void GameServer::gwNoteSquad(Session& session, int slot, std::uint8_t message, s
     }
 }
 
+// Time O(log servers + bytes + T), space O(bytes + S) (including gwServerLost()).
 void GameServer::gwLinkClosed(net::ConnectionId link, const std::string& reason) {
     Gateway& g = *gateway_;
     const auto found = g.servers.find(link);
@@ -798,6 +827,7 @@ void GameServer::gwLinkClosed(net::ConnectionId link, const std::string& reason)
     g.servers.erase(link);
 }
 
+// Time O(n^2 + T), space O(sessions + S) (expected, amortized).
 void GameServer::gwServerLost(int slot, const std::string& name) {
     Gateway& g = *gateway_;
     for (Gateway::Biome& biome : g.biomes) {
@@ -893,6 +923,7 @@ void GameServer::gwServerLost(int slot, const std::string& name) {
 // Where a client's frames go
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes) (expected).
 ClientInfo GameServer::gwClientInfo(const Session& session, int slot) const {
     ClientInfo info;
     info.userId = session.userId;
@@ -912,6 +943,7 @@ ClientInfo GameServer::gwClientInfo(const Session& session, int slot) const {
     return info;
 }
 
+// Time O(log items + T), space O(S).
 void GameServer::gwAttach(Session& session, int slot) {
     if (slot == 0 || gateway_->bySlot(slot) == nullptr || !session.authenticated()) return;
     ByteWriter info;
@@ -935,11 +967,13 @@ void GameServer::gwAttach(Session& session, int slot) {
     gwSend(slot, w);
 }
 
+// Time O(T), space O(S) (including gwAttach() and gwSend()).
 void GameServer::gwForward(Session& session, int slot, ByteReader frame) {
     gwAttach(session, slot);
     gwSend(slot, clientFrame(session.connection, frame.begin(), frame.size()));
 }
 
+// Time O(log fields + members * bytes + T), space O(bytes + S) (amortized).
 bool GameServer::gwRoute(Session& session, net::Connection& connection, net::ClientMessage id,
                          ByteReader frame) {
     Session::Elsewhere& e = session.elsewhere;
@@ -1049,6 +1083,7 @@ bool GameServer::gwRoute(Session& session, net::Connection& connection, net::Cli
     return true;
 }
 
+// Time O(iterations + T), space O(S).
 void GameServer::gwDrainHeld(net::ConnectionId id) {
     while (true) {
         Session* session = sessionFor(id);
@@ -1064,6 +1099,7 @@ void GameServer::gwDrainHeld(net::ConnectionId id) {
     }
 }
 
+// Time O(n^2), space O(bytes).
 int GameServer::gwSquadSlot(Session& session) {
     const Session::Elsewhere& e = session.elsewhere;
     if (e.squadSlot != 0 && gateway_->bySlot(e.squadSlot) != nullptr) return e.squadSlot;
@@ -1074,11 +1110,13 @@ int GameServer::gwSquadSlot(Session& session) {
     return door != 0 ? door : gwSlotOfRealm(Realm::Overworld);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including sessionForUser() and gwAttach()).
 void GameServer::gwAttachForSquad(const std::string& username, int slot) {
     Session* target = sessionForUser(trimmed(username));
     if (target != nullptr) gwAttach(*target, slot);
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 bool GameServer::gwRouteChat(Session& session, net::Connection& connection, ByteReader frame) {
     Session::Elsewhere& e = session.elsewhere;
     ByteReader r = frameBody(frame);
@@ -1142,16 +1180,21 @@ bool GameServer::gwRouteChat(Session& session, net::Connection& connection, Byte
     return false;
 }
 
+// Time O(T), space O(S) (including gwSend()).
 void GameServer::gwBotRaid(const Session& speaker) {
     if (speaker.elsewhere.slot != 0) gwSend(speaker.elsewhere.slot, begin(ToServer::BotRaid));
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 int GameServer::gwServerForCommand(Session& session, const std::vector<std::string>& words) {
     const std::string verb = lowerCase(words[0]);
     const Session::Elsewhere& e = session.elsewhere;
+    // Callback time O(names * bytes), space O(1).
     const auto any = [&](std::initializer_list<const char*> names) {
+        // Callback time O(bytes), space O(1).
         return std::any_of(names.begin(), names.end(), [&](const char* n) { return verb == n; });
     };
+    // Callback time O(sessions * bytes), space O(bytes).
     const auto serverOf = [&](const std::string& player) {
         const Session* target = sessionForUser(player);
         return target != nullptr && target->elsewhere.slot != 0 ? target->elsewhere.slot : e.slot;
@@ -1214,6 +1257,7 @@ int GameServer::gwServerForCommand(Session& session, const std::vector<std::stri
 // Flowers arriving
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including spawnRealmFor() and gwDispatch()).
 void GameServer::gwJoin(Session& session, double viewWidth, double viewHeight) {
     Session::Elsewhere& e = session.elsewhere;
     e.entering = std::make_unique<FlowerState>();
@@ -1226,6 +1270,7 @@ void GameServer::gwJoin(Session& session, double viewWidth, double viewHeight) {
     gwDispatch(session);
 }
 
+// Time O(1), space O(1).
 int GameServer::gwSlotOfRealm(Realm realm) const {
     const int at = gateway_->biomeOf[realmIndex(realm)];
     if (at < 0) return 0;
@@ -1233,6 +1278,7 @@ int GameServer::gwSlotOfRealm(Realm realm) const {
     return biome.handingOver ? 0 : biome.slot;
 }
 
+// Time O(servers + T), space O(S) (including gwPlaceable()).
 int GameServer::gwQuietestSlot() const {
     int best = 0;
     double bestTick = 0.0;
@@ -1247,6 +1293,7 @@ int GameServer::gwQuietestSlot() const {
     return best;
 }
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::gwDispatch(Session& session) {
     Gateway& g = *gateway_;
     Session::Elsewhere& e = session.elsewhere;
@@ -1323,6 +1370,7 @@ void GameServer::gwDispatch(Session& session) {
     gwDrainHeld(session.connection);
 }
 
+// Time O(T), space O(S) (including send() and sendNotice()).
 void GameServer::gwArrivalFailed(Session& session, const std::string& why) {
     Session::Elsewhere& e = session.elsewhere;
     const bool joining = e.entering != nullptr && e.entering->how == FlowerState::How::Join;
@@ -1343,6 +1391,7 @@ void GameServer::gwArrivalFailed(Session& session, const std::string& why) {
     gwDrainHeld(session.connection);
 }
 
+// Time O(items + bytes + T), space O(bytes + S) (including gwSend()).
 void GameServer::gwRelease(Session& session) {
     Gateway& g = *gateway_;
     Session::Elsewhere& e = session.elsewhere;
@@ -1382,6 +1431,7 @@ void GameServer::gwRelease(Session& session) {
 // client sends or is sent is ever passed on by a server that is not the one it
 // is connected to.
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::gwDoorOpened(net::Connection& socket) {
     Gateway& g = *gateway_;
     // Another server of the game, for its link: not a client.
@@ -1398,6 +1448,7 @@ void GameServer::gwDoorOpened(net::Connection& socket) {
     const net::ConnectionId id = listener_.reserveId();
     const std::string address = clientAddress(socket.peer(), socket.forwarded());
     net::Connection& client =
+        // Callback time O(T), space O(S) (including gwDeliver()).
         listener_.adopt(id, socket.peer(), [this, id](const std::byte* data, std::size_t size) {
             gwDeliver(id, data, size);
         });
@@ -1410,6 +1461,7 @@ void GameServer::gwDoorOpened(net::Connection& socket) {
     }
 }
 
+// Time O(servers + bytes * log strings), space O(bytes).
 bool GameServer::gwRedirectTarget(const Session& session, int slot, std::string& host,
                                   std::uint16_t& port) {
     Gateway& g = *gateway_;
@@ -1454,6 +1506,7 @@ bool GameServer::gwRedirectTarget(const Session& session, int slot, std::string&
     return true;
 }
 
+// Time O(items + log servers + T), space O(S) (expected, amortized).
 void GameServer::gwDoorFrame(net::Connection& socket, ByteReader& reader) {
     Gateway& g = *gateway_;
     if (g.servers.count(socket.id()) != 0) {
@@ -1488,6 +1541,7 @@ void GameServer::gwDoorFrame(net::Connection& socket, ByteReader& reader) {
     onMessage(*client, reader);
 }
 
+// Time O(log servers + items + T), space O(S) (including gwLinkClosed() and gwDropClient()).
 void GameServer::gwDoorClosed(net::Connection& socket, const std::string& reason) {
     Gateway& g = *gateway_;
     if (g.servers.count(socket.id()) != 0) {
@@ -1496,6 +1550,7 @@ void GameServer::gwDoorClosed(net::Connection& socket, const std::string& reason
     }
     g.handOvers.erase(
         std::remove_if(g.handOvers.begin(), g.handOvers.end(),
+                       // Callback time O(1), space O(1).
                        [&](const Gateway::HandOver& h) { return h.socket == socket.id(); }),
         g.handOvers.end());
     const auto at = g.doorOf.find(socket.id());
@@ -1509,6 +1564,7 @@ void GameServer::gwDoorClosed(net::Connection& socket, const std::string& reason
     gwDropClient(id);
 }
 
+// Time O(items + T), space O(S) (amortized).
 void GameServer::gwDeliver(net::ConnectionId id, const std::byte* data, std::size_t size) {
     Gateway& g = *gateway_;
     Session* session = sessionFor(id);
@@ -1539,6 +1595,7 @@ void GameServer::gwDeliver(net::ConnectionId id, const std::byte* data, std::siz
     e.outboxBytes += size;
 }
 
+// Time O(items * bytes + T), space O(bytes + S) (expected, amortized).
 void GameServer::gwRedirect(Session& session, int slot) {
     Gateway& g = *gateway_;
     Session::Elsewhere& e = session.elsewhere;
@@ -1615,6 +1672,7 @@ void GameServer::gwRedirect(Session& session, int slot) {
     e.outboxBytes = 0;
 }
 
+// Time O(n + T), space O(bytes + S) (expected, amortized).
 void GameServer::gwAttachHome(net::Connection& socket, Session& greeted, const std::string& ticket) {
     Gateway& g = *gateway_;
     Session* home = nullptr;
@@ -1678,6 +1736,7 @@ void GameServer::gwAttachHome(net::Connection& socket, Session& greeted, const s
     }
 }
 
+// Time O(strings + items), space O(1).
 void GameServer::setLocalSimulation(GameServer* simulation) {
     if (!gateway_) return;
     gateway_->simulation = simulation;
@@ -1685,6 +1744,7 @@ void GameServer::setLocalSimulation(GameServer* simulation) {
     if (simulation == nullptr) gateway_->handOvers.clear();
 }
 
+// Time O(height + T), space O(S) (including release() and takeClient()).
 void GameServer::gwHandOver() {
     Gateway& g = *gateway_;
     if (g.handOvers.empty()) return;
@@ -1705,12 +1765,14 @@ void GameServer::gwHandOver() {
 
 namespace {
 
+// Time O(bytes), space O(bytes).
 std::string domainText(const std::string& host, std::uint16_t port) {
     return port == 0 ? host : host + ":" + std::to_string(port);
 }
 
 /// A hostname as an admin types it, with or without a scheme, a port or a
 /// slash: false for anything that is not one.
+/// Time O(bytes), space O(bytes).
 bool parseDomain(std::string text, std::string& host, std::uint16_t& port) {
     text = lowerCase(text);
     for (const char* scheme : {"https://", "http://", "wss://", "ws://"}) {
@@ -1728,6 +1790,7 @@ bool parseDomain(std::string text, std::string& host, std::uint16_t& port) {
 
 } // namespace
 
+// Time O(bytes * log strings + servers), space O(bytes).
 bool GameServer::gwDomainOf(int slot, std::string& host, std::uint16_t& port) const {
     const Gateway& g = *gateway_;
     const Gateway::Server* server = g.bySlot(slot);
@@ -1743,6 +1806,7 @@ bool GameServer::gwDomainOf(int slot, std::string& host, std::uint16_t& port) co
     return !host.empty();
 }
 
+// Time O(servers + bytes * log strings), space O(bytes).
 bool GameServer::gwPlaceable(int slot) const {
     const Gateway& g = *gateway_;
     const Gateway::Server* server = g.bySlot(slot);
@@ -1757,6 +1821,7 @@ bool GameServer::gwPlaceable(int slot) const {
     return host.empty() && !g.sawProxy;
 }
 
+// Time O(servers + T), space O(S) (including gwPlaceable()).
 bool GameServer::wantsLocalSimulation() const {
     if (!gateway_ || gateway_->simulation != nullptr) return false;
     for (const auto& entry : gateway_->servers) {
@@ -1766,12 +1831,14 @@ bool GameServer::wantsLocalSimulation() const {
     return false;
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::Gateway::ReachCheck::onConnect(net::Connection& c) {
     ByteWriter w;
     w.str(nonce);
     c.send(w);
 }
 
+// Time O(bytes), space O(1).
 void GameServer::Gateway::ReachCheck::onMessage(net::Connection&, ByteReader& reader) {
     if (outcome != 0) return;
     const std::string proof = reader.str();
@@ -1783,6 +1850,7 @@ void GameServer::Gateway::ReachCheck::onMessage(net::Connection&, ByteReader& re
     }
 }
 
+// Time O(bytes), space O(bytes).
 void GameServer::Gateway::ReachCheck::onDisconnect(net::Connection&, const std::string& reason) {
     if (outcome != 0) return;
     outcome = -1;
@@ -1800,6 +1868,7 @@ constexpr double kReachRetryMillis = 30000.0;
 /// Whether a player's page reaches host:port over TLS: Cloudflare's own
 /// https ports, and 443 (port 0 is the one the player is on, 443 through
 /// Cloudflare). Any other port is plain.
+/// Time O(1), space O(1).
 bool tlsPort(std::uint16_t port) {
     for (const std::uint16_t p : {0, 443, 2053, 2083, 2087, 2096, 8443}) {
         if (port == p) return true;
@@ -1809,6 +1878,7 @@ bool tlsPort(std::uint16_t port) {
 
 } // namespace
 
+// Time O(servers * bytes + T), space O(bytes + S).
 void GameServer::gwServiceReach(double now) {
     Gateway& g = *gateway_;
     for (auto& entry : g.servers) {
@@ -1851,6 +1921,7 @@ void GameServer::gwServiceReach(double now) {
     }
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::gwStartReach(int slot, const std::string& host, std::uint16_t port, double now) {
     Gateway::Server& server = *gateway_->bySlot(slot);
     const bool tls = tlsPort(port);
@@ -1875,6 +1946,7 @@ void GameServer::gwStartReach(int slot, const std::string& host, std::uint16_t p
     server.check = std::move(check);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::gwSettleReach(int slot, int answered, const std::string& why, double now) {
     Gateway::Server& server = *gateway_->bySlot(slot);
     const Gateway::Reach was = server.reach;
@@ -1909,12 +1981,14 @@ void GameServer::gwSettleReach(int slot, int answered, const std::string& why, d
     }
 }
 
+// Time O(bytes), space O(bytes).
 void GameServer::gwOwnAddress(std::string& host, std::uint16_t& port) const {
     const Gateway& g = *gateway_;
     host = g.address.host.empty() ? config_.publicHost : g.address.host;
     port = g.address.host.empty() ? config_.publicPort : g.address.port;
 }
 
+// Time O(n^2 log n), space O(bytes).
 void GameServer::gwReadDomains() {
     Gateway& g = *gateway_;
     const Json& table = std::as_const(database_).storedTable("cluster");
@@ -1929,6 +2003,7 @@ void GameServer::gwReadDomains() {
     if (parseDomain(table["address"].asString(), d.host, d.port)) g.address = d;
 }
 
+// Time O(strings * log fields + T), space O(S).
 void GameServer::gwWriteDomains() {
     const Gateway& g = *gateway_;
     Json domains = Json::object();
@@ -1943,8 +2018,10 @@ void GameServer::gwWriteDomains() {
     database_.markDirty();
 }
 
+// Time O(n^2 log n + T), space O(bytes + servers + S).
 void GameServer::runDomainCommand(net::Connection& connection, const std::vector<std::string>& words) {
     Gateway& g = *gateway_;
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& s) { sendSystem(connection, escapedMarkup(s)); };
     if (words.size() == 2) {
         // Every server's, and the gateway's own.
@@ -2057,6 +2134,7 @@ void GameServer::runDomainCommand(net::Connection& connection, const std::vector
     }
 }
 
+// Time O(connections), space O(1) (expected).
 void GameServer::gwClientClosed(net::ConnectionId id) {
     Gateway& g = *gateway_;
     Session* session = sessionFor(id);
@@ -2069,6 +2147,7 @@ void GameServer::gwClientClosed(net::ConnectionId id) {
     e.door = 0;
 }
 
+// Time O(T), space O(S) (including gwClientClosed() and endSession()).
 void GameServer::gwDropClient(net::ConnectionId id) {
     gwClientClosed(id);
     endSession(id);
@@ -2085,6 +2164,7 @@ void GameServer::gwDropClient(net::ConnectionId id) {
 // database, in the same journal line as the rows, so a gateway that restarts
 // tells the server exactly what it still holds.
 
+// Time O(log fields + T), space O(S).
 void GameServer::gwNoteTaken(int slot, std::uint64_t seq) {
     Gateway::Server* server = gateway_->bySlot(slot);
     if (server == nullptr || server->journalKey.empty()) return;
@@ -2100,6 +2180,7 @@ void GameServer::gwNoteTaken(int slot, std::uint64_t seq) {
     gwSend(slot, w);
 }
 
+// Time O(n^2 + T), space O(items + S) (amortized).
 void GameServer::gwRecovered(int slot, ByteReader& reader) {
     const std::uint64_t seq = reader.u64();
     const int n = reader.u16();
@@ -2143,6 +2224,7 @@ void GameServer::gwRecovered(int slot, ByteReader& reader) {
 // The rows on loan
 // ---------------------------------------------------------------------------
 
+// Time O(strings * bytes + T), space O(bytes + S) (amortized).
 void GameServer::gwPassEdits() {
     Gateway& g = *gateway_;
     if (database_.progressEdits() == g.seenEdits) return;
@@ -2169,6 +2251,7 @@ void GameServer::gwPassEdits() {
     }
 }
 
+// Time O(n + T), space O(bytes + S) (expected).
 void GameServer::gwTakeRow(const std::string& userId, std::uint32_t id, int slot, std::uint32_t ack,
                            std::string row) {
     Gateway& g = *gateway_;
@@ -2195,6 +2278,7 @@ void GameServer::gwTakeRow(const std::string& userId, std::uint32_t id, int slot
     lease.version = database_.progressVersion(userId);
 }
 
+// Time O(sessions * bytes + T), space O(S) (expected).
 void GameServer::gwLeaseReturned(int slot, ByteReader& reader) {
     Gateway& g = *gateway_;
     const std::uint64_t seq = reader.u64();
@@ -2245,6 +2329,7 @@ void GameServer::gwLeaseReturned(int slot, ByteReader& reader) {
     }
 }
 
+// Time O(keys * biomes * keyBytes + T), space O(bytes + S) (including table assembly).
 void GameServer::gwTable(int slot, const std::string& key, const std::string& text) {
     Json value = Json::parseOrNull(text);
     if (!value.isObject()) return;
@@ -2288,6 +2373,7 @@ void GameServer::gwTable(int slot, const std::string& key, const std::string& te
 // Which server has which biome
 // ---------------------------------------------------------------------------
 
+// Time O(items + bytes + T), space O(bytes + S).
 void GameServer::gwHost(std::size_t at, int slot) {
     Gateway& g = *gateway_;
     Gateway::Biome& biome = g.biomes[at];
@@ -2316,6 +2402,7 @@ void GameServer::gwHost(std::size_t at, int slot) {
     }
 }
 
+// Time O(bytes + T), space O(bytes + S) (including gwSend()).
 void GameServer::gwHandOver(std::size_t at, int toSlot) {
     Gateway& g = *gateway_;
     Gateway::Biome& biome = g.biomes[at];
@@ -2327,6 +2414,7 @@ void GameServer::gwHandOver(std::size_t at, int toSlot) {
     gwSend(biome.slot, w);
 }
 
+// Time O(n^2 + T), space O(servers + S) (amortized).
 void GameServer::gwPlace(double nowMillis) {
     Gateway& g = *gateway_;
     std::vector<int> slots;
@@ -2374,10 +2462,12 @@ void GameServer::gwPlace(double nowMillis) {
                     holder->name.c_str());
         gwHandOver(i, 0);
     }
+    // Callback time O(slots), space O(1).
     const auto indexOf = [&](int slot) {
         const auto at = std::find(slots.begin(), slots.end(), slot);
         return at == slots.end() ? -1 : static_cast<int>(at - slots.begin());
     };
+    // Callback time O(n^3), space O(biomes + bytes) (amortized).
     const auto loads = [&] {
         std::vector<cluster::BiomeLoad> biomes;
         for (const Gateway::Biome& biome : g.biomes) {
@@ -2409,6 +2499,7 @@ void GameServer::gwPlace(double nowMillis) {
     gwHandOver(biome, slots[static_cast<std::size_t>(move.to)]);
 }
 
+// Time O(servers + T), space O(S) (including gwSend()).
 void GameServer::gwTellReachable() {
     Gateway& g = *gateway_;
     if (!g.reachableChanged) return;
@@ -2425,6 +2516,7 @@ void GameServer::gwTellReachable() {
     }
 }
 
+// Time O(servers + T), space O(S) (including gwSend()).
 void GameServer::gwRestartServers() {
     const ByteWriter w = begin(ToServer::Restart);
     for (const auto& entry : gateway_->servers) {
@@ -2432,6 +2524,7 @@ void GameServer::gwRestartServers() {
     }
 }
 
+// Time O(servers + sessions * items + T), space O(sessions + items + S) (amortized).
 void GameServer::gwTick(double) {
     Gateway& g = *gateway_;
     const double now = monotonicMillis();
@@ -2483,6 +2576,7 @@ void GameServer::gwTick(double) {
 // Asked about from outside
 // ---------------------------------------------------------------------------
 
+// Time O(biomes * bytes + biomes * servers), space O(bytes).
 std::string GameServer::serverOfBiome(const std::string& biome) const {
     if (!gateway_) return {};
     for (const Gateway::Biome& b : gateway_->biomes) {
@@ -2493,12 +2587,14 @@ std::string GameServer::serverOfBiome(const std::string& biome) const {
     return {};
 }
 
+// Time O(servers * bytes), space O(bytes).
 int GameServer::slotOf(const std::string& name) const {
     if (!gateway_) return 0;
     const Gateway::Server* server = const_cast<Gateway&>(*gateway_).byName(name);
     return server != nullptr ? server->slot : 0;
 }
 
+// Time O(biomes), space O(biomes) (amortized).
 std::vector<std::string> GameServer::biomeNames() const {
     std::vector<std::string> names;
     if (gateway_) {
@@ -2508,10 +2604,12 @@ std::vector<std::string> GameServer::biomeNames() const {
     return names;
 }
 
+// Time O(1), space O(1).
 std::size_t GameServer::leaseCount() const {
     return gateway_ ? gateway_->leases.size() : 0;
 }
 
+// Time O(biomes * bytes + T), space O(bytes + S).
 bool GameServer::moveBiome(const std::string& biome, const std::string& to, std::string& why) {
     if (!gateway_) {
         why = "This is not a sharded game.";
@@ -2558,6 +2656,7 @@ bool GameServer::moveBiome(const std::string& biome, const std::string& to, std:
 // and is copied with everything else: `assign` is biome -> server name, and
 // `balance` is false while nothing is to be moved for the load's sake.
 
+// Time O(servers * bytes), space O(bytes).
 GameServer::Gateway::Server* GameServer::Gateway::byName(const std::string& name) {
     if (name.empty()) return nullptr;
     for (auto& entry : servers) {
@@ -2568,6 +2667,7 @@ GameServer::Gateway::Server* GameServer::Gateway::byName(const std::string& name
     return nullptr;
 }
 
+// Time O(n^2), space O(bytes).
 void GameServer::gwReadDistribution() {
     const Json& table = std::as_const(database_).storedTable("cluster");
     gateway_->balance = !table["balance"].isBool() || table["balance"].asBool();
@@ -2576,6 +2676,7 @@ void GameServer::gwReadDistribution() {
     }
 }
 
+// Time O(n^2), space O(bytes).
 void GameServer::gwWriteDistribution() {
     Json assign = Json::object();
     for (const Gateway::Biome& biome : gateway_->biomes) {
@@ -2588,6 +2689,7 @@ void GameServer::gwWriteDistribution() {
     gateway_->nextBalanceMillis = 0;
 }
 
+// Time O(n^3), space O(bytes + biomes^2) (amortized).
 bool GameServer::assignBiomes(const std::vector<std::string>& biomes, const std::string& to,
                               std::string& why) {
     if (!gateway_) {
@@ -2637,8 +2739,10 @@ bool GameServer::assignBiomes(const std::vector<std::string>& biomes, const std:
     return true;
 }
 
+// Time O(n^3 + T), space O(bytes + S).
 void GameServer::runShardsCommand(Session&, net::Connection& connection,
                                   const std::vector<std::string>& words) {
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& s) { sendSystem(connection, escapedMarkup(s)); };
     if (!gateway_) {
         out("This is not a sharded game. /admin cluster links this server to another.");
@@ -2647,6 +2751,7 @@ void GameServer::runShardsCommand(Session&, net::Connection& connection,
     Gateway& g = *gateway_;
     const std::string sub = words.size() > 1 ? lowerCase(words[1]) : std::string();
     if (sub == "domain") return runDomainCommand(connection, words);
+    // Callback time O(bytes + frames), space O(bytes).
     const auto usage = [&] {
         out("Usage: shards");
         out("  shards assign <server> <biome> [biome...]   keep biomes on a server");
@@ -2655,6 +2760,7 @@ void GameServer::runShardsCommand(Session&, net::Connection& connection,
         out("  shards balance on|off                       move biomes to even the load, or never");
         out("  shards domain [<server>|gateway <host>|none] the hostname players reach it at through Cloudflare");
     };
+    // Callback time O(items * bytes), space O(bytes).
     const auto joined = [](const std::vector<std::string>& all, std::size_t from) {
         std::string text;
         for (std::size_t i = from; i < all.size(); ++i)
@@ -2729,6 +2835,7 @@ void GameServer::runShardsCommand(Session&, net::Connection& connection,
     if (!g.balance) out("Balancing is off.");
 }
 
+// Time O(n^3 + T), space O(n^2 + S) (amortized).
 std::string GameServer::biomeBreakdownFromServers() const {
     const Gateway& g = *gateway_;
     std::vector<std::pair<std::string, int>> counts;
@@ -2738,6 +2845,7 @@ std::string GameServer::biomeBreakdownFromServers() const {
             const std::string label = biomeLabel(biomeOfRealm(load.realm));
             if (label.empty()) continue;
             auto at = std::find_if(counts.begin(), counts.end(),
+                                   // Callback time O(1), space O(1).
                                    [&](const auto& c) { return c.first == label; });
             if (at == counts.end())
                 counts.emplace_back(label, load.flowers);
@@ -2746,6 +2854,7 @@ std::string GameServer::biomeBreakdownFromServers() const {
         }
     }
     if (counts.empty()) return "No players are currently in any biome.";
+    // Callback time O(1), space O(1).
     std::sort(counts.begin(), counts.end(), [](const auto& a, const auto& b) {
         return a.second != b.second ? a.second > b.second : a.first < b.first;
     });
@@ -2759,7 +2868,9 @@ std::string GameServer::biomeBreakdownFromServers() const {
            (counts.front().second == 1 ? " player" : " players") + ")</span><br/>" + rows;
 }
 
+// Time O(clocks * keyBytes + T), space O(clocks + bytes + S) (across all servers).
 std::string GameServer::bossTimersFromServers() const {
+    // Callback time O(bytes), space O(bytes).
     const auto label = [](double left) -> std::string {
         if (left <= 0.0) return "ready";
         const long seconds = static_cast<long>(std::ceil(left / 1000.0));

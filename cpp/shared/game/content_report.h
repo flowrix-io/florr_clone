@@ -13,6 +13,7 @@
 // Only what a loader RECOVERS from goes through here. A file that will not
 // load fails the load, and the caller prints that in every build.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdarg>
 #include <cstdio>
 
@@ -25,6 +26,7 @@ inline constexpr bool kContentReports = false;
 #endif
 
 /// What the content resolved to, on stdout.
+/// Time O(bytes), space O(1) (for formatted diagnostics).
 [[gnu::format(printf, 1, 2)]] inline void contentNote(const char* format, ...) {
     if (!kContentReports) return;
     va_list args;
@@ -34,6 +36,7 @@ inline constexpr bool kContentReports = false;
 }
 
 /// Something wrong with the content that the load worked around, on stderr.
+/// Time O(bytes), space O(1) (for formatted diagnostics).
 [[gnu::format(printf, 1, 2)]] inline void contentWarning(const char* format, ...) {
     if (!kContentReports) return;
     va_list args;

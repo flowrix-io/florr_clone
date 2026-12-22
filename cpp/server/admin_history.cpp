@@ -4,6 +4,9 @@
 // The menu's pages travel on the AdminTools channel, kind "admin_history",
 // as the poll history's do: JSON both ways, so the log adds no message.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstdio>
 #include <utility>
 
@@ -19,6 +22,7 @@ constexpr int kHistoryPage = 50;
 /// A filter longer than this is cut: nothing it could match is longer.
 constexpr std::size_t kMaxFilterBytes = 64;
 
+// Time O(bytes), space O(bytes).
 bool matches(const AdminLogEntry& entry, const std::string& filter) {
     if (filter.empty()) return true;
     return lowerCase(entry.username).find(filter) != std::string::npos ||
@@ -28,6 +32,7 @@ bool matches(const AdminLogEntry& entry, const std::string& filter) {
 
 } // namespace
 
+// Time O(words * bytes + bytes^2 + entries), space O(bytes) (expected).
 void GameServer::recordAdminCommand(const Session& session, const std::string& command) {
     // A shard runs what its gateway forwarded, and the gateway wrote it.
     if (config_.role == ServerConfig::Role::Shard) return;
@@ -46,6 +51,7 @@ void GameServer::recordAdminCommand(const Session& session, const std::string& c
     }
 }
 
+// Time O(n^2 + T), space O(bytes + nodes + S) (including matches() and sendAdminTools()).
 void GameServer::sendAdminHistory(Session& session, net::Connection& connection, int offset,
                                   const std::string& rawFilter, bool open) {
     std::string filter = lowerCase(trimmed(rawFilter));

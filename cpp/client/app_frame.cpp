@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/app.h"
 
 #include <algorithm>
@@ -32,6 +35,7 @@ constexpr double kKeyboardLiftMargin = 16.0;
 const double kKeyboardLiftEaseSeconds = easeTimeConstant(0.3);
 } // namespace
 
+// Time O(1), space O(1).
 void App::markPhaseOps(OpPhase phase) {
 #ifdef __EMSCRIPTEN__
     const int now = canvasOpsEmitted();
@@ -44,10 +48,12 @@ void App::markPhaseOps(OpPhase phase) {
 
 // Update the simulation view before drawing. Draw order also sets which panel
 // receives a click when two panels overlap.
+// Time O(events + T), space O(S) (including updates and drawing).
 void App::frame(double dt) {
     const double easeStep = framePeriod().advance(dt);
     framePhases_ = {};
     auto last = std::chrono::steady_clock::now();
+    // Callback time O(1), space O(1).
     const auto takePhase = [&](double& elapsed) {
         const auto now = std::chrono::steady_clock::now();
         elapsed = std::chrono::duration<double, std::milli>(now - last).count();
@@ -107,10 +113,12 @@ void App::frame(double dt) {
     collectCanvasStats();
 }
 
+// Time O(1), space O(1).
 bool App::showingWorld() const {
     return screen_ == Screen::Playing || screen_ == Screen::Dead;
 }
 
+// Time O(items + T), space O(S) (including refreshPetal() and refreshMob()).
 void App::refreshDesigns() {
     for (const NetClient::ChangedDesign& design : net_.takeChangedCreationDesigns()) {
         if (design.petal)
@@ -120,6 +128,7 @@ void App::refreshDesigns() {
     }
 }
 
+// Time O(bands + items * bytes), space O(bands + bytes).
 void App::beginInputFrame() {
     // Fields and scroll regions register during both update and draw.
     ui::TextSelect::instance().beginFrame();
@@ -128,6 +137,7 @@ void App::beginInputFrame() {
     window_.setCursorShape(CursorShape::Arrow);
 }
 
+// Time O(bytes + items log items), space O(items).
 void App::updateFrameStats() {
     // Sample all counters over the same one-second window.
     ++frameCounter_;
@@ -198,6 +208,7 @@ void App::updateFrameStats() {
 #endif
 }
 
+// Time O(1), space O(1).
 Canvas& App::prepareCanvas() {
     window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
@@ -246,6 +257,7 @@ Canvas& App::prepareCanvas() {
     return canvas;
 }
 
+// Time O(T), space O(S) (including update() and releaseLost()).
 void App::updateTouchControls(double dt) {
     mobile_.layout(window_.width(), window_.height(),
                    inGameLoadoutBarHeight(menus_.settings().classicLoadoutBar, window_.width()),
@@ -260,6 +272,7 @@ void App::updateTouchControls(double dt) {
     mobile_.setAdminCursor(adminCursorEquipped());
     if (touchControlsVisible() && adminCursorEquipped() && !chatOpen_ &&
         (menus_.open() == MenuId::None)) {
+        // Callback time O(buttons), space O(1).
         adminTouch_.update(window_.touchEvents(), [this](Vec2 at) {
             return !mobile_.hits(at.x, at.y) && !menus_.capturesMouse(at) &&
                    !tutorial_.capturesMouse(at);
@@ -280,6 +293,7 @@ void App::updateTouchControls(double dt) {
     }
 }
 
+// Time O(n^2), space O(1).
 void App::updateWorldView(double easeStep) {
     const bool teleported = net_.takeTeleported();
     if (showingWorld()) {
@@ -309,6 +323,7 @@ void App::updateWorldView(double easeStep) {
     }
 }
 
+// Time O(T), space O(S) (including updateConnecting() and updateLogin()).
 void App::updateScreen(double dt) {
     if (showingWorld()) {
         if (window_.keyPressed(Key::F10)) hudHidden_ = !hudHidden_;
@@ -354,6 +369,7 @@ void App::updateScreen(double dt) {
     menus_.recordDebugSample(dt, net_);
 }
 
+// Time O(n^3), space O(bytes).
 double App::updateRenderOptions(bool inWorld) {
     renderer_.options = menus_.settings().render;
     const bool altHeld = window_.keyDown(Key::LeftAlt) || window_.keyDown(Key::RightAlt);
@@ -377,6 +393,7 @@ double App::updateRenderOptions(bool inWorld) {
     return loadoutZoomTarget;
 }
 
+// Time O(T), space O(S) (including nearbyNpc() and leaveToTitle()).
 void App::handleMenuRequests(bool inWorld) {
     menus_.setInGame(inWorld);
     // NPCs check the player's own position. Admins steering a different
@@ -411,6 +428,7 @@ void App::handleMenuRequests(bool inWorld) {
     }
 }
 
+// Time O(items * bytes), space O(bytes).
 void App::beginDraw() {
     chatBox_ = {};
     chatDeleteButtons_.clear();
@@ -424,6 +442,7 @@ void App::beginDraw() {
 #endif
 }
 
+// Time O(T), space O(S) (including tallyRunLoot() and applyLootAdjustments()).
 Vec2 App::prepareWorld(double dt, double zoomTarget) {
     tallyRunLoot();
     applyLootAdjustments();
@@ -440,6 +459,7 @@ Vec2 App::prepareWorld(double dt, double zoomTarget) {
     return selfDrawn;
 }
 
+// Time O(n^3), space O(bytes).
 void App::prepareZoomCache(double target) {
     // Warm the cache for the other loadout first, then the widest zoom we own.
     const bool easing = target > 0.0 && camera_.loadoutZoom != target;
@@ -454,6 +474,7 @@ void App::prepareZoomCache(double target) {
     setArtCacheZoomEasing(easing);
 }
 
+// Time O(n^3), space O(height).
 void App::drawWorldOverlays(Canvas& canvas) {
     drawDarkness(canvas);
     if (screen_ == Screen::Dead) {
@@ -467,12 +488,14 @@ void App::drawWorldOverlays(Canvas& canvas) {
     drawLowHealthVignette(canvas);
 }
 
+// Time O(T), space O(S) (including drawChat() and drawWorldMap()).
 void App::drawGamePanels(Canvas& canvas, double dt) {
     const MenuId open = menus_.open();
     const bool panelHidesChat = open == MenuId::Inventory || open == MenuId::Crafting;
     if (menus_.settings().showChat && !panelHidesChat && !hudHidden_) {
         drawChat(canvas, timeSeconds_);
     }
+    // Callback time O(T), space O(S) (including drawDeathCard() and drawRunLoot()).
     const auto deathCard = [&] {
         if (deathCardSlide_ > 0.01) {
             drawDeathCard(canvas, timeSeconds_);
@@ -497,6 +520,7 @@ void App::drawGamePanels(Canvas& canvas, double dt) {
                                    : menus_.craftPanelBounds(window_.width(), window_.height()));
 }
 
+// Time O(T), space O(S) (including drawTitleBackground() and drawLogin()).
 void App::drawTitlePanels(Canvas& canvas, double dt) {
     drawTitleBackground(canvas, timeSeconds_);
     if (screen_ == Screen::Login) {
@@ -523,6 +547,7 @@ void App::drawTitlePanels(Canvas& canvas, double dt) {
     drawConsoleLogs(canvas, false);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void App::pingIfDue() {
     const NetClient::Status status = net_.status();
     const bool socketUp = status == NetClient::Status::Ready || status == NetClient::Status::LoggedIn ||
@@ -533,6 +558,7 @@ void App::pingIfDue() {
     }
 }
 
+// Time O(items), space O(1).
 void App::collectCanvasStats() {
 #ifdef __EMSCRIPTEN__
     markPhaseOps(OpPhase::Other);

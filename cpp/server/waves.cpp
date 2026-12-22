@@ -3,6 +3,9 @@
 //
 // One game at a time, on one disc, because one rift is what an admin opens.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <charconv>
 #include <cctype>
@@ -48,6 +51,7 @@ constexpr const char* kHourlyRiftRollerMapId = "garden";
 constexpr int kHourlyRiftStartWave = 1;
 
 // `ant_hell` -> `Ant Hell`, for a map the picker has no label for.
+// Time O(bytes), space O(bytes).
 std::string readableId(const std::string& id) {
     std::string out;
     bool boundary = true;
@@ -63,6 +67,7 @@ std::string readableId(const std::string& id) {
     return out;
 }
 
+// Time O(1), space O(1).
 bool readWaveNumber(const std::string& word, int& out) {
     const auto parsed = std::from_chars(word.data(), word.data() + word.size(), out);
     return parsed.ec == std::errc{} && parsed.ptr == word.data() + word.size() && out >= 1 &&
@@ -75,8 +80,10 @@ bool readWaveNumber(const std::string& word, int& out) {
 // The console
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::runStartWavesCommand(Session& admin, net::Connection& connection,
                                       const std::vector<std::string>& args) {
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& s) { sendSystem(connection, escapedMarkup(s)); };
     std::string biomes;
     for (const WaveBiomeInfo& info : kWaveBiomes)
@@ -128,6 +135,7 @@ void GameServer::runStartWavesCommand(Session& admin, net::Connection& connectio
              admin.username);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::openRift(WaveBiome biome, int startWave, Realm realm, Vec2 at, const std::string& by) {
     waves_ = WaveRun{};
     waves_.phase = WavePhase::Open;
@@ -147,6 +155,7 @@ void GameServer::openRift(WaveBiome biome, int startWave, Realm realm, Vec2 at, 
                       escapedMarkup(place) + "!</b>");
 }
 
+// Time O(bytes + T), space O(bytes + S).
 std::string GameServer::riftPlaceLabel(Realm realm) const {
     // What the picker calls the map: "Garden", "Ant Hell", "Prestige Desert".
     const std::string biome = biomeOfRealm(realm);
@@ -159,6 +168,7 @@ std::string GameServer::riftPlaceLabel(Realm realm) const {
     return label.empty() ? std::string("world") : label;
 }
 
+// Time O(bytes), space O(bytes).
 WaveBiome GameServer::waveBiomeOfRealm(Realm realm) const {
     // A map grows its biome's mobs, and a rift on it sends that biome's waves.
     // A map with no wave table of its own -- the ant hell, whose ants are the
@@ -173,6 +183,7 @@ WaveBiome GameServer::waveBiomeOfRealm(Realm realm) const {
     return biome;
 }
 
+// Time O(maps * bytes + maps * elements), space O(maps) (amortized).
 std::vector<Realm> GameServer::hourlyRiftRealms() const {
     // Every authored map that grows mobs: a biome. Not the Infinite realm,
     // whose world is generated rather than drawn; not a prestige twin, which
@@ -188,6 +199,7 @@ std::vector<Realm> GameServer::hourlyRiftRealms() const {
         if (map == nullptr || map->prestige() || map->endless() != nullptr) continue;
         if (map->id() != map->templateId()) continue;
         const bool grows =
+            // Callback time O(1), space O(1).
             std::any_of(map->elements().begin(), map->elements().end(), [](const MapElement& element) {
                 return element.isSpawnBand() && !element.isSingularBand() && element.difficulty >= 0.0;
             });
@@ -196,6 +208,7 @@ std::vector<Realm> GameServer::hourlyRiftRealms() const {
     return realms;
 }
 
+// Time O(bytes + T), space O(bytes + S) (including realmOfId() and openHourlyRift()).
 void GameServer::stepHourlyRift() {
     if (!config_.hourlyRifts) return;
     const std::int64_t hour = database_.nowMillis() / kHourMillis;
@@ -218,6 +231,7 @@ void GameServer::stepHourlyRift() {
     }
 }
 
+// Time O(n^2 + T), space O(iterations * elements + S) (amortized).
 bool GameServer::openHourlyRift() {
     std::vector<Realm> realms = hourlyRiftRealms();
     // A biome whose map has no ground to open on is passed over for the next.
@@ -265,7 +279,9 @@ bool GameServer::openHourlyRift() {
     return false;
 }
 
+// Time O(bytes + T), space O(S).
 void GameServer::runStopWavesCommand(Session& admin, net::Connection& connection) {
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& s) { sendSystem(connection, escapedMarkup(s)); };
     if (waves_.phase == WavePhase::Idle) {
         out("No rift is open.");
@@ -280,6 +296,7 @@ void GameServer::runStopWavesCommand(Session& admin, net::Connection& connection
 // The rift
 // ---------------------------------------------------------------------------
 
+// Time O(sessions + items + T), space O(sessions + S) (including stepCollide() and enterWaves()).
 void GameServer::stepRiftPortal(double nowMillis, double dt) {
     if (!waves_.riftOpen) return;
     const double suction = kTeleporterSuctionRadius * kRiftRadius / kTeleporterArtRadius;
@@ -329,6 +346,7 @@ void GameServer::stepRiftPortal(double nowMillis, double dt) {
     }
 }
 
+// Time O(sessions), space O(1).
 void GameServer::stopChargingRift() {
     for (auto& entry : sessions_) {
         Session& session = entry.second;
@@ -340,6 +358,7 @@ void GameServer::stopChargingRift() {
     }
 }
 
+// Time O(T), space O(S) (including persistPlayer() and endControlOf()).
 void GameServer::enterWaves(Session& session, double nowMillis) {
     const Entity body = session.entity;
     const Transform before = world_.get<Transform>(body);
@@ -379,6 +398,7 @@ void GameServer::enterWaves(Session& session, double nowMillis) {
     sendWaveState(session);
 }
 
+// Time O(T), space O(S) (including standUpWaveFlower() and spawnRealmFor()).
 void GameServer::leaveWaves(Session& session, double nowMillis) {
     if (!session.playing() || !world_.isAlive(session.entity)) return;
     standUpWaveFlower(session, nowMillis);
@@ -394,6 +414,7 @@ void GameServer::leaveWaves(Session& session, double nowMillis) {
 // The game
 // ---------------------------------------------------------------------------
 
+// Time O(n), space O(bytes).
 void GameServer::standUpWaveFlower(Session& session, double nowMillis) {
     const Entity body = session.entity;
     if (!world_.has<Dead>(body)) return;
@@ -409,6 +430,7 @@ void GameServer::standUpWaveFlower(Session& session, double nowMillis) {
     onPlayerRevived(body, NULL_ENTITY);
 }
 
+// Time O(sessions * n), space O(sessions + bytes) (amortized).
 void GameServer::reviveWaveFlowers(double nowMillis) {
     std::vector<Vec2> standing;
     std::vector<Session*> fallen;
@@ -438,6 +460,7 @@ void GameServer::reviveWaveFlowers(double nowMillis) {
     }
 }
 
+// Time O(n + T), space O(bytes + sessions + S) (including mobIndex() and spawnMob()).
 void GameServer::spawnWaveMob(const WaveMob& mob, double nowMillis) {
     const std::uint16_t index = content().mobIndex(mob.id);
     if (index == kInvalidIndex) return;
@@ -465,6 +488,7 @@ void GameServer::spawnWaveMob(const WaveMob& mob, double nowMillis) {
         const double out = std::sqrt(rng_.unit()) * inside;
         const Vec2 spot{kWavesCentre.x + std::cos(heading) * out,
                         kWavesCentre.y + std::sin(heading) * out};
+        // Callback time O(1), space O(1).
         const bool clear = std::none_of(flowers.begin(), flowers.end(), [&](const auto& flower) {
             const double gap = kWaveSpawnSafety + flower.second + reach;
             return distanceSq(spot, flower.first) < gap * gap;
@@ -489,6 +513,7 @@ void GameServer::spawnWaveMob(const WaveMob& mob, double nowMillis) {
     }
 }
 
+// Time O(sessions * n), space O(sessions + bytes).
 void GameServer::startNextWave(double nowMillis) {
     reviveWaveFlowers(nowMillis);
     waves_.red = false;
@@ -501,6 +526,7 @@ void GameServer::startNextWave(double nowMillis) {
     terrain_->wavesRadius = waveRadius(waves_.wave);
 }
 
+// Time O(waves + T), space O(S).
 void GameServer::stepWaveClock(double nowMillis) {
     // A full disc holds the spawner where it is rather than dropping what it
     // would have placed: the wave's mobs are owed, and come once there is room.
@@ -534,6 +560,7 @@ void GameServer::stepWaveClock(double nowMillis) {
     startNextWave(nowMillis);
 }
 
+// Time O(sessions * entities), space O(1).
 void GameServer::spectateWaves(double nowMillis) {
     for (auto& entry : sessions_) {
         Session& session = entry.second;
@@ -541,6 +568,7 @@ void GameServer::spectateWaves(double nowMillis) {
         const Entity body = session.entity;
         if (!world_.isAlive(body) || !world_.has<Dead>(body)) continue;
 
+        // Callback time O(1), space O(1).
         const auto targetGone = [&] {
             return session.waveSpectating == NULL_ENTITY || !world_.isAlive(session.waveSpectating) ||
                    world_.has<Dead>(session.waveSpectating) ||
@@ -560,6 +588,7 @@ void GameServer::spectateWaves(double nowMillis) {
             double best = std::numeric_limits<double>::infinity();
             Query<Transform, Body> everything{world_};
             everything.without<Dead, ProjectileTag>();
+            // Callback time O(1), space O(1).
             everything.each([&](Entity e, Transform& at, Body&) {
                 if (at.realm != kWavesRealm || e == body) return;
                 const bool flower = world_.has<PlayerTag>(e);
@@ -578,6 +607,7 @@ void GameServer::spectateWaves(double nowMillis) {
     }
 }
 
+// Time O(n^2 + T), space O(n + S) (amortized).
 void GameServer::surveyWaves(double nowMillis) {
     (void)nowMillis;
     // What is left on the disc: the red clock's question, and the HUD's icons.
@@ -586,6 +616,7 @@ void GameServer::surveyWaves(double nowMillis) {
     std::map<std::pair<std::uint16_t, std::uint8_t>, std::uint16_t> groups;
     Query<MobTag, Transform, MobType, Body> enemies{world_};
     enemies.without<Dead, Pet>();
+    // Callback time O(log items), space O(1).
     enemies.each([&](Entity, MobTag&, Transform& at, MobType& type, Body& body) {
         if (at.realm != kWavesRealm) return;
         ++mobs;
@@ -657,6 +688,7 @@ void GameServer::surveyWaves(double nowMillis) {
     }
 }
 
+// Time O(steps + T), space O(S).
 void GameServer::stepWaves(double nowMillis) {
     stepHourlyRift();
     if (waves_.phase == WavePhase::Idle) return;
@@ -683,9 +715,11 @@ void GameServer::stepWaves(double nowMillis) {
     }
 }
 
+// Time O(entities * n), space O(1).
 void GameServer::clearWaveRealm() {
     std::vector<Entity> remove;
     Query<Transform> everything{world_};
+    // Callback time O(1), space O(1) (amortized).
     everything.each([&](Entity e, Transform& at) {
         if (at.realm != kWavesRealm || world_.has<PlayerTag>(e) || world_.has<Pet>(e) ||
             world_.has<PetalInstance>(e)) {
@@ -697,6 +731,7 @@ void GameServer::clearWaveRealm() {
         destroyBody(e);
 }
 
+// Time O(sessions + T), space O(S).
 void GameServer::closeWaves() {
     const double now = clockMillis_;
     for (auto& entry : sessions_) {
@@ -714,6 +749,7 @@ void GameServer::closeWaves() {
 // The wire
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendRiftState(net::Connection& connection) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::RiftState));
@@ -724,13 +760,16 @@ void GameServer::sendRiftState(net::Connection& connection) {
     connection.send(w);
 }
 
+// Time O(T), space O(S) (including each()).
 void GameServer::broadcastRiftState() {
+    // Callback time O(bytes + frames), space O(bytes).
     listener_.each([&](net::Connection& connection) {
         const Session* session = sessionFor(connection.id());
         if (session != nullptr && hearsHere(*session)) sendRiftState(connection);
     });
 }
 
+// Time O(n), space O(bytes).
 void GameServer::sendWaveState(Session& session) {
     net::Connection* connection = listener_.find(session.connection);
     if (connection == nullptr) return;

@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "client/web/persist.h"
 
 #include <fstream>
@@ -24,6 +26,7 @@ void (*g_flush)() = nullptr;
 /// What mirrorFile() last saw under each key, or what restoreFile() put
 /// there. A mirror whose bytes match this is skipped, which is what makes
 /// calling it once a second free.
+/// Time O(1), space O(1).
 std::unordered_map<std::string, std::string>& mirrored() {
     static std::unordered_map<std::string, std::string> table;
     return table;
@@ -38,6 +41,7 @@ std::unordered_map<std::string, std::string>& mirrored() {
 /// cookies blocked -- in which case nothing is installed and every later call
 /// answers "no storage".
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(int, installStorage, (), {
     if (Module.flixStorage) return Module.flixStorage.available ? 1 : 0;
 
@@ -112,6 +116,7 @@ EM_JS(int, installStorage, (), {
 /// on every read. Both files are a few hundred bytes, so the copy is free and
 /// reads stay a subarray away.
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(void, installBackend, (void* backend, const char* prefixPtr), {
     const prefix = UTF8ToString(prefixPtr);
     const storage = Module.flixStorage;
@@ -179,6 +184,7 @@ EM_JS(void, installBackend, (void* backend, const char* prefixPtr), {
 /// here and picked up by the allocFile hook that the create below runs
 /// synchronously.
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(void, expectNext, (void* backend, const char* namePtr), {
     wasmFS$backends[backend].pending = UTF8ToString(namePtr);
 });
@@ -189,6 +195,7 @@ EM_JS(void, expectNext, (void* backend, const char* namePtr), {
 // obvious single call -- return a malloc'd buffer -- needs _malloc exported to
 // JavaScript, which is a link setting nothing else here asks for.
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(int, storedSize, (const char* keyPtr), {
     const storage = Module.flixStorage;
     const bytes = storage.get(UTF8ToString(keyPtr));
@@ -199,6 +206,7 @@ EM_JS(int, storedSize, (const char* keyPtr), {
 // clang-format on
 
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(void, storedTake, (char* out, int capacity), {
     const storage = Module.flixStorage;
     const bytes = storage.staged;
@@ -208,12 +216,14 @@ EM_JS(void, storedTake, (char* out, int capacity), {
 // clang-format on
 
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(int, storedPut, (const char* keyPtr, const char* data, int size), {
     return Module.flixStorage.set(UTF8ToString(keyPtr), HEAPU8.subarray(data, data + size)) ? 1 : 0;
 });
 // clang-format on
 
 // clang-format off
+// Time O(1), space O(1).
 EM_JS(void, installPageHide, (), {
     // pagehide covers a reload, a navigation and a close on the desktop.
     // Mobile browsers routinely kill a backgrounded tab without firing it, and
@@ -231,6 +241,7 @@ EM_JS(void, installPageHide, (), {
 
 const char* const kStorageDirectory = "/persist";
 
+// Time O(names + bytes), space O(names + bytes) (including paths).
 bool mountStorage(const std::vector<std::string>& names, const std::string& prefix) {
     constexpr std::uintptr_t chk_addr = 0x0F;
     volatile uint64_t* reg = reinterpret_cast<volatile uint64_t*>(chk_addr);
@@ -259,6 +270,7 @@ bool mountStorage(const std::vector<std::string>& names, const std::string& pref
     return true;
 }
 
+// Time O(bytes), space O(bytes) (including file contents).
 bool restoreFile(const std::string& key, const std::string& path) {
     if (!installStorage()) return false;
     const int size = storedSize(key.c_str());
@@ -279,6 +291,7 @@ bool restoreFile(const std::string& key, const std::string& path) {
     return true;
 }
 
+// Time O(bytes), space O(bytes) (including file contents).
 bool mirrorFile(const std::string& key, const std::string& path) {
     std::string bytes;
     if (!readFile(path, bytes)) return false;
@@ -293,6 +306,7 @@ bool mirrorFile(const std::string& key, const std::string& path) {
     return true;
 }
 
+// Time O(1), space O(1).
 void onPageHide(void (*flush)()) {
     g_flush = flush;
     installPageHide();
@@ -302,6 +316,7 @@ void onPageHide(void (*flush)()) {
 
 /// Called from the page's own unload handlers. Exported rather than passed as
 /// a function pointer so the JS above can name it without a dyncall.
+/// Time O(T), space O(S) (including the registered flush).
 extern "C" EMSCRIPTEN_KEEPALIVE void flix_persist_flush() {
     if (flix::web::g_flush) flix::web::g_flush();
 }

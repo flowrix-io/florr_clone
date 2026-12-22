@@ -6,6 +6,10 @@
 // write, and check that the votes and stars on the voters' rows still point
 // at it.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "client/net_client.h"
@@ -28,6 +32,7 @@ using flix::testsupport::sawTextSince;
 namespace {
 
 /// A plain disc, told apart from the others by its colour and size.
+/// Time O(bytes), space O(bytes).
 std::vector<SkinShape> disc(const char* fill, double r = 20) {
     SkinShape body;
     body.t = SkinShapeType::Circle;
@@ -36,6 +41,7 @@ std::vector<SkinShape> disc(const char* fill, double r = 20) {
     return {body};
 }
 
+// Time O(bytes), space O(bytes).
 CustomSkin stored(const char* id, const char* author, const char* fill, double createdAt) {
     CustomSkin skin;
     skin.id = id;
@@ -48,6 +54,7 @@ CustomSkin stored(const char* id, const char* author, const char* fill, double c
 
 /// `artist` (password hunter2!) with two skins, and `fan`, who likes and
 /// starred the red one.
+/// Time O(n + T), space O(bytes + S).
 void seedCatalog(const std::string& path) {
     Database db;
     std::string error;
@@ -64,6 +71,7 @@ void seedCatalog(const std::string& path) {
     db.save();
 }
 
+// Time O(log fields + bytes), space O(bytes).
 const Json& storedRow(const Harness& h, const char* id) {
     return h.server.database().storedTable("customSkins")[id];
 }
@@ -71,16 +79,19 @@ const Json& storedRow(const Harness& h, const char* id) {
 /// Sends one edit and steps until the server has answered in the chat. The
 /// three seconds first refill what each edit costs of the request budget, so
 /// a case can make several in a row without being told to slow down.
+/// Time O(bytes + T), space O(bytes + S).
 bool edit(Harness& h, NetClient& client, const char* id, const char* name,
           const std::vector<SkinShape>& shapes) {
     h.step(static_cast<int>(3 * net::kTicksPerSecond), {&client});
     const std::uint64_t mark = client.chatSequence();
     client.editSkin(id, name, shapes);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.chatSequence() != mark; });
 }
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_author_edits_a_skin_in_place_and_it_keeps_its_votes_and_stars) {
     Harness h("skin-edit", seedCatalog, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -94,6 +105,7 @@ TEST(an_author_edits_a_skin_in_place_and_it_keeps_its_votes_and_stars) {
 
     CHECK(edit(h, artist, "sk_red", "crimson", disc("#2bd14f", 24)));
     CHECK(sawText(artist, "Saved \"crimson\""));
+    // Callback time O(items * bytes), space O(1).
     CHECK(h.stepUntil({&artist, &fan}, [&] {
         const CustomSkin* seen = fan.findSkin("sk_red");
         return seen && seen->name == "crimson";
@@ -122,6 +134,7 @@ TEST(an_author_edits_a_skin_in_place_and_it_keeps_its_votes_and_stars) {
     // first one is keyed on.
     const double first = seen->editedAt;
     CHECK(edit(h, artist, "sk_red", "crimson", disc("#ff9d00", 24)));
+    // Callback time O(items * bytes), space O(1).
     CHECK(h.stepUntil({&artist, &fan}, [&] {
         const CustomSkin* again = fan.findSkin("sk_red");
         return again && again->shapes[0].fill == "#ff9d00";
@@ -129,6 +142,7 @@ TEST(an_author_edits_a_skin_in_place_and_it_keeps_its_votes_and_stars) {
     CHECK(fan.findSkin("sk_red")->editedAt > first);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(only_the_author_may_edit_and_an_edit_is_checked_as_a_publish_is) {
     Harness h("skin-edit-refused", seedCatalog, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -172,6 +186,7 @@ TEST(only_the_author_may_edit_and_an_edit_is_checked_as_a_publish_is) {
     CHECK_EQ(storedRow(h, "sk_red")["name"].asString(), std::string("ruby"));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_skin_name_with_a_blocked_word_is_neither_published_nor_saved) {
     Harness h("skin-name-blocked", seedCatalog, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -179,10 +194,12 @@ TEST(a_skin_name_with_a_blocked_word_is_neither_published_nor_saved) {
     NetClient artist;
     CHECK(loginAs(h, artist, "artist", "hunter2!"));
 
+    // Callback time O(bytes + T), space O(bytes + S).
     const auto publish = [&](const char* name, const char* fill) {
         h.step(static_cast<int>(3 * net::kTicksPerSecond), {&artist});
         const std::uint64_t mark = artist.chatSequence();
         artist.publishSkin(name, disc(fill));
+        // Callback time O(1), space O(1).
         return h.stepUntil({&artist}, [&] { return artist.chatSequence() != mark; }) &&
                sawTextSince(artist, mark, "skin name is not allowed");
     };
@@ -202,6 +219,7 @@ TEST(a_skin_name_with_a_blocked_word_is_neither_published_nor_saved) {
     CHECK_EQ(h.server.database().storedTable("customSkins").keys().size(), std::size_t(3));
 }
 
+// Time O(log fields + T), space O(S).
 TEST(a_skin_round_trips_its_edit_time_and_an_unedited_one_stores_none) {
     CustomSkin skin = stored("sk_a", "artist", "#d01c1d", 100);
     CHECK(!skinToJson(skin).contains("editedAt"));

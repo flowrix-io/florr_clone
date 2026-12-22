@@ -18,6 +18,7 @@ namespace flix {
 
 /// Resident set size in bytes -- Node's `rss`, which is what the wasm server
 /// reports.
+/// Time O(1), space O(1).
 std::uint64_t residentBytes();
 
 /// Live allocator bytes, the closest counterpart to a garbage-collected
@@ -26,6 +27,7 @@ std::uint64_t residentBytes();
 /// Under Node it IS `heapUsed`: the V8 heap that a long session's JS-side
 /// leak climbs. The wasm heap is one ArrayBuffer V8 counts outside it, so a
 /// leak on the C++ side shows in residentBytes() instead.
+/// Time O(1), space O(1).
 std::uint64_t heapBytes();
 
 } // namespace flix

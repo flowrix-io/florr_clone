@@ -31,6 +31,9 @@
 // targets -- the figure a target dummy's "DPS:" line is built from. `--dummy`
 // swaps the rocks for target-dummy NPCs (whose pool never moves, so only
 // shown_dps means anything there).
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -54,6 +57,7 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Time O(bytes), space O(bytes) (amortized).
 std::vector<std::string> splitCommas(const std::string& text) {
     std::vector<std::string> out;
     std::stringstream in(text);
@@ -64,6 +68,7 @@ std::vector<std::string> splitCommas(const std::string& text) {
     return out;
 }
 
+// Time O(T), space O(S) (including load() and createUser()).
 void seedAccount(const std::string& path) {
     Database db;
     std::string error;
@@ -74,6 +79,7 @@ void seedAccount(const std::string& path) {
     db.save();
 }
 
+// Time O(1), space O(1).
 bool copyOver(const std::string& from, const std::string& to) {
     std::ifstream in(from, std::ios::binary);
     if (!in) return false;
@@ -89,6 +95,7 @@ struct Rock {
 
 } // namespace
 
+// Time O(n^6 + T), space O(n^2 + S) (amortized).
 int main(int argc, char** argv) {
     std::vector<std::string> petalFilter;
     std::vector<std::string> tierNames = {"legendary", "ultra", "eternal", "apex"};
@@ -141,6 +148,7 @@ int main(int argc, char** argv) {
         {{"arena", fixtureMap(cells, cells,
                               fixtureDoor("arena", "Arena", mid - kTileSize * 0.5,
                                           mid - kTileSize * 0.5, kTileSize, kTileSize, true),
+                              // Callback time O(1), space O(1).
                               {}, {}, [&](int x, int y) {
                                   return x == 0 || y == 0 || x == cells - 1 || y == cells - 1;
                               })}});
@@ -167,6 +175,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     client.joinGame(1920, 1080, {}, "tester");
+    // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; })) {
         std::fprintf(stderr, "never reached Playing\n");
         return 1;
@@ -206,6 +215,7 @@ int main(int argc, char** argv) {
     input.aimDistance = 400.0;
     std::uint32_t sequence = 0;
 
+    // Callback time O(1), space O(1).
     const auto pinPlayer = [&] {
         Transform& at = world.get<Transform>(body);
         at.position = home;
@@ -217,12 +227,14 @@ int main(int argc, char** argv) {
         if (level > 0) world.get<PlayerProgress>(body).level = level;
     };
 
+    // Callback time O(1), space O(1).
     const auto clearLoadout = [&] {
         Loadout& loadout = world.get<Loadout>(body);
         for (int slot = 0; slot < kLoadoutActiveSlots; ++slot)
             loadout.slots[slot] = LoadoutSlot{};
     };
 
+    // Callback time O(ticks + T), space O(S).
     const auto step = [&](int ticks) {
         for (int i = 0; i < ticks; ++i) {
             input.sequence = ++sequence;
@@ -286,6 +298,7 @@ int main(int argc, char** argv) {
                         const double distance = playerRadius + reach + 60.0 + 40.0 * (r / 2);
                         rocks[r].at = home + Vec2{std::cos(angle), std::sin(angle)} * distance;
                     }
+                    // Callback time O(items), space O(1).
                     const auto pinRocks = [&] {
                         for (Rock& rock : rocks) {
                             if (!world.isAlive(rock.entity)) continue;

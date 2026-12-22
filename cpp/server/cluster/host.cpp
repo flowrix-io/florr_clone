@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/cluster/host.h"
 
 #include <algorithm>
@@ -17,12 +19,14 @@ constexpr double kRelinkRetryMillis = 250.0;
 
 } // namespace
 
+// Time O(T), space O(S) (including boot()).
 bool ServerHost::start(const ServerConfig& config, bool pinned, std::string& errorOut) {
     base_ = config;
     pinned_ = pinned;
     return boot(errorOut);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 bool ServerHost::boot(std::string& errorOut) {
     ServerConfig config = base_;
     if (!pinned_) {
@@ -80,6 +84,7 @@ bool ServerHost::boot(std::string& errorOut) {
     return true;
 }
 
+// Time O(bytes + T), space O(bytes + S) (including start()).
 bool ServerHost::startSimulation(std::unique_ptr<GameServer>& simulation, std::string& errorOut) {
     const ServerConfig& config = gatewayConfig_;
     {
@@ -116,6 +121,7 @@ bool ServerHost::startSimulation(std::unique_ptr<GameServer>& simulation, std::s
     return true;
 }
 
+// Time O(T), space O(S) (including shutdown() and setLocalSimulation()).
 bool ServerHost::restart(std::string& errorOut) {
     if (server_) {
         server_->shutdown();
@@ -129,6 +135,7 @@ bool ServerHost::restart(std::string& errorOut) {
     return boot(errorOut);
 }
 
+// Time O(bytes + T), space O(S).
 bool ServerHost::step() {
     if (!server_) {
         const double now = monotonicMillis();
@@ -193,6 +200,7 @@ bool ServerHost::step() {
     return true;
 }
 
+// Time O(items + T), space O(S) (including step()).
 void ServerHost::run() {
     for (;;) {
         const double passStarted = monotonicMillis();
@@ -201,28 +209,33 @@ void ServerHost::run() {
     }
 }
 
+// Time O(1), space O(1).
 void ServerHost::stop() {
     // From a signal handler: flags only.
     stopping_ = true;
     if (server_) server_->stop();
 }
 
+// Time O(1), space O(1).
 double ServerHost::millisUntilTick() const {
     double wait = server_ ? server_->millisUntilTick() : kRelinkRetryMillis;
     if (simulation_) wait = std::min(wait, simulation_->millisUntilTick());
     return wait;
 }
 
+// Time O(arrivals + T), space O(S) (including connection setup).
 void ServerHost::serviceArrivals() {
     if (server_) server_->serviceArrivals();
     if (simulation_) simulation_->serviceArrivals();
 }
 
+// Time O(connections + bytes + T), space O(buffers + S) (including callbacks).
 void ServerHost::serviceNetwork(int timeoutMillis) {
     if (server_) server_->serviceNetwork(timeoutMillis);
     if (simulation_) simulation_->serviceNetwork(timeoutMillis);
 }
 
+// Time O(T), space O(S) (including tick() and serviceNetwork()).
 void ServerHost::tick(double nowMillis) {
     if (simulation_) simulation_->tick(nowMillis);
     if (simulation_) simulation_->serviceNetwork(0);

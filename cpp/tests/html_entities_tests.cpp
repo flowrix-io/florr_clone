@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "shared/game/html_entities.h"
@@ -11,10 +13,13 @@ using flix::decodeCharacterReferences;
 // escaping from.
 
 namespace {
+// Time O(T), space O(S) (including decodeCharacterReferences()).
 std::string text(const std::string& s) { return decodeCharacterReferences(s, false); }
+// Time O(T), space O(S) (including decodeCharacterReferences()).
 std::string attr(const std::string& s) { return decodeCharacterReferences(s, true); }
 } // namespace
 
+// Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_the_ascii_escapes) {
     CHECK_EQ(text("&lt;b&gt; &amp; &quot;x&quot; &apos;y&apos;"),
              std::string("<b> & \"x\" 'y'"));
@@ -22,6 +27,7 @@ TEST(html_entities_the_ascii_escapes) {
     CHECK_EQ(text("&LT;&GT;&AMP;&QUOT;"), std::string("<>&\""));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_legacy_names_need_no_semicolon) {
     CHECK_EQ(text("&lt;b&gt"), std::string("<b>"));
     CHECK_EQ(text("&ltb&gt"), std::string("<b>"));
@@ -32,6 +38,7 @@ TEST(html_entities_legacy_names_need_no_semicolon) {
     CHECK_EQ(text("&ampx"), std::string("&x"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_newer_names_need_their_semicolon) {
     CHECK_EQ(text("&hellip;&mdash;&hearts;&rarr;&euro;"),
              std::string("\xE2\x80\xA6\xE2\x80\x94\xE2\x99\xA5\xE2\x86\x92\xE2\x82\xAC"));
@@ -44,6 +51,7 @@ TEST(html_entities_newer_names_need_their_semicolon) {
     CHECK_EQ(text("&HELLIP;"), std::string("&HELLIP;"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_numeric_references) {
     CHECK_EQ(text("&#65;&#x42;&#X43;"), std::string("ABC"));
     CHECK_EQ(text("&#65&#x42 done"), std::string("AB done"));
@@ -58,6 +66,7 @@ TEST(html_entities_numeric_references) {
     CHECK_EQ(text("&#;&#x;&#xZ"), std::string("&#;&#x;&#xZ"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_unknown_and_bare_ampersands_stay) {
     CHECK_EQ(text("100% & rising"), std::string("100% & rising"));
     CHECK_EQ(text("&bogus; &;"), std::string("&bogus; &;"));
@@ -65,6 +74,7 @@ TEST(html_entities_unknown_and_bare_ampersands_stay) {
     CHECK_EQ(text("&&lt;"), std::string("&<"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including attr() and text()).
 TEST(html_entities_attribute_rule_spares_query_strings) {
     CHECK_EQ(attr("https://x/?a=1&copy=2"), std::string("https://x/?a=1&copy=2"));
     CHECK_EQ(attr("https://x/?a=1&ampb=2"), std::string("https://x/?a=1&ampb=2"));
@@ -74,6 +84,7 @@ TEST(html_entities_attribute_rule_spares_query_strings) {
     CHECK_EQ(text("?a=1&copy=2"), std::string("?a=1\xC2\xA9=2"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_nbsp_is_a_no_break_space) {
     CHECK_EQ(text("a&nbsp;b&nbsp"), std::string("a\xC2\xA0" "b\xC2\xA0"));
 }

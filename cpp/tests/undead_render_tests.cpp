@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "canvas.h"
@@ -29,7 +31,9 @@ constexpr std::uint32_t kLinen = 0xE5DAA1u;
 
 /// A bandage of the test's own: two linen strips across its box, the way the
 /// shipped one lies across the flower. Its picture is petals.json's to redraw.
+/// Time O(T), space O(S).
 const ContentRegistry& wrapContent() {
+    // Callback time O(bytes + T), space O(S) (including loadFixtureContent() and tempDir()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
         std::string error;
@@ -49,7 +53,9 @@ const ContentRegistry& wrapContent() {
     return registry;
 }
 
+// Time O(T), space O(S).
 const SpriteCache& wrapSprites() {
+    // Callback time O(T), space O(S) (including build() and wrapContent()).
     static const SpriteCache sprites = [] {
         SpriteCache cache;
         cache.build(wrapContent(), testsupport::dataDir());
@@ -59,6 +65,7 @@ const SpriteCache& wrapSprites() {
 }
 
 /// One default flower at the centre of the frame, its face flags `face`.
+/// Time O(bytes^2 + T), space O(bytes + S).
 std::vector<std::uint8_t> flowerFrame(std::uint8_t face, const char* keepAs,
                                       std::uint16_t equip = EquipNone) {
     WorldView view;
@@ -92,6 +99,7 @@ std::vector<std::uint8_t> flowerFrame(std::uint8_t face, const char* keepAs,
 }
 
 /// Pixels within a few steps of `rgb` in every channel.
+/// Time O(items), space O(1).
 int pixelsNear(const std::vector<std::uint8_t>& rgba, std::uint32_t rgb, int tolerance = 3) {
     const int want[3] = {static_cast<int>((rgb >> 16) & 0xFF), static_cast<int>((rgb >> 8) & 0xFF),
                          static_cast<int>(rgb & 0xFF)};
@@ -106,6 +114,7 @@ int pixelsNear(const std::vector<std::uint8_t>& rgba, std::uint32_t rgb, int tol
 
 } // namespace
 
+// Time O(T), space O(S) (including petalIndex() and wrapContent()).
 TEST(an_undead_flower_is_green_and_wrapped_in_its_bandage) {
     if (wrapContent().petalIndex("bandage") == kInvalidIndex) {
         CHECK(false);
@@ -124,6 +133,7 @@ TEST(an_undead_flower_is_green_and_wrapped_in_its_bandage) {
     CHECK_EQ(pixelsNear(undead, 0xFFE763u), 0);
 }
 
+// Time O(T), space O(S) (including petalIndex() and wrapContent()).
 TEST(a_flower_wearing_a_bandage_is_wrapped_in_it_while_alive_too) {
     // User, 2026-10-22: "The bandage petal should always show the bandage
     // drawing when it is equipped, not just when petal is active." The wrap,

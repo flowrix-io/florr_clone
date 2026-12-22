@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "server/db.h"
@@ -10,6 +12,7 @@ using namespace flix;
 // The account rules live on the Database, which is the one copy registration
 // and createUser both ask (server/db.h).
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(usernames_accept_reasonable_names_and_reject_the_rest) {
     std::string reason;
     CHECK(Database::validUsername("bob", reason));
@@ -44,6 +47,7 @@ TEST(usernames_accept_reasonable_names_and_reject_the_rest) {
     CHECK(!reason.empty());
 }
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(passwords_have_a_floor_and_a_ceiling) {
     std::string reason;
     CHECK(Database::validPassword("hunter2!", reason));
@@ -58,6 +62,7 @@ TEST(passwords_have_a_floor_and_a_ceiling) {
     CHECK(!Database::validPassword("pass\tword1", reason));
 }
 
+// Time O(bytes), space O(bytes).
 TEST(chat_is_stripped_of_anything_that_could_forge_a_line) {
     CHECK_EQ(sanitizeChat("hello there"), std::string("hello there"));
     // Newlines would let one message pose as several.
@@ -78,6 +83,7 @@ TEST(chat_is_stripped_of_anything_that_could_forge_a_line) {
     CHECK_EQ(sanitizeChat("caf\xC3\xA9"), std::string("caf\xC3\xA9"));
 }
 
+// Time O(1), space O(1).
 TEST(allowances_are_spent_and_refill_over_time) {
     double allowance = 2.0;
     CHECK(spend(allowance));
@@ -103,6 +109,7 @@ TEST(allowances_are_spent_and_refill_over_time) {
     CHECK(session.inputAllowance > 0.0);
 }
 
+// Time O(1), space O(1).
 TEST(allowances_are_capped_so_idling_does_not_bank_a_flood) {
     Session session;
     session.chatAllowance = 0;
@@ -114,6 +121,7 @@ TEST(allowances_are_capped_so_idling_does_not_bank_a_flood) {
     CHECK(session.loginAttemptsAllowed <= 5.0 + 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(session_stages_gate_what_is_allowed) {
     Session session;
     // A brand new connection has neither an account nor a body.
@@ -134,6 +142,7 @@ TEST(session_stages_gate_what_is_allowed) {
     CHECK(session.playing());
 }
 
+// Time O(1), space O(1).
 TEST(inventory_allowance_refills_without_banking_or_spending_movement) {
     Session session;
     session.lastRefillMillis = 1000;
@@ -151,6 +160,7 @@ TEST(inventory_allowance_refills_without_banking_or_spending_movement) {
     CHECK_NEAR(session.inventoryAllowance, 20.0, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(chat_cooldown_requires_half_a_second_without_extending_on_rejected_attempts) {
     Session session;
     CHECK(claimChatCooldown(session,1000));

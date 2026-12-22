@@ -27,6 +27,7 @@
 // A shard holds none: the gateway it forwards for writes the line, once, for
 // the whole cluster (GameServer::gwRouteChat).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -50,6 +51,7 @@ struct AdminLogEntry {
 
 /// `command` (the text after `/admin `) as it may be shown and stored: the
 /// database editor's key and a cluster key are replaced with `****`.
+/// Time O(words * bytes + bytes^2), space O(bytes).
 std::string adminCommandForLog(const std::string& command);
 
 class AdminLog {
@@ -63,12 +65,15 @@ class AdminLog {
     /// chat line, which is where a command comes from.
     static constexpr std::size_t kMaxCommandBytes = 2048;
 
+    // Time O(1), space O(1).
     AdminLog() = default;
+    // Time O(1), space O(1).
     ~AdminLog();
     AdminLog(const AdminLog&) = delete;
     AdminLog& operator=(const AdminLog&) = delete;
 
     /// `admin_log.bin` in the directory holding `databasePath`.
+    /// Time O(bytes), space O(bytes).
     static std::string fileFor(const std::string& databasePath);
 
     /// Reads the file at `path`, creating it when it is missing, and keeps
@@ -76,25 +81,35 @@ class AdminLog {
     /// says so); a file that is not an admin log at all is set aside as
     /// `<path>.unreadable` and a new one begun. False only when no file can
     /// be written at `path`, and the log then keeps entries in memory only.
+    /// Time O(bytes^2 + bytes * entries), space O(bytes).
     bool open(const std::string& path, std::string& noteOut);
+    // Time O(1), space O(1).
     void close();
+    // Time O(1), space O(1).
     bool isOpen() const { return fd_ >= 0; }
+    // Time O(1), space O(1).
     const std::string& path() const { return path_; }
 
     /// Adds `entry` to memory and to the end of the file. False when the
     /// file could not take it (it is still held in memory).
+    /// Time O(entries + bytes^2), space O(bytes).
     bool append(AdminLogEntry entry);
 
     /// Oldest first.
+    /// Time O(1), space O(1).
     const std::deque<AdminLogEntry>& entries() const { return entries_; }
 
     /// The record's bytes, without its length and checksum. Exposed for the
     /// tests, which write damaged files with it.
+    /// Time O(bytes), space O(bytes).
     static std::string encodeBody(const AdminLogEntry&);
+    // Time O(bytes), space O(bytes).
     static std::string encodeRecord(const AdminLogEntry&);
+    // Time O(bytes), space O(bytes).
     static std::string header();
 
   private:
+    // Time O(entries), space O(1) (amortized).
     void keep(AdminLogEntry entry);
 
     std::string path_;

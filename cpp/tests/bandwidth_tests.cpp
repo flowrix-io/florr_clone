@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "client/net_client.h"
@@ -48,6 +50,7 @@ constexpr std::uint32_t kBudgetBytesPerSecond = 21000;
 /// pixels: the client divides by its own camera zoom before sending, so this
 /// is the rectangle it draws, and a zoom-out lens arrives here as a window
 /// several times the size of the monitor showing it.
+/// Time O(items * bytes + T), space O(bytes + S).
 std::uint32_t downloadPerSecond(int viewportWidth, int viewportHeight, const char* label,
                                 const char* username) {
     Harness h(label);
@@ -56,9 +59,11 @@ std::uint32_t downloadPerSecond(int viewportWidth, int viewportHeight, const cha
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestRegister(username, "hunter2!");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
 
     client.joinGame(viewportWidth, viewportHeight);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     // Let the view fill and the bots gather before measuring. The first second
@@ -84,6 +89,7 @@ std::uint32_t downloadPerSecond(int viewportWidth, int viewportHeight, const cha
 
 } // namespace
 
+// Time O(T), space O(S) (including downloadPerSecond()).
 TEST(a_second_of_play_fits_the_download_budget_at_every_window_size) {
     // Three real monitors, the largest last. ENTITY COUNT, not window width,
     // is what the bill tracks, and past about 1440p the world runs out of mobs

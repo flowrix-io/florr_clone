@@ -46,6 +46,9 @@
 // What a cell LOOKS like is not here at all: the artwork is the map file's
 // layers (tiled_map.h), which the client reads for itself.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -89,6 +92,7 @@ inline constexpr std::array<Biome, kSectionCount> kBiomes = {{
 
 /// The biome of a section index, or a neutral one for -1 (outside the map),
 /// so a renderer that walks past the edge still has something to paint.
+/// Time O(1), space O(1).
 inline const Biome& biomeOf(int section) {
     static const Biome kOutside{"Void", 0x14171Cu};
     if (section < 0 || section >= kSectionCount) return kOutside;
@@ -148,24 +152,33 @@ inline constexpr std::array<const char*, 3> kMazeBiomeGroups = {{"garden", "dese
 /// collided with.
 class Maze {
   public:
+    // Time O(cells), space O(cells).
     explicit Maze(std::int64_t dayNumber = 0) { setDay(dayNumber); }
 
     /// Rebuilds for a UTC day number. Cheap enough to call per join; the day
     /// only selects one of three authored templates.
+    /// Time O(cells), space O(cells) (including zone generation).
     void setDay(std::int64_t dayNumber);
 
+    // Time O(1), space O(1).
     std::int64_t day() const { return day_; }
+    // Time O(1), space O(1).
     MazeBiome biome() const { return biome_; }
+    // Time O(1), space O(1).
     int gridDim() const { return gridDim_; }
+    // Time O(1), space O(1).
     double worldSize() const { return gridDim_ * kMazeCellSize; }
 
     /// Centre of the entrance room, where a player joining the maze appears.
+    /// Time O(1), space O(1).
     Vec2 spawn() const { return spawn_; }
 
     /// Centres of the deepest rooms, where the mode places its bosses.
+    /// Time O(1), space O(1).
     const std::vector<Vec2>& bossSpots() const { return bossSpots_; }
 
     /// True when a maze-space point lies inside the maze's square at all.
+    /// Time O(1), space O(1).
     bool contains(Vec2 p) const {
         const double span = worldSize();
         return p.x >= kMazeOriginX && p.x < kMazeOriginX + span && p.y >= kMazeOriginY &&
@@ -173,39 +186,51 @@ class Maze {
     }
 
     /// Cell value at grid coordinates; outside the grid reads as solid void.
+    /// Time O(1), space O(1).
     std::uint8_t cellValue(int gx, int gy) const;
     /// Raw corner-coded grid and zone bands, row-major over gridDim() squared.
     /// The renderer and the population target read them whole.
+    /// Time O(1), space O(1).
     const std::vector<std::uint8_t>& values() const { return values_; }
+    // Time O(1), space O(1).
     const std::vector<std::uint8_t>& zones() const { return zones_; }
     /// Difficulty band of a cell, or -1 for void.
+    /// Time O(1), space O(1).
     int zoneOfCell(int gx, int gy) const;
     /// Plain floor cells, the walkable area the maze's population is sized to.
+    /// Time O(values), space O(1).
     int floorCellCount() const;
 
     /// True when the point is inside solid maze wall, fillets included.
+    /// Time O(1), space O(1).
     bool blocksPoint(Vec2 p) const;
 
     /// True when the point stands on walkable floor (plain or convex corner).
+    /// Time O(1), space O(1).
     bool isFloor(Vec2 p) const;
 
     /// Line of sight through the maze: true when the segment crosses wall.
+    /// Time O(steps), space O(1).
     bool blocksLine(Vec2 a, Vec2 b) const;
 
     /// Pushes a circle out of the maze walls, sliding along flat faces and
     /// radially around the corner fillets. Iterated, like the tile resolver,
     /// so a corner settles instead of oscillating between its two faces.
+    /// Time O(1), space O(1).
     Vec2 resolveCircle(Vec2 position, double radius, bool* collided = nullptr) const;
 
     /// The centre of the nearest plain floor cell to `p`, searched outward
     /// ring by ring; the entrance when the grid has none. What a body the
     /// resolver cannot free -- one placed deep inside the wall mass -- is
     /// rescued to, the way the tile map rescues to its nearest open tile.
+    /// Time O(radius^3), space O(1) (each ring scans its entire square).
     Vec2 nearestFloor(Vec2 p) const;
 
   private:
     /// One push-out pass. False when the circle is already clear.
+    /// Time O(1), space O(1).
     bool resolveOnce(Vec2 position, double radius, Vec2& out) const;
+    // Time O(1), space O(1).
     bool cellBlocksPoint(int gx, int gy, Vec2 world) const;
 
     std::int64_t day_ = 0;
@@ -223,6 +248,7 @@ class Maze {
 /// arc runs a quarter turn on from here, round the shared corner vertex. One
 /// copy, because the world renderer (walls) and the minimap (floors) must
 /// bend every corner the same way.
+/// Time O(1), space O(1).
 inline double mazeFilletStartAngle(int cellValue) {
     const int left = (cellValue >> 1) & 1;
     const int top = cellValue & 1;
@@ -239,10 +265,13 @@ inline double mazeFilletStartAngle(int cellValue) {
 /// resolution deep inside Terrain, line of sight, spawning -- asks it the same
 /// question about the same day. Built for the current UTC day on first use;
 /// the server overrides the day at boot and tells clients which one it picked.
+/// Time O(1), space O(1) (after first use).
 const Maze& activeMaze();
+// Time O(cells), space O(cells) (constant if the day is unchanged).
 void setActiveMazeDay(std::int64_t dayNumber);
 
 /// UTC day number, i.e. whole days since the epoch.
+/// Time O(1), space O(1).
 std::int64_t currentMazeDay();
 
 // ---------------------------------------------------------------------------
@@ -298,6 +327,7 @@ class Terrain {
     /// How far the waves disc reaches now: it grows with each wave. Set by the
     /// server's game of waves, and by the client from its WaveState.
     double wavesRadius = kWavesStartRadius;
+    // Callback time O(1), space O(1).
     std::array<double, kTrialRealmCount> trialRadii = [] {
         std::array<double, kTrialRealmCount> radii{};
         radii.fill(kTrialArenaRadius);
@@ -305,6 +335,7 @@ class Terrain {
     }();
     /// The disc of a disc realm (isDiscRealm): the arena's ring, or the waves'
     /// disc as big as it is now.
+    /// Time O(1), space O(1).
     RealmDisc disc(Realm realm) const {
         if (realm == kWavesRealm) return RealmDisc{kWavesCentre, wavesRadius};
         if (isTrialRealm(realm)) {
@@ -331,6 +362,7 @@ class Terrain {
     /// so a harness that never loads a map gets the world it always did. Every
     /// other world realm starts EMPTY, which reads as solid everywhere: a
     /// realm nobody staged a map for is not somewhere a body can be.
+    /// Time O(1), space O(1).
     Terrain();
 
     /// Loads a map's collision: the authored SHAPES, and the coarse grid over
@@ -359,10 +391,12 @@ class Terrain {
     /// otherwise have to be drawn inside a 200-square sheet of wall.
     ///
     /// WorldMaps::load calls it once per realm the manifest names.
+    /// Time O(T), space O(S) (including load() and loadTiledMap()).
     bool loadTiledMap(const std::string& path, std::string& errorOut, Realm realm = Realm::Overworld);
     /// The same, from a map already read. WorldMaps::load reads each file once
     /// and hands it to this and to MapData::loadTiled both; `path` only names
     /// the map in errors and in the load report.
+    /// Time O(layers * bytes + tiles * bytes + T), space O(bytes + S).
     bool loadTiledMap(const TiledMap& map, const std::string& path, std::string& errorOut,
                       Realm realm = Realm::Overworld);
 
@@ -381,26 +415,32 @@ class Terrain {
     /// for the realm, because shapes indexed at the wrong width are a world
     /// sheared diagonally. A refusal leaves the realm on whole-cell collision
     /// from the grid, which is conservative and still playable.
+    /// Time O(T), space O(S) (including buildShapeGrid()).
     bool setCollisionShapes(const TiledMap& map, Realm realm = Realm::Overworld);
 
     /// setCollisionShapes() straight off a `.tmj` path, for a caller that has
     /// not already read the file.
+    /// Time O(bytes + T), space O(bytes + S) (including load() and setCollisionShapes()).
     bool loadCollisionShapes(const std::string& path, std::string& errorOut,
                              Realm realm = Realm::Overworld);
 
     /// True when a realm has authored shapes, i.e. when its collision is exact
     /// rather than whole-cell.
+    /// Time O(1), space O(1).
     bool hasCollisionShapes(Realm realm = Realm::Overworld) const;
 
     /// How many distinct (tile, orientation) shape sets a realm's store holds,
     /// and how many cells reference at least one. What the load report prints,
     /// and what a test asserts the sharing on.
+    /// Time O(1), space O(1).
     int collisionShapeSetCount(Realm realm = Realm::Overworld) const;
+    // Time O(1), space O(1).
     int collisionShapeCellCount(Realm realm = Realm::Overworld) const;
 
     /// How many cells a `negate_collision` layer actually took collision away
     /// from when the store was built -- a deck over open ground clears nothing
     /// and counts for nothing here. The 14 bridge cells of the shipped garden.
+    /// Time O(1), space O(1).
     int collisionDeckedCellCount(Realm realm = Realm::Overworld) const;
 
     /// One ring of a cell's authored collision, as a query sees it.
@@ -438,15 +478,18 @@ class Terrain {
     /// For DRAWING and for inspection. Nothing in the collision path calls it:
     /// the queries walk the refs in place, and an out-parameter vector has no
     /// business in a per-tick test.
+    /// Time O(items * shapes + T), space O(items * shapes + S) (including cellShapes()).
     void collisionRingsAt(int tx, int ty, Realm realm, std::vector<CellCollisionRing>& out) const;
 
     /// The furthest any of a realm's shapes reaches outside the cell it was
     /// painted in, in world units. Zero for a tileset whose shapes were all
     /// drawn inside their tiles; the load report says it when it is not,
     /// because a vertex nudged past a tile edge is invisible in Tiled.
+    /// Time O(1), space O(1).
     double collisionOverhangUnits(Realm realm = Realm::Overworld) const;
 
     /// Drops a realm's shapes, putting it back on whole-cell collision.
+    /// Time O(1), space O(1).
     void clearCollisionShapes(Realm realm);
 
     /// Replaces one realm's grid with an authoritative network copy.
@@ -459,17 +502,20 @@ class Terrain {
     /// them when they do not: a store indexed at the old width describes a
     /// different map. So a client may install the wire grid and its own shapes
     /// in either order.
+    /// Time O(items + T), space O(items + S).
     bool setTiles(const std::vector<std::uint8_t>& tiles, int cols, int rows,
                   Realm realm = Realm::Overworld);
 
     /// True when a realm has a grid installed. The arena and the maze never
     /// do -- they answer for themselves -- so this asks only about maps.
+    /// Time O(1), space O(1).
     bool hasMap(Realm realm) const;
 
     // -- reads --------------------------------------------------------------
 
     /// Off the grid -- and every tile of a realm with no map -- reads as Solid,
     /// which is what keeps a body inside a map whatever its dimensions are.
+    /// Time O(T), space O(S) (including endlessTile()).
     Tile atTile(int tx, int ty, Realm realm = Realm::Overworld) const {
         const Grid& g = grid(realm);
         if (!g.contains(tx, ty)) return Tile::Solid;
@@ -480,20 +526,27 @@ class Terrain {
                     static_cast<std::size_t>(tx)]);
     }
 
+    // Time O(T), space O(S) (including atTile()).
     Tile at(Vec2 p, Realm realm = Realm::Overworld) const {
         return atTile(toTileCoord(p.x), toTileCoord(p.y), realm);
     }
 
     /// A realm's grid dimensions, in tiles. Zero for the arena, the maze and
     /// any realm no map was staged for.
+    /// Time O(1), space O(1).
     int tileCols(Realm realm = Realm::Overworld) const { return grid(realm).cols; }
+    // Time O(1), space O(1).
     int tileRows(Realm realm = Realm::Overworld) const { return grid(realm).rows; }
     /// The first tile on each axis: 0 for every realm but an endless one, whose
     /// tiles run as far negative as positive (shared/game/generated_map.h).
+    /// Time O(1), space O(1).
     int tileMinX(Realm realm = Realm::Overworld) const { return grid(realm).x0; }
+    // Time O(1), space O(1).
     int tileMinY(Realm realm = Realm::Overworld) const { return grid(realm).y0; }
     /// The last tile on each axis.
+    /// Time O(1), space O(1).
     int tileMaxX(Realm realm = Realm::Overworld) const { return grid(realm).x0 + grid(realm).cols - 1; }
+    // Time O(1), space O(1).
     int tileMaxY(Realm realm = Realm::Overworld) const { return grid(realm).y0 + grid(realm).rows - 1; }
 
     /// Whether a point is inside something solid, in the given realm.
@@ -505,6 +558,7 @@ class Terrain {
     /// EXACT against the authored shapes: a point is blocked when it is inside
     /// one of them, not when its cell holds one. Falls back to the cell's
     /// coarse Tile where a realm has no shapes.
+    /// Time O(T), space O(S) (including blockingLayerAt()).
     bool blocked(Vec2 p, Realm realm) const;
 
     /// Water slows; only a tile map has any. Exact too: the point must be
@@ -512,6 +566,7 @@ class Terrain {
     /// so a bridge tile drawn over a pond is not water -- neither when the
     /// bridge is a blocking layer above it nor when it is a `negate_collision`
     /// deck, which leaves nothing there to be water at all.
+    /// Time O(T), space O(S) (including blockingLayerAt()).
     bool inWater(Vec2 p, Realm realm) const;
 
     // -- realm geometry -------------------------------------------------------
@@ -523,23 +578,28 @@ class Terrain {
     /// whatever the file said, so the answer belongs to the loaded Terrain.
     /// Measured from realmBounds()'s corner, which is (0, 0) for every realm
     /// but an endless one.
+    /// Time O(1), space O(1).
     Vec2 realmExtent(Realm realm) const;
 
     /// The rectangle itself. An endless realm's is centred on (0, 0) and runs
     /// about 2^30 tiles each way (shared/game/generated_map.h).
+    /// Time O(1), space O(1).
     Rect realmBounds(Realm realm) const;
 
     /// The longer axis of realmExtent(). What the broadphase sizes a square
     /// layer to.
+    /// Time O(1), space O(1).
     double realmSize(Realm realm) const;
 
     /// Keeps a body of `radius` inside its realm: the map rectangle, the
     /// arena ring, or the maze square. The reference's PVP clamp
     /// (src/server/playerState.ts:1989) is the arena case.
+    /// Time O(1), space O(1).
     Vec2 clampInside(Vec2 p, double radius, Realm realm) const;
 
     /// True when a point has left its realm's playable area altogether. What
     /// the loot system asks about a drop the resolver could not save.
+    /// Time O(T), space O(S) (including blocked()).
     bool outside(Vec2 p, Realm realm) const;
 
     /// Which of the nine sections a point is in, or -1 outside the map.
@@ -549,13 +609,16 @@ class Terrain {
     /// census and whether a boss announcement says it spawned "somewhere".
     /// What lives where is a mob group's business (MobGroup, config.h), not a
     /// corner of the map's.
+    /// Time O(1), space O(1).
     int sectionAt(Vec2 p) const { return flix::sectionAt(p); }
+    // Time O(1), space O(1).
     int sectionOfTile(int tx, int ty) const { return flix::sectionAt(tileCenter(tx, ty)); }
 
     /// A realm's fallback standing point, for a caller with nowhere better to
     /// go: the open cell nearest the map's middle (the middle itself when every
     /// cell holds a shape). Players are placed by the map's doors; see
     /// setTiles().
+    /// Time O(1), space O(1).
     Vec2 spawnPoint(Realm realm = Realm::Overworld) const;
 
     // -- collision ----------------------------------------------------------
@@ -590,6 +653,7 @@ class Terrain {
     /// Inside the maze `unresolved` is always false, as it is in the reference:
     /// the maze resolver's result type has no such field, so a caller that
     /// refuses unresolved output never refuses a maze wall.
+    /// Time O(T), space O(S) (including findCollision()).
     WallResolution resolveWall(Vec2 position, double radius, Realm realm) const;
 
     /// Pushes a circle out of every solid tile it overlaps and returns the
@@ -605,6 +669,7 @@ class Terrain {
     /// Robust by construction rather than by contract: absurd radii are
     /// clamped and non-finite input is replaced rather than propagated. Bad
     /// input upstream costs the caller a shove, never the tick.
+    /// Time O(T), space O(S) (including resolveWall() and nearestFloor()).
     Vec2 resolveCircle(Vec2 position, double radius, Realm realm) const;
 
     /// True when the segment crosses any blocking SHAPE. A DDA walk over the
@@ -615,6 +680,7 @@ class Terrain {
     /// hasLineOfSight() below -- the reference's sight test samples, and a
     /// sparse sample steps over a wall an exact walk stops at. Use this only
     /// where the question really is "does this segment touch solid".
+    /// Time O(T), space O(S) (including blocksLine()).
     bool segmentBlocked(Vec2 a, Vec2 b, Realm realm) const;
 
     /// True when the straight path between two entity CENTRES touches any
@@ -630,6 +696,7 @@ class Terrain {
     /// Off-grid tiles are air here, exactly as in the reference's scan, so a
     /// path outside the map crosses nothing. A tile question, so it is asked
     /// of the overworld only: the maze and the arena have no tiles.
+    /// Time O(rows * columns + T), space O(S) (including cellTouchesSegment()).
     bool segmentTouchesBlockingTile(Vec2 a, Vec2 b, double eps = kCenterPathInflation,
                                     Realm realm = Realm::Overworld) const;
 
@@ -643,14 +710,17 @@ class Terrain {
     /// Outside the grid reads as AIR here, not as wall: the reference's grid
     /// simply has no entry there, so a ray leaving the map is never blocked by
     /// having left it.
+    /// Time O(samples + T), space O(S) (including blocksLine() and blockingLayerAt()).
     bool hasLineOfSight(Vec2 a, Vec2 b, Realm realm, int sampleCount = kLineOfSightSamples) const;
 
     /// A walkable point within `radius` of `around`. Falls back to the nearest
     /// open tile, so it always returns something a body can stand in.
+    /// Time O(T), space O(S) (including blocked() and resolveCircle()).
     Vec2 findOpenSpawn(Rng& rng, Vec2 around, double radius, Realm realm) const;
 
     /// The nearest tile a body can stand in, searched outward from `p`. False
     /// when everything within the search bound is solid.
+    /// Time O(tiles), space O(tiles).
     bool nearestOpenTile(Vec2 p, int& outTx, int& outTy, Realm realm = Realm::Overworld) const;
 
     // -- endless realms -----------------------------------------------------
@@ -676,8 +746,11 @@ class Terrain {
     /// bounds it to a square that many tiles each way from (0, 0) -- the
     /// Custom mode's (kCustomReachTiles) -- and 0, the default, is the whole
     /// endless realm (kEndlessReachTiles).
+    /// Time O(1), space O(1).
     void setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world, int reachTiles = 0);
+    // Time O(1), space O(1).
     bool isEndless(Realm realm) const;
+    // Time O(1), space O(1).
     const std::shared_ptr<GeneratedWorld>& endlessWorld(Realm realm) const;
 
     /// One streaming pass, called once a tick: forgets the resident chunks
@@ -686,15 +759,20 @@ class Terrain {
     /// bakes up to `budget` of the missing ones within `radiusChunks` of the
     /// points, nearest first. Returns how many it baked. Nothing for a realm
     /// that is not endless.
+    /// Time O(observers * resident + requests log requests + T), space O(requests + newChunks + S).
+    /// Including chunk generation.
     int streamChunks(Realm realm, const std::vector<Vec2>& around, int radiusChunks, int keepChunks,
                      int budget);
+    // Time O(1), space O(1).
     int residentChunkCount(Realm realm) const;
     /// How many chunks this realm has baked since it was made endless.
+    /// Time O(1), space O(1).
     std::uint64_t endlessBakeCount(Realm realm) const;
 
     // -- statistics ---------------------------------------------------------
 
     /// Open tile count, for tests and map statistics.
+    /// Time O(tiles), space O(1).
     int openTileCount(Realm realm = Realm::Overworld) const;
 
     // -- authoring ----------------------------------------------------------
@@ -703,7 +781,9 @@ class Terrain {
     // re-verify connectivity: a caller that walls off a region owns the
     // consequences.
 
+    // Time O(1), space O(1).
     void setTile(int tx, int ty, Tile t, Realm realm = Realm::Overworld);
+    // Time O(tiles), space O(1).
     void fill(Tile t, Realm realm = Realm::Overworld);
 
     // -- grid geometry ------------------------------------------------------
@@ -711,6 +791,7 @@ class Terrain {
     /// Tile index for a world coordinate. Clamped before the cast: a runaway
     /// coordinate (1e30 from a bad teleport) would otherwise be undefined
     /// behaviour here and an unbounded loop in every caller that walks tiles.
+    /// Time O(1), space O(1).
     static int toTileCoord(double world) {
         const double t = std::floor(world / kTileSize);
         // Written as a failed > test so NaN takes this branch too.
@@ -719,15 +800,19 @@ class Terrain {
         return static_cast<int>(t);
     }
 
+    // Time O(1), space O(1).
     static Vec2 tileCenter(int tx, int ty) { return {(tx + 0.5) * kTileSize, (ty + 0.5) * kTileSize}; }
 
+    // Time O(1), space O(1).
     static Rect tileRect(int tx, int ty) {
         return {tx * kTileSize, ty * kTileSize, kTileSize, kTileSize};
     }
 
     /// Raw row-major grid, one byte per tile, for the renderer and for the
     /// wire. `tileCols`/`tileRows` above say how to read it.
+    /// Time O(1), space O(1).
     const std::uint8_t* tiles(Realm realm = Realm::Overworld) const { return grid(realm).tiles.data(); }
+    // Time O(1), space O(1).
     std::size_t tileCount(Realm realm = Realm::Overworld) const { return grid(realm).tiles.size(); }
 
   private:
@@ -831,6 +916,7 @@ class Terrain {
         /// can see it; nothing in a query reads it, because the fan-out above
         /// already put the shape in every cell it touches.
         double overhangUnits = 0.0;
+        // Time O(1), space O(1).
         bool empty() const { return cols <= 0 || rows <= 0 || refs.empty(); }
     };
 
@@ -846,6 +932,7 @@ class Terrain {
         /// The first tile on each axis: negative for an endless realm only.
         int x0 = 0;
         int y0 = 0;
+        // Time O(1), space O(1).
         bool contains(int tx, int ty) const {
             return static_cast<std::int64_t>(tx) - x0 >= 0 &&
                    static_cast<std::int64_t>(tx) - x0 < cols &&
@@ -857,10 +944,14 @@ class Terrain {
         int spawnTile = 0;
     };
 
+    // Time O(1), space O(1).
     Grid& grid(Realm realm) { return grids_[realmIndex(realm)]; }
+    // Time O(1), space O(1).
     const Grid& grid(Realm realm) const { return grids_[realmIndex(realm)]; }
 
+    // Time O(1), space O(1).
     ShapeGrid& shapeGrid(Realm realm) { return shapes_[realmIndex(realm)]; }
+    // Time O(1), space O(1).
     const ShapeGrid& shapeGrid(Realm realm) const { return shapes_[realmIndex(realm)]; }
 
     // -- the exact tests, one cell at a time --------------------------------
@@ -876,14 +967,17 @@ class Terrain {
     /// The topmost colliding layer whose shape contains `p`, or -1 when nothing
     /// there does; `water` is that layer's kind. A layer cancelled at `p` by a
     /// negating shape above it does not count (ShapeGrid::Ref::negates).
+    /// Time O(items * shapes + T), space O(S).
     int cellLayerAt(int tx, int ty, Vec2 p, Realm realm, bool& water) const;
 
     /// True when the segment touches any of the cell's shapes, each grown by
     /// `eps`.
+    /// Time O(items * shapes + T), space O(S).
     bool cellTouchesSegment(int tx, int ty, Vec2 a, Vec2 b, double eps, Realm realm) const;
 
     /// Where this cell's shapes push a circle to, and whether the push came off
     /// a face rather than a corner. False when the circle is clear of the cell.
+    /// Time O(items * shapes + T), space O(S).
     bool cellPushCircle(int tx, int ty, Vec2 p, double radius, Realm realm, Vec2& pushed,
                         bool& flat) const;
 
@@ -891,6 +985,7 @@ class Terrain {
     /// reach it, or -1. `outsideBlocks` is what a point off the grid means:
     /// Wall for every gameplay query, which is what closes the world, and AIR
     /// for hasLineOfSight(), whose reference has no grid entry out there.
+    /// Time O(T), space O(S) (including cellLayerAt()).
     int blockingLayerAt(Vec2 p, Realm realm, bool& water, bool outsideBlocks = true) const;
 
     /// The cell whose geometry the next push-out pass should act on, and where
@@ -901,8 +996,10 @@ class Terrain {
         Vec2 position;
         bool flat = false;
     };
+    // Time O(items^2 + T), space O(S) (including cellPushCircle()).
     std::optional<ShapeCollision> findCollision(Vec2 position, double radius, Realm realm) const;
 
+    // Time O(1), space O(1).
     int index(const Grid& g, int tx, int ty) const { return ty * g.cols + tx; }
 
     /// The shape store answering for cell (tx, ty), and the cell's index in
@@ -911,9 +1008,11 @@ class Terrain {
         const ShapeGrid* store = nullptr;
         std::size_t cell = 0;
     };
+    // Time O(T), space O(S) (including endlessChunk()).
     CellShapes cellShapes(int tx, int ty, Realm realm) const;
 
     /// Files `map`'s authored shapes into `store`, sized to the map.
+    /// Time O(n^2 + T), space O(items + S).
     static void buildShapeGrid(const TiledMap& map, ShapeGrid& store);
 
     /// One chunk of an endless realm: a map's grid and shape store, 48 square.
@@ -936,8 +1035,11 @@ class Terrain {
         std::uint64_t bakes = 0;
     };
     /// The chunk holding tile (tx, ty), baked if it was not; null off the realm.
+    /// Time O(bytes + T), space O(S) (including bakeChunk() and buildShapeGrid()).
     const EndlessChunk* endlessChunk(Realm realm, int tx, int ty) const;
+    // Time O(T), space O(S) (including endlessChunk()).
     Tile endlessTile(int tx, int ty, Realm realm) const;
+    // Time O(1), space O(1).
     bool passableIndex(const Grid& g, int i) const {
         return !tileBlocks(static_cast<Tile>(g.tiles[static_cast<std::size_t>(i)]));
     }
@@ -945,6 +1047,7 @@ class Terrain {
     /// Installs a grid of `cols` x `rows`, rejecting a shape the engine cannot
     /// hold or a tile it has no Tile for. Shared by every loader and by the
     /// wire.
+    /// Time O(tiles), space O(1).
     bool install(Realm realm, std::vector<std::uint8_t> tiles, int cols, int rows);
 
     /// One grid per realm. The arena's and the maze's slots stay empty: those
@@ -977,20 +1080,24 @@ class Terrain {
 // instead.
 
 /// Encodes a row-major grid. Never fails: every byte value encodes.
+/// Time O(tiles), space O(tiles).
 std::vector<std::uint8_t> encodeTileRle(const std::vector<std::uint8_t>& tiles);
 
 /// Decodes one, refusing a stream that does not yield exactly `expected`
 /// values or that carries a value past `maxValue` -- by default, one the
 /// engine has no Tile for.
+/// Time O(tiles), space O(tiles).
 bool decodeTileRle(const std::uint8_t* data, std::size_t size, std::size_t expected,
                    std::vector<std::uint8_t>& out, std::string& errorOut,
                    std::uint8_t maxValue = static_cast<std::uint8_t>(Tile::Solid));
 
 /// Writes one realm's grid in the wire's MapGrid shape (net/protocol.h).
+/// Time O(bytes + tiles), space O(bytes + tiles).
 void writeMapGrid(ByteWriter& out, const Terrain& terrain, Realm realm);
 
 /// Reads one back and installs it. `realmOut` is the realm it named; false
 /// means the payload was malformed and nothing was installed.
+/// Time O(items + bytes + T), space O(bytes + items + S) (including decodeTileRle() and setTiles()).
 bool readMapGrid(ByteReader& in, Terrain& terrain, Realm& realmOut, std::string& errorOut);
 
 } // namespace flix

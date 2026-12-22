@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -23,15 +24,25 @@ class Inventory {
         std::vector<std::uint32_t> counts;
     };
 
+    // Time O(1), space O(1).
     auto begin() const { return stacks_.begin(); }
+    // Time O(1), space O(1).
     auto end() const { return stacks_.end(); }
+    // Time O(1), space O(1).
     std::size_t size() const { return stacks_.size(); }
+    // Time O(1), space O(1).
     bool empty() const { return stacks_.empty(); }
+    // Time O(stacks), space O(capacity) (when growing).
     void reserve(std::size_t n) { stacks_.reserve(n); }
+    // Time O(1 + newSlots), space O(1 + newSlots) (amortized).
     void push_back(Stack stack);
+    // Time O(stacks + updates + counts + newSlots), space O(stacks + updates + counts + newSlots).
+    // Expected.
     void apply(const std::vector<Update>& updates);
+    // Time O(stacks), space O(1).
     void subtractStaged(std::uint16_t petal, Rarity rarity, std::uint32_t amount);
 
+    // Time O(1), space O(1).
     std::uint32_t count(std::uint16_t petal, Rarity rarity) const {
         const auto at = key(petal, rarity);
         if (at >= first_.size() || !first_[at]) return 0;
@@ -39,9 +50,11 @@ class Inventory {
     }
 
   private:
+    // Time O(1), space O(1).
     static std::size_t key(std::uint16_t petal, Rarity rarity) {
         return static_cast<std::size_t>(petal) * kRarityCount + rarityIndex(rarity);
     }
+    // Time O(1 + newSlots), space O(newSlots) (amortized).
     void index(std::size_t i);
 
     bool hasDuplicates_ = false;

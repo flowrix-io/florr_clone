@@ -13,6 +13,9 @@
 //
 // ModeSpawner handles the arena and maze separately.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -221,6 +224,7 @@ inline constexpr double kMinSpawnDistance = 250.0;
 /// One touch of the movement controls restores it (PlayerInput::stillMillis).
 inline constexpr double kAfkMillis = 5.0 * 60.0 * 1000.0;
 
+// Time O(1), space O(1).
 inline bool afkForSpawns(const PlayerInput& input) {
     return input.stillMillis >= kAfkMillis;
 }
@@ -325,12 +329,14 @@ inline constexpr double kTargetMobDensity = 9000.0 / (kWorldSize * kWorldSize);
 /// The ground a mob can stand on inside an outline, in square world units:
 /// every tile whose centre is inside it and open (Terrain::blocked), the same
 /// test a band's placement makes. An empty `polygon` is `bounds` itself.
+/// Time O(rows * columns + T), space O(S) (including zoneContains() and blocked()).
 double openGroundArea(const Terrain& terrain, Realm realm, const Rect& bounds,
                       const std::vector<Vec2>& polygon);
 
 /// How much more crowded the endless realm's sections of one biome stand than
 /// the field's density alone makes them: the ant nests' tunnels are meant to
 /// swarm. 1 for every other biome. Keyed by worldgen::BiomeInfo::id.
+/// Time O(1), space O(1).
 double endlessBiomeCrowding(const std::string& sectionBiome);
 
 /// The population an ENDLESS section's band is aimed at: kTargetMobDensity
@@ -344,6 +350,7 @@ double endlessBiomeCrowding(const std::string& sectionBiome);
 /// `density` is the section's own multiplier on that (GeneratedSection::
 /// density, 0.8 to 2): the realm's second noise field, thin ground and rare
 /// swarms.
+/// Time O(T), space O(S) (including openGroundArea()).
 int endlessBandTarget(const Terrain& terrain, Realm realm, const Rect& bounds,
                       const std::vector<Vec2>& polygon, double density = 1.0);
 
@@ -419,6 +426,7 @@ inline constexpr double kApexSpawnCooldownMaxMillis = 2.5 * 60.0 * 60.0 * 1000.0
 /// What one worn glitch compass takes off its biome's longest apex wait: a
 /// second at common, and a second more for each tier above (ten at apex).
 inline constexpr double kGlitchCompassApexCutStepMillis = 1000.0;
+// Time O(1), space O(1).
 inline constexpr double glitchCompassApexCutMillis(Rarity rarity) {
     return kGlitchCompassApexCutStepMillis * static_cast<double>(rarityIndex(rarity) + 1);
 }
@@ -438,6 +446,7 @@ inline constexpr double kApexOverdueMaxMillis = 6.0 * 60.0 * 60.0 * 1000.0;
 /// no band covers has nothing to summon from either.
 inline constexpr Rarity kSacrificeGroundRarity = Rarity::Epic;
 
+// Time O(1), space O(1).
 inline bool groundTakesSacrifice(double difficulty) {
     return rarityIndex(dominantTierForDifficulty(difficulty)) >= rarityIndex(kSacrificeGroundRarity);
 }
@@ -539,6 +548,7 @@ class SpawnSystem {
     /// Forgets every record a realm's bands hold -- what sleeps in them, what
     /// the last census counted, what is owed back. The realm has just gone to
     /// another server, which stocks it from nothing.
+    /// Time O(items + zones * mobs + T), space O(S) (including removeIf()).
     void forgetRealm(Realm realm);
 
     /// A boss the last pass admitted, for whoever owns the chat channel.
@@ -578,6 +588,7 @@ class SpawnSystem {
     /// alive for as long as anyone is in that realm at all -- the arena and the
     /// maze are populated by ModeSpawner, whole, not by viewport and not by
     /// band.
+    /// Time O(zones + mobs * viewers + T), space O(mobs + zones + S) (on census ticks, including spawning).
     void run(World& world, const Terrain& terrain, const ContentRegistry& content,
              const std::vector<RealmPoint>& players, Rng& rng, double nowMillis, double dt,
              CommandBuffer& commands);
@@ -587,6 +598,7 @@ class SpawnSystem {
     /// chance (the tomb's mummy), and a mob's `remains_ms` -- its opened
     /// shell, lying where it fell for that long. Also ages the remains already
     /// lying about and clears the ones whose time is up.
+    /// Time O(entities * items + mobs + T), space O(S).
     void answerDeaths(World& world, const Terrain& terrain, const ContentRegistry& content,
                       const std::vector<Entity>& dead, Rng& rng, double nowMillis, double dt,
                       CommandBuffer& commands);
@@ -605,6 +617,7 @@ class SpawnSystem {
     ///
     /// `clockGated` false lets an eternal or apex past a cooling biome clock: a
     /// dungeon's queen (DungeonSystem::populate) is her nest's, not the biome's.
+    /// Time O(T), space O(S) (including spawnMobAt()).
     Entity spawnMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                     std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm, double nowMillis,
                     Rng& rng, bool clockGated = true, std::optional<double> facing = std::nullopt,
@@ -617,19 +630,23 @@ class SpawnSystem {
     /// Native mobs in regular biomes with Ultra ground, regardless of the
     /// process's hosted mask or the mob's usual band. The controller filters
     /// reachable realms and mobs with Eternal reward pools.
+    /// Time O(n^3 + T), space O(zones * types + S) (amortized).
     std::vector<UniversalCandidate> universalCandidates(const ContentRegistry& content);
     /// The only entry point that admits a Universal mob. Chooses open ground
     /// in the native biome's Ultra zone (the dominant difficulty tier, as on
     /// the minimap), or fails without falling back to another band. The
     /// controller owns permission and cooldown.
+    /// Time O(zones^2 + zones * types + T), space O(zones + S) (amortized).
     Entity spawnUniversalMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                              std::uint16_t mobIndex, Realm realm, double nowMillis, Rng& rng);
     /// Authorized operator placement at the server-held flower position.
+    /// Time O(T), space O(S) (including rebuildZones() and spawnMobAt()).
     Entity spawnUniversalMobHere(World& world, const Terrain& terrain, const ContentRegistry& content,
                                  std::uint16_t mobIndex, Vec2 position, Realm realm, double nowMillis,
                                  Rng& rng);
     /// One designated Eternal helper of the root's own species. Unlike a
     /// natural nest escort it is not held to Ultra and never owns rewards.
+    /// Time O(T), space O(S) (including spawnMobAt()).
     Entity spawnUniversalHelper(World& world, const Terrain& terrain, const ContentRegistry& content,
                                 Entity root, Vec2 position, double nowMillis, Rng& rng);
 
@@ -644,6 +661,7 @@ class SpawnSystem {
     /// NULL_ENTITY, with `mob` left as it was, when it is dead or gone, or is
     /// more than one body: a chain, a ring of seeds or a nest's brood would be
     /// left with nothing to answer to.
+    /// Time O(items + spawns + T), space O(items + spawns + S).
     Entity convertMob(World& world, const Terrain& terrain, const ContentRegistry& content, Entity mob,
                       std::uint16_t into, double nowMillis, Rng& rng);
 
@@ -659,6 +677,7 @@ class SpawnSystem {
     /// nest), a fixture, an eternal or an apex (a biome holds one of each, and
     /// cullExtraTopBosses would take the extras and their health with them), or
     /// when the pieces would pass mobCap.
+    /// Time O(n^2 + T), space O(items + pieces + S) (amortized).
     bool divideMob(World& world, const Terrain& terrain, const ContentRegistry& content, Entity mob,
                    int pieces, double nowMillis, Rng& rng);
 
@@ -684,11 +703,13 @@ class SpawnSystem {
     /// mob, with nothing placed and no clock spent. Summoned here means "will
     /// summon `mobIndex` at `rarity`". The ritual uses this at the flower's
     /// death and summons the mob kSacrificeRitualMillis later.
+    /// Time O(zones + types + T), space O(S).
     Sacrifice planSacrifice(World& world, const ContentRegistry& content, Rarity rarity, Vec2 at,
                             Realm realm, Rng& rng);
 
     /// The second half: places a planned summon, past a cooling clock, and
     /// spends that clock. NULL_ENTITY if it could not be placed.
+    /// Time O(T), space O(S) (including spawnMobAt()).
     Entity spawnSacrifice(World& world, const Terrain& terrain, const ContentRegistry& content,
                           const Sacrifice& plan, Vec2 at, Realm realm, double nowMillis, Rng& rng);
 
@@ -702,6 +723,7 @@ class SpawnSystem {
     /// one eternal and one apex -- refused while one of that tier stands -- and
     /// it spends the clock as the console's spawn does, so the summon counts
     /// as the biome's boss for the next cooldown.
+    /// Time O(T), space O(S) (including planSacrifice() and spawnSacrifice()).
     Sacrifice summonSacrifice(World& world, const Terrain& terrain, const ContentRegistry& content,
                               Rarity rarity, Vec2 at, Realm realm, double nowMillis, Rng& rng);
 
@@ -716,6 +738,7 @@ class SpawnSystem {
         std::uint16_t mobIndex = kInvalidIndex;
         Rarity rarity = Rarity::Common;
     };
+    // Time O(zones + T), space O(1).
     Disguise rollDisguise(const ContentRegistry& content, Vec2 at, Realm realm, Rng& rng);
 
     /// The apex endless section biome `biome` fields, or kInvalidIndex: the
@@ -725,11 +748,13 @@ class SpawnSystem {
     /// a lower floor (the magician, the folder) or one that replaces
     /// everywhere (the square) claims nothing, so the rest of an endless
     /// realm keeps no apex.
+    /// Time O(mobs + T), space O(1) (including replacesIn()).
     static std::uint16_t endlessApexMob(const ContentRegistry& content, const std::string& biome);
 
     /// A random open point inside one of `realm`'s bands -- ground mobs live
     /// on, and so ground a flower can reach. False when the realm has no band
     /// or every try landed in a wall. Where Hel's sacrifice is put down.
+    /// Time O(zones + T), space O(S) (including zoneContains() and blocked()).
     bool randomBandPoint(const Terrain& terrain, Realm realm, Rng& rng, Vec2& out) const;
 
     /// What triggerSpawn did, and why not when it did nothing.
@@ -762,6 +787,7 @@ class SpawnSystem {
     /// a cooling boss clock; an eternal or apex restarts that clock as a wild
     /// one does. Never a square or magician stand-in: the operator asked for
     /// the biome's own mob.
+    /// Time O(zones + bands + T), space O(zones + S) (amortized).
     TriggeredSpawn triggerSpawn(World& world, const Terrain& terrain, const ContentRegistry& content,
                                 const std::vector<Realm>& realms, Rarity rarity, Rng& rng,
                                 double nowMillis);
@@ -774,6 +800,7 @@ class SpawnSystem {
     /// fallback, because a fallback here would put one map's mobs on another.
     ///
     /// `noRare` leaves out the members weighted under kRareGroupWeight.
+    /// Time O(members), space O(1).
     std::uint16_t chooseGroupMob(const ContentRegistry& content, std::uint16_t group, Rarity rarity,
                                  Rng& rng, bool noRare = false) const;
 
@@ -783,6 +810,7 @@ class SpawnSystem {
     ///
     /// The floor is the mob's, not the ground's: `evil_centipede` does not
     /// exist below rare, so asking difficulty 0 for one still gets a rare.
+    /// Time O(1), space O(1).
     static Rarity rollRarity(const MobConfig& config, double difficulty, double luck, Rng& rng);
 
     /// How dangerous the ground at `at` is: the difficulty of the first band
@@ -794,8 +822,10 @@ class SpawnSystem {
     /// does not call this (it has its band in hand and reads its difficulty
     /// directly); it is the query anything JUDGING a mob against the ground it
     /// stands on asks.
+    /// Time O(zones * vertices), space O(1).
     double difficultyAt(Realm realm, Vec2 at) const;
 
+    // Time O(1), space O(1).
     const Census& census() const { return census_; }
 
     /// How many mobs stand on the map without being simulated, and what and
@@ -805,6 +835,7 @@ class SpawnSystem {
     /// in here -- so anything asserting on how full the map is, or reporting
     /// it to an operator, has to read both. `latentAt` walks every band, which
     /// is a diagnostic price, not a tick price.
+    /// Time O(zones), space O(1).
     int latentCount() const;
     /// Every record in `realm`, appended to `out` with the band it belongs to.
     struct LatentSite {
@@ -813,6 +844,7 @@ class SpawnSystem {
         Rarity rarity = Rarity::Common;
         double difficulty = 0.0;
     };
+    // Time O(zones * mobs), space O(zones * mobs) (amortized).
     void latentSites(Realm realm, std::vector<LatentSite>& out) const;
 
     /// One biome's two boss clocks: the earliest server time a super it spawns
@@ -844,7 +876,9 @@ class SpawnSystem {
     };
     /// Every staged map's biome, in map order. Mutable so a test or an
     /// operator can wind a clock on; the list itself is the system's.
+    /// Time O(1), space O(1).
     const std::vector<BiomeBossClock>& bossClocks() const { return bossClocks_; }
+    // Time O(1), space O(1).
     std::vector<BiomeBossClock>& bossClocks() { return bossClocks_; }
 
     /// How long a `rarity` mob must still wait before it may appear in
@@ -853,12 +887,15 @@ class SpawnSystem {
     /// staged map claims -- the arena, the maze, a harness with no maps --
     /// which is not a biome and keeps no clock. Anything above zero is a spawn
     /// spawnMobAt refuses.
+    /// Time O(1), space O(1).
     double bossCooldownLeft(Rarity rarity, Realm realm, double nowMillis) const;
 
     /// True when `realm` is a prestige twin, where no eternal or apex may
     /// stand by any path (spawnMobAt refuses one outright).
+    /// Time O(1), space O(1).
     bool prestigeRealm(Realm realm) const;
     /// Whether `realm` is an endless realm (shared/game/generated_map.h).
+    /// Time O(1), space O(1).
     bool endlessRealm(Realm realm) const;
 
     /// The centre of the band in `realm` whose roll runs luckiest: its
@@ -866,16 +903,19 @@ class SpawnSystem {
     /// (the flower nearest its centre, as a band's spawn is charged). The one
     /// nearest `from` on a tie. False when `realm` has no band. What a glitch
     /// compass with no Square to find points at.
+    /// Time O(zones * viewers), space O(1).
     bool luckiestBandCentre(Realm realm, Vec2 from, Vec2& out) const;
 
     /// The longest apex wait `slot`'s biome draws right now: the plain
     /// kApexSpawnCooldownMaxMillis, less glitchCompassCutMillis, never under
     /// the minimum.
+    /// Time O(1), space O(1).
     double apexCooldownMaxMillis(std::uint16_t slot) const;
 
     /// What the glitch compasses worn (equipped in the active row) by flowers
     /// standing in `slot`'s biome take off its longest apex wait, as of the
     /// last pass: glitchCompassApexCutMillis of each one's rarity, summed.
+    /// Time O(1), space O(1).
     double glitchCompassCutMillis(std::uint16_t slot) const {
         return slot < glitchCompassCut_.size() ? glitchCompassCut_[slot] : 0.0;
     }
@@ -884,6 +924,7 @@ class SpawnSystem {
     /// as the clock's own upgrade does once the boss it made is standing. For
     /// the console: an admin's eternal or apex spends the clock a wild one
     /// would have. Nothing for any other tier or for a realm with no clock.
+    /// Time O(1), space O(1).
     void chargeBossClock(Rarity rarity, Realm realm, double nowMillis);
 
     /// Sets every clock's `eternalStanding` / `apexStanding` from the live
@@ -891,11 +932,13 @@ class SpawnSystem {
     /// The population pass does this every half second, and every database
     /// save again, so what reaches the disk is never half a second stale. A
     /// boss or ritual already queued on `commands` for destruction is gone.
+    /// Time O(n^2), space O(1).
     void noteStandingBosses(World& world, const CommandBuffer& commands);
 
     /// Seeds the stream the boss clocks are scattered and rolled from. Theirs
     /// alone, so an upgrade roll never moves what the world's own stream hands
     /// every other spawn.
+    /// Time O(1), space O(1).
     void seedBossClocks(std::uint64_t seed) { bossRng_.reseed(seed); }
 
     /// Hands `biome` the ready times a previous run left in the database, in
@@ -904,11 +947,13 @@ class SpawnSystem {
     /// wait. Held until the biome's slot is made if no zone has asked for it
     /// yet, so a biome no staged map names never gains a slot from here. A zero
     /// `apexDueMillis` is no window: one opens on the first pass that wants it.
+    /// Time O(clocks * bytes), space O(bytes) (amortized).
     void restoreBossClock(const std::string& biome, double eternalReadyMillis, double apexReadyMillis,
                           double apexDueMillis = 0);
 
   private:
     /// Whether the Custom realm holds fewer than kCustomRealmMobCeiling mobs.
+    /// Time O(mobs), space O(1).
     bool customRoomFor(World& world, double nowMillis);
     int customAlive_ = 0;
     double customCountedAt_ = -1.0;
@@ -1010,8 +1055,10 @@ class SpawnSystem {
         int liveMobs = 0;
     };
 
+    // Time O(1), space O(1).
     void bind(World& world);
 
+    // Time O(regions + mobs + T), space O(S).
     std::vector<std::uint16_t> universalMobTypes(const ContentRegistry& content, const SpawnZone& zone,
                                                  const Vec2* position = nullptr);
 
@@ -1019,9 +1066,11 @@ class SpawnSystem {
     /// it. The list stays the caller's -- it decides WHO the population is
     /// kept awake for -- and this only fills in what a bare coordinate cannot
     /// say.
+    /// Time O(players * viewers + bodies), space O(players) (amortized).
     void gatherViewers(World& world, const std::vector<RealmPoint>& players);
     /// Fills glitchCompassCut_: what the glitch compasses each biome's flowers
     /// wear this pass take off its longest apex wait.
+    /// Time O(clocks + bodies + bytes), space O(clocks + bytes).
     void countGlitchCompasses(World& world, const ContentRegistry& content);
 
     /// Counts what is alive, refreshes every mob's "last seen by somebody"
@@ -1030,20 +1079,25 @@ class SpawnSystem {
     /// stocking pass spaces itself against, which is why it runs before one,
     /// and notes the band mobs that have VANISHED since the last census (see
     /// returnVanished).
+    /// Time O(mobs * viewers + cellRefs + T), space O(mobs + cellRefs + S) (including placement checks).
     void takeCensus(World& world, const ContentRegistry& content, const std::vector<Viewer>& viewers,
                     double nowMillis, CommandBuffer& commands);
+    // Time O(n^3 + T), space O(entities + S) (amortized).
     void runNests(World& world, const Terrain& terrain, const ContentRegistry& content, Rng& rng,
                   double nowMillis);
     /// What a mob's wands do (MobWandRing): each squad rolled afresh once the
     /// last of it is gone, and whatever a caster leaves behind sent after it.
+    /// Time O(n^3 + T), space O(n^2 + S) (amortized).
     void runWandRings(World& world, const Terrain& terrain, const ContentRegistry& content, Rng& rng,
                       double nowMillis, CommandBuffer& commands);
+    // Time O(entities), space O(1).
     void expireEscorts(double dt, CommandBuffer& commands);
 
     /// Tops every spawn band up to the population its own area buys, wherever
     /// it is and whoever is looking, in ONE pass however much it is short.
     /// THE ONLY ambient spawn path there is: a point no band covers is never
     /// sampled by anything, so it never grows a mob.
+    /// Time O(zones * items + T), space O(S) (including stockZone()).
     void stockSpawnZones(World& world, const Terrain& terrain, const ContentRegistry& content,
                          const std::vector<Viewer>& viewers, Rng& rng, double nowMillis);
 
@@ -1071,6 +1125,7 @@ class SpawnSystem {
     /// band's outline had nowhere to put it, which ends the pass for that band.
     /// A singular band takes its one mob back anywhere in its outline, whatever
     /// the slot.
+    /// Time O(T), space O(S) (including zoneContains() and blocked()).
     bool stockZone(World& world, const Terrain& terrain, const ContentRegistry& content,
                    SpawnZone& zone, std::uint16_t zoneIndex, const std::vector<Viewer>& viewers,
                    Rng& rng, double nowMillis, Slot slot = Slot::TopUp, Vec2 lostAt = Vec2{});
@@ -1082,6 +1137,7 @@ class SpawnSystem {
     /// by the band-wide top-up -- somewhere else entirely, in a band the size
     /// of a district. A corpse is claimed exactly once, by clearing the band
     /// it belonged to off it.
+    /// Time O(items + entities + T), space O(S) (including stockZone()).
     void bankCasualties(World& world, const Terrain& terrain, const ContentRegistry& content,
                         const std::vector<Viewer>& viewers, Rng& rng, double nowMillis);
 
@@ -1089,12 +1145,14 @@ class SpawnSystem {
     /// operator's killall, or culled as a biome's second eternal. Nothing marks
     /// such a mob on its way out, so the census notices it by its absence, and
     /// its slot goes back where it was last counted (Slot::Vanished).
+    /// Time O(mobs + T), space O(S) (including stockZone()).
     void returnVanished(World& world, const Terrain& terrain, const ContentRegistry& content,
                         const std::vector<Viewer>& viewers, Rng& rng, double nowMillis);
 
     /// Files a band mob that has just become an entity: in the placement
     /// record the rest of this pass spaces itself against, and on the list the
     /// next census looks for it on.
+    /// Time O(cells + newSlots), space O(S) (including add()).
     void noteLiveBandMob(World& world, Entity e, std::uint16_t zone);
 
     /// Brings every record `seers` can now see to life, all in the same pass,
@@ -1102,11 +1160,14 @@ class SpawnSystem {
     /// rejection: a band whose box no viewport touches is one rectangle test.
     /// `seers` is every viewer on the population pass and, between passes,
     /// only those that have outrun what was woken for them (wakeAhead).
+    /// Time O(records * viewers + candidates log candidates + T), space O(candidates + S).
+    /// Including spawn attempts.
     void promoteLatent(World& world, const Terrain& terrain, const ContentRegistry& content,
                        const std::vector<Viewer>& seers, const std::vector<Viewer>& viewers, Rng& rng,
                        double nowMillis);
     /// Between passes: wakes round every viewer that has moved further than
     /// half of kLatentWakeMargin from everywhere a wake was last done from.
+    /// Time O(viewers * items + T), space O(S) (including promoteLatent()).
     void wakeAhead(World& world, const Terrain& terrain, const ContentRegistry& content, Rng& rng,
                    double nowMillis);
 
@@ -1119,6 +1180,7 @@ class SpawnSystem {
     /// never despawns and is effectively unkillable, so a duplicate that slips
     /// through is permanent. One of each rarity per section, checked against
     /// the FINAL tier after the mob's own floor (src/server/enemySpawner.ts:112).
+    /// Time O(mobs), space O(1).
     bool permanentFixtureExists(World& world, std::uint16_t mobIndex, Rarity rarity, Realm realm,
                                 int section);
 
@@ -1128,6 +1190,7 @@ class SpawnSystem {
     /// A super on ground past kQuietBossChance is tagged QuietBoss instead.
     /// `zone` is the band that placed it, or kInvalidIndex for the ground
     /// under `position`.
+    /// Time O(spawns + zones * vertices), space O(1) (amortized).
     void announceIfNotable(World& world, const ContentRegistry& content, Entity entity,
                            std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                            std::uint16_t zone);
@@ -1136,38 +1199,47 @@ class SpawnSystem {
     /// on the ground a boss appeared on: `zone`'s difficulty when a band placed
     /// it, otherwise the band under `at` (difficultyAt). Neutral luck: the
     /// ground's odds, not the nearest flower's.
+    /// Time O(zones * vertices), space O(1).
     double bossChanceAt(Realm realm, Vec2 at, std::uint16_t zone) const;
 
+    // Time O(zones + maps + elements + T), space O(zones + S) (including map element conversion).
     void rebuildZones(const ContentRegistry& content);
     /// Fills a band's resolved rows from its `mobs` rows, warning once about
     /// a name the content does not define.
+    /// Time O(n^2 log n), space O(rows + bytes) (amortized).
     void resolveZoneRows(SpawnZone& zone, const std::vector<ZoneMobEntry>& rows,
                          const std::string& mapId, const ContentRegistry& content);
     /// The endless realms' bands: a band for every section near a viewer, and
     /// the slots of the ones nobody is near any more (and that hold no live
     /// mob) retired for reuse. After the census, which is what says a slot
     /// holds no live mob.
+    /// Time O(maps * viewers + sections + T), space O(sections + S) (including nearby zone queries).
     void refreshEndlessZones(const ContentRegistry& content, const Terrain& terrain);
 
     /// The clock slot for `biome`, added unscattered if the biome is new.
     /// Survives a zone rebuild, so a reload does not reset anybody's wait.
+    /// Time O(clocks * bytes + clocks^2), space O(bytes) (amortized).
     std::uint16_t bossClockFor(const std::string& biome);
 
     /// Deals every not-yet-scattered biome's clocks out over one cooldown,
     /// evenly spaced in a random order from a random phase, so no two biomes
     /// come ready together and none is ready the moment the server starts.
+    /// Time O(clocks + items), space O(clocks) (amortized).
     void scatterBossClocks(double nowMillis);
     /// Opens, closes and serves every biome's apex window: places the apex of
     /// each biome whose window has run out. A placement that finds no room is
     /// tried again on the next pass.
+    /// Time O(clocks + T), space O(S) (including overdueApexBand() and stockZone()).
     void spawnOverdueApexes(World& world, const Terrain& terrain, const ContentRegistry& content,
                             const std::vector<Viewer>& viewers, Rng& rng, double nowMillis);
     /// The band clock `slot`'s overdue apex is placed in, or kInvalidIndex for
     /// a biome with no band: drawn by how much of the biome's supers each band
     /// spawns, or of its best tier in a biome too gentle for supers.
+    /// Time O(zones), space O(1).
     std::uint16_t overdueApexBand(std::uint16_t slot);
     /// Restarts clock `slot`'s `rarity` cooldown from `nowMillis`; a slot past
     /// the list, or a tier no clock owns, is left alone.
+    /// Time O(1), space O(1).
     void restartBossClock(std::uint16_t slot, Rarity rarity, double nowMillis);
 
     /// What a band's SUPER comes out as: the same super, or an eternal or an
@@ -1175,30 +1247,36 @@ class SpawnSystem {
     /// of that tier standing, and the upgrade roll lands. Apex is asked first.
     /// Starts nothing -- the clock is only charged once the upgraded mob is
     /// actually standing in the world.
+    /// Time O(entities), space O(1).
     Rarity rollBossUpgrade(World& world, const SpawnZone& zone, double nowMillis);
 
     /// What two realms are compared by when the question is "the same biome":
     /// the biome's clock slot, or the realm itself for a realm no staged map
     /// claims (a harness with no maps).
+    /// Time O(1), space O(1).
     std::uint32_t biomeKey(Realm realm) const;
 
     /// True when a live wild `rarity` animal already stands anywhere in
     /// `realm`'s biome. Walks the live population, which is fine: it is only
     /// asked when a clock is ready and a super was just rolled.
+    /// Time O(entities), space O(1).
     bool topBossTaken(World& world, Rarity rarity, Realm realm);
 
     /// Despawns every eternal or apex that is not the FIRST of its tier in its
     /// biome, with its body if it has one. Destroyed, not killed: no loot and
     /// no XP for a mob that should never have been there.
+    /// Time O(n^2), space O(log bosses) (amortized).
     void cullExtraTopBosses(World& world, CommandBuffer& commands);
 
     /// Sets `biome`'s standing flag for `rarity` (eternal or apex); nothing for
     /// a key past every clock slot or any other tier.
+    /// Time O(1), space O(1).
     void markStanding(std::uint32_t biome, Rarity rarity);
 
     /// The mob a band should place: the band's own distribution when it
     /// declares one, and otherwise whatever `at` would grow anyway -- the
     /// region under it, then the map's default.
+    /// Time O(T), space O(1) (including chooseRegionMobAt() and rollResolvedRows()).
     std::uint16_t chooseZoneMobType(const ContentRegistry&, const SpawnZone&, Vec2 at, Rarity, Rng&);
 
     /// What a band STOCKS: chooseZoneMobType, then steered back toward the
@@ -1215,6 +1293,7 @@ class SpawnSystem {
     ///
     /// Only for a band with its own `mobs` table: a band that defers to the
     /// region under each point has no single table to count against.
+    /// Time O(items + mobs + T), space O(S).
     std::uint16_t chooseBandMobType(const ContentRegistry&, const SpawnZone&, std::uint16_t zoneIndex,
                                     Vec2 at, Rarity, Rng&);
 
@@ -1226,10 +1305,12 @@ class SpawnSystem {
     /// its own falls through to here -- which is what makes a region a
     /// statement about which roster belongs where rather than a second
     /// population driver.
+    /// Time O(regions + T), space O(1).
     std::uint16_t chooseRegionMobAt(const ContentRegistry&, Realm, Vec2 at, Rarity, Rng&);
 
     /// One weighted roll over already-resolved rows, shared by bands and
     /// regions: both hold the same table and mean the same thing by it.
+    /// Time O(rows + members), space O(1).
     std::uint16_t rollResolvedRows(const ContentRegistry&,
                                    const std::vector<SpawnZone::ResolvedRow>& rows, Rarity, Rng&,
                                    bool noRare = false) const;
@@ -1237,6 +1318,7 @@ class SpawnSystem {
     /// Each mob a table can roll at `rarity` and its share of a roll, groups
     /// opened into their members, into `bandShares_`. Shares need not sum to
     /// one: a group row that admits nothing at this tier is left out.
+    /// Time O(items + rows * members), space O(items).
     void flattenResolvedRows(const ContentRegistry&, const std::vector<SpawnZone::ResolvedRow>& rows,
                              Rarity, bool noRare = false);
     struct BandShare {
@@ -1248,10 +1330,12 @@ class SpawnSystem {
     std::vector<int> shareByMob_;
 
     // Check nearby live mobs across bands and sleeping mobs in this band.
+    // Time O(cells + entries + latent), space O(candidates).
     bool crowdedAt(Realm realm, Vec2 position, double halfSize, double extraGap,
                    const SpawnZone& zone) const;
 
     /// True when `position` is inside somebody's viewport, grown by `margin`.
+    /// Time O(viewers), space O(1).
     bool seenBy(const std::vector<Viewer>& viewers, Realm realm, Vec2 position, double margin) const;
 
     /// `facing` is the way the mob faces when it appears, and so the way a
@@ -1261,6 +1345,7 @@ class SpawnSystem {
     ///
     /// `clockGated` false lets an eternal or apex past a cooling biome clock:
     /// summonSacrifice and a nest's queen ask.
+    /// Time O(n + T), space O(slots + squads + S).
     Entity spawnMobAt(World& world, const Terrain& terrain, const ContentRegistry& content,
                       std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                       double nowMillis, Rng& rng, int depth, std::uint16_t zone,
@@ -1277,6 +1362,7 @@ class SpawnSystem {
     /// The chain trails off whatever shape placed the head, and a long animal
     /// routinely reaches over its band's edge. That is not a mob spawned
     /// outside a band; it is the rest of one spawned inside it.
+    /// Time O(items + T), space O(S) (including spawnMobAt()).
     void spawnBodyChain(World& world, const Terrain& terrain, const ContentRegistry& content,
                         Entity head, const MobConfig& config, Rarity rarity, Vec2 headPosition,
                         Realm realm, double headAngle, double nowMillis, Rng& rng, int depth,
@@ -1288,6 +1374,7 @@ class SpawnSystem {
     /// ContactDamage -- and nothing else: no AI, no bounty, no MobTag. It is a
     /// piece of the mob that can be broken off, not a mob, so it drops nothing
     /// and is worth no XP.
+    /// Time O(T), space O(S) (including spawnMobRingSeeds()).
     void spawnRingPetals(World& world, const ContentRegistry& content, Entity mob,
                          const PetalRingSpec& spec, const MobStats& stats, Rarity rarity);
 
@@ -1295,6 +1382,7 @@ class SpawnSystem {
     /// spot is belongs to the caller: a hole's guards and its waves stand off
     /// it on a bearing of their own, while a queen's soldiers come out
     /// directly behind her.
+    /// Time O(T), space O(S) (including spawnMobAt()).
     Entity spawnEscort(World& world, const Terrain& terrain, const ContentRegistry& content,
                        std::uint16_t childIndex, Rarity nestRarity, Vec2 at, Realm realm, Entity parent,
                        double nowMillis, Rng& rng, int depth, Entity universalRoot = NULL_ENTITY);
@@ -1354,6 +1442,7 @@ class SpawnSystem {
     Rng bossRng_{0xB0551E5C0CC1ull};
     /// Each realm's slot in bossClocks_, or kInvalidIndex. Rebuilt with the
     /// zones.
+    /// Callback time O(1), space O(1).
     std::array<std::uint16_t, kMaxRealms> realmBiome_ = [] {
         std::array<std::uint16_t, kMaxRealms> slots{};
         slots.fill(kInvalidIndex);
@@ -1421,6 +1510,7 @@ class SpawnSystem {
 /// wild spawn and the pet hatch: a summoned dandelion wears the same ring.
 /// `contactDamage` is what a seed hits for -- the mob's own -- and `nextNetId`
 /// hands out network ids (0 or an empty function: none).
+/// Time O(items + T), space O(items + S).
 void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
                        const PetalRingSpec& spec, double contactDamage, double mass, Rarity rarity,
                        const std::function<std::uint32_t()>& nextNetId, double nowMillis = 0);

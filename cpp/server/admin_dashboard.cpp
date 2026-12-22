@@ -57,6 +57,9 @@
 //    `mute` draws, so a grantee cannot lock out the admin who lent them the
 //    console. Everyone else's they may.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -76,6 +79,7 @@ namespace {
 using net::AdminDashboardOp;
 using net::AdminDashboardReply;
 
+// Time O(1), space O(1).
 ByteWriter beginReply(AdminDashboardReply kind) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::AdminDashboard));
@@ -86,12 +90,14 @@ ByteWriter beginReply(AdminDashboardReply kind) {
 /// Whether a body is gone or down: a corpse keeps its Dead tag until it is
 /// replaced, and a body whose health ran out this tick is down before the
 /// reaper has tagged it.
+/// Time O(1), space O(1).
 bool bodyDown(const World& world, Entity body) {
     if (body == NULL_ENTITY || !world.isAlive(body) || world.has<Dead>(body)) return true;
     const Health* health = world.tryGet<Health>(body);
     return health != nullptr && !health->alive();
 }
 
+// Time O(1), space O(1).
 Realm realmOfBody(const World& world, Entity body) {
     const Transform* transform = world.tryGet<Transform>(body);
     return transform != nullptr ? transform->realm : Realm::Overworld;
@@ -110,6 +116,7 @@ constexpr const char* kControlEndedNotice =
 // Requests
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::handleAdminDashboard(Session& session, net::Connection& connection,
                                       ByteReader& reader) {
     // Not a word to anyone else, as `/admin` answers a stranger: a panel that
@@ -187,6 +194,8 @@ void GameServer::handleAdminDashboard(Session& session, net::Connection& connect
     }
 }
 
+// Time O(sessions * nameBytes * pattern + rows log rows + T), space O(rows + bytes + S).
+// Including filtering and encoding.
 void GameServer::sendDashboardPlayers(net::Connection& connection, const std::string& search,
                                       std::uint32_t offset) {
     const std::string needle = lowerCase(trimmed(search));
@@ -213,6 +222,7 @@ void GameServer::sendDashboardPlayers(net::Connection& connection, const std::st
     // under that, so the order is total: the session table is a hash map, and
     // a list whose rows traded places between two pages would show one player
     // twice and another never.
+    // Callback time O(bytes), space O(1).
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
         if (a.key != b.key) return a.key < b.key;
         if (a.session->username != b.session->username) {
@@ -245,6 +255,7 @@ void GameServer::sendDashboardPlayers(net::Connection& connection, const std::st
     connection.send(w);
 }
 
+// Time O(n^2 log n + T), space O(n^2 + S) (amortized).
 void GameServer::sendDashboardInventory(net::Connection& connection, net::ConnectionId target,
                                         const std::string& username, std::uint32_t offset) {
     ByteWriter w = beginReply(AdminDashboardReply::Inventory);
@@ -285,6 +296,7 @@ void GameServer::sendDashboardInventory(net::Connection& connection, net::Connec
     // object's key order is the file's, and pages cut from an order that is
     // not total could repeat a stack or skip one.
     std::sort(stacks.begin(), stacks.end(),
+              // Callback time O(1), space O(1).
               [](const net::AdminDashboardStack& a, const net::AdminDashboardStack& b) {
                   if (a.rarity != b.rarity) return rarityIndex(a.rarity) > rarityIndex(b.rarity);
                   return a.petalIndex < b.petalIndex;
@@ -302,6 +314,7 @@ void GameServer::sendDashboardInventory(net::Connection& connection, net::Connec
     connection.send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendDashboardResult(net::Connection& connection, bool ok, const std::string& message) {
     ByteWriter w = beginReply(AdminDashboardReply::Result);
     w.boolean(ok);
@@ -309,6 +322,7 @@ void GameServer::sendDashboardResult(net::Connection& connection, bool ok, const
     connection.send(w);
 }
 
+// Time O(bytes + connections + frames), space O(bytes) (expected).
 void GameServer::sendControlState(const Session& controller) {
     net::Connection* connection = listener_.find(controller.connection);
     if (connection == nullptr) return;
@@ -326,6 +340,7 @@ void GameServer::sendControlState(const Session& controller) {
 // Control
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes) (expected).
 std::string GameServer::controlRefusal(const Session& admin, const Session& target) const {
     // The admin's own side first: what they are already doing decides whether
     // they can start at all, whoever they asked for.
@@ -364,6 +379,7 @@ std::string GameServer::controlRefusal(const Session& admin, const Session& targ
     return {};
 }
 
+// Time O(bytes), space O(bytes) (expected).
 std::string GameServer::controlLapse(const Session& controller) const {
     const auto it = sessions_.find(controller.controlling);
     if (it == sessions_.end()) return "Control ended: that player has left.";
@@ -386,6 +402,7 @@ std::string GameServer::controlLapse(const Session& controller) const {
     return {};
 }
 
+// Time O(bytes + T), space O(bytes + S) (including controlRefusal() and beginControl()).
 bool GameServer::controlFlower(Session& admin, Session& target, std::string& answer) {
     answer = controlRefusal(admin, target);
     if (!answer.empty()) return false;
@@ -395,6 +412,7 @@ bool GameServer::controlFlower(Session& admin, Session& target, std::string& ans
     return true;
 }
 
+// Time O(bytes + T), space O(bytes + S) (including endControl()).
 bool GameServer::releaseFlower(Session& admin, std::string& answer) {
     if (admin.controlling == 0) {
         answer = "You are not controlling a flower.";
@@ -407,6 +425,7 @@ bool GameServer::releaseFlower(Session& admin, std::string& answer) {
     return true;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::beginControl(Session& admin, Session& target) {
     admin.controlling = target.connection;
     target.controlledBy = admin.connection;
@@ -429,6 +448,7 @@ void GameServer::beginControl(Session& admin, Session& target) {
                 target.username.c_str());
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::endControl(Session& controller, const std::string& why, bool restate) {
     Session* target = sessionFor(controller.controlling);
     controller.controlling = 0;
@@ -455,6 +475,7 @@ void GameServer::endControl(Session& controller, const std::string& why, bool re
     }
 }
 
+// Time O(bytes + T), space O(bytes + S) (including endControl()).
 void GameServer::endControlOf(Session& session, const std::string& why, bool leaving) {
     // The flower this session is steering goes back to its player. Nothing to
     // tell this session: it is the one leaving, or changing account.
@@ -469,6 +490,7 @@ void GameServer::endControlOf(Session& session, const std::string& why, bool lea
     }
 }
 
+// Time O(sessions + T), space O(S) (including controlLapse() and endControl()).
 void GameServer::serviceControl() {
     for (auto& entry : sessions_) {
         Session& session = entry.second;
@@ -487,6 +509,7 @@ void GameServer::serviceControl() {
     }
 }
 
+// Time O(1), space O(1) (expected).
 Entity GameServer::viewpointOf(const Session& session) const {
     if (session.controlling == 0) return session.entity;
     const auto it = sessions_.find(session.controlling);
@@ -497,16 +520,19 @@ Entity GameServer::viewpointOf(const Session& session) const {
     return it->second.entity;
 }
 
+// Time O(T), space O(S) (including sendRealmChange()).
 void GameServer::restateView(Session& session) {
     const Transform* at = world_.tryGet<Transform>(viewpointOf(session));
     sendRealmChange(session, at != nullptr ? at->position : Vec2{});
 }
 
+// Time O(T), space O(S) (including restateView()).
 void GameServer::followControlledHalf(Session& target) {
     if (target.controlledBy == 0) return;
     if (Session* controller = sessionFor(target.controlledBy)) restateView(*controller);
 }
 
+// Time O(bytes + T), space O(S).
 void GameServer::releaseOnAccountChange(Session& session, const std::string& incomingUserId) {
     if (session.userId == incomingUserId) return;
     endControlOf(session, "signed out", false);

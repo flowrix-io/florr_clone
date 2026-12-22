@@ -16,6 +16,7 @@
 // exactly as it was. That is also why the copies this replaced, some written
 // as std::tolower and some as an A-Z loop, were one rule.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cctype>
 #include <cstdint>
 #include <string>
@@ -23,6 +24,7 @@
 namespace flix {
 
 /// One byte of lowerCase(std::string): A-Z folded, every other byte left alone.
+/// Time O(1), space O(1).
 inline char lowerCase(char c) {
     return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 }
@@ -31,6 +33,7 @@ inline char lowerCase(char c) {
 /// and command targets are all case-insensitive in the reference -- a player
 /// invited as "Bob" answers as "bob" -- so nothing that matches a name may
 /// compare raw bytes.
+/// Time O(bytes), space O(bytes).
 inline std::string lowerCase(std::string s) {
     for (char& c : s)
         c = lowerCase(c);
@@ -40,6 +43,7 @@ inline std::string lowerCase(std::string s) {
 /// `s` without its leading and trailing spaces, tabs, CRs and LFs. Exactly
 /// those four: a trim that also takes the other control bytes is a different
 /// rule, not this one.
+/// Time O(bytes), space O(bytes).
 inline std::string trimmed(const std::string& s) {
     const std::size_t first = s.find_first_not_of(" \t\r\n");
     if (first == std::string::npos) return {};
@@ -48,6 +52,7 @@ inline std::string trimmed(const std::string& s) {
 }
 
 /// The value of one hex digit, either case, or -1 for anything that is not one.
+/// Time O(1), space O(1).
 inline int hexDigit(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -67,6 +72,7 @@ inline int hexDigit(char c) {
 /// surrogate and every out-of-range number into U+FFFD first
 /// (shared/game/html_entities.cpp), which is what any caller holding an
 /// untrusted number should do.
+/// Time O(1), space O(1) (amortized).
 inline void appendUtf8(std::string& out, std::uint32_t cp) {
     if (cp > 0x10FFFF) return;
     if (cp < 0x80) {

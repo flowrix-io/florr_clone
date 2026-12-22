@@ -1,4 +1,7 @@
 // Window, network and session lifetime. The frame loop lives in app_frame.cpp.
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/render/art_cache.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten/heap.h>
@@ -39,18 +42,21 @@ namespace {
 // reallocating it after every pixel of a window resize.
 constexpr double kMaxBackingPixels = 4.0e6;
 /// JavaScript's `toFixed(2)`, for the stats overlay's frame time.
+/// Time O(bytes), space O(bytes).
 std::string twoDecimals(double value) {
     char buffer[32];
     std::snprintf(buffer, sizeof buffer, "%.2f", value);
     return buffer;
 }
 
+// Time O(bytes), space O(bytes).
 std::string oneDecimal(double value) {
     char buffer[32];
     std::snprintf(buffer, sizeof buffer, "%.1f", value);
     return buffer;
 }
 
+// Time O(bytes), space O(bytes).
 std::string formatBytes(double bytes) {
     char buffer[32];
     if (bytes < 1024.0) {
@@ -65,6 +71,7 @@ std::string formatBytes(double bytes) {
 
 } // namespace
 
+// Time O(1), space O(1).
 double App::cappedRenderScale(const Window& window, double chosen) {
     const double current = window.renderScale();
     const double dpr = window.devicePixelRatio();
@@ -77,9 +84,12 @@ double App::cappedRenderScale(const Window& window, double chosen) {
     return std::clamp(std::min(chosen, cap), 0.25, 1.0);
 }
 
+// Time O(1), space O(1).
 App::App() = default;
+// Time O(1), space O(1).
 App::~App() = default;
 
+// Time O(bytes), space O(bytes).
 bool App::openWindow(const AppConfig& config, std::string& errorOut) {
     if (window_.isOpen()) return true;
     // A run that writes its frame to a file is a test, and a window flashing
@@ -101,6 +111,7 @@ bool App::openWindow(const AppConfig& config, std::string& errorOut) {
     return true;
 }
 
+// Time O(contentBytes + T), space O(contentBytes + S) (including resource loading).
 bool App::start(const AppConfig& config, std::string& errorOut) {
     config_ = config;
 
@@ -268,6 +279,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // The touch controls own their own contacts, and have to say so the
     // instant a finger lands rather than on the frame that follows -- see the
     // touch section of Window's header for why the answer cannot wait.
+    // Callback time O(items * bytes + buttons), space O(bytes).
     window_.setTouchClaimHandler([this](const TouchPoint& point) {
         if (!touchControlsVisible()) return false;
         if (mobile_.hits(point.x, point.y)) return true;
@@ -307,12 +319,14 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     return true;
 }
 
+// Time O(iterations + T), space O(S) (including step() and shutdown()).
 void App::run() {
     while (step()) {
     }
     shutdown();
 }
 
+// Time O(T), space O(S) (including save() and settingsPath()).
 void App::persist() {
     // Written on the way out rather than on every toggle: this is a handful of
     // switches, and a file write per click would be absurd. The flower's name
@@ -322,10 +336,12 @@ void App::persist() {
     saveSession();
 }
 
+// Time O(T), space O(S) (including persist()).
 void App::shutdown() {
     persist();
 }
 
+// Time O(events + T), space O(S) (including the frame).
 bool App::step() {
     if (!running_ || !window_.pump()) return false;
 
@@ -391,6 +407,7 @@ bool App::step() {
     return running_;
 }
 
+// Time O(bytes + T), space O(bytes + S) (including poll() and onReconnected()).
 void App::pollNetwork() {
     // Zero timeout: the frame loop sets the cadence, and blocking here would
     // couple frame rate to packet arrival.
@@ -530,6 +547,7 @@ void App::pollNetwork() {
 // Text entry, and what may take the keyboard
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 bool App::touchControlsVisible() const {
     // Playing only. There is nothing on the title screen, and nothing on the
     // death card, a thumb cannot already reach through the mirrored pointer --
@@ -546,6 +564,7 @@ bool App::touchControlsVisible() const {
     return touchControlsWanted();
 }
 
+// Time O(1), space O(1).
 bool App::touchControlsWanted() const {
     if (config_.forceTouchControls) return true;
     // A coarse pointer lets us offer touch controls before the first tap. Some tablets only
@@ -553,6 +572,7 @@ bool App::touchControlsWanted() const {
     return menus_.settings().touchControlsWanted(coarsePointer_ || window_.touchSeen());
 }
 
+// Time O(items + regions), space O(regions + items) (amortized).
 void App::publishKeyboardRegions() {
     const std::vector<Rect>& boxes = ui::TextFieldRegions::instance().boxes();
     std::vector<WindowRect> regions;
@@ -578,6 +598,7 @@ void App::publishKeyboardRegions() {
     window_.setTouchScrollRegions(std::move(lists));
 }
 
+// Time O(1), space O(1).
 bool App::keyboardCaptured() const {
     // The three things that can hold the caret, in the order updateLobby and
     // updatePlaying resolve them: a panel's field, the chat line, and the
@@ -585,6 +606,7 @@ bool App::keyboardCaptured() const {
     return menus_.wantsText() || chatOpen_ || nameField_.focused || focusedField_ >= 0;
 }
 
+// Time O(events * bytes), space O(bytes).
 void App::editText(std::string& target, std::size_t maxLength, ui::TextFieldState& state, bool masked) {
     if (masked) state.selection.collapse(target.size());
     ui::TextEditOptions typing;
@@ -594,6 +616,7 @@ void App::editText(std::string& target, std::size_t maxLength, ui::TextFieldStat
     if (masked) state.selection.collapse(target.size());
 }
 
+// Time O(bytes + T), space O(bytes + S) (amortized).
 void App::updateTextSelection(Canvas& canvas) {
     ui::TextSelect& selectable = ui::TextSelect::instance();
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
@@ -717,6 +740,7 @@ void App::updateTextSelection(Canvas& canvas) {
 // Coming back, and leaving
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + T), space O(bytes + S).
 void App::onReconnected() {
     // Whatever this client was holding about the last session is about a
     // process that no longer exists. The death card especially: it is a card
@@ -739,12 +763,14 @@ void App::onReconnected() {
     storedToken_.clear();
 }
 
+// Time O(n), space O(bytes).
 void App::leaveToTitle() {
     const bool inTrial = isTrialRealm(net_.view().realm());
     net_.leaveGame();
     if (!inTrial) returnToTitle();
 }
 
+// Time O(1), space O(1).
 void App::returnToTitle() {
     menus_.close();
     // Leaving before the last card lets the player try again on the next join.
@@ -753,6 +779,7 @@ void App::returnToTitle() {
     screen_ = Screen::Lobby;
 }
 
+// Time O(n), space O(bytes).
 void App::logout() {
     // Not leaveToTitle(): that lands on the lobby, which is the one screen a
     // logged-out client must not be on. The body itself is NetClient's to take
@@ -762,6 +789,7 @@ void App::logout() {
     showLoggedOut();
 }
 
+// Time O(1), space O(1).
 void App::showLoggedOut() {
     const bool inWorld = screen_ == Screen::Playing || screen_ == Screen::Dead;
     if (inWorld) tutorial_.endGame();
@@ -804,6 +832,7 @@ void App::showLoggedOut() {
     screen_ = Screen::Login;
 }
 
+// Time O(1), space O(1).
 void App::showSessionReplaced() {
     const bool inWorld = screen_ == Screen::Playing || screen_ == Screen::Dead;
     if (inWorld) tutorial_.endGame();
@@ -831,6 +860,7 @@ void App::showSessionReplaced() {
 // ---------------------------------------------------------------------------
 
 #ifdef __EMSCRIPTEN__
+// Time O(1), space O(1).
 void App::dropCanvasCaches() {
     ui::resetTextAtlas();
     resetArtCache();
@@ -850,6 +880,7 @@ void App::dropCanvasCaches() {
 }
 #endif
 
+// Time O(1), space O(1).
 std::unique_ptr<Canvas> App::snapshotWindow() {
     Canvas& canvas = window_.canvas();
     // Copy the full backing store in pixels. Design units would crop the image on high-density
@@ -867,6 +898,7 @@ namespace {
 /// gardn's MAX_TRANSITION_CIRCLE (Client/Game.cc). gardn counts it in canvas
 /// pixels at Ui::scale 1, which is our design unit. Raised to the half
 /// diagonal on a window wide enough that 2500 would leave the corners.
+/// Time O(1), space O(1).
 double irisMaxRadius(double width, double height) {
     return std::max(2500.0, 0.5 * std::sqrt(width * width + height * height));
 }
@@ -874,6 +906,7 @@ double irisMaxRadius(double width, double height) {
 /// One frame of gardn's transition_circle (Game::tick): growing multiplies by
 /// 1.05 per 60 Hz frame and adds dt/5; shrinking divides and subtracts. dt is
 /// in milliseconds, as gardn's Ui::dt is.
+/// Time O(1), space O(1).
 double gardnIrisStep(double radius, double dtMs, bool grow, double maxRadius) {
     const double factor = std::pow(1.05, dtMs * 60.0 / 1000.0);
     const double next = grow ? radius * factor + dtMs / 5.0 : radius / factor - dtMs / 5.0;
@@ -886,6 +919,7 @@ constexpr float kIrisRimWidth = 10.0f;
 
 } // namespace
 
+// Time O(1), space O(1).
 void App::beginSceneWipe(bool toGame) {
     // Going out, snapshot BEFORE the scene commits. Nothing has painted yet
     // this frame, so the window still holds the last frame of the world, which
@@ -904,6 +938,7 @@ void App::beginSceneWipe(bool toGame) {
     wipe_.radius = toGame ? 0.0 : irisMaxRadius(window_.canvas().width(), window_.canvas().height());
 }
 
+// Time O(1), space O(1).
 bool App::wipeReadyToReveal() const {
     // Going back to the title there is nothing to wait for. Going into a game
     // the hold lasts until the player's own body has actually arrived, so the
@@ -912,6 +947,7 @@ bool App::wipeReadyToReveal() const {
     return (screen_ == Screen::Playing || screen_ == Screen::Dead) && net_.view().self().netId != 0;
 }
 
+// Time O(T), space O(S) (including drawTitleBackground() and drawLoading()).
 void App::drawSceneWipe(Canvas& canvas) {
     if (wipe_.phase == SceneWipe::Phase::Idle) return;
     // A scripted capture wants the finished scene, not the second or so of
@@ -992,6 +1028,7 @@ void App::drawSceneWipe(Canvas& canvas) {
     }
 }
 
+// Time O(1), space O(1).
 void App::drawBootFade(Canvas& canvas) {
     constexpr double kBootFadeSeconds = 1.0;
     /// How steep the curve is: the cover is exp(-k t), rescaled so it lands on
@@ -1012,6 +1049,7 @@ void App::drawBootFade(Canvas& canvas) {
     canvas.restore();
 }
 
+// Time O(1), space O(1).
 void App::beginTeleportIris() {
     // Before anything has painted this frame: the window still holds the last
     // frame from before the jump, which is what the iris closes over.
@@ -1021,6 +1059,7 @@ void App::beginTeleportIris() {
     teleportIris_.radius = irisMaxRadius(window_.canvas().width(), window_.canvas().height());
 }
 
+// Time O(1), space O(1).
 void App::drawTeleportIris(Canvas& canvas) {
     if (teleportIris_.phase == TeleportIris::Phase::Idle) return;
     // An iris still running when the world goes away would close over the
@@ -1093,6 +1132,7 @@ void App::drawTeleportIris(Canvas& canvas) {
 // Session persistence
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes).
 void App::loadSession() {
     std::ifstream in(config_.sessionFile);
     if (!in) return;
@@ -1104,18 +1144,21 @@ void App::loadSession() {
     std::getline(in, playerName_);
 }
 
+// Time O(1), space O(1).
 void App::saveSession() const {
     if (net_.sessionToken().empty() && playerName_.empty()) return;
     std::ofstream out(config_.sessionFile, std::ios::trunc);
     if (out) out << net_.sessionToken() << "\n" << playerName_ << "\n";
 }
 
+// Time O(bytes), space O(bytes).
 std::string App::settingsPath() const {
     // Beside the session file, so one config directory holds both and a
     // portable install stays portable.
     return config_.sessionFile + "-settings";
 }
 
+// Time O(bytes), space O(bytes).
 std::string App::skinDraftPath() const {
     return config_.sessionFile + "-skin-draft";
 }
@@ -1128,6 +1171,7 @@ namespace {
 
 /// The wasm heap's size for the worst-frame line: a heap that grew during a
 /// hitch is a copy of all of it, and this is how to see that it did.
+/// Time O(1), space O(1).
 std::string heapText() {
 #ifdef __EMSCRIPTEN__
     const double mb = static_cast<double>(emscripten_get_heap_size()) / (1024.0 * 1024.0);
@@ -1139,10 +1183,12 @@ std::string heapText() {
 
 } // namespace
 
+// Time O(1), space O(1).
 bool App::statsVisible() const {
     return config_.showStats || menus_.settings().showStats;
 }
 
+// Time O(n^2 + T), space O(bytes + S) (amortized).
 void App::drawStatsCounters(Canvas& canvas, bool titleScreen) {
     TextStyle style;
     style.size = 11.0;
@@ -1214,6 +1260,7 @@ void App::drawStatsCounters(Canvas& canvas, bool titleScreen) {
                              "/frame) | Memory: 0.00 MB",
                          0x00FF00u});
 
+        // Callback time O(bytes), space O(bytes).
         const auto section = [](const SectionStats& stats) {
             return twoDecimals(stats.avgMillis) + "/" + oneDecimal(stats.peakMillis) + "ms";
         };

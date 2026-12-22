@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "shared/game/markup.h"
 
 #include "shared/core/text.h"
@@ -12,6 +14,7 @@ namespace flix {
 
 namespace {
 
+// Time O(1), space O(1).
 bool nameChar(char c) {
     const unsigned char u = static_cast<unsigned char>(c);
     return std::isalnum(u) != 0 || c == '-' || c == '_' || c == ':';
@@ -25,6 +28,7 @@ bool nameChar(char c) {
 /// spells out by name. Alpha is deliberately not carried: the transcript's
 /// runs are drawn opaque over their own outline, and a translucent fill there
 /// would thin the outline rather than fade the text.
+/// Time O(bytes), space O(bytes).
 bool parseCssColor(const std::string& in, std::uint32_t& out) {
     std::string s;
     for (const char c : in) {
@@ -110,6 +114,7 @@ struct Tag {
 /// Reads the tag starting at `at` (which indexes the '<'). Returns false when
 /// what follows is not a tag at all, in which case the '<' is a literal
 /// character -- browsers treat "a < b" as text and so does this.
+/// Time O(bytes), space O(bytes) (bytes scanned for this tag).
 bool readTag(const std::string& s, std::size_t at, Tag& out) {
     std::size_t i = at + 1;
     if (i >= s.size()) return false;
@@ -175,6 +180,7 @@ enum class TagKind {
     Dropped, ///< dropped with its content, in every build
 };
 
+// Time O(1), space O(1).
 TagKind classify(const std::string& name) {
     if (name == "b" || name == "strong" || name == "i" || name == "em" || name == "u" ||
         name == "blink" || name == "span" || name == "font" || name == "color" || name == "code" ||
@@ -190,12 +196,14 @@ TagKind classify(const std::string& name) {
     return TagKind::Dropped;
 }
 
+// Time O(1), space O(1).
 bool voidTag(const std::string& name) {
     return name == "br" || name == "wbr" || name == "img";
 }
 
 /// Whether `url` is one a page may fetch: http(s), and nothing a browser
 /// would run or read off the disk.
+/// Time O(bytes), space O(bytes).
 bool fetchableUrl(const std::string& url) {
     std::string scheme;
     for (const char c : url.substr(0, 8))
@@ -210,6 +218,7 @@ struct Frame {
 };
 
 /// Folds a tag's own attributes into the style it pushes.
+/// Time O(bytes + T), space O(bytes + S) (including attribute parsing).
 void applyAttributes(const Tag& tag, const MarkupOptions& options, MarkupSpan& style) {
     for (const auto& [name, value] : tag.attributes) {
         if (name == "color") {
@@ -257,6 +266,7 @@ void applyAttributes(const Tag& tag, const MarkupOptions& options, MarkupSpan& s
 
 } // namespace
 
+// Time O(bytes^2 + T), space O(bytes + outputBytes + S) (unmatched closing tags can rescan the stack).
 std::vector<MarkupSpan> parseMarkup(const std::string& source, const MarkupOptions& options) {
     std::vector<MarkupSpan> spans;
     std::vector<Frame> stack;
@@ -272,26 +282,31 @@ std::vector<MarkupSpan> parseMarkup(const std::string& source, const MarkupOptio
     // block does not grow an empty row under it.
     bool breakOwed = false;
 
+    // Callback time O(1), space O(1).
     const auto current = [&]() {
         MarkupSpan style = stack.empty() ? MarkupSpan{} : stack.back().style;
         style.text.clear();
         style.lineBreak = false;
         return style;
     };
+    // Callback time O(1), space O(1) (amortized).
     const auto pushBreak = [&]() {
         MarkupSpan span = current();
         span.lineBreak = true;
         spans.push_back(std::move(span));
     };
+    // Callback time O(1), space O(1).
     const auto payOwedBreak = [&]() {
         if (!breakOwed) return;
         breakOwed = false;
         pushBreak();
     };
     // Whether the next thing emitted would start a row of its own anyway.
+    // Callback time O(1), space O(1).
     const auto atRowStart = [&]() { return spans.empty() || spans.back().lineBreak; };
 
     std::string pending;
+    // Callback time O(bytes), space O(bytes) (amortized).
     const auto emitText = [&](std::string text) {
         if (text.empty()) return;
         payOwedBreak();
@@ -299,6 +314,7 @@ std::vector<MarkupSpan> parseMarkup(const std::string& source, const MarkupOptio
         span.text = std::move(text);
         spans.push_back(std::move(span));
     };
+    // Callback time O(bytes + T), space O(bytes + S) (including text emission).
     const auto flush = [&]() {
         if (pending.empty()) return;
         const bool pre = !stack.empty() && stack.back().style.preformatted;
@@ -459,6 +475,7 @@ std::vector<MarkupSpan> parseMarkup(const std::string& source, const MarkupOptio
     return spans;
 }
 
+// Time O(bytes^2 + T), space O(bytes + S) (including markup parsing and replacements).
 std::string markupPlainText(const std::string& source) {
     std::string out;
     for (const MarkupSpan& span : parseMarkup(source)) {

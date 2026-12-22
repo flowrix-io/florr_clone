@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "server/game_server_internal.h"
 #include "server/commands/arguments.h"
 #include "server/text.h"
@@ -6,6 +7,7 @@
 namespace flix {
 using namespace command;
 
+// Time O(bytes), space O(bytes) (including generated help).
 std::string GameServer::commandHelp(const Session& session) const {
     std::string help = "<b>Available commands:</b><br/>";
     help += "/biome - Show the most populated biome <br/>";
@@ -82,6 +84,7 @@ std::string GameServer::commandHelp(const Session& session) const {
                 "also cannot spawn mobs. The server owner is tier 1 that can also manage "
                 "tier 1 admins.<br/>";
         help += "<br/><b>Server commands (after /admin or /cmd):</b>";
+        // Callback time O(bytes), space O(bytes).
         const auto command = [&](const std::string& line) { help += "<br/>" + line; };
         command("save - Save the database now");
         command("list-players, list-sockets - Who is connected");

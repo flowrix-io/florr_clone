@@ -7,6 +7,9 @@
 // still rather than sweeping and snapping back every snapshot. Two shovels
 // cannot chain: each one only reloads above ground.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include <algorithm>
@@ -28,15 +31,18 @@ namespace {
 using flix::testsupport::Harness;
 using flix::testsupport::loginNew;
 
+// Time O(bodies * bytes), space O(1).
 Entity bodyOf(World& world, const std::string& username) {
     Entity found = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> bodies{world};
+    // Callback time O(bytes), space O(1).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.userId == username || account.username == username) found = e;
     });
     return found;
 }
 
+// Time O(bytes + frames), space O(bytes).
 void sendFlags(NetClient& client, std::uint8_t flags) {
     static std::uint32_t sequence = 0;
     net::InputFrame frame;
@@ -47,18 +53,21 @@ void sendFlags(NetClient& client, std::uint8_t flags) {
 
 /// A server with alice playing, two shovels of `tier` and a basic on her bar
 /// (slots 0, 1, 2), all loaded. False if any step of that failed.
+/// Time O(bytes + T), space O(bytes + S).
 bool twoShovels(Harness& h, NetClient& alice, Rarity tier) {
     const std::uint16_t shovel = content().petalIndex("shovel");
     const std::uint16_t basic = content().petalIndex("basic");
     if (!h.ready || shovel == kInvalidIndex || basic == kInvalidIndex) return false;
     if (!loginNew(h, alice, "alice", "hunter2!")) return false;
     alice.joinGame(1280, 720, {}, "alice");
+    // Callback time O(1), space O(1).
     if (!h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; })) {
         return false;
     }
     if (!h.server.grantAdmin(alice.sessionToken())) return false;
     alice.sendChat(std::string("/admin give alice shovel ") + rarityName(tier) + " 2");
     alice.sendChat("/admin give alice basic common 1");
+    // Callback time O(1), space O(1).
     if (!h.stepUntil({&alice}, [&] {
             return alice.profile().stackCount(shovel, tier) >= 2 &&
                    alice.profile().stackCount(basic, Rarity::Common) >= 1;
@@ -69,6 +78,7 @@ bool twoShovels(Harness& h, NetClient& alice, Rarity tier) {
     alice.setLoadoutSlot(1, shovel, tier);
     alice.setLoadoutSlot(2, basic, Rarity::Common);
     World& world = h.server.world();
+    // Callback time O(bodies * bytes), space O(1).
     return h.stepUntil({&alice}, [&] {
         const Entity body = bodyOf(world, "alice");
         if (body == NULL_ENTITY) return false;
@@ -82,6 +92,7 @@ bool twoShovels(Harness& h, NetClient& alice, Rarity tier) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(two_shovels_on_a_real_server_reload_only_above_ground) {
     Harness h("shovel-pair", {}, flix::testsupport::dataDir(), 0);
     NetClient alice;
@@ -89,21 +100,28 @@ TEST(two_shovels_on_a_real_server_reload_only_above_ground) {
     CHECK(ready);
     if (!ready) return;
     World& world = h.server.world();
+    // Callback time O(bodies * bytes), space O(1).
     const auto body = [&] { return bodyOf(world, "alice"); };
+    // Callback time O(bodies * bytes), space O(1).
     const auto keepAlive = [&] {
         if (Health* health = world.tryGet<Health>(body())) health->invulnerableUntilMillis = 1e18;
     };
+    // Callback time O(bodies * bytes), space O(1).
     const auto slot = [&](int i) -> const LoadoutSlot& {
         return world.get<Loadout>(body()).slots[static_cast<std::size_t>(i)];
     };
+    // Callback time O(bodies * bytes), space O(1).
     const auto left = [&](int i) {
         return slot(i).broken ? slot(i).reloadReadyAtMillis - h.clock : 0.0;
     };
+    // Callback time O(bodies * bytes), space O(1).
     const auto under = [&] { return world.get<Afflictions>(body()).burrowed; };
+    // Callback time O(1), space O(1).
     const auto self = [&]() -> const SelfState& { return alice.view().self(); };
 
     // Holds through a whole burrow: every reloading slot stands still on the
     // server and on the client, and the client knows not to sweep it.
+    // Callback time O(ticks + T), space O(S).
     const auto holdsThroughBurrow = [&] {
         const std::array<double, 3> serverLeft{left(0), left(1), left(2)};
         const std::array<double, 3> clientLeft{self().slotReloadRemainingMillis[0],
@@ -129,6 +147,7 @@ TEST(two_shovels_on_a_real_server_reload_only_above_ground) {
     // One goes off, and spends the whole bar with it: nothing is loaded
     // underground, and no reload runs there.
     sendFlags(alice, net::InputDefend);
+    // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { keepAlive(); return under(); }, 40));
     sendFlags(alice, 0);
     h.step(2, {&alice});
@@ -143,6 +162,7 @@ TEST(two_shovels_on_a_real_server_reload_only_above_ground) {
     }
 
     // Up: they reload now, and nothing digs until one has.
+    // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         keepAlive();
         return !self().slotReloadHeld[0] && !self().slotReloadHeld[1] &&
@@ -150,6 +170,7 @@ TEST(two_shovels_on_a_real_server_reload_only_above_ground) {
     }, 10));
     const double surfacedAt = h.clock;
     sendFlags(alice, net::InputDefend);
+    // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { keepAlive(); return under(); }, 800));
     sendFlags(alice, 0);
     CHECK(h.clock - surfacedAt >= std::min(atDig[0], atDig[1]) - 3.0 * net::kTickMillis);
@@ -158,6 +179,7 @@ TEST(two_shovels_on_a_real_server_reload_only_above_ground) {
     CHECK(holdsThroughBurrow() > 30);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(two_shovels_held_down_never_reload_underground_at_any_tier) {
     const Rarity tiers[] = {Rarity::Common, Rarity::Legendary, Rarity::Eternal, Rarity::Apex,
                             Rarity::Universal, Rarity::Admin};
@@ -168,6 +190,7 @@ TEST(two_shovels_held_down_never_reload_underground_at_any_tier) {
         CHECK(ready);
         if (!ready) continue;
         World& world = h.server.world();
+        // Callback time O(bodies * bytes), space O(1).
         const auto body = [&] { return bodyOf(world, "alice"); };
 
         // Defend held down the whole way, as a player chaining them does.

@@ -10,6 +10,8 @@
 // All of it is plain arithmetic over the numbers the servers report, with no
 // socket and no world in it, so the rules can be tested as rules.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <string>
 #include <vector>
 
@@ -52,11 +54,13 @@ struct Move {
 /// go: heaviest first, each to the server with the least to do, never the
 /// last biome to a server that would then hold them all. A biome the rule
 /// leaves over stays at -1 and is offered again when a server joins.
+/// Time O(n^2), space O(biomes + items + servers) (amortized).
 std::vector<Move> placeOrphans(const std::vector<BiomeLoad>& biomes,
                                const std::vector<ServerLoad>& servers);
 
 /// Every biome that is on one server and assigned to another that is up, with
 /// somewhere to put it: an admin's word, so it waits for nobody to leave it.
+/// Time O(biomes + servers), space O(biomes + servers) (amortized).
 std::vector<Move> homecomings(const std::vector<BiomeLoad>& biomes,
                               const std::vector<ServerLoad>& servers);
 
@@ -67,6 +71,7 @@ std::vector<Move> homecomings(const std::vector<BiomeLoad>& biomes,
 /// in it moves only off a server that is struggling (kOverloadedTickMillis):
 /// they are carried across, but its mobs are stocked afresh on the far side,
 /// and that is worth doing to rescue a tick and not to tidy a number.
+/// Time O(servers + biomes), space O(servers).
 Move rebalance(const std::vector<BiomeLoad>& biomes, const std::vector<ServerLoad>& servers);
 
 /// Two thirds of a tick: past this a server is running out of room.

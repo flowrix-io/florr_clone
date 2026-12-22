@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/commands/admin_command.h"
 #include "server/systems/npcs.h"
 
@@ -9,6 +12,7 @@
 namespace flix {
 using namespace command;
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::fixNpc() {
     if (lacks(AdminPower::SpawnMobs)) return;
     if (!rest.empty()) {
@@ -22,12 +26,14 @@ void GameServer::AdminCommand::fixNpc() {
     audit("reset and respawned map NPCs");
 }
 
+// Time O(n^3 + T), space O(bytes + strings * maps + S) (amortized).
 void GameServer::AdminCommand::restart() {
     const std::string arg = lowerCase(rest);
     double duration = 0;
     if (!arg.empty() && arg != "status" && arg != "cancel" && arg != "abort" &&
         !parseDurationMillis(arg, duration)) {
         if (lacks(AdminPower::SpawnMobs)) return;
+        // Callback time O(bytes + items), space O(bytes).
         const auto normalized = [](std::string name) {
             name = lowerCase(name);
             std::replace(name.begin(), name.end(), '-', '_');
@@ -75,6 +81,7 @@ void GameServer::AdminCommand::restart() {
             selectedRealms[static_cast<std::size_t>(realm)] = true;
         std::vector<Entity> removed;
         Query<Transform> entities{server.world_};
+        // Callback time O(1), space O(1) (amortized).
         entities.each([&](Entity e, Transform& transform) {
             const auto realm = static_cast<std::size_t>(transform.realm);
             if (realm >= selectedRealms.size() || !selectedRealms[realm] ||
@@ -136,6 +143,7 @@ void GameServer::AdminCommand::restart() {
         "s. Use \"restart cancel\" to abort.");
 }
 
+// Time O(items * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::backupDb() {
     const std::string arg = lowerCase(rest);
     if (arg == "list") {
@@ -172,6 +180,7 @@ void GameServer::AdminCommand::backupDb() {
     out("Database backed up to " + backup.file + " (" + kilobytes(backup.bytes) + " KB)");
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::update() {
     // Every form of it, status included: the tier is "does not touch the
     // update", not "may watch one".
@@ -257,10 +266,12 @@ void GameServer::AdminCommand::update() {
     }
 }
 
+// Time O(T), space O(S) (including out() and adminChangeMaze()).
 void GameServer::AdminCommand::changeMaze() {
     out(server.adminChangeMaze(rest));
 }
 
+// Time O(T), space O(S) (including lacks() and out()).
 void GameServer::AdminCommand::sacrifice() {
     // An Apex petal on the ground is an Apex petal in whichever bag walks
     // over it first, the caller's included: a gift, and gated as one.

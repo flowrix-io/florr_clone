@@ -5,6 +5,10 @@
 // checked by the client reading it back: a field written in the wrong order
 // would show here as a name in the level.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include <string>
@@ -18,6 +22,7 @@ using namespace flix::testsupport;
 namespace {
 
 /// The stack of `petalKey` at `rarity` in a card's bag, or 0.
+/// Time O(stacks + bytes), space O(bytes).
 std::uint32_t stackOf(const PlayerProfileView& card, const char* petalKey, Rarity rarity) {
     const std::uint16_t index = petalIndexFromInventoryKey(petalKey);
     for (const Profile::Stack& stack : card.inventory) {
@@ -28,7 +33,9 @@ std::uint32_t stackOf(const PlayerProfileView& card, const char* petalKey, Rarit
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(profile_shows_an_offline_accounts_saved_card) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("profile-offline", [](const std::string& path) {
         seedUser(path, "asker", "password7");
         seedUser(path, "ghost", "password7");
@@ -39,10 +46,12 @@ TEST(profile_shows_an_offline_accounts_saved_card) {
     NetClient asker;
     CHECK(loginAs(h, asker, "asker", "password7"));
     asker.joinGame(1000, 800, {}, "Asker");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker}, [&] { return asker.status() == NetClient::Status::Playing; }));
 
     // Any capitalisation of the name finds the account.
     asker.sendChat("/profile GHOST");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker}, [&] { return asker.playerProfileView().name == "ghost"; }));
     CHECK(asker.takePlayerProfileRequest());
     CHECK(!asker.takePlayerProfileRequest());   // once per answer
@@ -61,7 +70,9 @@ TEST(profile_shows_an_offline_accounts_saved_card) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(profile_says_who_is_online_and_defaults_to_yourself) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("profile-online", [](const std::string& path) {
         seedUser(path, "asker", "password7");
         seedUser(path, "other", "password7");
@@ -72,23 +83,28 @@ TEST(profile_says_who_is_online_and_defaults_to_yourself) {
     CHECK(loginAs(h, other, "other", "password7"));
     asker.joinGame(1000, 800, {}, "Asker");
     other.joinGame(1000, 800, {}, "Other");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker, &other}, [&] {
         return asker.status() == NetClient::Status::Playing &&
                other.status() == NetClient::Status::Playing;
     }));
 
     asker.sendChat("/profile other");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker, &other}, [&] { return asker.playerProfileView().name == "other"; }));
     CHECK(asker.playerProfileView().online);
 
     // No name is the asker's own card. A second client, so the one-a-second
     // limit on the first is not what this waits on.
     other.sendChat("/profile");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker, &other}, [&] { return other.playerProfileView().name == "other"; }));
     CHECK(other.playerProfileView().online);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(profile_of_a_name_that_is_no_account_is_answered_in_chat) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("profile-missing", [](const std::string& path) {
         seedUser(path, "asker", "password7");
     }, dataDir(), 0);
@@ -96,10 +112,12 @@ TEST(profile_of_a_name_that_is_no_account_is_answered_in_chat) {
     NetClient asker;
     CHECK(loginAs(h, asker, "asker", "password7"));
     asker.joinGame(1000, 800, {}, "Asker");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker}, [&] { return asker.status() == NetClient::Status::Playing; }));
 
     const std::uint64_t mark = asker.chatSequence();
     asker.sendChat("/profile nobody_by_this_name");
+    // Callback time O(n^3), space O(bytes).
     CHECK(h.stepUntil({&asker}, [&] {
         return sawTextSince(asker, mark, "No player named");
     }));
@@ -108,7 +126,9 @@ TEST(profile_of_a_name_that_is_no_account_is_answered_in_chat) {
     CHECK(!asker.takePlayerProfileRequest());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hidden_profile_is_shown_only_to_its_owner_and_admins) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("profile-hidden", [](const std::string& path) {
         seedUser(path, "asker", "password7");
         seedUser(path, "shy", "password7");
@@ -123,6 +143,7 @@ TEST(a_hidden_profile_is_shown_only_to_its_owner_and_admins) {
     asker.joinGame(1000, 800, {}, "Asker");
     shy.joinGame(1000, 800, {}, "Shy");
     staff.joinGame(1000, 800, {}, "Staff");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker, &shy, &staff}, [&] {
         return asker.status() == NetClient::Status::Playing &&
                shy.status() == NetClient::Status::Playing &&
@@ -132,12 +153,14 @@ TEST(a_hidden_profile_is_shown_only_to_its_owner_and_admins) {
 
     // The switch is answered with a Profile that says it is on.
     shy.requestSetProfileHidden(true);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker, &shy, &staff}, [&] { return shy.profile().profileHidden; }));
 
     // Another player is told it is private, and given no card -- whatever
     // capitalisation of the name they type.
     const std::uint64_t mark = asker.chatSequence();
     asker.sendChat("/profile SHY");
+    // Callback time O(n^3), space O(bytes).
     CHECK(h.stepUntil({&asker, &shy, &staff}, [&] {
         return sawTextSince(asker, mark, "profile is private");
     }));
@@ -146,26 +169,33 @@ TEST(a_hidden_profile_is_shown_only_to_its_owner_and_admins) {
 
     // The owner still sees their own, by name or without one.
     shy.sendChat("/profile shy");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker, &shy, &staff}, [&] { return shy.playerProfileView().name == "shy"; }));
 
     // So does an admin -- by the account's flag, not its name.
     staff.sendChat("/profile shy");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker, &shy, &staff}, [&] { return staff.playerProfileView().name == "shy"; }));
 
     // Off again, and the card is everyone's. A fresh asker, so the
     // one-a-second limit on the first is not what this waits on.
     shy.requestSetProfileHidden(false);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker, &shy, &staff}, [&] { return !shy.profile().profileHidden; }));
     NetClient later;
     CHECK(loginAs(h, later, "later", "password7"));
     later.joinGame(1000, 800, {}, "Later");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&later}, [&] { return later.status() == NetClient::Status::Playing; }));
     later.sendChat("/profile shy");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&later}, [&] { return later.playerProfileView().name == "shy"; }));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(profile_carries_the_accounts_mob_gallery) {
     // Kills saved on the row, as the server keeps them: by mob id, then tier.
+    // Callback time O(log fields + T), space O(S).
     Harness h("profile-gallery", [](const std::string& path) {
         seedUser(path, "asker", "password7");
         seedUser(path, "hunter", "password7");
@@ -190,9 +220,11 @@ TEST(profile_carries_the_accounts_mob_gallery) {
     NetClient asker;
     CHECK(loginAs(h, asker, "asker", "password7"));
     asker.joinGame(1000, 800, {}, "Asker");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker}, [&] { return asker.status() == NetClient::Status::Playing; }));
 
     asker.sendChat("/profile hunter");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker}, [&] { return asker.playerProfileView().name == "hunter"; }));
     const PlayerProfileView& card = asker.playerProfileView();
     const std::uint16_t ant = content().mobIndex("ladybug");

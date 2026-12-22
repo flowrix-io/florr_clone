@@ -9,6 +9,9 @@
 // A memory edit is simulated as exactly that: the held Profile changed in
 // place behind NetClient's back, with nothing sent.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include <algorithm>
@@ -40,6 +43,7 @@ constexpr int kSettleTicks = 75;
 /// and far inside the ProfileCheck period.
 constexpr int kPromptTicks = 10;
 
+// Time O(bytes), space O(bytes).
 StoredItem petal(const char* id, Rarity rarity) {
     StoredItem item;
     item.type = "petal";
@@ -49,6 +53,7 @@ StoredItem petal(const char* id, Rarity rarity) {
 }
 
 /// One account, whose record `fill` writes before the server ever opens it.
+/// Time O(bytes + slots + T), space O(bytes + slots + S).
 void seedTinkerer(const std::string& path, const std::function<void(PlayerRecord&)>& fill) {
     Database db;
     std::string error;
@@ -66,9 +71,11 @@ void seedTinkerer(const std::string& path, const std::function<void(PlayerRecord
     db.save();
 }
 
+// Time O(bytes + T), space O(bytes + S).
 bool login(Harness& h, NetClient& client) {
     if (!connectClient(h, client)) return false;
     client.requestLogin(kName, kPassword);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] {
         return client.status() == NetClient::Status::LoggedIn &&
                client.profile().loadout.size() == static_cast<std::size_t>(kLoadoutSlots);
@@ -76,8 +83,10 @@ bool login(Harness& h, NetClient& client) {
 }
 
 /// What a HEAPU32 write does to the client: its Profile, changed in memory.
+/// Time O(1), space O(1).
 Profile& editInMemory(NetClient& client) { return const_cast<Profile&>(client.profile()); }
 
+// Time O(stacks + newSlots), space O(S) (including push_back()).
 void setHeldCount(NetClient& client, std::uint16_t petalIndex, Rarity rarity, std::uint32_t count) {
     for (const Profile::Stack& stack : editInMemory(client).inventory) {
         if (stack.petalIndex == petalIndex && stack.rarity == rarity) {
@@ -88,11 +97,13 @@ void setHeldCount(NetClient& client, std::uint16_t petalIndex, Rarity rarity, st
     editInMemory(client).inventory.push_back({petalIndex, rarity, count});
 }
 
+// Time O(bytes), space O(bytes).
 const PlayerRecord* tinkererRecord(Harness& h) {
     const Account* account = h.server.database().findUser(kName);
     return account == nullptr ? nullptr : h.server.database().findProgress(account->id);
 }
 
+// Time O(1), space O(1).
 bool slotEmpty(const NetClient& client, int slot) {
     const auto& loadout = client.profile().loadout;
     return static_cast<std::size_t>(slot) < loadout.size() &&
@@ -100,23 +111,28 @@ bool slotEmpty(const NetClient& client, int slot) {
 }
 
 /// The flower this client steers, once it has joined.
+/// Time O(players), space O(1).
 Entity bodyOf(Harness& h) {
     Entity body = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> people{h.server.world()};
+    // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.connection != 0) body = e;
     });
     return body;
 }
 
+// Time O(T), space O(S) (including joinGame() and stepUntil()).
 bool joinWorld(Harness& h, NetClient& client) {
     client.joinGame(1920, 1080, {}, "Tinkerer");
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                        200) &&
            bodyOf(h) != NULL_ENTITY;
 }
 
 /// A drop lying under `body`, which the next tick's loot pass collects.
+/// Time O(1), space O(1).
 void dropUnder(Harness& h, Entity body, std::uint16_t petal, Rarity rarity) {
     World& world = h.server.world();
     const Transform& at = world.get<Transform>(body);
@@ -134,6 +150,7 @@ void dropUnder(Harness& h, Entity body, std::uint16_t petal, Rarity rarity) {
 
 /// Bytes of server message `name` the client has read since the last call --
 /// which also resets every counter.
+/// Time O(items * bytes + items log items), space O(bytes + items).
 std::uint32_t takeIncoming(NetClient& client, const char* name) {
     std::uint32_t in = 0, out = 0;
     std::vector<NetClient::WireEvent> top;
@@ -147,6 +164,7 @@ std::uint32_t takeIncoming(NetClient& client, const char* name) {
 /// Sends a ProfileCheck and steps long enough for any answer to land, and
 /// for the next check to be past the server's floor. True when the answer
 /// was a whole Profile.
+/// Time O(T), space O(S) (including takeIncoming() and sendProfileCheck()).
 bool checkBroughtProfile(Harness& h, NetClient& client) {
     takeIncoming(client, "profile");
     client.sendProfileCheck();
@@ -156,6 +174,7 @@ bool checkBroughtProfile(Harness& h, NetClient& client) {
 
 } // namespace
 
+// Time O(1), space O(1).
 TEST(a_profile_digest_ignores_the_order_of_stacks_but_not_of_slots) {
     net::ProfileDigest a;
     a.stack(3, 2, 10);
@@ -181,8 +200,11 @@ TEST(a_profile_digest_ignores_the_order_of_stacks_but_not_of_slots) {
     CHECK(d.value() != e.value());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_stack_edited_into_client_memory_cannot_be_equipped_and_is_put_back) {
+    // Callback time O(T), space O(S) (including seedTinkerer()).
     Harness h("resync-equip", [](const std::string& path) {
+        // Callback time O(log fields + fields * bytes), space O(bytes).
         seedTinkerer(path, [](PlayerRecord& record) {
             record.addItem(Rarity::Rare, "petal_rose", 1);
         });
@@ -194,11 +216,13 @@ TEST(a_stack_edited_into_client_memory_cannot_be_equipped_and_is_put_back) {
 
     NetClient client;
     CHECK(login(h, client));
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) { return p.stackCount(rose, Rarity::Rare) == 1u; }));
 
     // A stack the account never had, written straight into the client.
     setHeldCount(client, light, Rarity::Mythic, 3);
     client.setLoadoutSlot(0, light, Rarity::Mythic);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.profile().stackCount(light, Rarity::Mythic) == 0u; },
                       kPromptTicks));
     CHECK(slotEmpty(client, 0));
@@ -206,10 +230,12 @@ TEST(a_stack_edited_into_client_memory_cannot_be_equipped_and_is_put_back) {
     // The one rose it does own equips; inflating the count it was left with
     // does not make a second.
     client.setLoadoutSlot(0, rose, Rarity::Rare);
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) { return !p.loadout[0].empty(); }));
     CHECK_EQ(client.profile().stackCount(rose, Rarity::Rare), 0u);
     setHeldCount(client, rose, Rarity::Rare, 50);
     client.setLoadoutSlot(1, rose, Rarity::Rare);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.profile().stackCount(rose, Rarity::Rare) == 0u; },
                       kPromptTicks));
     CHECK(slotEmpty(client, 1));
@@ -223,8 +249,11 @@ TEST(a_stack_edited_into_client_memory_cannot_be_equipped_and_is_put_back) {
     CHECK(record->loadout.size() > 1 && record->loadout[0].has_value() && !record->loadout[1].has_value());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_profile_check_that_disagrees_brings_the_real_profile_back) {
+    // Callback time O(T), space O(S) (including seedTinkerer()).
     Harness h("resync-check", [](const std::string& path) {
+        // Callback time O(log fields + fields * bytes), space O(bytes).
         seedTinkerer(path, [](PlayerRecord& record) {
             record.addItem(Rarity::Rare, "petal_rose", 4);
             record.loadout[2] = petal("light", Rarity::Epic);
@@ -246,16 +275,20 @@ TEST(a_profile_check_that_disagrees_brings_the_real_profile_back) {
     CHECK_EQ(client.profile().stackCount(rose, Rarity::Rare), 999u);
 
     client.sendProfileCheck();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.profile().stackCount(rose, Rarity::Rare) == 4u; },
                       kPromptTicks));
     CHECK(client.profile().loadout[2].petalIndex == light);
     CHECK(client.profile().loadout[2].rarity == Rarity::Epic);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_profile_check_that_agrees_is_answered_with_nothing) {
     // Several tiers in the bag and petals on both rows, so the two ends
     // folding the same Profile independently is actually tested.
+    // Callback time O(T), space O(S) (including seedTinkerer()).
     Harness h("resync-agree", [](const std::string& path) {
+        // Callback time O(log fields + fields * bytes), space O(bytes).
         seedTinkerer(path, [](PlayerRecord& record) {
             record.addItem(Rarity::Rare, "petal_rose", 4);
             record.addItem(Rarity::Common, "petal_basic", 12);
@@ -279,8 +312,11 @@ TEST(a_profile_check_that_agrees_is_answered_with_nothing) {
     CHECK_EQ(client.profile().stars, -12345.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_profile_check_behind_the_server_s_revision_is_not_judged) {
+    // Callback time O(T), space O(S) (including seedTinkerer()).
     Harness h("resync-revision", [](const std::string& path) {
+        // Callback time O(log fields + fields * bytes), space O(bytes).
         seedTinkerer(path, [](PlayerRecord& record) {
             record.addItem(Rarity::Rare, "petal_rose", 4);
         });
@@ -309,12 +345,15 @@ TEST(a_profile_check_behind_the_server_s_revision_is_not_judged) {
     CHECK_EQ(client.profile().stackCount(rose, Rarity::Rare), 4u);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(pickups_are_told_as_a_delta_that_leaves_the_digests_agreeing) {
     // A Profile is the whole account -- 8 to 14 KB for a veteran -- and
     // banking used to send one per pickup and per kill. Pickups now send the
     // stacks they changed, and the client that applies them holds exactly
     // what a Profile would have given it: its next check agrees.
+    // Callback time O(T), space O(S) (including seedTinkerer()).
     Harness h("resync-delta", [](const std::string& path) {
+        // Callback time O(log fields + fields * bytes), space O(bytes).
         seedTinkerer(path, [](PlayerRecord& record) {
             record.addItem(Rarity::Rare, "petal_rose", 4);
             record.addItem(Rarity::Common, "petal_basic", 12);
@@ -338,6 +377,7 @@ TEST(pickups_are_told_as_a_delta_that_leaves_the_digests_agreeing) {
     dropUnder(h, body, rose, Rarity::Rare);
     dropUnder(h, body, rose, Rarity::Rare);
     dropUnder(h, body, light, Rarity::Epic);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.profile().stackCount(rose, Rarity::Rare) == 7u &&
                client.profile().stackCount(light, Rarity::Epic) == 1u;
@@ -348,6 +388,7 @@ TEST(pickups_are_told_as_a_delta_that_leaves_the_digests_agreeing) {
 
     // And the delta was small: a header and two groups, not a bag.
     dropUnder(h, body, rose, Rarity::Rare);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.profile().stackCount(rose, Rarity::Rare) == 8u;
     }, 120));
@@ -359,7 +400,9 @@ TEST(pickups_are_told_as_a_delta_that_leaves_the_digests_agreeing) {
     CHECK(!checkBroughtProfile(h, client));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_kill_is_told_as_a_delta_cell_of_the_ledger) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("resync-kill", [](const std::string& path) {
         seedUser(path, kName, kPassword, true);
     }, dataDir(), 0);
@@ -378,6 +421,7 @@ TEST(a_kill_is_told_as_a_delta_cell_of_the_ledger) {
     World& world = h.server.world();
     std::vector<Entity> bees;
     Query<MobTag, MobType> mobs{world};
+    // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, MobType& type) {
         if (type.configIndex == bee && type.rarity == Rarity::Common) bees.push_back(e);
     });
@@ -389,6 +433,7 @@ TEST(a_kill_is_told_as_a_delta_cell_of_the_ledger) {
     if (Bounty* bounty = world.tryGet<Bounty>(target)) {
         bounty->credit(body, world.get<Health>(target).max);
     }
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         if (world.isAlive(target) && !world.has<Dead>(target)) {
             if (Armor* armor = world.tryGet<Armor>(target)) armor->amount = 0.0;
@@ -403,11 +448,14 @@ TEST(a_kill_is_told_as_a_delta_cell_of_the_ledger) {
     CHECK(!checkBroughtProfile(h, client));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_client_that_drifted_under_deltas_is_sent_the_whole_profile) {
     // A delta only restates what it touched. A stack edited in memory
     // elsewhere in the bag survives it, and the check that follows -- caught
     // up, with nothing owed -- is what puts it back.
+    // Callback time O(T), space O(S) (including seedTinkerer()).
     Harness h("resync-drift", [](const std::string& path) {
+        // Callback time O(log fields + fields * bytes), space O(bytes).
         seedTinkerer(path, [](PlayerRecord& record) {
             record.addItem(Rarity::Rare, "petal_rose", 4);
         });
@@ -425,6 +473,7 @@ TEST(a_client_that_drifted_under_deltas_is_sent_the_whole_profile) {
 
     setHeldCount(client, rose, Rarity::Rare, 999);
     dropUnder(h, body, basic, Rarity::Common);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.profile().stackCount(basic, Rarity::Common) == 1u;
     }, 120));
@@ -435,11 +484,14 @@ TEST(a_client_that_drifted_under_deltas_is_sent_the_whole_profile) {
     CHECK_EQ(client.profile().stackCount(basic, Rarity::Common), 1u);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_delta_restates_every_stack_a_legacy_bag_keeps_for_one_petal) {
     // A bag from before the "petal_" prefix can hold one petal under two
     // names, and the Profile sends both. A delta for that petal has to say
     // both as well, or the client's digest would never agree again.
+    // Callback time O(T), space O(S) (including seedTinkerer()).
     Harness h("resync-legacy", [](const std::string& path) {
+        // Callback time O(log fields + fields * bytes), space O(bytes).
         seedTinkerer(path, [](PlayerRecord& record) {
             record.addItem(Rarity::Common, "rose", 2);
             record.addItem(Rarity::Common, "petal_rose", 3);
@@ -454,6 +506,7 @@ TEST(a_delta_restates_every_stack_a_legacy_bag_keeps_for_one_petal) {
     CHECK(joinWorld(h, client));
     const Entity body = bodyOf(h);
     h.step(kSettleTicks, {&client});
+    // Callback time O(stacks + counts log counts), space O(stacks + log counts) (amortized).
     const auto held = [&] {
         std::vector<std::uint32_t> counts;
         for (const Profile::Stack& stack : client.profile().inventory) {
@@ -467,6 +520,7 @@ TEST(a_delta_restates_every_stack_a_legacy_bag_keeps_for_one_petal) {
     CHECK((before == std::vector<std::uint32_t>{2, 3}));
 
     dropUnder(h, body, rose, Rarity::Common);
+    // Callback time O(stacks + counts log counts), space O(stacks + log counts).
     CHECK(h.stepUntil({&client}, [&] { return held() != before; }, 120));
     h.step(kPromptTicks, {&client});
     std::uint32_t total = 0;
@@ -479,7 +533,9 @@ namespace {
 
 /// Everything a Profile tells the client, compared the way the client uses
 /// it: the bag in any order, the rest as it stands.
+/// Time O(bytes + stacks log stacks + items^2), space O(stacks).
 bool sameAccount(const Profile& a, const Profile& b) {
+    // Callback time O(stacks log stacks), space O(stacks) (amortized).
     const auto bag = [](const Profile& p) {
         std::vector<std::tuple<std::uint16_t, int, std::uint32_t>> stacks;
         for (const Profile::Stack& s : p.inventory) {
@@ -488,8 +544,10 @@ bool sameAccount(const Profile& a, const Profile& b) {
         std::sort(stacks.begin(), stacks.end());
         return stacks;
     };
+    // Callback time O(items), space O(1).
     const auto sameSlots = [](const std::vector<Profile::Slot>& x, const std::vector<Profile::Slot>& y) {
         return std::equal(x.begin(), x.end(), y.begin(), y.end(),
+                          // Callback time O(1), space O(1).
                           [](const Profile::Slot& l, const Profile::Slot& r) {
                               return l.petalIndex == r.petalIndex && l.rarity == r.rarity;
                           });
@@ -507,13 +565,16 @@ bool sameAccount(const Profile& a, const Profile& b) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(account_changes_are_told_as_deltas_that_leave_the_client_holding_the_profile) {
     // Every equip, swap, preset and talent used to answer with the whole
     // Profile -- the bag and the kill ledger again, 8 to 14 KB for a veteran
     // -- so a player sorting their bar spent more on Profiles than on
     // snapshots. Each now answers with what it changed, and the client that
     // applies them all holds exactly what the whole Profile then says.
+    // Callback time O(T), space O(S) (including seedTinkerer()).
     Harness h("resync-actions", [](const std::string& path) {
+        // Callback time O(items * bytes + T), space O(bytes + S).
         seedTinkerer(path, [](PlayerRecord& record) {
             // A veteran's bag and ledger, so the whole Profile is big. The
             // server has not loaded its content yet, so this reads its own.
@@ -541,6 +602,7 @@ TEST(account_changes_are_told_as_deltas_that_leave_the_client_holding_the_profil
     CHECK(whole > 1000u);
 
     // Each answer is a delta, and a small one.
+    // Callback time O(items * bytes + T), space O(bytes + S).
     const auto answeredByDelta = [&](const std::function<bool(const Profile&)>& done) {
         if (!awaitProfile(h, client, done)) return false;
         h.step(kPromptTicks, {&client});
@@ -558,19 +620,25 @@ TEST(account_changes_are_told_as_deltas_that_leave_the_client_holding_the_profil
 
     // The last legendary light onto the bar: its stack leaves the bag.
     client.setLoadoutSlot(1, light, Rarity::Legendary);
+    // Callback time O(1), space O(1).
     CHECK(answeredByDelta([&](const Profile& p) {
         return p.loadout[1].petalIndex == light && p.stackCount(light, Rarity::Legendary) == 0u;
     }));
     client.swapLoadoutSlots(0, 1);
+    // Callback time O(1), space O(1).
     CHECK(answeredByDelta([&](const Profile& p) { return p.loadout[0].petalIndex == light; }));
     client.swapLoadoutRows();
+    // Callback time O(1), space O(1).
     CHECK(answeredByDelta([&](const Profile& p) { return p.loadout[10].petalIndex == light; }));
     client.saveLoadoutPreset(3);
+    // Callback time O(1), space O(1).
     CHECK(answeredByDelta([&](const Profile& p) { return p.presets[3].size() > 10; }));
     client.requestUpgradeSkill(SkillId::Damage, 0);
+    // Callback time O(1), space O(1).
     CHECK(answeredByDelta([&](const Profile& p) { return p.skills.level(SkillId::Damage) == 0; }));
     // And off the bar again: a stack new to the bag.
     client.setLoadoutSlot(10, kNoPetal, Rarity::Common);
+    // Callback time O(1), space O(1).
     CHECK(answeredByDelta([&](const Profile& p) {
         return p.loadout[10].empty() && p.stackCount(light, Rarity::Legendary) == 1u;
     }));
@@ -581,6 +649,7 @@ TEST(account_changes_are_told_as_deltas_that_leave_the_client_holding_the_profil
     const Profile told = client.profile();
     setHeldCount(client, light, Rarity::Mythic, 3);
     client.setLoadoutSlot(2, light, Rarity::Mythic);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.profile().stackCount(light, Rarity::Mythic) == 0u; },
                       kPromptTicks));
     CHECK(takeIncoming(client, "profile") > 0u);

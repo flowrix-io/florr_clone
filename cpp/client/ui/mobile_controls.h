@@ -23,6 +23,8 @@
 // lift. Held for kRowSwapHoldSeconds, it is L held down: the L presets stand
 // in for the second row until it is let go, and the lift swaps nothing.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -61,6 +63,7 @@ inline constexpr double kRowSwapHoldSeconds = 1.0;
 // A world finger stays independent of joystick/button fingers on iPad.
 class TouchCursor {
   public:
+    // Time O(events + T), space O(S).
     void update(const std::vector<TouchEvent>& events, const std::function<bool(Vec2)>& accepts) {
         for (const auto& e : events) {
             if (e.phase == TouchPhase::Began && !held_ && accepts({e.point.x, e.point.y})) {
@@ -74,12 +77,14 @@ class TouchCursor {
             }
         }
     }
+    // Time O(1), space O(1).
     void reset() {
         held_ = false;
         pointed_ = false;
     }
     /// As MobileControls::releaseLost: a finger the window dropped without an
     /// end (the page lost focus under it) is not still dragging.
+    /// Time O(entities), space O(1).
     void releaseLost(const std::vector<TouchPoint>& live) {
         if (!held_) return;
         for (const TouchPoint& point : live) {
@@ -87,8 +92,11 @@ class TouchCursor {
         }
         held_ = false;
     }
+    // Time O(1), space O(1).
     bool held() const { return held_; }
+    // Time O(1), space O(1).
     bool hasPointer() const { return pointed_; }
+    // Time O(1), space O(1).
     Vec2 position() const { return position_; }
 
   private:
@@ -109,6 +117,7 @@ class MobileControls {
     /// (Window::unitsPerPoint), which is what turns the reference's
     /// measurements -- CSS pixels -- into design units for THIS screen. It is
     /// held between kMinTouchScale and kTouchScale; the default is a phone's.
+    /// Time O(1), space O(1).
     void layout(int viewWidth, int viewHeight, double loadoutBarHeight,
                 double unitsPerPoint = kTouchScale);
 
@@ -117,14 +126,17 @@ class MobileControls {
     /// Pure, and deliberately so: it is the answer Window's claim handler
     /// needs the instant a contact arrives, and the state it would otherwise
     /// change is changed by update() on the same event a moment later.
+    /// Time O(1), space O(1).
     bool hits(double x, double y) const;
     /// Whether any part of `area` is ground these controls answer for: what a
     /// HUD card has to stay off, or its buttons are drawn under one of them
     /// and a tap on them is a swing.
+    /// Time O(1), space O(1).
     bool reaches(const Rect& area) const;
 
     /// One frame of the touch stream. Contacts that landed on a control are
     /// bound to it here and followed until they lift.
+    /// Time O(events), space O(1).
     void update(const std::vector<TouchEvent>& events);
 
     /// Lets go of every control whose finger is no longer down, given the
@@ -137,14 +149,17 @@ class MobileControls {
     /// event, because the lift happens somewhere the page cannot see. A
     /// control listening only for ends kept holding: the player came back to
     /// a flower still walking in the direction the stick was last pushed.
+    /// Time O(entities), space O(1).
     void releaseLost(const std::vector<TouchPoint>& live);
 
     /// Times the hold on the row swap button. Once a frame, after update().
+    /// Time O(1), space O(1).
     void advance(double dt);
 
     /// Drops every contact -- what a screen change, a panel opening over the
     /// controls or the setting being switched off has to do, or a stick that
     /// was deflected when it vanished goes on steering forever.
+    /// Time O(1), space O(1).
     void reset();
 
     /// The stick's direction and how far it is pushed, 0 to 1, or nothing at
@@ -153,30 +168,42 @@ class MobileControls {
         Vec2 direction{0, 0};
         double magnitude = 0;
     };
+    // Time O(1), space O(1).
     bool stick(Stick& out) const;
 
     /// Where each control ended up. Published for the sake of anything that
     /// has to reason about the space they occupy -- and for the tests, which
     /// need a point on a control to press without knowing its size.
+    /// Time O(1), space O(1).
     Vec2 stickCentre() const { return stickCentre_; }
+    // Time O(1), space O(1).
     Vec2 attackCentre() const { return attackCentre_; }
+    // Time O(1), space O(1).
     Vec2 retractCentre() const { return retractCentre_; }
+    // Time O(1), space O(1).
     Vec2 rowSwapCentre() const { return rowSwapCentre_; }
 
+    // Time O(1), space O(1).
     bool attackPressed() const { return attack_.held; }
+    // Time O(1), space O(1).
     bool retractPressed() const { return retract_.held; }
+    // Time O(1), space O(1).
     bool rowSwapPressed() const { return rowSwap_.held; }
 
     /// Whether the row swap button has been held long enough to be a held L.
+    /// Time O(1), space O(1).
     bool rowSwapLongPressed() const {
         return rowSwap_.held && rowSwapHeldSeconds_ >= kRowSwapHoldSeconds;
     }
 
     /// Whether the row swap button has been tapped -- lifted before it became
     /// a long press -- since the last call. Spent by asking.
+    /// Time O(1), space O(1).
     bool takeRowSwap();
 
+    // Time O(1), space O(1).
     void setAdminCursor(bool enabled) { adminCursor_ = enabled; }
+    // Time O(bytes + pixels), space O(bytes + pixels).
     void draw(Canvas&) const;
 
   private:
@@ -186,6 +213,7 @@ class MobileControls {
     struct Contact {
         std::int64_t id = 0;
         bool held = false;
+        // Time O(1), space O(1).
         bool is(std::int64_t other) const { return held && id == other; }
     };
 
@@ -218,6 +246,7 @@ class MobileControls {
     /// How long the finger now on the row swap button has been there.
     double rowSwapHeldSeconds_ = 0;
 
+    // Time O(1), space O(1).
     void moveKnob(double x, double y);
 };
 

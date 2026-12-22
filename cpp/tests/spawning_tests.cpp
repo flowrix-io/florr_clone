@@ -1,3 +1,7 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "server/loot_eligibility.h"
@@ -25,6 +29,7 @@ using namespace flix;
 
 namespace {
 
+// Time O(T), space O(S) (including shippedContent()).
 const ContentRegistry& shipped() { return testsupport::shippedContent(); }
 
 /// The shipped drop table, loaded by path from the staged directory and linked
@@ -38,6 +43,7 @@ const ContentRegistry& shipped() { return testsupport::shippedContent(); }
 /// found a copy, anywhere else ran the very same assertions against tables
 /// holding nothing but eggs. So everything below that rolls or reads the
 /// table is handed it.
+/// Time O(bytes + T), space O(S).
 DropTables shippedTables() {
     DropTables tables;
     std::string error;
@@ -49,6 +55,7 @@ DropTables shippedTables() {
 
 /// A LootSystem holding that same table, for the same reason.
 struct ShippedLoot : LootSystem {
+    // Time O(bytes + T), space O(S).
     ShippedLoot() {
         std::string error;
         if (!loadTables(shipped(), testsupport::dataFile("mob_drops.json"), error)) {
@@ -60,7 +67,9 @@ struct ShippedLoot : LootSystem {
 /// A registry over five invented mobs, so the weighted roll can be measured
 /// against numbers a test chose rather than against whatever the shipped data
 /// happens to say this week.
+/// Time O(T), space O(S).
 const ContentRegistry& synthetic() {
+    // Callback time O(T), space O(S) (including loadFixtureContent() and tempDir()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
         std::string error;
@@ -87,13 +96,16 @@ const ContentRegistry& synthetic() {
 
 /// The staged maps, as the server would load them. Defined with the band
 /// tests further down; declared here because the fill test wants them too.
+/// Time O(T), space O(S).
 const WorldMaps& shippedMaps();
 
 /// The AUTHORED fixture map -- bands of several difficulties and a region,
 /// written by this file. Defined with the band tests for the same reason. See
 /// its definition for why it is written here rather than read off the shipped
 /// maps.
+/// Time O(T), space O(S).
 const MapData& authoredMap();
+// Time O(T), space O(S).
 const WorldMaps& authoredMaps();
 
 /// Fills `out` with a one-map overworld carrying nothing but `bands`: one
@@ -103,10 +115,12 @@ const WorldMaps& authoredMaps();
 /// with no map has no bands, and a world with no bands grows NOTHING -- that
 /// is the invariant this file pins further down, and the reason a population
 /// test can no longer just stand a viewer on open ground and wait.
+/// Time O(bands * bytes + T), space O(bytes + S).
 void makeBandedWorld(WorldMaps& out, const std::vector<Rect>& bands, const std::string& mobs,
                      double difficulty = 0.0);
 
 /// The same, with two bee bands of their own difficulty.
+/// Time O(bytes + T), space O(bytes + S).
 void makeTwoBandWorld(WorldMaps& out, const Rect& first, double firstDifficulty,
                       const Rect& second, double secondDifficulty);
 
@@ -114,6 +128,7 @@ void makeTwoBandWorld(WorldMaps& out, const Rect& first, double firstDifficulty,
 /// out a boss: the ultra/super blend, read off the curve rather than written
 /// down, so retuning the anchors moves it too. spawnTierWeight leans the blend
 /// toward ultra, so the fraction is un-leaned first.
+/// Time O(1), space O(1).
 double groundWithBossChance(double chance) {
     const double low = spawnTierWeight(clampRarity(rarityIndex(kAnnouncedRarity) - 1));
     const double high = spawnTierWeight(kAnnouncedRarity);
@@ -124,17 +139,20 @@ double groundWithBossChance(double chance) {
 
 /// The same, with ONE band and the `singular` flag on it: a band that holds a
 /// single mob however large it is drawn. See MapElement::singular.
+/// Time O(bytes + T), space O(S).
 void makeSingularBandWorld(WorldMaps& out, const Rect& band, const std::string& mobs,
                            double difficulty = 0.0);
 
 /// The same, with `respawnSeconds` on its one band: how long a mob killed in
 /// somebody's view waits for its replacement. See MapElement::respawnMillis.
+/// Time O(bytes + T), space O(bytes + S) (amortized).
 void makeBreedingBandWorld(WorldMaps& out, const Rect& band, const std::string& mobs,
                            double seconds);
 
 /// The population a band of these bounds is stocked to: the same figure
 /// SpawnSystem derives from kTargetMobDensity, so a test can say "its target"
 /// rather than write a number down.
+/// Time O(1), space O(1).
 int bandTarget(const Rect& bounds);
 
 /// The centre of the first spawn band on `map`.
@@ -143,6 +161,7 @@ int bandTarget(const Rect& bounds);
 /// viewer: only a band somebody can see is stocked, and the author moves the
 /// bands as the map is balanced, so the spot is read out of the file rather
 /// than written down here.
+/// Time O(elements), space O(1).
 Vec2 firstBandCentre(const MapData& map);
 
 /// A world plus everything the spawner needs to be driven one tick at a time.
@@ -156,6 +175,7 @@ struct Sim {
 
     /// The tests speak in bare overworld coordinates; the system wants to know
     /// which realm each one is in.
+    /// Time O(players), space O(players) (amortized).
     static std::vector<RealmPoint> overworld(const std::vector<Vec2>& players) {
         std::vector<RealmPoint> points;
         points.reserve(players.size());
@@ -163,6 +183,7 @@ struct Sim {
         return points;
     }
 
+    // Time O(T), space O(S) (including run() and shipped()).
     void tick(const std::vector<Vec2>& players) {
         spawner.run(world, terrain, shipped(), overworld(players), rng, now, net::kTickSeconds,
                     commands);
@@ -172,21 +193,25 @@ struct Sim {
 
     /// Advances the clock without simulating the gap. Used to reach a timeout
     /// without paying for the thousand ticks in between.
+    /// Time O(T), space O(S) (including run() and shipped()).
     void jump(double millis, const std::vector<Vec2>& players) {
         now += millis;
         spawner.run(world, terrain, shipped(), overworld(players), rng, now, 0.0, commands);
         commands.flush();
     }
 
+    // Time O(archetypes), space O(1).
     int mobCount() {
         Query<MobTag> mobs{world};
         return static_cast<int>(mobs.count());
     }
 
+    // Time O(mobs), space O(1).
     int mobsWithin(Vec2 centre, double radius) {
         Query<MobTag, Transform> mobs{world};
         int n = 0;
         const double r2 = radius * radius;
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& t) {
             if (distanceSq(t.position, centre) <= r2) ++n;
         });
@@ -199,6 +224,7 @@ struct Sim {
     /// its full target wherever it is and whoever is looking, and only the
     /// part of it somebody's viewport reaches is an entity; a test that counts
     /// MobTags and stops there is measuring the viewport rather than the map.
+    /// Time O(zones * mobs), space O(zones * mobs).
     std::vector<SpawnSystem::LatentSite> latent(Realm realm = Realm::Overworld) {
         std::vector<SpawnSystem::LatentSite> out;
         spawner.latentSites(realm, out);
@@ -207,6 +233,7 @@ struct Sim {
 
     /// The whole population standing inside `bounds`, awake or not: what a
     /// band's target is stated against.
+    /// Time O(items + zones * mobs), space O(zones * mobs).
     int populationIn(const Rect& bounds) {
         int n = mobsIn(bounds);
         for (const SpawnSystem::LatentSite& site : latent()) {
@@ -216,9 +243,11 @@ struct Sim {
     }
 
     /// Mobs standing inside `bounds`, whatever put them there.
+    /// Time O(mobs), space O(1).
     int mobsIn(const Rect& bounds) {
         Query<MobTag, Transform> mobs{world};
         int n = 0;
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& t) { n += bounds.contains(t.position) ? 1 : 0; });
         return n;
     }
@@ -226,9 +255,11 @@ struct Sim {
     /// Mobs inside `bounds` that a band fill PLACED: the escorts and body
     /// segments their parents brought with them are left out, because they are
     /// not spawns the band asked for and are not counted against its target.
+    /// Time O(mobs), space O(1).
     int bandPlacedIn(const Rect& bounds) {
         Query<MobTag, Transform> mobs{world};
         int n = 0;
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, Transform& t) {
             if (bounds.contains(t.position) && !isChildOfAPlacedMob(e)) ++n;
         });
@@ -240,6 +271,7 @@ struct Sim {
     /// or a centipede's body segment trailing its head. Both are laid out on
     /// their parent's geometry and legitimately reach over a band's edge, so
     /// both are exempt from "every ambient mob stands inside a band".
+    /// Time O(1), space O(1).
     bool isChildOfAPlacedMob(Entity e) {
         if (world.has<HoleTether>(e)) return true;
         const BodySegment* link = world.tryGet<BodySegment>(e);
@@ -250,12 +282,15 @@ struct Sim {
 /// The centre of section 4, comfortably away from every section border.
 const Vec2 kCentre{30000.0, 30000.0};
 
+// Time O(bodies + T), space O(S).
 void rebuildGrid(World& world, SpatialGrid& grid) {
     grid.clear();
     Query<Transform, Body> bodies{world};
+    // Callback time O(cells + newSlots), space O(S) (including insert()).
     bodies.each([&](Entity e, Transform& t, Body& b) { grid.insert(e, Realm::Overworld, t.position, b.radius); });
 }
 
+// Time O(1), space O(1).
 Entity makePlayer(World& world, Vec2 position, double magnetism = 0.0, std::uint32_t netId = 0) {
     const Entity e = world.create();
     world.add<PlayerTag>(e);
@@ -270,6 +305,7 @@ Entity makePlayer(World& world, Vec2 position, double magnetism = 0.0, std::uint
 }
 
 /// A mob standing at `at`, already dead, with `contributors` credited.
+/// Time O(contributors), space O(1).
 Entity makeCorpse(World& world, std::uint16_t mobIndex, Rarity rarity, Vec2 at, Entity killer,
                   const std::vector<Entity>& contributors) {
     const Entity e = world.create();
@@ -283,6 +319,7 @@ Entity makeCorpse(World& world, std::uint16_t mobIndex, Rarity rarity, Vec2 at, 
     return e;
 }
 
+// Time O(drops), space O(drops).
 std::vector<Entity> liveDrops(World& world) {
     Query<DropTag, DropItem> drops{world};
     return drops.collect();
@@ -294,6 +331,7 @@ std::vector<Entity> liveDrops(World& world) {
 // Content sanity -- everything below is meaningless without it
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including shipped() and synthetic()).
 TEST(spawning_tests_have_content) {
     CHECK(shipped().loaded());
     CHECK(synthetic().loaded());
@@ -304,6 +342,7 @@ TEST(spawning_tests_have_content) {
 // Type and tier selection
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including synthetic() and mobIndex()).
 TEST(weighted_choice_matches_the_configured_weights) {
     const ContentRegistry& content = synthetic();
     SpawnSystem spawner;
@@ -335,6 +374,7 @@ TEST(weighted_choice_matches_the_configured_weights) {
     CHECK_EQ(ghostCount, 0);
 }
 
+// Time O(T), space O(S) (including synthetic() and chooseGroupMob()).
 TEST(a_group_with_nothing_in_it_yields_no_mob_type) {
     const ContentRegistry& content = synthetic();
     SpawnSystem spawner;
@@ -367,6 +407,7 @@ namespace {
 
 /// The measured share of each rarity over `samples` rolls of one difficulty at
 /// neutral luck.
+/// Time O(samples), space O(1).
 std::array<double, kRarityCount> rolledSpread(double difficulty, int samples,
                                               std::uint64_t seed = 4242) {
     Rng rng(seed);
@@ -383,6 +424,7 @@ std::array<double, kRarityCount> rolledSpread(double difficulty, int samples,
 }
 
 /// The expected tier index of a difficulty, straight off the pure blend.
+/// Time O(1), space O(1).
 double expectedTier(double difficulty) {
     const TierMix mix = tierMixForDifficulty(difficulty);
     return rarityIndex(mix.lower) * (1.0 - mix.upperChance) +
@@ -391,6 +433,7 @@ double expectedTier(double difficulty) {
 
 } // namespace
 
+// Time O(samples), space O(1).
 TEST(the_difficulty_curve_hits_the_four_authored_anchors) {
     // Difficulty 0 is FULLY common: no drift up, no drift down, nothing else in
     // it at all. "Fully common means fully common" is why there is no downward
@@ -421,6 +464,7 @@ TEST(the_difficulty_curve_hits_the_four_authored_anchors) {
     CHECK_NEAR(tierValueForDifficulty(300.0), 8.05, 1e-12);
 }
 
+// Time O(samples), space O(1).
 TEST(safe_ground_is_ground_that_cannot_roll_a_rare) {
     // kDangerousGroundDifficulty is the line a door, a bot's birthplace and the
     // beginner-band fallback all stay under, so what matters is what the blend
@@ -450,6 +494,7 @@ TEST(safe_ground_is_ground_that_cannot_roll_a_rare) {
     }
 }
 
+// Time O(bytes), space O(bytes).
 TEST(a_higher_difficulty_never_spawns_a_lower_tier) {
     // Monotonicity, over the whole authored range and past the end of it. A
     // curve that dipped anywhere would make a stretch of a map's progression
@@ -475,6 +520,7 @@ TEST(a_higher_difficulty_never_spawns_a_lower_tier) {
     }
 }
 
+// Time O(samples), space O(1).
 TEST(a_negative_difficulty_rolls_the_whole_natural_spread) {
     // The ONE difficulty that is not a point on the curve. -1 means "don't
     // grade this ground": roll the reference's own unbanded distribution
@@ -544,6 +590,7 @@ TEST(a_negative_difficulty_rolls_the_whole_natural_spread) {
     CHECK_NEAR(luckyMean - plainMean, 1.0, 0.05);
 }
 
+// Time O(1), space O(1).
 TEST(difficulty_ramps_past_three_hundred) {
     // Above 300 CONTINUES the 200-to-300 slope instead of behaving like 300: a
     // bigger number must always mean at least as dangerous, and eventually
@@ -566,6 +613,7 @@ TEST(difficulty_ramps_past_three_hundred) {
     }
 }
 
+// Time O(samples), space O(1).
 TEST(luck_shifts_the_curve_upward_and_never_down) {
     // Neutral luck is exactly the anchors -- asserted above -- so the only
     // thing left is that luck moves UP and only up. A clover buys a hundredth
@@ -593,6 +641,7 @@ TEST(luck_shifts_the_curve_upward_and_never_down) {
     CHECK_NEAR(neutral[rarityIndex(Rarity::Common)], 1.0, 1e-12);
 }
 
+// Time O(T), space O(S) (including shipped() and mobIndex()).
 TEST(min_rarity_still_floors_a_named_mob_whatever_the_ground_says) {
     // The queen ant: one of the shipped mobs that carries a floor (the evil
     // centipede this was first written against has since lost its own). The
@@ -618,6 +667,7 @@ TEST(min_rarity_still_floors_a_named_mob_whatever_the_ground_says) {
     }
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_direct_spawn_below_min_rarity_is_raised_to_it) {
     // The queen ant again, as the floored mob the shipped data has.
     Sim sim;
@@ -638,6 +688,7 @@ TEST(a_direct_spawn_below_min_rarity_is_raised_to_it) {
     CHECK_EQ(sim.world.get<MobType>(high).rarity, Rarity::Legendary);
 }
 
+// Time O(items + T), space O(S).
 TEST(a_stand_in_takes_the_place_of_band_rolls_at_the_chance_its_tier_states) {
     // The square's rule on invented figures big enough to measure: a quarter
     // of every roll below super, and every super. The stand-in is in no group
@@ -665,6 +716,7 @@ TEST(a_stand_in_takes_the_place_of_band_rolls_at_the_chance_its_tier_states) {
         std::uint16_t type;
         Rarity rarity;
     };
+    // Callback time O(items + entities + T), space O(items + S) (amortized).
     const auto stock = [&](const Rect& band, const std::string& mobs) {
         WorldMaps maps;
         makeBandedWorld(maps, {band}, mobs);
@@ -681,6 +733,7 @@ TEST(a_stand_in_takes_the_place_of_band_rolls_at_the_chance_its_tier_states) {
             out.push_back({site.mobIndex, site.rarity});
         }
         Query<MobTag, MobType> live{sim.world};
+        // Callback time O(1), space O(1) (amortized).
         live.each([&](Entity, MobTag&, MobType& type) {
             out.push_back({type.configIndex, type.rarity});
         });
@@ -713,10 +766,12 @@ TEST(a_stand_in_takes_the_place_of_band_rolls_at_the_chance_its_tier_states) {
     }
 }
 
+// Time O(T), space O(S) (including test setup).
 TEST(a_stand_in_keeps_to_the_biomes_it_names) {
     // The magician's rule on invented figures: the same roll that always comes
     // out the stand-in inside its biomes never does outside them. The fixture
     // world files itself under its own id, "banded".
+    // Callback time O(bytes + entities + T), space O(bytes + S).
     const auto supersIn = [](const char* biomes) {
         ContentRegistry content;
         std::string error;
@@ -745,6 +800,7 @@ TEST(a_stand_in_keeps_to_the_biomes_it_names) {
         int pillars = 0;
         const std::uint16_t local = content.mobIndex("local");
         Query<MobTag, MobType> live{sim.world};
+        // Callback time O(1), space O(1).
         live.each([&](Entity, MobTag&, MobType& type) {
             if (type.configIndex == local) ++locals;
             else ++pillars;
@@ -764,7 +820,9 @@ namespace {
 
 /// A caster and what its wands can hatch, written here: the rule under test
 /// is the ring's, whatever the shipped magician and magic wand say.
+/// Time O(T), space O(S).
 const ContentRegistry& wandContent() {
+    // Callback time O(bytes + T), space O(S) (including loadFixtureContent() and tempDir()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
         std::string error;
@@ -796,7 +854,9 @@ const ContentRegistry& wandContent() {
 }
 
 /// The same caster, whose wands can only hatch a centipede.
+/// Time O(T), space O(S).
 const ContentRegistry& chainWandContent() {
+    // Callback time O(bytes + T), space O(S) (including loadFixtureContent() and tempDir()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
         std::string error;
@@ -831,6 +891,7 @@ struct WandRig {
     Entity flower = NULL_ENTITY;
     double reload = 0.0;
 
+    // Time O(bytes + T), space O(bytes + S) (including spawnMob() and mobIndex()).
     explicit WandRig(const ContentRegistry& loaded, const char* id = "caster") : content(loaded) {
         caster = sim.spawner.spawnMob(sim.world, sim.terrain, content, content.mobIndex(id),
                                       Rarity::Super, kCentre, Realm::Overworld, 0.0, sim.rng);
@@ -839,6 +900,7 @@ struct WandRig {
                                     Rarity::Super)
                      .reloadMillis;
     }
+    // Time O(ticks + T), space O(S).
     void tick(int ticks = 1) {
         for (int i = 0; i < ticks; ++i) {
             sim.spawner.run(sim.world, sim.terrain, content, Sim::overworld({kCentre}), sim.rng,
@@ -848,14 +910,19 @@ struct WandRig {
         }
     }
     /// Enough ticks for every wand to have come round once.
+    /// Time O(T), space O(S) (including tick()).
     void lap() { tick(static_cast<int>(std::ceil(reload / net::kTickMillis)) + 2); }
+    // Time O(1), space O(1).
     void aim() { sim.world.get<MobAi>(caster).target = flower; }
+    // Time O(1), space O(1).
     const std::vector<std::vector<Entity>>& squads() {
         return sim.world.get<MobWandRing>(caster).squads;
     }
+    // Time O(entities), space O(1).
     std::vector<Entity> summons() {
         std::vector<Entity> out;
         Query<WandSummon> all{sim.world};
+        // Callback time O(1), space O(1) (amortized).
         all.each([&](Entity e, WandSummon&) { out.push_back(e); });
         return out;
     }
@@ -863,6 +930,7 @@ struct WandRig {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wand_is_raised_only_at_somebody) {
     // A boss stays awake with nobody near, and a squad standing in an empty
     // field would only be replaced for ever by the next.
@@ -882,9 +950,11 @@ TEST(a_wand_is_raised_only_at_somebody) {
     CHECK_EQ(rig.summons().size(), out);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(each_wand_rolls_a_squad_of_its_own_one_wand_at_a_time) {
     WandRig rig(wandContent());
     rig.aim();
+    // Callback time O(squads), space O(1).
     const auto rolled = [&] {
         std::size_t count = 0;
         for (const std::vector<Entity>& squad : rig.squads()) count += squad.empty() ? 0 : 1;
@@ -947,6 +1017,7 @@ TEST(each_wand_rolls_a_squad_of_its_own_one_wand_at_a_time) {
     CHECK_EQ(rig.summons().size(), counted);
 }
 
+// Time O(width + squads * items + T), space O(items + S).
 TEST(a_wand_rolls_again_only_once_the_last_of_its_squad_is_gone) {
     WandRig rig(wandContent());
     rig.aim();
@@ -978,6 +1049,7 @@ TEST(a_wand_rolls_again_only_once_the_last_of_its_squad_is_gone) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(what_a_wand_conjured_goes_the_way_its_caster_went) {
     // Killed: the lot pop with it.
     {
@@ -1004,6 +1076,7 @@ TEST(what_a_wand_conjured_goes_the_way_its_caster_went) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_centipede_out_of_a_wand_pays_for_no_part_of_itself) {
     WandRig rig(chainWandContent());
     rig.aim();
@@ -1050,6 +1123,7 @@ TEST(a_centipede_out_of_a_wand_pays_for_no_part_of_itself) {
     for (const Entity bead : out) CHECK(!world.isAlive(bead));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(neither_a_caster_nor_its_summons_can_be_divided_or_turned) {
     // A summon turned or divided would come out carrying the bounty it was
     // stripped of, and a caster's squads are not a thing a piece could inherit.
@@ -1070,6 +1144,7 @@ TEST(neither_a_caster_nor_its_summons_can_be_divided_or_turned) {
     }
 }
 
+// Time O(T), space O(S) (including wandContent() and lap()).
 TEST(a_ring_of_petals_that_hatch_nothing_summons_nothing) {
     // The glitch flower's kind of ring: drawn, and that is all.
     WandRig rig(wandContent(), "dressed");
@@ -1079,6 +1154,7 @@ TEST(a_ring_of_petals_that_hatch_nothing_summons_nothing) {
     CHECK(rig.summons().empty());
 }
 
+// Time O(items + T), space O(S).
 TEST(the_pyramid_beetles_stand_undead_on_a_line_through_their_super_figure) {
     // User, 2026-10-21: "It should stay undead for 30 seconds at super, and
     // linear scaling for rarities" -- the mummy beetle first, then "Also do
@@ -1128,6 +1204,7 @@ TEST(the_pyramid_beetles_stand_undead_on_a_line_through_their_super_figure) {
     }
 }
 
+// Time O(entities + mobs + T), space O(S).
 TEST(a_broken_tomb_lies_open_a_while_and_lets_a_mummy_out_a_third_of_the_time) {
     // The tomb (2026-10-21, user): when it is broken it lies there opened for a
     // while, and one time in three a mummy beetle comes out of it.
@@ -1145,9 +1222,11 @@ TEST(a_broken_tomb_lies_open_a_while_and_lets_a_mummy_out_a_third_of_the_time) {
     // Nothing comes out of a tomb that is merely being hit any more.
     CHECK(config.spawnWaves.empty());
 
+    // Callback time O(mobs), space O(1).
     const auto mummies = [&] {
         int n = 0;
         Query<MobType> mobs{sim.world};
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobType& type) {
             if (type.configIndex == mummy) {
                 ++n;
@@ -1176,6 +1255,7 @@ TEST(a_broken_tomb_lies_open_a_while_and_lets_a_mummy_out_a_third_of_the_time) {
     // long as remains_ms says.
     std::vector<Entity> shells;
     Query<MobRemains, Replicated> remains{sim.world};
+    // Callback time O(1), space O(1) (amortized).
     remains.each([&](Entity e, MobRemains& shell, Replicated& replicated) {
         shells.push_back(e);
         CHECK(shell.radius > 0.0);
@@ -1194,6 +1274,7 @@ TEST(a_broken_tomb_lies_open_a_while_and_lets_a_mummy_out_a_third_of_the_time) {
     for (const Entity e : shells) CHECK(!sim.world.isAlive(e));
 }
 
+// Time O(T), space O(S) (including spawnMob() and shipped()).
 TEST(a_mob_asked_for_at_universal_spawns_an_apex) {
     // Universal is a petal tier. An operator's `spawn bee universal`, or a
     // nest offset past the top, comes out at the top of the ladder.
@@ -1206,6 +1287,7 @@ TEST(a_mob_asked_for_at_universal_spawns_an_apex) {
     CHECK_EQ(sim.world.get<MobType>(e).rarity, Rarity::Apex);
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_spawned_mob_wears_its_tiers_armor) {
     Sim sim;
     const std::uint16_t leafbug = shipped().mobIndex("leafbug");
@@ -1228,6 +1310,7 @@ TEST(a_spawned_mob_wears_its_tiers_armor) {
     CHECK_NEAR(sim.world.get<Armor>(bee).amount, 1.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including spawnMob() and shipped()).
 TEST(an_unknown_mob_index_spawns_nothing) {
     Sim sim;
     CHECK_EQ(sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), kInvalidIndex, Rarity::Common,
@@ -1247,6 +1330,7 @@ TEST(an_unknown_mob_index_spawns_nothing) {
 // drawn on is gone -- so a viewer on open ground is owed nothing, and a test
 // that wants mobs has to put a band under them.
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_band_converges_to_the_population_its_own_area_buys) {
     // What "converges" means now. A band's target is kTargetMobDensity over
     // the area of its outline; it stocks itself to that whoever is looking,
@@ -1289,6 +1373,7 @@ TEST(a_band_converges_to_the_population_its_own_area_buys) {
           settled + kMaxNestChildren);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_whole_map_is_stocked_whether_or_not_anybody_is_looking) {
     // The rule this file is built around. A band holds the population its own
     // area buys wherever it is drawn: nobody has to be near it, nobody has to
@@ -1318,6 +1403,7 @@ TEST(the_whole_map_is_stocked_whether_or_not_anybody_is_looking) {
     CHECK(sim.mobsIn(near) < sim.populationIn(near));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_nobody_is_near_becomes_a_record_again_and_comes_back) {
     // The other direction, and what makes the population stable rather than
     // churning: walking away does not DESTROY the mobs behind you, it puts
@@ -1357,6 +1443,7 @@ TEST(a_mob_nobody_is_near_becomes_a_record_again_and_comes_back) {
     CHECK(sim.spawner.census().promotedTotal > promotedBefore);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(ground_a_player_has_just_cleared_does_not_refill_in_front_of_them) {
     // The map is full everywhere and tops itself up the moment anything dies,
     // so something has to stop the replacements appearing on the screen of the
@@ -1383,6 +1470,7 @@ TEST(ground_a_player_has_just_cleared_does_not_refill_in_front_of_them) {
     // an_operators_killall_refills_the_screen_it_cleared_within_a_second.
     std::vector<Entity> doomed;
     Query<MobTag, Transform> mobs{sim.world};
+    // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, Transform& transform) {
         if (screen.contains(transform.position)) doomed.push_back(e);
     });
@@ -1400,6 +1488,7 @@ TEST(ground_a_player_has_just_cleared_does_not_refill_in_front_of_them) {
     CHECK(sim.mobsIn(screen) <= cleared / 2);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(nothing_ever_wakes_in_a_flowers_lap) {
     // The report this pins: "a mob spawned on top of me and killed me".
     //
@@ -1448,6 +1537,7 @@ TEST(nothing_ever_wakes_in_a_flowers_lap) {
     CHECK(sim.mobsWithin(underfoot, kMinSpawnDistance) > 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_afk_flower_has_no_lap) {
     // The anti-AFK rule: a flower nobody has steered for kAfkMillis gives up
     // the clearance above, and the band wakes a mob right on top of it.
@@ -1491,6 +1581,7 @@ namespace {
 
 /// Records inside the rectangle `half` around `centre`, leaving out the ones
 /// held asleep because they are in the flower's lap there.
+/// Time O(items + zones * mobs), space O(zones * mobs).
 int asleepInView(Sim& sim, Vec2 centre, Vec2 half) {
     int asleep = 0;
     for (const SpawnSystem::LatentSite& site : sim.latent()) {
@@ -1505,6 +1596,7 @@ int asleepInView(Sim& sim, Vec2 centre, Vec2 half) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_cold_band_is_full_and_awake_on_its_first_pass) {
     // The first player onto an empty server sees a FULL band on the first
     // tick, rather than mobs trickling in over the next half minute. Nothing
@@ -1526,6 +1618,7 @@ TEST(a_cold_band_is_full_and_awake_on_its_first_pass) {
     CHECK_EQ(asleepInView(sim, kCentre, {kSpawnViewportHalfWidth, kSpawnViewportHalfHeight}), 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_that_jumps_across_a_band_lands_on_a_waking_screen) {
     // The report this pins: "when I bubble, it takes a while for mobs to
     // appear". A bubble covers thousands of units in a moment, which no wake
@@ -1553,6 +1646,7 @@ TEST(a_flower_that_jumps_across_a_band_lands_on_a_waking_screen) {
     CHECK_EQ(asleepInView(sim, after, {kSpawnViewportHalfWidth, kSpawnViewportHalfHeight}), 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_camera_petals_wide_view_is_awake_from_edge_to_edge) {
     // Eternal antennae draws ten default screens of world. The band has to be
     // awake across ALL of it -- the flower's own reported viewport is the box,
@@ -1574,6 +1668,7 @@ TEST(a_camera_petals_wide_view_is_awake_from_edge_to_edge) {
     CHECK_EQ(asleepInView(sim, kCentre, drawn * 0.5), 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_band_mob_nobody_is_near_goes_back_to_sleep_within_seconds) {
     // Sleeping loses nothing -- the record wakes as the same mob in the same
     // place -- so it happens a few seconds after the last flower leaves, not
@@ -1596,6 +1691,7 @@ TEST(a_band_mob_nobody_is_near_goes_back_to_sleep_within_seconds) {
     CHECK_EQ(sim.populationIn(band), population);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_standing_still_puts_nothing_to_sleep) {
     // The box that keeps a mob awake is BIGGER than the box that wakes it, so
     // nothing is woken already outside it. The other way round, every mob
@@ -1619,6 +1715,7 @@ TEST(a_flower_standing_still_puts_nothing_to_sleep) {
     CHECK_EQ(sim.mobCount(), awake);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_centipedes_body_goes_to_sleep_with_its_head) {
     // The head holds the band's slot; the body holds none, and on its own
     // clock it would outlive the head by up to half a minute -- counted
@@ -1631,6 +1728,7 @@ TEST(a_centipedes_body_goes_to_sleep_with_its_head) {
     for (int i = 0; i < 30; ++i) sim.tick({kCentre});
     int segments = 0;
     Query<MobTag, BodySegment> links{sim.world};
+    // Callback time O(1), space O(1).
     links.each([&](Entity, MobTag&, BodySegment& link) { segments += link.head ? 0 : 1; });
     CHECK(segments > 0);
 
@@ -1641,6 +1739,7 @@ TEST(a_centipedes_body_goes_to_sleep_with_its_head) {
     CHECK_EQ(sim.mobCount(), 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(when_the_cap_binds_the_nearest_records_wake_first) {
     // mobCap is the one ceiling, and when it binds the ORDER decides what
     // stays asleep: the far edge of the view, never the ground the flower is
@@ -1656,6 +1755,7 @@ TEST(when_the_cap_binds_the_nearest_records_wake_first) {
     CHECK_EQ(sim.mobCount(), 12);
     double farthestAwake = 0.0;
     Query<MobTag, Transform> mobs{sim.world};
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity, MobTag&, Transform& transform) {
         farthestAwake = std::max(farthestAwake, distance(transform.position, kCentre));
     });
@@ -1673,6 +1773,7 @@ TEST(when_the_cap_binds_the_nearest_records_wake_first) {
     CHECK(farthestAwake <= nearestAsleep);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_operators_killall_refills_the_screen_it_cleared_within_a_second) {
     // A killall DESTROYS: no corpse, nothing for the band to bank. The band
     // notices the slots by their absence and hands each one back where its mob
@@ -1719,6 +1820,7 @@ TEST(an_operators_killall_refills_the_screen_it_cleared_within_a_second) {
     CHECK(refilledTotal >= awakeTotal * 3 / 4);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_turned_into_another_is_the_same_animal_in_the_same_bands_slot) {
     // What a yin yang does to a C++ (SpawnSystem::convertMob). A band names
     // no C++ -- it comes out of the computer group -- so a band's bee stands
@@ -1730,11 +1832,13 @@ TEST(a_mob_turned_into_another_is_the_same_animal_in_the_same_bands_slot) {
     sim.spawner.worldMaps = &maps;
     const std::vector<Vec2> players{kCentre};
     for (int i = 0; i < 400; ++i) sim.tick(players);
+    // Callback time O(archetypes + zones * mobs), space O(zones * mobs).
     const auto population = [&] { return sim.mobCount() + static_cast<int>(sim.latent().size()); };
     const int stocked = population();
 
     Entity bee = NULL_ENTITY;
     Query<MobTag, AmbientMob> mobs{sim.world};
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobTag&, AmbientMob& ambient) {
         if (bee == NULL_ENTITY && ambient.zone != kInvalidIndex) bee = e;
     });
@@ -1782,15 +1886,18 @@ TEST(a_mob_turned_into_another_is_the_same_animal_in_the_same_bands_slot) {
 namespace {
 
 /// Every piece of a divided mob standing in `world`.
+/// Time O(entities), space O(1).
 std::vector<Entity> dividedPieces(World& world) {
     std::vector<Entity> pieces;
     Query<MobTag, DividedMob> all{world};
+    // Callback time O(1), space O(1) (amortized).
     all.each([&](Entity e, MobTag&, DividedMob&) { pieces.push_back(e); });
     return pieces;
 }
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_divided_mob_comes_apart_into_pieces_holding_a_share_each) {
     // What a divider does to a mob (SpawnSystem::divideMob).
     const Rect band{kCentre.x - 3000.0, kCentre.y - 3000.0, 6000.0, 6000.0};
@@ -1800,11 +1907,13 @@ TEST(a_divided_mob_comes_apart_into_pieces_holding_a_share_each) {
     sim.spawner.worldMaps = &maps;
     const std::vector<Vec2> players{kCentre};
     for (int i = 0; i < 400; ++i) sim.tick(players);
+    // Callback time O(archetypes + zones * mobs), space O(zones * mobs).
     const auto population = [&] { return sim.mobCount() + static_cast<int>(sim.latent().size()); };
     const int stocked = population();
 
     Entity bee = NULL_ENTITY;
     Query<MobTag, AmbientMob> mobs{sim.world};
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobTag&, AmbientMob& ambient) {
         if (bee == NULL_ENTITY && ambient.zone != kInvalidIndex) bee = e;
     });
@@ -1890,6 +1999,7 @@ TEST(a_divided_mob_comes_apart_into_pieces_holding_a_share_each) {
     CHECK_EQ(population(), stocked);
 }
 
+// Time O(n^2 + T), space O(bytes + pieces + S) (amortized).
 TEST(a_mob_divided_four_ways_holds_a_quarter_each_and_stands_in_a_ring) {
     // A rock as well as a bee: no shove moves a rock, and two bodies on one
     // exact spot have no direction for separation to push them along.
@@ -1923,12 +2033,15 @@ TEST(a_mob_divided_four_ways_holds_a_quarter_each_and_stands_in_a_ring) {
     }
 }
 
+// Time O(items + T), space O(S).
 TEST(what_cannot_come_apart_stays_whole_when_divided) {
     Sim sim;
+    // Callback time O(T), space O(S) (including spawnMob() and shipped()).
     const auto spawn = [&](std::uint16_t type, Rarity rarity) {
         return sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), type, rarity, kCentre,
                                     Realm::Overworld, 0.0, sim.rng);
     };
+    // Callback time O(T), space O(S) (including mobCount() and divideMob()).
     const auto refused = [&](Entity mob) {
         CHECK(mob != NULL_ENTITY);
         if (mob == NULL_ENTITY) return;
@@ -1981,6 +2094,7 @@ TEST(what_cannot_come_apart_stays_whole_when_divided) {
     CHECK_EQ(sim.spawner.bossSpawns.size(), announced);
 }
 
+// Time O(items + T), space O(S).
 TEST(a_piece_of_a_divided_mob_has_its_share_of_every_drop_rate) {
     World world;
     SpatialGrid grid;
@@ -1991,6 +2105,7 @@ TEST(a_piece_of_a_divided_mob_has_its_share_of_every_drop_rate) {
     const std::uint16_t bee = shipped().mobIndex("bee");
     const Entity player = makePlayer(world, kCentre + Vec2{5000, 0});
     // What each of 600 kills left.
+    // Callback time O(drops + T), space O(S) (amortized).
     const auto left = [&](int pieces) {
         std::vector<int> kills;
         for (int i = 0; i < 600; ++i) {
@@ -2004,6 +2119,7 @@ TEST(a_piece_of_a_divided_mob_has_its_share_of_every_drop_rate) {
         }
         return kills;
     };
+    // Callback time O(kills), space O(1).
     const auto total = [](const std::vector<int>& kills) {
         int sum = 0;
         for (const int n : kills) sum += n;
@@ -2021,9 +2137,11 @@ TEST(a_piece_of_a_divided_mob_has_its_share_of_every_drop_rate) {
     CHECK(most >= 2);
     const std::vector<int> halves = left(2);
     CHECK(std::any_of(halves.begin(), halves.end(),
+                      // Callback time O(1), space O(1).
                       [&](int n) { return n > 0 && n < most; }));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(no_part_of_a_waking_animal_lands_in_a_flowers_lap) {
     // The lap test has to measure what actually appears. Not the nominal
     // radius -- the size roll comes after the test -- and not the head alone:
@@ -2057,6 +2175,7 @@ TEST(no_part_of_a_waking_animal_lands_in_a_flowers_lap) {
     int woke = 0;
     int inALap = 0;
     Query<MobTag, Transform, Body> mobs{sim.world};
+    // Callback time O(points + items), space O(1).
     mobs.each([&](Entity e, MobTag&, Transform& transform, Body& body) {
         if (std::find(alreadyThere.begin(), alreadyThere.end(), e) != alreadyThere.end()) return;
         ++woke;
@@ -2070,6 +2189,7 @@ TEST(no_part_of_a_waking_animal_lands_in_a_flowers_lap) {
     CHECK_EQ(inALap, 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_killed_mob_is_replaced_where_it_died_rather_than_anywhere_in_its_band) {
     // The difference between a band that is evenly full and one that is full
     // on paper. These bands are millions of square units and a viewport is a
@@ -2111,6 +2231,7 @@ TEST(a_killed_mob_is_replaced_where_it_died_rather_than_anywhere_in_its_band) {
     for (int round = 0; round < 8; ++round) {
         std::vector<Entity> doomed;
         Query<MobTag, Transform> mobs{sim.world};
+        // Callback time O(1), space O(1) (amortized).
         mobs.each([&](Entity e, MobTag&, Transform& transform) {
             if (sim.world.has<Dead>(e)) return;
             if (distance(transform.position, corner) > kKillRadius) return;
@@ -2136,6 +2257,7 @@ TEST(a_killed_mob_is_replaced_where_it_died_rather_than_anywhere_in_its_band) {
     CHECK(sim.populationIn(watched) >= before - 3);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_band_with_respawn_seconds_refills_a_cleared_screen_that_fast) {
     // The fire ant hell's top zones breed: a mob killed on somebody's screen
     // is back in half a second rather than the usual 1..4. Cleared, then
@@ -2156,6 +2278,7 @@ TEST(a_band_with_respawn_seconds_refills_a_cleared_screen_that_fast) {
             for (int i = 0; i < 300; ++i) sim.tick(viewer);
             std::vector<Entity> doomed;
             Query<MobTag, Transform> mobs{sim.world};
+            // Callback time O(1), space O(1) (amortized).
             mobs.each([&](Entity e, MobTag&, Transform& at) {
                 if (!sim.world.has<Dead>(e) && band.contains(at.position)) doomed.push_back(e);
             });
@@ -2180,6 +2303,7 @@ TEST(a_band_with_respawn_seconds_refills_a_cleared_screen_that_fast) {
     CHECK(recovered[0] * 2 < recovered[1]);
 }
 
+// Time O(n^3 + T), space O(bytes + S) (including shippedMaps()).
 TEST(the_fire_ant_hells_mythic_and_ultra_zones_breed) {
     // Its prestige twin is the same map, zones and all, so it breeds too;
     // counted here on the plain one.
@@ -2197,6 +2321,7 @@ TEST(the_fire_ant_hells_mythic_and_ultra_zones_breed) {
     CHECK_EQ(breeding, 2);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_band_hunted_for_one_mob_keeps_its_tables_mix) {
     // What gets killed is not what the table rolls. A tanky mob nobody
     // bothers with (a termite mound) outlives every termite round it, and if
@@ -2211,14 +2336,17 @@ TEST(a_band_hunted_for_one_mob_keeps_its_tables_mix) {
     const std::uint16_t ladybug = shipped().mobIndex("ladybug");
     const std::uint16_t bee = shipped().mobIndex("bee");
 
+    // Callback time O(items + zones * mobs), space O(zones * mobs).
     const auto mix = [&](int& bees, int& ladybugs) {
         bees = ladybugs = 0;
+        // Callback time O(1), space O(1).
         const auto count = [&](std::uint16_t type) {
             if (type == bee) ++bees;
             if (type == ladybug) ++ladybugs;
         };
         for (const SpawnSystem::LatentSite& site : sim.latent()) count(site.mobIndex);
         Query<MobTag, MobType> mobs{sim.world};
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, MobType& type) {
             if (!sim.world.has<Dead>(e)) count(type.configIndex);
         });
@@ -2233,6 +2361,7 @@ TEST(a_band_hunted_for_one_mob_keeps_its_tables_mix) {
         for (int i = 0; i < 40; ++i) sim.tick(visiting);
         std::vector<Entity> doomed;
         Query<MobTag, MobType> mobs{sim.world};
+        // Callback time O(1), space O(1) (amortized).
         mobs.each([&](Entity e, MobTag&, MobType& type) {
             if (type.configIndex == ladybug && !sim.world.has<Dead>(e)) doomed.push_back(e);
         });
@@ -2255,6 +2384,7 @@ TEST(a_band_hunted_for_one_mob_keeps_its_tables_mix) {
     CHECK(share < 0.58);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_singular_band_holds_one_mob_however_large_it_is_drawn) {
     // The one band whose SIZE says nothing about its population. An ordinary
     // band is stocked to its area times a density, which is the right rule for
@@ -2284,6 +2414,7 @@ TEST(a_singular_band_holds_one_mob_however_large_it_is_drawn) {
     CHECK_EQ(sim.populationIn(band), 1);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_singular_bands_one_mob_comes_back_anywhere_in_it) {
     // The counterpoint to the scatter rule above. A casualty's slot is handed
     // back within kRespawnScatter of the corpse, which is what keeps a band the
@@ -2299,10 +2430,12 @@ TEST(a_singular_bands_one_mob_comes_back_anywhere_in_it) {
 
     // Where the band's one mob is, awake or not. A record is not an entity, so
     // this is the only question that can be asked between kills.
+    // Callback time O(zones * mobs), space O(zones * mobs).
     const auto where = [&]() -> Vec2 {
         Vec2 at{};
         bool found = false;
         Query<MobTag, Transform> mobs{sim.world};
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& transform) {
             if (!found) { at = transform.position; found = true; }
         });
@@ -2325,6 +2458,7 @@ TEST(a_singular_bands_one_mob_comes_back_anywhere_in_it) {
         for (int i = 0; i < 600 && target == NULL_ENTITY; ++i) {
             sim.tick(visiting);
             Query<MobTag> mobs{sim.world};
+            // Callback time O(1), space O(1).
             mobs.each([&](Entity e, MobTag&) {
                 if (target == NULL_ENTITY && !sim.world.has<Dead>(e)) target = e;
             });
@@ -2355,6 +2489,7 @@ TEST(a_singular_bands_one_mob_comes_back_anywhere_in_it) {
     CHECK(furthest > kRespawnScatter * 2.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_is_a_live_mob_wherever_it_rolled_and_never_sleeps) {
     // Supers and up are the exception: they are placed as entities whatever
     // corner of the map their band is in, they are never put back to sleep,
@@ -2383,6 +2518,7 @@ TEST(a_boss_is_a_live_mob_wherever_it_rolled_and_never_sleeps) {
     CHECK_EQ(sim.mobsIn(band), standing);
 }
 
+// Time O(spawns + T), space O(S).
 TEST(a_boss_announces_itself_whatever_placed_it) {
     // Not just a band stocking itself: the arena, a nest, a script and the
     // operator console all reach the world through spawnMob, and the
@@ -2422,14 +2558,17 @@ TEST(a_boss_announces_itself_whatever_placed_it) {
 namespace {
 
 /// Mobs of `rarity` standing in the world, whatever placed them.
+/// Time O(mobs), space O(1).
 int mobsOfRarity(World& world, Rarity rarity) {
     Query<MobTag, MobType> mobs{world};
     int n = 0;
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity, MobTag&, MobType& type) { n += type.rarity == rarity ? 1 : 0; });
     return n;
 }
 
 /// The one biome clock of a single-map fixture world.
+/// Time O(1), space O(1).
 SpawnSystem::BiomeBossClock& onlyClock(Sim& sim) {
     CHECK_EQ(sim.spawner.bossClocks().size(), std::size_t(1));
     return sim.spawner.bossClocks().front();
@@ -2444,6 +2583,7 @@ struct SuperBand {
     /// Far enough off that nothing in the band is refused for a player's lap.
     std::vector<Vec2> players{Vec2{5000.0, 5000.0}};
 
+    // Time O(T), space O(S) (including makeBandedWorld()).
     explicit SuperBand(double difficulty = 200.0) {
         makeBandedWorld(maps, {band}, "bee 100%", difficulty);
         sim.spawner.worldMaps = &maps;
@@ -2456,6 +2596,7 @@ struct SuperBand {
     /// stocks the WHOLE band on the dealt clocks, which are still in the
     /// future, so it is cleared again: the test sets the clocks, and fill()
     /// watches the band stock itself a second time on them.
+    /// Time O(mobs + items + T), space O(mobs + S).
     void deal() {
         sim.spawner.run(sim.world, sim.terrain, shipped(), Sim::overworld(players), sim.rng,
                         sim.now, 0.0, sim.commands);
@@ -2465,12 +2606,14 @@ struct SuperBand {
         drainAnnouncements();
         std::fill(announced.begin(), announced.end(), 0);
     }
+    // Time O(T), space O(S) (including tick() and drainAnnouncements()).
     void fill() {
         for (int i = 0; i < 300; ++i) {
             sim.tick(players);
             drainAnnouncements();
         }
     }
+    // Time O(spawns), space O(1).
     void drainAnnouncements() {
         for (const SpawnSystem::BossSpawn& boss : sim.spawner.bossSpawns) {
             ++announced[rarityIndex(boss.rarity)];
@@ -2481,6 +2624,7 @@ struct SuperBand {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(every_biome_gets_its_own_boss_clocks_scattered_over_one_cooldown) {
     // One clock per BIOME, not per band or per map, and dealt out so that no
     // two biomes come ready together and none is ready the moment the server
@@ -2500,6 +2644,7 @@ TEST(every_biome_gets_its_own_boss_clocks_scattered_over_one_cooldown) {
     CHECK(biomes.size() > 1);
     CHECK_EQ(clocks.size(), biomes.size());
 
+    // Callback time O(n^2 log n), space O(clocks + log items) (amortized).
     const auto spacing = [&](double cooldown, bool apex) {
         std::vector<double> ready;
         for (const SpawnSystem::BiomeBossClock& clock : clocks) {
@@ -2521,6 +2666,7 @@ TEST(every_biome_gets_its_own_boss_clocks_scattered_over_one_cooldown) {
     spacing(kApexSpawnCooldownMaxMillis, true);
 }
 
+// Time O(T), space O(S) (including deal() and fill()).
 TEST(a_cooling_biome_spawns_supers_and_nothing_above_them) {
     // Both clocks well in the future: every roll of an all-super band stays a
     // super. And a band steeper than super -- difficulty 300 is 95% eternal on
@@ -2540,6 +2686,7 @@ TEST(a_cooling_biome_spawns_supers_and_nothing_above_them) {
     }
 }
 
+// Time O(T), space O(S) (including deal() and fill()).
 TEST(a_ready_clock_upgrades_one_super_and_then_cools_down) {
     // A ready clock gives each super kBossUpgradeChance of coming out a tier
     // above -- and the first one that does starts the clock again, so the
@@ -2567,6 +2714,7 @@ TEST(a_ready_clock_upgrades_one_super_and_then_cools_down) {
     CHECK_EQ(world.announced[rarityIndex(Rarity::Eternal)], 1);
 }
 
+// Time O(T), space O(S) (including deal() and fill()).
 TEST(both_clocks_ready_gives_one_apex_and_one_eternal) {
     SuperBand world;
     world.deal();
@@ -2588,6 +2736,7 @@ namespace {
 
 /// A flower at `at` wearing a glitch compass of each of `worn` in its active
 /// row, and an apex one in storage that must not count.
+/// Time O(slots + T), space O(S) (including petalIndex() and shipped()).
 Entity wearGlitchCompasses(World& world, Vec2 at, const std::vector<Rarity>& worn) {
     const Entity flower = makePlayer(world, at);
     const std::uint16_t glitch = shipped().petalIndex("glitch_compass");
@@ -2602,6 +2751,7 @@ Entity wearGlitchCompasses(World& world, Vec2 at, const std::vector<Rarity>& wor
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(each_worn_glitch_compass_takes_a_second_per_tier_off_its_biomes_longest_apex_wait) {
     // A second at common, a second more per tier above.
     CHECK_EQ(glitchCompassApexCutMillis(Rarity::Common), 1000.0);
@@ -2621,6 +2771,7 @@ TEST(each_worn_glitch_compass_takes_a_second_per_tier_off_its_biomes_longest_ape
     CHECK_EQ(world.sim.spawner.apexCooldownMaxMillis(0), kApexSpawnCooldownMaxMillis - 7000.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(glitch_compasses_never_cut_the_apex_wait_below_its_minimum) {
     if (shipped().petalIndex("glitch_compass") == kInvalidIndex) return;
     SuperBand world;
@@ -2646,6 +2797,7 @@ TEST(glitch_compasses_never_cut_the_apex_wait_below_its_minimum) {
     CHECK(after.apexReadyMillis <= world.sim.now + kApexSpawnCooldownMinMillis);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_luckiest_band_is_the_hardest_one_until_a_lucky_flower_stands_by_another) {
     const Rect gentle{kCentre.x - 6000.0, kCentre.y - 2000.0, 4000.0, 4000.0};
     const Rect harder{kCentre.x + 2000.0, kCentre.y - 2000.0, 4000.0, 4000.0};
@@ -2676,6 +2828,7 @@ TEST(the_luckiest_band_is_the_hardest_one_until_a_lucky_flower_stands_by_another
     CHECK_NEAR(found.y, gentleCentre.y, 1e-6);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_apex_nobody_rolled_is_placed_when_its_window_runs_out) {
     // Two bands too gentle for a super, so no clock could ever upgrade one.
     const Rect gentle{kCentre.x - 6000.0, kCentre.y - 2000.0, 4000.0, 4000.0};
@@ -2709,6 +2862,7 @@ TEST(an_apex_nobody_rolled_is_placed_when_its_window_runs_out) {
     CHECK_EQ(mobsOfRarity(sim.world, Rarity::Apex), 1);
     Entity apex = NULL_ENTITY;
     Query<MobTag, MobType> mobs{sim.world};
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobTag&, MobType& type) {
         if (type.rarity == Rarity::Apex) apex = e;
     });
@@ -2743,6 +2897,7 @@ TEST(an_apex_nobody_rolled_is_placed_when_its_window_runs_out) {
     CHECK_EQ(mobsOfRarity(sim.world, Rarity::Apex), 1);
 }
 
+// Time O(T), space O(S) (including deal() and fill()).
 TEST(an_apex_that_comes_by_itself_closes_the_window) {
     SuperBand world;
     world.deal();
@@ -2758,10 +2913,12 @@ namespace {
 
 /// Every live mob leashed to `nest`: its opening guard, its waves, its
 /// soldiers.
+/// Time O(mobs), space O(1).
 std::vector<Rarity> minionTiers(World& world, Entity nest) {
     std::vector<Rarity> tiers;
     Query<MobTag, MobType, HoleTether> minions{world};
     minions.without<Dead>();
+    // Callback time O(1), space O(1) (amortized).
     minions.each([&](Entity, MobTag&, MobType& type, HoleTether& tether) {
         if (tether.hole == nest) tiers.push_back(type.rarity);
     });
@@ -2769,10 +2926,12 @@ std::vector<Rarity> minionTiers(World& world, Entity nest) {
 }
 
 /// Live whole animals of `rarity` -- centipede segments not counted.
+/// Time O(mobs), space O(1).
 std::vector<Entity> animalsOfRarity(World& world, Rarity rarity) {
     std::vector<Entity> out;
     Query<MobTag, MobType> mobs{world};
     mobs.without<Dead>();
+    // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, MobType& type) {
         if (type.rarity != rarity) return;
         const BodySegment* link = world.tryGet<BodySegment>(e);
@@ -2789,10 +2948,12 @@ struct Brood {
     std::vector<Rarity> queenTiers;
     std::vector<Rarity> minions;
 };
+// Time O(members), space O(1).
 Brood broodOf(World& world, Entity nest) {
     Brood out;
     Query<MobTag, MobType, HoleTether> members{world};
     members.without<Dead>();
+    // Callback time O(1), space O(1) (amortized).
     members.each([&](Entity e, MobTag&, MobType& type, HoleTether& tether) {
         if (tether.hole != nest) return;
         if (world.has<NestQueen>(e)) {
@@ -2805,6 +2966,7 @@ Brood broodOf(World& world, Entity nest) {
     return out;
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_ant_hole_above_ultra_sends_out_nothing_above_ultra_but_its_queen) {
     // The hole is the boss; what comes out of it is not. Its opening guard
     // and every wave the damage releases are held to ultra, however high the
@@ -2832,6 +2994,7 @@ TEST(an_ant_hole_above_ultra_sends_out_nothing_above_ultra_but_its_queen) {
     }
 }
 
+// Time O(items + T), space O(S).
 TEST(a_nest_sends_one_queen_at_its_own_tier_past_the_boss_clock) {
     // A fixture hole whose queen is the grub, guarded by three grubs. The
     // first grub is the queen, at the hole's own tier even with the biome's
@@ -2890,6 +3053,7 @@ TEST(a_nest_sends_one_queen_at_its_own_tier_past_the_boss_clock) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_queen_ant_above_ultra_fields_ultra_soldiers) {
     // Her soldiers come out one tier under her -- and never above ultra, so a
     // eternal or apex queen fields ultras rather than supers or eternals.
@@ -2907,6 +3071,7 @@ TEST(a_queen_ant_above_ultra_fields_ultra_soldiers) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_minion_cap_never_raises_a_minion) {
     // Below the cap the old rule stands untouched: a mythic queen's soldiers
     // are legendary, one under her, and a mythic hole's guard is mythic.
@@ -2927,6 +3092,7 @@ TEST(the_minion_cap_never_raises_a_minion) {
     for (const Rarity r : guard) CHECK(r == Rarity::Mythic);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_biome_keeps_only_its_first_eternal_and_its_first_apex) {
     // However two got there -- here spawnMob called while both clocks stand
     // ready, which is the one moment the console may place either tier (and
@@ -2942,6 +3108,7 @@ TEST(a_biome_keeps_only_its_first_eternal_and_its_first_apex) {
     onlyClock(sim).apexReadyMillis = 0.0;
 
     const std::uint16_t bee = shipped().mobIndex("bee");
+    // Callback time O(T), space O(S) (including spawnMob() and shipped()).
     const auto spawn = [&](Rarity tier, double dx) {
         return sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), bee, tier,
                                     kCentre + Vec2{dx, 0.0}, Realm::Overworld, sim.now, sim.rng);
@@ -2966,6 +3133,7 @@ TEST(a_biome_keeps_only_its_first_eternal_and_its_first_apex) {
     CHECK_EQ(corpses.count(), std::size_t(0));
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(an_extra_eternal_centipede_goes_with_its_whole_body) {
     // Counted per animal: one eternal centipede is one eternal, not a head and
     // a dozen more. And the extra one leaves nothing behind -- its segments
@@ -2983,9 +3151,11 @@ TEST(an_extra_eternal_centipede_goes_with_its_whole_body) {
     const Entity second = sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), centipede,
                                                Rarity::Eternal, kCentre + Vec2{0.0, 4000.0},
                                                Realm::Overworld, sim.now, sim.rng);
+    // Callback time O(segments), space O(1).
     const auto bodyOf = [&](Entity head) {
         int n = 0;
         Query<BodySegment> segments{sim.world};
+        // Callback time O(1), space O(1).
         segments.each([&](Entity e, BodySegment& link) {
             if (e != head && link.chainHead == head) ++n;
         });
@@ -3002,6 +3172,7 @@ TEST(an_extra_eternal_centipede_goes_with_its_whole_body) {
     CHECK_EQ(bodyOf(second), 0);
 }
 
+// Time O(T), space O(S) (including deal() and spawnMob()).
 TEST(a_ready_clock_waits_while_its_tier_is_standing_in_the_biome) {
     // An eternal already in the biome: the ready clock does not roll at all,
     // so no super comes out an eternal only to be despawned, and the clock is
@@ -3025,6 +3196,7 @@ TEST(a_ready_clock_waits_while_its_tier_is_standing_in_the_biome) {
     CHECK_EQ(onlyClock(world.sim).eternalReadyMillis, 0.0);
 }
 
+// Time O(spawns + T), space O(S).
 TEST(an_eternal_or_apex_asked_for_during_its_cooldown_never_appears) {
     // However it is asked for -- here the path the console and every script
     // take -- an eternal or an apex that would appear while its biome's clock
@@ -3043,11 +3215,13 @@ TEST(an_eternal_or_apex_asked_for_during_its_cooldown_never_appears) {
     const std::uint16_t centipede = shipped().mobIndex("centipede");
     CHECK(centipede != kInvalidIndex);
     const Vec2 at{world.band.x + world.band.w * 0.5, world.band.y + world.band.h * 0.5};
+    // Callback time O(T), space O(S) (including spawnMob() and shipped()).
     const auto spawn = [&](std::uint16_t mob, Rarity tier) {
         return world.sim.spawner.spawnMob(world.sim.world, world.sim.terrain, shipped(), mob,
                                           tier, at, Realm::Overworld, world.sim.now,
                                           world.sim.rng);
     };
+    // Callback time O(spawns), space O(1).
     const auto announcedAbove = [&](Rarity floor) {
         int n = 0;
         for (const SpawnSystem::BossSpawn& boss : world.sim.spawner.bossSpawns) {
@@ -3079,6 +3253,7 @@ TEST(an_eternal_or_apex_asked_for_during_its_cooldown_never_appears) {
     CHECK_EQ(onlyClock(world.sim).eternalReadyMillis, world.sim.now);
 }
 
+// Time O(T), space O(S) (including SuperBand() and deal()).
 TEST(charging_a_clock_restarts_only_that_tier_in_that_biome) {
     // What the console calls after placing an admin's boss: that tier's
     // clock starts a whole cooldown over from now, as the band's own upgrade
@@ -3124,6 +3299,7 @@ TEST(charging_a_clock_restarts_only_that_tier_in_that_biome) {
     CHECK_NEAR(total / kCharges, 2.0 * 3600000.0, 120000.0);
 }
 
+// Time O(T), space O(S) (including deal() and mobIndex()).
 TEST(a_triggered_spawn_is_the_bands_own_mob_past_a_cooling_clock) {
     // The console's `triggerspawn`: the biome spawns now what its band would,
     // inside the band and awake, at the tier asked for -- an apex past a clock
@@ -3137,6 +3313,7 @@ TEST(a_triggered_spawn_is_the_bands_own_mob_past_a_cooling_clock) {
     const double cooling = clock.apexReadyMillis;
     const std::uint16_t bee = shipped().mobIndex("bee");
     using Outcome = SpawnSystem::TriggeredSpawn::Outcome;
+    // Callback time O(T), space O(S) (including triggerSpawn() and shipped()).
     const auto trigger = [&](Rarity rarity, Realm realm = Realm::Overworld) {
         return world.sim.spawner.triggerSpawn(world.sim.world, world.sim.terrain, shipped(),
                                               {realm}, rarity, world.sim.rng, world.sim.now);
@@ -3166,6 +3343,7 @@ TEST(a_triggered_spawn_is_the_bands_own_mob_past_a_cooling_clock) {
     CHECK(trigger(Rarity::Rare, Realm::Arena).outcome == Outcome::NoBand);
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_biome_with_no_clock_refuses_no_eternal) {
     // The arena, the maze and a harness with no maps are not biomes and keep
     // no clock, so nothing there is refused on the clock's account.
@@ -3190,6 +3368,7 @@ TEST(a_biome_with_no_clock_refuses_no_eternal) {
 // The sacrifice: a flower's death summons a mob of the ground it fell on
 // ---------------------------------------------------------------------------
 
+// Time O(spawns + T), space O(S).
 TEST(a_sacrifice_summons_a_mob_of_its_band_at_its_tier_past_a_cooling_clock) {
     // The petal is the rationing, so the apex clock cooling down does not
     // turn the summon away -- and the summon then spends that clock, as the
@@ -3227,6 +3406,7 @@ TEST(a_sacrifice_summons_a_mob_of_its_band_at_its_tier_past_a_cooling_clock) {
     CHECK(universal.mob == NULL_ENTITY);
 }
 
+// Time O(T), space O(S) (including deal() and summonSacrifice()).
 TEST(a_sacrifice_is_turned_away_by_low_ground_by_no_ground_and_by_a_standing_apex) {
     // Ground below epic -- a gentle band, and random ground such as Hel's --
     // and ground no band covers summon nothing.
@@ -3269,6 +3449,7 @@ TEST(a_sacrifice_is_turned_away_by_low_ground_by_no_ground_and_by_a_standing_ape
     CHECK_EQ(animalsOfRarity(world.sim.world, Rarity::Apex).size(), std::size_t(1));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_has_open_band_ground_to_lay_a_sacrifice_on) {
     // Where the server puts Hel's sacrifice down: inside Hel's band, on open
     // ground -- with the real tiles, so a wall is a wall.
@@ -3292,6 +3473,7 @@ TEST(hel_has_open_band_ground_to_lay_a_sacrifice_on) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disguise_is_a_mob_of_the_band_under_the_flower) {
     // The Disguise petal's look: the band's own mob, at a tier its ground
     // grows, and nothing at all on ground no band covers.
@@ -3314,6 +3496,7 @@ TEST(a_disguise_is_a_mob_of_the_band_under_the_flower) {
     CHECK_EQ(outside.mobIndex, kInvalidIndex);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disguise_rolled_on_boss_ground_stops_at_super) {
     // A band steep enough to roll eternals grows supers, and so does its
     // disguise: the tiers above belong to the biome's clocks.
@@ -3331,6 +3514,7 @@ TEST(a_disguise_rolled_on_boss_ground_stops_at_super) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_band_stocks_its_own_outline_and_never_the_open_ground_beside_it) {
     // This replaces "ambient mobs spawn inside the buffered viewport". The
     // viewport decides WHETHER a band fills, not WHERE its mobs land: the band
@@ -3349,6 +3533,7 @@ TEST(a_band_stocks_its_own_outline_and_never_the_open_ground_beside_it) {
 
     Query<MobTag, Transform> mobs{sim.world};
     int checked = 0;
+    // Callback time O(bytes), space O(bytes).
     mobs.each([&](Entity, MobTag&, Transform& t) {
         ++checked;
         if (!band.contains(t.position)) {
@@ -3366,6 +3551,7 @@ TEST(a_band_stocks_its_own_outline_and_never_the_open_ground_beside_it) {
     CHECK_EQ(sim.mobsIn(Rect{kCentre.x - 1400.0, kCentre.y - 1000.0, 2000.0, 2000.0}), 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_crowd_of_players_cannot_exceed_the_global_cap) {
     // Sixty-four flowers standing apart, each with a band of their own. The
     // global cap is the one ceiling left above the bands, and it is what stops
@@ -3398,6 +3584,7 @@ TEST(a_crowd_of_players_cannot_exceed_the_global_cap) {
     CHECK(sim.spawner.census().mobs > kCap / 2);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(mobs_nobody_has_been_near_stop_being_entities) {
     // The recycler, which is where a mob STOPS being simulated. What happens
     // to it then depends on whether a band is holding a slot for it -- a band
@@ -3443,6 +3630,7 @@ TEST(mobs_nobody_has_been_near_stop_being_entities) {
     CHECK(sim.spawner.census().despawnedTotal >= despawnedBefore + populated);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_shipped_map_grows_its_own_biomes_roster) {
     // The shape of the game's own data: garden.tmj draws art, a door and its
     // bands, and declares no map properties at all -- so the map's
@@ -3487,6 +3675,7 @@ TEST(the_shipped_map_grows_its_own_biomes_roster) {
 
     int checked = 0;
     Query<MobTag, MobType, Transform> mobs{sim.world};
+    // Callback time O(groups + bytes + T), space O(bytes + S) (including shipped()).
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& transform) {
         // An escort is not an ambient spawn. `ant_hole` IS a garden mob, and
         // what it puts in the world is a hell of ants that are in no garden
@@ -3507,6 +3696,7 @@ TEST(the_shipped_map_grows_its_own_biomes_roster) {
     CHECK(checked > 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_region_under_a_spawn_decides_its_group) {
     // Authored here rather than read out of the shipped maps: their regions
     // are the author's to move, and this is a test of the SPAWNER, not of the
@@ -3530,6 +3720,7 @@ TEST(the_region_under_a_spawn_decides_its_group) {
     const Rect regionBand{24000.0, 24000.0, 12000.0, 12000.0};
     Query<MobTag, MobType, Transform> mobs{sim.world};
     int checked = 0;
+    // Callback time O(groups + bytes + T), space O(bytes + S) (including shipped()).
     mobs.each([&](Entity, MobTag&, MobType& type, Transform& transform) {
         if (!regionBand.contains(transform.position)) return;
         ++checked;
@@ -3549,6 +3740,7 @@ TEST(the_region_under_a_spawn_decides_its_group) {
     CHECK(checked > 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(no_mob_is_placed_inside_a_wall) {
     const Vec2 player = Terrain::tileCenter(100, 100);
     // A band over the flower, because nothing else places a mob any more, and a
@@ -3569,6 +3761,7 @@ TEST(no_mob_is_placed_inside_a_wall) {
 
     Query<MobTag, Transform> mobs{sim.world};
     int checked = 0;
+    // Callback time O(T), space O(S) (including blocked()).
     mobs.each([&](Entity, MobTag&, Transform& t) {
         ++checked;
         CHECK(!sim.terrain.blocked(t.position, Realm::Overworld));
@@ -3587,6 +3780,7 @@ TEST(no_mob_is_placed_inside_a_wall) {
     }
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_spawned_mob_carries_everything_the_simulation_needs) {
     Sim sim;
     const std::uint16_t bee = shipped().mobIndex("bee");
@@ -3612,6 +3806,7 @@ TEST(a_spawned_mob_carries_everything_the_simulation_needs) {
     CHECK_NEAR(sim.world.get<AmbientMob>(e).lastNearPlayerMillis, 1234.0, 1e-9);
 }
 
+// Time O(segments + T), space O(S).
 TEST(a_leech_reaches_the_world_as_a_whole_animal) {
     Sim sim;
     // The leech is the second family built out of a head and a trailing body,
@@ -3629,6 +3824,7 @@ TEST(a_leech_reaches_the_world_as_a_whole_animal) {
     // builds the chain along.
     std::vector<Entity> chain(kCentipedeSegmentCount + 1, NULL_ENTITY);
     Query<BodySegment> segments{sim.world};
+    // Callback time O(1), space O(1).
     segments.each([&](Entity e, BodySegment& link) {
         if (link.chainHead != head || link.head) return;
         CHECK(link.segmentIndex >= 1 && link.segmentIndex <= kCentipedeSegmentCount);
@@ -3663,6 +3859,7 @@ TEST(a_leech_reaches_the_world_as_a_whole_animal) {
     CHECK_EQ(sim.world.get<BodySegment>(chain[kCentipedeSegmentCount]).behind, NULL_ENTITY);
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_shipped_leech_dies_whole_when_its_tail_is_finished) {
     Sim sim;
     // The shipped animal, spawned by the real path and killed through the real
@@ -3718,6 +3915,7 @@ TEST(a_shipped_leech_dies_whole_when_its_tail_is_finished) {
     CHECK_EQ(sim.world.get<Bounty>(head).contributors().size(), std::size_t(1));
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(random_size_jitters_the_body_and_nothing_else) {
     Sim sim;
     // `cactus` ships random_size [1.3333, 2] -- florr's cactus, radius 40 to 60.
@@ -3767,6 +3965,7 @@ TEST(random_size_jitters_the_body_and_nothing_else) {
 // Nests
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_nest_places_its_initial_escorts) {
     Sim sim;
     const std::uint16_t hole = shipped().mobIndex("ant_hole");
@@ -3783,6 +3982,7 @@ TEST(a_nest_places_its_initial_escorts) {
     CHECK_EQ(sim.world.get<MobType>(nest).configIndex, hole);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_nest_sends_its_waves_as_it_is_worn_down_and_holds_at_the_last) {
     Sim sim;
     const std::uint16_t hole = shipped().mobIndex("ant_hole");
@@ -3795,6 +3995,7 @@ TEST(a_nest_sends_its_waves_as_it_is_worn_down_and_holds_at_the_last) {
     const std::vector<Vec2> players{kCentre};
     // Counted off the nest rather than off the world, so a band fill running
     // beside it could never be mistaken for one of this hole's waves.
+    // Callback time O(1), space O(1).
     const auto escortCount = [&] {
         return sim.world.get<NestWaves>(nest).children.size();
     };
@@ -3844,6 +4045,7 @@ TEST(a_nest_sends_its_waves_as_it_is_worn_down_and_holds_at_the_last) {
     CHECK(escortCount() > 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(every_nest_sends_its_escorts_up_out_of_its_centre) {
     // A hole and a server alike: the opening guard and the waves both. The
     // fire ant hole has neither -- it is an ambush, and its brood is held to
@@ -3859,6 +4061,7 @@ TEST(every_nest_sends_its_escorts_up_out_of_its_centre) {
         // The opening guard: everything in the world but the nest is one of them.
         int guard = 0;
         Query<MobTag, Transform> mobs{sim.world};
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, Transform& t) {
             if (e == nest) return;
             ++guard;
@@ -3882,6 +4085,7 @@ TEST(every_nest_sends_its_escorts_up_out_of_its_centre) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_queen_lays_her_soldiers_out_of_her_centre) {
     Sim sim;
     const Entity queen = sim.spawner.spawnMob(sim.world, sim.terrain, shipped(),
@@ -3907,11 +4111,13 @@ namespace {
 
 /// How far from a nest's centre a base-size flower stands when it is `margin`
 /// outside the ambush's trigger gap (negative: inside it).
+/// Time O(1), space O(1).
 double ambushStandOff(World& world, Entity nest, const AmbushSpec& spec, double margin) {
     return world.get<Body>(nest).radius * (1.0 + spec.triggerRadiusScale) + kPlayerBaseRadius +
            margin;
 }
 
+// Time O(1), space O(1).
 Entity makeFighter(World& world, Vec2 at) {
     const Entity flower = makePlayer(world, at);
     world.add<Faction>(flower, Faction{Team::Players, false});
@@ -3920,6 +4126,7 @@ Entity makeFighter(World& world, Vec2 at) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_fire_ant_hole_waits_for_a_flower_then_sends_its_whole_brood) {
     Sim sim;
     const std::uint16_t type = shipped().mobIndex("fire_ant_hole");
@@ -3963,6 +4170,7 @@ TEST(a_fire_ant_hole_waits_for_a_flower_then_sends_its_whole_brood) {
     CHECK_EQ(sim.mobCount(), 1 + spec.count);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bigger_fire_ant_hole_springs_from_further_off) {
     // The gap is in the hole's own radii: a flower standing where a common
     // hole would never notice it is already inside a mythic's reach.
@@ -3990,6 +4198,7 @@ TEST(a_bigger_fire_ant_hole_springs_from_further_off) {
     CHECK_EQ(sim.mobCount(), 1 + spec.count);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_corpse_at_the_rim_does_not_spring_a_fire_ant_hole) {
     Sim sim;
     const std::uint16_t type = shipped().mobIndex("fire_ant_hole");
@@ -4006,6 +4215,7 @@ TEST(a_corpse_at_the_rim_does_not_spring_a_fire_ant_hole) {
     CHECK(!sim.world.get<AmbushNest>(nest).released);
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_fire_ant_hole_cannot_be_touched) {
     Sim sim;
     const std::uint16_t type = shipped().mobIndex("fire_ant_hole");
@@ -4021,6 +4231,7 @@ TEST(a_fire_ant_hole_cannot_be_touched) {
     CHECK(!CombatSystem::canHit(sim.world, nest, flower, 0.0));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_fire_ant_hole_falls_with_its_last_ant_and_pays_everyone_who_fought) {
     // Super: the brood is held to ultra, so its ants carry a sliver of the
     // hole's own health and the forwarded ledger has to be scaled to it.
@@ -4041,6 +4252,7 @@ TEST(a_fire_ant_hole_falls_with_its_last_ant_and_pays_everyone_who_fought) {
     if (brood.size() < 2) return;
 
     CombatSystem combat;
+    // Callback time O(T), space O(S) (including applyDamage()).
     const auto kill = [&](Entity ant, Entity by) {
         // Exactly what it has, through its armour: the helper's whole
         // contribution is one ant.
@@ -4075,6 +4287,7 @@ TEST(a_fire_ant_hole_falls_with_its_last_ant_and_pays_everyone_who_fought) {
     const Bounty& bounty = sim.world.get<Bounty>(nest);
     std::vector<Bounty::Share> ranked = bounty.contributors();
     std::stable_sort(ranked.begin(), ranked.end(),
+                     // Callback time O(1), space O(1).
                      [](const Bounty::Share& a, const Bounty::Share& b) {
                          return a.damage > b.damage;
                      });
@@ -4104,6 +4317,7 @@ TEST(a_fire_ant_hole_falls_with_its_last_ant_and_pays_everyone_who_fought) {
     CHECK(!liveDrops(sim.world).empty());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_fire_ant_hole_whose_brood_vanished_unbeaten_is_armed_again) {
     Sim sim;
     const std::uint16_t type = shipped().mobIndex("fire_ant_hole");
@@ -4136,12 +4350,14 @@ TEST(a_fire_ant_hole_whose_brood_vanished_unbeaten_is_armed_again) {
     CHECK_EQ(static_cast<int>(sim.world.get<AmbushNest>(nest).brood.size()), spec.count);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_holes_neutral_ants_come_up_after_whoever_hit_it) {
     Sim sim;
     const std::uint16_t hole = shipped().mobIndex("ant_hole");
     const Entity nest = sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), hole,
                                              Rarity::Common, kCentre, Realm::Overworld, 0.0,
                                              sim.rng);
+    // Callback time O(1), space O(1).
     const auto flower = [&](Vec2 at) {
         const Entity e = sim.world.create();
         sim.world.add<Transform>(e, Transform{at, 0.0, Realm::Overworld});
@@ -4159,6 +4375,7 @@ TEST(a_holes_neutral_ants_come_up_after_whoever_hit_it) {
 
     // The opening guard is nobody's: it was there before anyone hit anything.
     Query<MobTag, MobAi> guard{sim.world};
+    // Callback time O(1), space O(1).
     guard.each([&](Entity, MobTag&, MobAi& ai) { CHECK_EQ(ai.target, NULL_ENTITY); });
 
     sim.world.get<Bounty>(nest).credit(digger, 100.0);
@@ -4191,6 +4408,7 @@ TEST(a_holes_neutral_ants_come_up_after_whoever_hit_it) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_spawners_neutral_child_comes_out_after_whoever_last_hit_it) {
     Sim sim;
     const Entity queen = sim.spawner.spawnMob(sim.world, sim.terrain, shipped(),
@@ -4202,6 +4420,7 @@ TEST(a_spawners_neutral_child_comes_out_after_whoever_last_hit_it) {
     const Entity hitter = sim.world.create();
     sim.world.add<Transform>(hitter, Transform{kCentre + Vec2{150.0, 0.0}, 0.0, Realm::Overworld});
     sim.world.add<Health>(hitter, Health{100.0, 100.0, 0.0, 0.0});
+    // Callback time O(items), space O(items).
     const auto brood = [&] { return sim.world.get<Spawner>(queen).children; };
 
     // Nobody has touched her: the first worker is angry with no one.
@@ -4217,6 +4436,7 @@ TEST(a_spawners_neutral_child_comes_out_after_whoever_last_hit_it) {
     CHECK_EQ(sim.world.get<MobAi>(brood().back()).target, hitter);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_periodic_nest_holds_its_escort_cap_and_expires_them) {
     Sim sim;
     const std::uint16_t queen = shipped().mobIndex("queen_ant");
@@ -4243,6 +4463,7 @@ TEST(a_periodic_nest_holds_its_escort_cap_and_expires_them) {
     CHECK(timed.count() > 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dead_nest_stops_producing) {
     Sim sim;
     const std::uint16_t queen = shipped().mobIndex("queen_ant");
@@ -4263,6 +4484,7 @@ TEST(a_dead_nest_stops_producing) {
 // Drop tables
 // ---------------------------------------------------------------------------
 
+// Time O(n^3 + T), space O(bytes + S) (amortized).
 TEST(the_drop_table_links_cleanly_against_the_shipped_content) {
     DropTables tables = shippedTables();
     // Every id in the table is one the content defines. A line that does not
@@ -4337,6 +4559,7 @@ TEST(the_drop_table_links_cleanly_against_the_shipped_content) {
     CHECK(tables.unresolved().empty());
 }
 
+// Time O(items + drops + T), space O(S).
 TEST(icosahedron_uses_the_original_garbage_drop_rules) {
     const auto tables = shippedTables();
     const auto mob = shipped().mobIndex("garbage");
@@ -4368,6 +4591,7 @@ TEST(icosahedron_uses_the_original_garbage_drop_rules) {
     }
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(the_three_eggs_drop_florrs_ant_egg_and_the_termite_one_an_amulet) {
     // florr's own tables: its one Ant Egg petal (here the soldier ant egg) at
     // a quarter from every egg, and an amulet at 5% from the termite's. An
@@ -4395,6 +4619,7 @@ TEST(the_three_eggs_drop_florrs_ant_egg_and_the_termite_one_an_amulet) {
     }
 }
 
+// Time O(entries + T), space O(S).
 TEST(the_queen_ant_drops_florrs_basil) {
     // florr's ant queen table gives basil at 30%. What a basil does at each
     // tier is config_tests' (on a basil of its own), and that a floor holds
@@ -4414,6 +4639,7 @@ TEST(the_queen_ant_drops_florrs_basil) {
     CHECK(found);
 }
 
+// Time O(entries + T), space O(S).
 TEST(the_tomb_drops_florrs_totem) {
     // florr's tomb table gives totem at 25% (beside an ankh this game lacks).
     // What a totem does at each tier is config_tests' (on a totem of its own).
@@ -4432,6 +4658,7 @@ TEST(the_tomb_drops_florrs_totem) {
     CHECK(found);
 }
 
+// Time O(entries + bytes + T), space O(bytes + S).
 TEST(the_merged_view_holds_one_row_per_drop_type) {
     // What every mob above common drops from: the same table with one row per
     // drop TYPE. A petal written on two lines -- common 0.5 and uncommon 0.1,
@@ -4475,6 +4702,7 @@ TEST(the_merged_view_holds_one_row_per_drop_type) {
     CHECK_EQ(tables.guaranteedForMob(bee).size(), std::size_t(3));
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(mobs_drop_no_consumables) {
     // A `consumable` row is skipped at load: the mob's table is its petal rows
     // alone, so no kill can roll one.
@@ -4501,6 +4729,7 @@ TEST(mobs_drop_no_consumables) {
     CHECK_EQ(tables.guaranteedForMob(bee).size(), std::size_t(2));
 }
 
+// Time O(1), space O(1).
 TEST(drop_rarity_uses_authored_rows_for_common_and_uncommon_mobs) {
     // Neither tier has a weighted draw to reproduce, so every row they hand
     // out is graded, and graded means the authored rarity plus the mutually
@@ -4516,6 +4745,7 @@ TEST(drop_rarity_uses_authored_rows_for_common_and_uncommon_mobs) {
     }
 }
 
+// Time O(1), space O(1).
 TEST(drop_rarity_applies_mob_floors_and_the_apex_item_cap) {
     Rng rng(5);
     for (int i = 0; i < 2000; ++i) {
@@ -4531,6 +4761,7 @@ TEST(drop_rarity_applies_mob_floors_and_the_apex_item_cap) {
     }
 }
 
+// Time O(1), space O(1).
 TEST(an_apex_grades_thirty_percent_eternal_and_twenty_percent_ultra) {
     // Of an apex's graded drops 30% come out eternal and a fifth ultra; the
     // rest are super.
@@ -4541,6 +4772,7 @@ TEST(an_apex_grades_thirty_percent_eternal_and_twenty_percent_ultra) {
         ++counts[static_cast<std::size_t>(
             rarityIndex(LootSystem::rollDropRarity(Rarity::Common, Rarity::Apex, rng)))];
     }
+    // Callback time O(1), space O(1).
     const auto share = [&](Rarity r) {
         return counts[static_cast<std::size_t>(rarityIndex(r))] / double(kRuns);
     };
@@ -4551,6 +4783,7 @@ TEST(an_apex_grades_thirty_percent_eternal_and_twenty_percent_ultra) {
     CHECK_NEAR(kApexUltraDropChance, 0.20, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(an_apex_copy_never_quotes_less_eternal_than_an_eternal_mob) {
     // The gallery quotes one copy of an apex's graded drop beside an eternal
     // mob's one graded drop; the apex's eternal share must not be the lower.
@@ -4563,6 +4796,7 @@ TEST(an_apex_copy_never_quotes_less_eternal_than_an_eternal_mob) {
     CHECK(kApexEternalDropChance >= eternal / double(kRuns));
 }
 
+// Time O(1), space O(1).
 TEST(crafting_past_ultra_loses_a_tenth_of_a_point_a_tier) {
     // Halving up to ultra -> super's 1%, then 0.9% for super -> eternal and
     // 0.5% for eternal -> apex.
@@ -4577,6 +4811,7 @@ TEST(crafting_past_ultra_loses_a_tenth_of_a_point_a_tier) {
     CHECK_NEAR(dropLadderChance(Rarity::Eternal), 0.0025, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(an_apex_hits_three_times_an_eternal_and_lasts_eighty_times_as_long) {
     CHECK_NEAR(kMobHealthScale[rarityIndex(Rarity::Apex)], 8e8, 1e-3);
     CHECK_NEAR(kMobDamageScale[rarityIndex(Rarity::Apex)], 6561.0 * 3.0, 1e-6);
@@ -4585,6 +4820,7 @@ TEST(an_apex_hits_three_times_an_eternal_and_lasts_eighty_times_as_long) {
     CHECK_NEAR(kMobDamageScale[rarityIndex(Rarity::Eternal)], 6561.0, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(a_super_mob_leaves_more_ultras_and_fewer_mythics) {
     // 90% of graded drops start at ultra; half of those climb to super and the
     // rest never slip. The other 10% start at the authored common row and are
@@ -4605,6 +4841,7 @@ TEST(a_super_mob_leaves_more_ultras_and_fewer_mythics) {
     CHECK_NEAR(dropDowngradeMultiplier(Rarity::Ultra), 1.0, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(an_ultra_mob_still_leaves_mythics) {
     // The upgrade is capped (kMaxDropUpgradeChance) so the tier under a mob
     // always drops too: 90% of graded drops start at mythic, 25% of those stay
@@ -4620,6 +4857,7 @@ TEST(an_ultra_mob_still_leaves_mythics) {
     CHECK_NEAR(mythic / double(kRuns), 0.9 * 0.25 * 0.8, 0.01);
 }
 
+// Time O(1), space O(1).
 TEST(a_mob_leaves_its_own_rarity_at_the_pre_guaranteed_drop_rate) {
     // The whole point of the split. Guaranteed drops multiplied what a kill
     // pays out; grading exactly one row keeps the rate that decides how fast
@@ -4656,6 +4894,7 @@ TEST(a_mob_leaves_its_own_rarity_at_the_pre_guaranteed_drop_rate) {
     CHECK_EQ(apex, 0);
 }
 
+// Time O(1), space O(1).
 TEST(an_uncommon_mob_upgrades_its_common_rows_at_twice_the_base_chance) {
     // 2x the common upgrade chance (0.64 / 3), not the 5x the tiers above
     // get: 5x would be over 100% and turn every drop uncommon.
@@ -4670,6 +4909,7 @@ TEST(an_uncommon_mob_upgrades_its_common_rows_at_twice_the_base_chance) {
     CHECK_NEAR(uncommon / double(kRuns), 0.64 / 3.0 * 2.0, 0.005);
 }
 
+// Time O(1), space O(1).
 TEST(chaff_is_flat_two_tiers_below_the_mob) {
     // Not rolled and not floored: the rows a mob hands out on top of its one
     // graded drop are the bottom of its band, every time. Running them
@@ -4693,6 +4933,7 @@ TEST(chaff_is_flat_two_tiers_below_the_mob) {
     CHECK_NEAR(ultra / double(kRuns), 0.6, 0.01);
 }
 
+// Time O(drops + T), space O(S).
 TEST(a_kill_above_unusual_grades_exactly_one_of_its_rows) {
     World world;
     CommandBuffer commands{world};
@@ -4733,6 +4974,7 @@ TEST(a_kill_above_unusual_grades_exactly_one_of_its_rows) {
 /// The third eye comes at legendary and up (its minRarity): a spider whose
 /// roll lands it lower drops none -- not one lifted to legendary -- and one
 /// rare enough to roll legendary drops it there.
+/// Time O(drops + bytes + T), space O(bytes + S).
 TEST(a_spider_never_drops_a_third_eye_below_legendary) {
     // On content of its own: a third eye floored at legendary, on a spider's
     // table as it was balanced. Which shipped petals have a floor, and where,
@@ -4791,6 +5033,7 @@ TEST(a_spider_never_drops_a_third_eye_below_legendary) {
     CHECK(legendaryOrBetter > 0);
 }
 
+// Time O(n log n + T), space O(S).
 TEST(which_row_is_graded_is_drawn_by_probability) {
     World world;
     CommandBuffer commands{world};
@@ -4838,6 +5081,7 @@ TEST(which_row_is_graded_is_drawn_by_probability) {
 // Loot: drops, eligibility, pickup, expiry
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_squadmate_between_lives_still_gets_their_share) {
     // The bug report: two squadmates kill an apex, one of them died to it and
     // is on the title screen (or loading back in) when it falls. That member
@@ -4874,6 +5118,7 @@ TEST(a_squadmate_between_lives_still_gets_their_share) {
     squads.groups.push_back(
         {SquadBody{fighter, 1}, SquadBody{fallen, kFallen, true}, SquadBody{idle, kIdle, true}});
     loot.squads = &squads;
+    // Callback time O(1), space O(1).
     loot.ownerOfGoneBody = [&](Entity body) -> net::ConnectionId {
         if (body == fallen) return kFallen;
         if (body == idle) return kIdle;
@@ -4888,6 +5133,7 @@ TEST(a_squadmate_between_lives_still_gets_their_share) {
     if (drops.empty()) return;
     // Claimed by CONNECTION: the body they come back in is a new entity.
     const Entity newBody = world.create();
+    // Callback time O(drops * claims), space O(1).
     const auto paidConnection = [&](net::ConnectionId connection) {
         for (const Entity drop : drops) {
             if (claimed(world.get<DropItem>(drop).eligible, newBody, connection)) return true;
@@ -4898,6 +5144,7 @@ TEST(a_squadmate_between_lives_still_gets_their_share) {
     CHECK(!paidConnection(kIdle));
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_squads_drops_are_reserved_for_every_member) {
     // What a party is FOR. One member kills a starfish; every member of the
     // squad is paid, including the one who never touched it. Each paid
@@ -4929,6 +5176,7 @@ TEST(a_squads_drops_are_reserved_for_every_member) {
     const std::vector<Entity> drops = liveDrops(world);
     CHECK(!drops.empty());
     if (drops.empty()) return;
+    // Callback time O(drops * claims), space O(1).
     const auto paid = [&](Entity who) {
         for (const Entity drop : drops) {
             if (claimed(world.get<DropItem>(drop).eligible, who, 0)) return true;
@@ -4940,6 +5188,7 @@ TEST(a_squads_drops_are_reserved_for_every_member) {
     CHECK(paid(stranger));    // and it does not take anyone else's slot
 }
 
+// Time O(drops + items log items + T), space O(drops + log items + S) (amortized).
 TEST(each_paid_flower_rolls_the_table_on_its_own) {
     // Two flowers share forty kills. Each is paid every time, but from a roll
     // of its own: what they walk away with is NOT one list handed to both.
@@ -4974,11 +5223,13 @@ TEST(each_paid_flower_rolls_the_table_on_its_own) {
     CHECK(firstGot != secondGot);
 }
 
+// Time O(bytes + T), space O(S).
 TEST(a_crowded_kill_shares_the_drops_its_rolls_agree_on) {
     // Twenty-five flowers paid for one kill each roll the table, but rolls
     // that came out the same are ONE drop on the ground: the server carries a
     // handful more drops than a solo kill would, not twenty-five times as
     // many.
+    // Callback time O(flowers + entities * drops + T), space O(flowers + S) (amortized).
     const auto groundAfter = [](int flowers, Rarity mobRarity, int& claims) {
         World world;
         CommandBuffer commands{world};
@@ -5022,6 +5273,7 @@ TEST(a_crowded_kill_shares_the_drops_its_rolls_agree_on) {
     }
 }
 
+// Time O(items + drops + T), space O(S).
 TEST(apex_magician_elemental_sticks_grade_at_three_percent_eternal_per_copy) {
     const auto& data = shipped();
     const auto magician = data.mobIndex("magician");
@@ -5068,6 +5320,7 @@ TEST(apex_magician_elemental_sticks_grade_at_three_percent_eternal_per_copy) {
     for (auto stick : loot.dropTables().elementalSticks()) CHECK(byStick[stick] > 0);
 }
 
+// Time O(bytes + T), space O(bytes + S) (amortized).
 TEST(each_flower_paid_for_an_apex_rolls_the_universal_crown_on_its_own) {
     // Ordinary mobs roll a tenth of a percent per looter, only off an apex.
     // Universal events have their own crown rate and eligibility path.
@@ -5077,6 +5330,7 @@ TEST(each_flower_paid_for_an_apex_rolls_the_universal_crown_on_its_own) {
 
     // The crowns `flowers` paid for one kill leave, with the roll made certain
     // and `may` deciding who is allowed it.
+    // Callback time O(drops + T), space O(drops + S) (amortized).
     const auto crownsAfter = [&](Rarity mobRarity, std::function<bool(Entity)> may,
                                  std::vector<Entity>& paid) {
         World world;
@@ -5122,6 +5376,7 @@ TEST(each_flower_paid_for_an_apex_rolls_the_universal_crown_on_its_own) {
     // A flower refused the roll (a bot, a run, a flower already holding it)
     // has no share of it.
     // (`paid` is filled before the kill is rolled, so the hook can read it.)
+    // Callback time O(1), space O(1).
     crowns = crownsAfter(Rarity::Apex, [&](Entity e) { return e != paid[1]; }, paid);
     CHECK_EQ(crowns.size(), std::size_t{1});
     if (crowns.size() == 1) {
@@ -5135,6 +5390,7 @@ TEST(each_flower_paid_for_an_apex_rolls_the_universal_crown_on_its_own) {
     }
 }
 
+// Time O(loot + events + T), space O(S).
 TEST(a_flower_that_cannot_see_the_corpse_is_paid_straight_into_its_bag) {
     // A poison tick or a pet finishing a mob after its flower walked off, or a
     // boss falling at the far end of the fight: the flower has no reason to
@@ -5174,6 +5430,7 @@ TEST(a_flower_that_cannot_see_the_corpse_is_paid_straight_into_its_bag) {
     CHECK_EQ(cues, rows);
 }
 
+// Time O(drops + loot + T), space O(S).
 TEST(only_the_flowers_that_can_see_the_corpse_find_its_loot_on_the_ground) {
     World world;
     CommandBuffer commands{world};
@@ -5213,6 +5470,7 @@ TEST(only_the_flowers_that_can_see_the_corpse_find_its_loot_on_the_ground) {
     CHECK_EQ(toElsewhere, rows);
 }
 
+// Time O(n + T), space O(S).
 TEST(a_looter_who_is_down_when_the_mob_falls_is_paid_into_its_bag) {
     // A boss fight kills people. One on the death screen beside the corpse
     // cannot race for a drop, and one already back on the title screen comes
@@ -5223,6 +5481,7 @@ TEST(a_looter_who_is_down_when_the_mob_falls_is_paid_into_its_bag) {
     ShippedLoot loot;
     loot.creditOffScreen = true;
     std::vector<Entity> asked;
+    // Callback time O(1), space O(1) (amortized).
     loot.banksDownedBody = [&](Entity body, Realm) {
         asked.push_back(body);
         return true;
@@ -5260,12 +5519,14 @@ TEST(a_looter_who_is_down_when_the_mob_falls_is_paid_into_its_bag) {
     CHECK(std::find(asked.begin(), asked.end(), watching) == asked.end());
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_down_looter_the_server_will_not_bank_keeps_its_ground_drop) {
     World world;
     CommandBuffer commands{world};
     SpatialGrid grid;
     ShippedLoot loot;
     loot.creditOffScreen = true;
+    // Callback time O(1), space O(1).
     loot.banksDownedBody = [](Entity, Realm) { return false; };
     EventQueue events;
     Rng rng(11);
@@ -5281,6 +5542,7 @@ TEST(a_down_looter_the_server_will_not_bank_keeps_its_ground_drop) {
     CHECK(!liveDrops(world).empty());
 }
 
+// Time O(drops + T), space O(S).
 TEST(a_kill_pays_its_looters_when_its_top_hitter_has_left) {
     // Finished by nobody's hit -- a poison tick, a mob -- while the biggest
     // hitter is gone. Everyone else who earned a share is still paid.
@@ -5310,6 +5572,7 @@ TEST(a_kill_pays_its_looters_when_its_top_hitter_has_left) {
     CHECK(helperPaid);
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_kill_nobody_left_can_receive_pays_nothing) {
     World world;
     CommandBuffer commands{world};
@@ -5331,6 +5594,7 @@ TEST(a_kill_nobody_left_can_receive_pays_nothing) {
     CHECK(loot.pickups().empty());
 }
 
+// Time O(drops + T), space O(S).
 TEST(a_killed_mob_drops_from_its_own_table) {
     World world;
     CommandBuffer commands{world};
@@ -5374,6 +5638,7 @@ TEST(a_killed_mob_drops_from_its_own_table) {
     CHECK_EQ(eggs, 40);
 }
 
+// Time O(T), space O(S) (including makeCorpse() and mobIndex()).
 TEST(a_mob_pays_out_exactly_once_however_long_its_corpse_lingers) {
     World world;
     CommandBuffer commands{world};
@@ -5401,6 +5666,7 @@ TEST(a_mob_pays_out_exactly_once_however_long_its_corpse_lingers) {
     CHECK_EQ(liveDrops(world).size(), first);
 }
 
+// Time O(drops + T), space O(S).
 TEST(two_corpses_on_two_maps_each_drop_on_their_own) {
     // Marking a corpse LootAwarded moves it out of its archetype row, and the
     // last corpse of that archetype is swapped into the row it left. The realm
@@ -5443,6 +5709,7 @@ TEST(two_corpses_on_two_maps_each_drop_on_their_own) {
     CHECK(arena > 0);
 }
 
+// Time O(T), space O(S) (including makeCorpse() and mobIndex()).
 TEST(a_pet_dying_is_not_loot) {
     World world;
     CommandBuffer commands{world};
@@ -5461,6 +5728,7 @@ TEST(a_pet_dying_is_not_loot) {
     CHECK_EQ(liveDrops(world).size(), std::size_t(0));
 }
 
+// Time O(drops + T), space O(S).
 TEST(common_mobs_roll_each_drop_row_at_most_once) {
     World world;
     CommandBuffer commands{world};
@@ -5489,6 +5757,7 @@ TEST(common_mobs_roll_each_drop_row_at_most_once) {
     CHECK_EQ(mostSeen, rowCount);
 }
 
+// Time O(n log n + T), space O(n + S) (amortized).
 TEST(every_mob_above_common_leaves_one_of_each_of_its_drops) {
     World world;
     CommandBuffer commands{world};
@@ -5540,7 +5809,9 @@ namespace {
 /// root, the leaf's magic form, and the rose with its orb. Which shipped
 /// petals have a magic form, and what a shipped leafbug drops, are the
 /// author's to change; the conversion is the loot system's.
+/// Time O(T), space O(S).
 const ContentRegistry& orbContent() {
+    // Callback time O(bytes + T), space O(S) (including loadFixtureContent() and tempDir()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
         std::string error;
@@ -5572,6 +5843,7 @@ const ContentRegistry& orbContent() {
 /// A LootSystem holding the leafbug's table against orbContent(): a leaf
 /// every time and a root half the time.
 struct OrbLoot : LootSystem {
+    // Time O(bytes + T), space O(bytes + S).
     OrbLoot() {
         const std::string path = testsupport::tempDir("flix_orb_tests") + "/mob_drops.json";
         std::string error;
@@ -5587,6 +5859,7 @@ struct OrbLoot : LootSystem {
 };
 
 /// Puts one petal in the flower's first ACTIVE slot.
+/// Time O(bytes + T), space O(bytes + S) (including petalIndex() and orbContent()).
 void wear(World& world, Entity player, const char* id, Rarity rarity, int slot = 0) {
     Loadout& loadout = world.ensure<Loadout>(player);
     loadout.slots[static_cast<std::size_t>(slot)] =
@@ -5595,6 +5868,7 @@ void wear(World& world, Entity player, const char* id, Rarity rarity, int slot =
 
 /// Forty uncommon leafbugs, which drop every authored row: a leaf and a root.
 /// Returns what was left on the ground.
+/// Time O(T), space O(S) (including makeCorpse() and mobIndex()).
 std::vector<Entity> farmLeafbugs(World& world, LootSystem& loot, CommandBuffer& commands,
                                  SpatialGrid& grid, EventQueue& events, Rng& rng, Entity player) {
     for (int i = 0; i < 40; ++i) {
@@ -5608,6 +5882,7 @@ std::vector<Entity> farmLeafbugs(World& world, LootSystem& loot, CommandBuffer& 
 
 } // namespace
 
+// Time O(T), space O(S) (including orbContent() and petalIndex()).
 TEST(the_magic_form_table_is_derived_from_the_petal_ids) {
     // magic_X is the magic form of X, and the orb is the rose's.
     const ContentRegistry& r = orbContent();
@@ -5622,6 +5897,7 @@ TEST(the_magic_form_table_is_derived_from_the_petal_ids) {
     CHECK_EQ(r.magicFormOf(r.petalIndex("magic_leaf")), kInvalidIndex);
 }
 
+// Time O(petals + T), space O(S).
 TEST(a_magic_petal_is_never_in_the_random_drop_pool) {
     const DropTables tables = shippedTables();
     // The gate would be for nothing if a `random` row could hand out an apex
@@ -5633,6 +5909,7 @@ TEST(a_magic_petal_is_never_in_the_random_drop_pool) {
     CHECK(!orbContent().isMagicForm(orbContent().petalIndex("rose")));
 }
 
+// Time O(petals + T), space O(S).
 TEST(no_random_drop_row_turns_into_a_sacrifice) {
     // No `random` row turns into one (the shop's half is in menu_tests).
     const DropTables tables = shippedTables();
@@ -5641,6 +5918,7 @@ TEST(no_random_drop_row_turns_into_a_sacrifice) {
     }
 }
 
+// Time O(events + T), space O(S).
 TEST(without_an_orb_a_mob_drops_exactly_what_its_table_says) {
     World world;
     CommandBuffer commands{world};
@@ -5658,6 +5936,7 @@ TEST(without_an_orb_a_mob_drops_exactly_what_its_table_says) {
     CHECK_EQ(leaves, 40);
 }
 
+// Time O(events + T), space O(S).
 TEST(a_worn_orb_converts_every_drop_that_has_a_magic_form) {
     World world;
     CommandBuffer commands{world};
@@ -5687,6 +5966,7 @@ TEST(a_worn_orb_converts_every_drop_that_has_a_magic_form) {
     CHECK(roots > 0);
 }
 
+// Time O(events + T), space O(S).
 TEST(a_common_orb_gatekeeps_every_conversion_to_common) {
     World world;
     CommandBuffer commands{world};
@@ -5714,6 +5994,7 @@ TEST(a_common_orb_gatekeeps_every_conversion_to_common) {
     CHECK(aboveCommonRoots > 0);
 }
 
+// Time O(events + T), space O(S).
 TEST(a_better_orb_lets_a_better_conversion_through) {
     World world;
     CommandBuffer commands{world};
@@ -5736,6 +6017,7 @@ TEST(a_better_orb_lets_a_better_conversion_through) {
     CHECK(aboveCommon > 0);
 }
 
+// Time O(events + T), space O(S).
 TEST(a_stashed_orb_converts_nothing) {
     World world;
     CommandBuffer commands{world};
@@ -5757,6 +6039,7 @@ TEST(a_stashed_orb_converts_nothing) {
     CHECK_EQ(leaves, 40);
 }
 
+// Time O(drops + T), space O(S).
 TEST(an_orb_converts_only_its_wearers_drops) {
     World world;
     CommandBuffer commands{world};
@@ -5823,6 +6106,7 @@ const char* const kGlitchDrops = R"({
 /// A leafbug for the glitch orb: a leaf (a magic and a glitch form), a root
 /// (neither) and a thorn (a glitch form only), all three every kill.
 struct GlitchLoot : LootSystem {
+    // Time O(bytes + T), space O(bytes + S).
     GlitchLoot() {
         const std::string path = testsupport::tempDir("flix_orb_tests") + "/glitch_drops.json";
         std::string error;
@@ -5837,16 +6121,19 @@ struct GlitchLoot : LootSystem {
 struct DropTally {
     std::map<std::string, int> count;
     std::map<std::string, int> best;
+    // Time O(bytes * log strings), space O(1).
     int of(const char* id) const {
         const auto found = count.find(id);
         return found == count.end() ? 0 : found->second;
     }
+    // Time O(bytes * log strings), space O(1).
     int bestOf(const char* id) const {
         const auto found = best.find(id);
         return found == best.end() ? -1 : found->second;
     }
 };
 
+// Time O(n^2 log n + T), space O(S) (including orbContent()).
 DropTally tally(World& world, const std::vector<Entity>& drops) {
     DropTally out;
     for (const Entity drop : drops) {
@@ -5862,6 +6149,7 @@ DropTally tally(World& world, const std::vector<Entity>& drops) {
 
 } // namespace
 
+// Time O(T), space O(S) (including orbContent() and petalIndex()).
 TEST(the_glitch_form_table_is_derived_from_the_petal_ids) {
     // glitch_X is the glitch form of X, and the glitch orb is the rose's.
     const ContentRegistry& r = orbContent();
@@ -5887,6 +6175,7 @@ TEST(the_glitch_form_table_is_derived_from_the_petal_ids) {
     CHECK_EQ(r.glitchSourceOf(r.petalIndex("magic_leaf")), kInvalidIndex);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(a_glitch_petal_is_never_in_the_random_drop_pool) {
     const std::string path = testsupport::tempDir("flix_orb_tests") + "/glitch_pool.json";
     std::string error;
@@ -5894,6 +6183,7 @@ TEST(a_glitch_petal_is_never_in_the_random_drop_pool) {
     DropTables tables;
     CHECK(tables.load(orbContent(), path, error));
     const std::vector<std::uint16_t>& pool = tables.droppablePetals();
+    // Callback time O(items + bytes + T), space O(bytes + S) (including petalIndex() and orbContent()).
     const auto inPool = [&](const char* id) {
         return std::find(pool.begin(), pool.end(), orbContent().petalIndex(id)) != pool.end();
     };
@@ -5904,6 +6194,7 @@ TEST(a_glitch_petal_is_never_in_the_random_drop_pool) {
     CHECK(!inPool("glitch_orb"));
 }
 
+// Time O(T), space O(S) (including wear() and tally()).
 TEST(a_worn_glitch_orb_converts_every_drop_that_has_a_glitch_form) {
     World world;
     CommandBuffer commands{world};
@@ -5926,6 +6217,7 @@ TEST(a_worn_glitch_orb_converts_every_drop_that_has_a_glitch_form) {
     CHECK_EQ(drops.of("root"), 40);
 }
 
+// Time O(T), space O(S) (including wear() and tally()).
 TEST(a_common_glitch_orb_gatekeeps_every_conversion_to_common) {
     World world;
     CommandBuffer commands{world};
@@ -5946,6 +6238,7 @@ TEST(a_common_glitch_orb_gatekeeps_every_conversion_to_common) {
     CHECK(drops.bestOf("root") > rarityIndex(Rarity::Common));
 }
 
+// Time O(T), space O(S) (including wear() and tally()).
 TEST(a_stashed_glitch_orb_converts_nothing) {
     World world;
     CommandBuffer commands{world};
@@ -5965,6 +6258,7 @@ TEST(a_stashed_glitch_orb_converts_nothing) {
     CHECK_EQ(drops.of("glitch_thorn"), 0);
 }
 
+// Time O(entities + T), space O(S).
 TEST(each_flower_gets_its_own_orbs_form_of_a_shared_kill) {
     World world;
     CommandBuffer commands{world};
@@ -5994,6 +6288,7 @@ TEST(each_flower_gets_its_own_orbs_form_of_a_shared_kill) {
     CHECK_EQ(drops.of("glitch_thorn"), 40);
     // What each flower is owed, counted by claim: a drop two rolls agreed on
     // is one drop, reserved for both.
+    // Callback time O(entities * bytes + T), space O(S) (including orbContent() and claimed()).
     const auto owed = [&](Entity who, const char* id) {
         int count = 0;
         for (const Entity drop : left) {
@@ -6034,7 +6329,9 @@ TEST(each_flower_gets_its_own_orbs_form_of_a_shared_kill) {
     }
 }
 
+// Time O(T), space O(S) (including bestOf()).
 TEST(wearing_both_orbs_the_better_one_decides_and_a_tie_is_glitch) {
+    // Callback time O(T), space O(S) (including wear() and tally()).
     const auto farm = [](Rarity magicTier, Rarity glitchTier, std::uint64_t seed) {
         World world;
         CommandBuffer commands{world};
@@ -6065,6 +6362,7 @@ TEST(wearing_both_orbs_the_better_one_decides_and_a_tie_is_glitch) {
     CHECK_EQ(tied.of("magic_leaf"), 0);
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(a_non_contributor_can_never_take_an_eligible_players_drop) {
     World world;
     CommandBuffer commands{world};
@@ -6094,6 +6392,7 @@ TEST(a_non_contributor_can_never_take_an_eligible_players_drop) {
     CHECK(world.isAlive(drop));
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(a_contributor_may_take_a_reserved_drop_at_once) {
     World world;
     CommandBuffer commands{world};
@@ -6125,6 +6424,7 @@ TEST(a_contributor_may_take_a_reserved_drop_at_once) {
     }
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(a_reservation_survives_the_owners_death) {
     // A flower's body is destroyed and rebuilt on every death, so a
     // reservation held against the CORPSE is one its owner can never collect:
@@ -6153,6 +6453,7 @@ TEST(a_reservation_survives_the_owners_death) {
     if (!loot.pickups().empty()) CHECK_EQ(loot.pickups().front().player, reborn);
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(an_unreserved_drop_is_free_for_anyone) {
     World world;
     CommandBuffer commands{world};
@@ -6171,6 +6472,7 @@ TEST(an_unreserved_drop_is_free_for_anyone) {
     CHECK(world.isAlive(liveDrops(world).front()));
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(each_player_can_take_an_unrestricted_drop_once) {
     World world;
     CommandBuffer commands{world};
@@ -6195,6 +6497,7 @@ TEST(each_player_can_take_an_unrestricted_drop_once) {
     CHECK_EQ(loot.pickups().size(), std::size_t(0));
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(a_single_copy_drop_goes_to_the_first_human_and_no_bot) {
     // Hel's sacrifice: one petal for the whole server. A bot standing on it
     // leaves it, and of two players reaching it on the same tick only one
@@ -6230,6 +6533,7 @@ TEST(a_single_copy_drop_goes_to_the_first_human_and_no_bot) {
     CHECK(!world.isAlive(drop));
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(magnetism_widens_the_pickup_radius_without_moving_the_drop) {
     World world;
     CommandBuffer commands{world};
@@ -6272,6 +6576,7 @@ TEST(magnetism_widens_the_pickup_radius_without_moving_the_drop) {
     CHECK(!world.isAlive(drop));
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(a_sacrifice_ignores_magnetism_but_can_be_collected_by_walking_over_it) {
     World world;
     CommandBuffer commands{world};
@@ -6330,6 +6635,7 @@ TEST(a_sacrifice_ignores_magnetism_but_can_be_collected_by_walking_over_it) {
     CHECK(loot.pickups().empty());
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(a_fresh_drop_under_the_flower_is_taken_at_once_magnet_or_not) {
     // The magnet's wait is about REACH: walking over a drop takes it at once.
     World world;
@@ -6350,6 +6656,7 @@ TEST(a_fresh_drop_under_the_flower_is_taken_at_once_magnet_or_not) {
     CHECK(!world.isAlive(drop));
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(a_dead_player_picks_nothing_up) {
     World world;
     CommandBuffer commands{world};
@@ -6368,6 +6675,7 @@ TEST(a_dead_player_picks_nothing_up) {
     CHECK_EQ(loot.pickups().size(), std::size_t(0));
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(drops_expire) {
     World world;
     CommandBuffer commands{world};
@@ -6398,6 +6706,7 @@ TEST(drops_expire) {
     CHECK(!world.isAlive(drop));
 }
 
+// Time O(T), space O(S) (including makeCorpse() and mobIndex()).
 TEST(a_drop_is_collectable_on_the_tick_it_was_created_in) {
     World world;
     CommandBuffer commands{world};
@@ -6433,6 +6742,7 @@ TEST(a_drop_is_collectable_on_the_tick_it_was_created_in) {
     CHECK_EQ(loot.pickups().size(), std::size_t(0));
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_fresh_drop_is_not_taken_from_another_map) {
     // The fresh pass walks this tick's drops directly rather than through the
     // broadphase, which files every drop under its realm -- so the realm is
@@ -6440,6 +6750,7 @@ TEST(a_fresh_drop_is_not_taken_from_another_map) {
     // the corpse's coordinates on ANOTHER map (one who changed map on the
     // tick of the kill) took its copy from there.
     const std::uint16_t starfish = shipped().mobIndex("starfish");
+    // Callback time O(T), space O(S) (including makeCorpse() and run()).
     const auto killOnce = [&](Realm flowerRealm, std::size_t& pickups, std::size_t& left) {
         World world;
         CommandBuffer commands{world};
@@ -6469,6 +6780,7 @@ TEST(a_fresh_drop_is_not_taken_from_another_map) {
     CHECK(pickups > 0);
 }
 
+// Time O(events + T), space O(S).
 TEST(the_pickup_cue_carries_the_drops_look_not_just_its_id) {
     // The cue is the ONLY thing a same-tick pickup leaves behind: the entity
     // is created and destroyed inside one tick, so no snapshot ever carried
@@ -6513,6 +6825,7 @@ TEST(the_pickup_cue_carries_the_drops_look_not_just_its_id) {
     CHECK_EQ(static_cast<int>(cue->flag), rarityIndex(Rarity::Epic));
 }
 
+// Time O(T), space O(S) (including spawnDrop() and petalIndex()).
 TEST(the_pickup_callback_sees_what_the_list_sees) {
     World world;
     CommandBuffer commands{world};
@@ -6522,6 +6835,7 @@ TEST(the_pickup_callback_sees_what_the_list_sees) {
     Rng rng(23);
 
     std::vector<LootSystem::Pickup> seen;
+    // Callback time O(1), space O(1) (amortized).
     loot.onPickup = [&](const LootSystem::Pickup& p) { seen.push_back(p); };
 
     const Entity player = makePlayer(world, kCentre);
@@ -6541,6 +6855,7 @@ TEST(the_pickup_callback_sees_what_the_list_sees) {
     CHECK_EQ(loot.pickups().size(), std::size_t(0));
 }
 
+// Time O(drops + T), space O(S).
 TEST(a_dead_contributor_is_still_credited_but_a_non_player_is_not) {
     World world;
     CommandBuffer commands{world};
@@ -6584,7 +6899,9 @@ TEST(a_dead_contributor_is_still_credited_but_a_non_player_is_not) {
 
 namespace {
 
+// Time O(T), space O(S).
 const WorldMaps& shippedMaps() {
+    // Callback time O(bytes + T), space O(S) (including dataDir() and load()).
     static const WorldMaps maps = [] {
         WorldMaps m;
         std::string error;
@@ -6619,6 +6936,7 @@ const WorldMaps& shippedMaps() {
 /// test_data.h), with the minimal tileset every map must name beside it, and
 /// returns the path. The directory is left behind, a handful of small files,
 /// so a failed run can be read back.
+/// Time O(bytes + iterations), space O(bytes).
 std::string writeTiledFixture(const std::string& name, const std::string& body) {
     const std::string dir =
         testsupport::tempDir("flix-spawn-fixture-" + std::to_string(::getpid()));
@@ -6635,6 +6953,7 @@ std::string writeTiledFixture(const std::string& name, const std::string& body) 
 /// whatever `spawns` objects the caller wrote, and whatever MAP properties it
 /// wants (a `defaultMobGroup`, for the tests about a band with no roster of
 /// its own).
+/// Time O(bytes), space O(bytes).
 std::string fixtureMapBody(const std::string& spawns, const std::string& properties = {}) {
     std::string out = R"({
       "type": "map", "orientation": "orthogonal", "infinite": false,
@@ -6652,6 +6971,7 @@ std::string fixtureMapBody(const std::string& spawns, const std::string& propert
 /// No difficulty makes it a mob REGION rather than a band -- difficulty zero is
 /// a band of commons, which is why the marker for "no difficulty" is a missing
 /// property rather than a zero.
+/// Time O(bytes), space O(bytes).
 std::string spawnObject(int id, double x, double y, double w, double h, bool hasDifficulty,
                         double difficulty, const std::string& mobs, bool singular = false) {
     std::string out = "{\"id\": " + std::to_string(id) + ", \"class\": \"spawn\", \"x\": " +
@@ -6676,7 +6996,9 @@ std::string spawnObject(int id, double x, double y, double w, double h, bool has
 /// the top of the curve and a tenth dummy would need a difficulty past the
 /// clamp.
 inline constexpr int kDummyRowRungs = 9;
+// Time O(1), space O(1).
 const std::array<double, kDummyRowRungs>& dummyRowDifficulties() {
+    // Callback time O(1), space O(1).
     static const std::array<double, kDummyRowRungs> table = [] {
         std::array<double, kDummyRowRungs> out{};
         for (int i = 0; i < kDummyRowRungs; ++i) {
@@ -6687,17 +7009,20 @@ const std::array<double, kDummyRowRungs>& dummyRowDifficulties() {
     return table;
 }
 /// A `spawn` object with no difficulty: a mob region.
+/// Time O(bytes), space O(bytes).
 std::string regionObject(int id, double x, double y, double w, double h,
                          const std::string& mobs) {
     return spawnObject(id, x, y, w, h, false, 0.0, mobs);
 }
 
 /// A `spawn` object WITH a difficulty: a band.
+/// Time O(bytes), space O(bytes).
 std::string bandObject(int id, double x, double y, double w, double h, double difficulty,
                        const std::string& mobs) {
     return spawnObject(id, x, y, w, h, true, difficulty, mobs);
 }
 
+// Time O(bytes + T), space O(S).
 void makeSingularBandWorld(WorldMaps& out, const Rect& band, const std::string& mobs,
                            double difficulty) {
     const std::string path = writeTiledFixture(
@@ -6715,6 +7040,7 @@ void makeSingularBandWorld(WorldMaps& out, const Rect& band, const std::string& 
     out.adoptSingle(map);
 }
 
+// Time O(bytes + T), space O(bytes + S) (amortized).
 void makeBreedingBandWorld(WorldMaps& out, const Rect& band, const std::string& mobs,
                            double seconds) {
     std::string object = spawnObject(1, band.x, band.y, band.w, band.h, true, 0.0, mobs);
@@ -6734,6 +7060,7 @@ void makeBreedingBandWorld(WorldMaps& out, const Rect& band, const std::string& 
     out.adoptSingle(map);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void makeTwoBandWorld(WorldMaps& out, const Rect& first, double firstDifficulty,
                       const Rect& second, double secondDifficulty) {
     const std::string objects =
@@ -6751,6 +7078,7 @@ void makeTwoBandWorld(WorldMaps& out, const Rect& first, double firstDifficulty,
     out.adoptSingle(map);
 }
 
+// Time O(bands * bytes + T), space O(bytes + S).
 void makeBandedWorld(WorldMaps& out, const std::vector<Rect>& bands, const std::string& mobs,
                      double difficulty) {
     std::string objects;
@@ -6770,6 +7098,7 @@ void makeBandedWorld(WorldMaps& out, const std::vector<Rect>& bands, const std::
     out.adoptSingle(map);
 }
 
+// Time O(1), space O(1).
 int bandTarget(const Rect& bounds) {
     // Parenthesised exactly as SpawnSystem::rebuildZones has it -- density
     // times AREA -- because the two associations round differently: a 6000-unit
@@ -6778,6 +7107,7 @@ int bandTarget(const Rect& bounds) {
     return std::max(1, static_cast<int>(std::ceil(kTargetMobDensity * (bounds.w * bounds.h))));
 }
 
+// Time O(elements), space O(1).
 Vec2 firstBandCentre(const MapData& map) {
     for (const MapElement& element : map.elements()) {
         if (!element.isSpawnBand()) continue;
@@ -6799,7 +7129,9 @@ Vec2 firstBandCentre(const MapData& map) {
 ///   * a difficulty-83 and a difficulty-100 plot -- mythic and ultra ground --
 ///     well away from the region test's viewer, so one test's high-tier mobs
 ///     are not another's neighbourhood.
+/// Time O(T), space O(S).
 const MapData& authoredMap() {
+    // Callback time O(bytes + T), space O(bytes + S).
     static const MapData map = [] {
         std::string objects = regionObject(1, 0, 0, 60000, 60000, "ant_hell 100%");
         objects += "," + bandObject(2, 1000, 1000, 16000, 16000, 0.0, "");
@@ -6836,7 +7168,9 @@ const MapData& authoredMap() {
     return map;
 }
 
+// Time O(T), space O(S).
 const WorldMaps& authoredMaps() {
+    // Callback time O(T), space O(S) (including adoptSingle() and authoredMap()).
     static const WorldMaps maps = [] {
         WorldMaps m;
         m.adoptSingle(authoredMap());
@@ -6853,6 +7187,7 @@ struct NamedRow {
     std::string mobType;
 };
 
+// Time O(n^3 + T), space O(elements * mobs + bytes + S) (amortized).
 std::vector<NamedRow> namedBandRows() {
     std::vector<NamedRow> rows;
     for (const MapElement& element : authoredMap().elements()) {
@@ -6868,6 +7203,7 @@ std::vector<NamedRow> namedBandRows() {
 
 } // namespace
 
+// Time O(rows + T), space O(S) (including authoredMap() and namedBandRows()).
 TEST(a_band_keeps_the_mob_it_names) {
     if (!authoredMap().loaded()) {
         ::testing::reportFailure(__FILE__, __LINE__, "the authored fixture map did not load");
@@ -6885,6 +7221,7 @@ TEST(a_band_keeps_the_mob_it_names) {
     CHECK_EQ(dummyRows, 9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_dummy_bands_actually_build_the_dps_row) {
     if (!authoredMap().loaded()) {
         ::testing::reportFailure(__FILE__, __LINE__, "the authored fixture map did not load");
@@ -6903,6 +7240,7 @@ TEST(the_dummy_bands_actually_build_the_dps_row) {
     // Standing in the common dummy band, which sits inside the big common
     // spawn band: two bands over one square, and the inner one has to be the
     // one that answers for what grows there.
+    // Callback time O(rows + T), space O(S) (including namedBandRows()).
     const Rect band = [&] {
         for (const NamedRow& row : namedBandRows()) {
             if (row.mobType == "target_dummy") return row.bounds;
@@ -6918,6 +7256,7 @@ TEST(the_dummy_bands_actually_build_the_dps_row) {
     std::vector<Rarity> tiers;
     std::vector<Vec2> where;
     Query<MobTag, MobType, Transform> mobs{sim.world};
+    // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity, MobTag&, MobType& type, Transform& transform) {
         if (type.configIndex != dummy) return;
         ++dummies;
@@ -6960,6 +7299,7 @@ TEST(the_dummy_bands_actually_build_the_dps_row) {
     }
 }
 
+// Time O(T), space O(S) (including mobIndex() and shipped()).
 TEST(a_target_dummy_is_smaller_than_the_wild_mob_of_its_tier) {
     const std::uint16_t dummy = shipped().mobIndex("target_dummy");
     if (dummy == kInvalidIndex) return;
@@ -7000,6 +7340,7 @@ namespace {
 /// every mob it grows is a common and these tests are about WHICH mob. Same one-cell
 /// shape as fixtureMapBody() above -- a map must name a tileset and carry a
 /// tile layer to be a map, and the Sim brings its own flat terrain.
+/// Time O(bytes + iterations), space O(bytes).
 std::string writeZoneMap(const std::string& name, const std::string& distribution) {
     const std::string polygon =
         R"({"id": 1, "class": "spawn", "x": 2000, "y": 2000,
@@ -7014,9 +7355,11 @@ std::string writeZoneMap(const std::string& name, const std::string& distributio
 /// Every ambient mob a band has put on the map, by config id: the entities and
 /// the records alike. Which of the two a given mob is right now is a fact about
 /// where the flower is standing, not about what the band grows.
+/// Time O(items + mobs + T), space O(items + S) (amortized).
 std::vector<std::string> spawnedMobIds(Sim& sim) {
     std::vector<std::string> ids;
     Query<MobTag, MobType> mobs{sim.world};
+    // Callback time O(T), space O(S) (including shipped()).
     mobs.each([&](Entity, MobTag&, MobType& type) {
         ids.push_back(shipped().mob(type.configIndex).id);
     });
@@ -7028,6 +7371,7 @@ std::vector<std::string> spawnedMobIds(Sim& sim) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_zone_that_names_a_mob_spawns_only_that_mob) {
     const std::string path = writeZoneMap("flix_zone_named.tmj", "hornet 100%");
     MapData map;
@@ -7052,6 +7396,7 @@ TEST(a_zone_that_names_a_mob_spawns_only_that_mob) {
     std::remove(path.c_str());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_zone_group_borrows_another_biomes_roster) {
     // The zone sits in the top-left corner, and asks for the Ocean. This is
     // the whole point of a group: mobs.json's groups are a palette a band can
@@ -7089,6 +7434,7 @@ TEST(a_zone_group_borrows_another_biomes_roster) {
     std::remove(path.c_str());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_distribution_splits_in_roughly_the_authored_proportion) {
     // 80/20, over enough spawns that a working split cannot look like a broken
     // one. The bound is loose on purpose: this is asserting that the weights
@@ -7134,6 +7480,7 @@ namespace {
 
 /// writeZoneMap()'s band -- one common band naming hornets over
 /// (2000,2000)-(16000,16000) -- loaded as `realm`.
+/// Time O(bytes + T), space O(S) (including writeZoneMap() and loadTiled()).
 bool loadHornetBandAs(const std::string& name, Realm realm, MapData& out) {
     const std::string path = writeZoneMap(name, "hornet 100%");
     std::string error;
@@ -7144,21 +7491,25 @@ bool loadHornetBandAs(const std::string& name, Realm realm, MapData& out) {
 }
 
 /// A flat, open `side`-tile grid installed as `realm`'s map.
+/// Time O(T), space O(S) (including setTiles()).
 void installOpenGrid(Terrain& terrain, Realm realm, int side) {
     std::vector<std::uint8_t> tiles(static_cast<std::size_t>(side) * side,
                                     static_cast<std::uint8_t>(Tile::Open));
     CHECK(terrain.setTiles(tiles, side, side, realm));
 }
 
+// Time O(mobs), space O(1).
 int mobsInRealm(World& world, Realm realm) {
     int n = 0;
     Query<MobTag, Transform> mobs{world};
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity, MobTag&, Transform& t) { n += t.realm == realm ? 1 : 0; });
     return n;
 }
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_border_band_is_measured_against_the_maps_own_extent) {
     // The band of ground along the map edge is off limits to spawning: a mob
     // standing in it is half inside the boundary wall. It is a fraction of the
@@ -7197,6 +7548,7 @@ TEST(the_border_band_is_measured_against_the_maps_own_extent) {
     int placed = 0;
     int inNearBand = 0;
     int inFarBand = 0;
+    // Callback time O(1), space O(1).
     const auto judge = [&](Vec2 at) {
         ++placed;
         if (at.x < kWorldBoundaryThreshold || at.y < kWorldBoundaryThreshold) ++inNearBand;
@@ -7206,6 +7558,7 @@ TEST(the_border_band_is_measured_against_the_maps_own_extent) {
         }
     };
     Query<MobTag, Transform> mobs{sim.world};
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobTag&, Transform& transform) {
         if (transform.realm != Realm::Overworld) return;
         // What the BAND placed. A nest's escorts ring the nest and a long mob's
@@ -7227,6 +7580,7 @@ TEST(the_border_band_is_measured_against_the_maps_own_extent) {
 
 }
 
+// Time O(rows * columns + mobs + T), space O(S) (amortized).
 TEST(a_band_on_another_map_is_stocked_through_that_maps_own_terrain) {
     // Two maps with the SAME band at the SAME numbers: the overworld's and a
     // second map's. The flower stands on the second map; only its band may
@@ -7287,6 +7641,7 @@ TEST(a_band_on_another_map_is_stocked_through_that_maps_own_terrain) {
     const Rect band = worldMaps.forRealm(other)->elements()[0].bounds;
     std::vector<Vec2> placed;
     Query<MobTag, Transform, Body> mobs{sim.world};
+    // Callback time O(points + T), space O(S) (including blocked()).
     mobs.each([&](Entity, MobTag&, Transform& t, Body& body) {
         CHECK(t.realm == other);
         CHECK(!sim.terrain.blocked(t.position, other));
@@ -7306,6 +7661,7 @@ TEST(a_band_on_another_map_is_stocked_through_that_maps_own_terrain) {
 }
 
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(two_biomes_may_each_hold_an_eternal) {
     // The rule is one per BIOME. An eternal in the garden says nothing about
     // the desert, just as each biome's clocks run on their own.
@@ -7357,6 +7713,7 @@ TEST(two_biomes_may_each_hold_an_eternal) {
     CHECK(!sim.world.isAlive(extra));
 }
 
+// Time O(T), space O(S) (including loadHornetBandAs() and adoptMaps()).
 TEST(a_flower_on_another_map_does_not_stock_the_overworld_at_its_numbers) {
     // The overworld's band alone, and a flower standing at the band's numbers
     // on a map that has no band at all: nothing may spawn anywhere.
@@ -7385,6 +7742,7 @@ TEST(a_flower_on_another_map_does_not_stock_the_overworld_at_its_numbers) {
     CHECK_EQ(sim.mobCount(), 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hard_band_is_where_every_boss_in_the_world_comes_from) {
     // THE INVARIANT that replaced the boss pass. There is no scheduler keeping
     // one ultra alive in the world and one super per section any more: a band's
@@ -7419,6 +7777,7 @@ TEST(a_hard_band_is_where_every_boss_in_the_world_comes_from) {
 
     int mobs = 0;
     Query<MobTag, MobType> live{sim.world};
+    // Callback time O(bytes), space O(bytes).
     live.each([&](Entity, MobTag&, MobType& type) {
         ++mobs;
         // Difficulty 200 is the super anchor: nothing else may come out of it.
@@ -7430,10 +7789,12 @@ TEST(a_hard_band_is_where_every_boss_in_the_world_comes_from) {
     });
     CHECK(mobs > 0);
     CHECK(sim.spawner.bossSpawns.empty());
+    // Callback time O(1), space O(1).
     live.each([&](Entity e, MobTag&, MobType&) { CHECK(sim.world.has<QuietBoss>(e)); });
     std::remove(path.c_str());
 }
 
+// Time O(spawns + bytes + T), space O(S) (amortized).
 TEST(an_announced_boss_carries_the_map_it_spawned_on) {
     // The chat line is personalised: a player in the boss's own SECTION is told
     // it spawned, everyone else that it spawned somewhere. A section is the
@@ -7481,6 +7842,7 @@ TEST(an_announced_boss_carries_the_map_it_spawned_on) {
     std::remove(path.c_str());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_soft_band_announces_nothing) {
     // The other half of the announcement rule: ordinary ground is silent, so
     // the chat line still means something. Difficulty 0 is fully common.
@@ -7502,6 +7864,7 @@ TEST(a_soft_band_announces_nothing) {
 
     int mobs = 0;
     Query<MobTag, MobType> live{sim.world};
+    // Callback time O(1), space O(1).
     live.each([&](Entity, MobTag&, MobType& type) {
         ++mobs;
         CHECK(type.rarity == Rarity::Common);
@@ -7511,6 +7874,7 @@ TEST(a_soft_band_announces_nothing) {
     std::remove(path.c_str());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_super_is_announced_only_where_supers_are_rare) {
     // User rule (2026-11-13): where more than kQuietBossChance of a band's
     // spawns come out a boss, a super is that band's stock and appears without
@@ -7553,11 +7917,14 @@ TEST(a_super_is_announced_only_where_supers_are_rare) {
     const std::uint16_t hornet = shipped().mobIndex("hornet");
     const std::uint16_t bee = shipped().mobIndex("bee");
     CHECK(hornet != kInvalidIndex && bee != kInvalidIndex);
+    // Callback time O(1), space O(1).
     const auto centreOf = [](const Rect& r) { return Vec2{r.x + r.w * 0.5, r.y + r.h * 0.5}; };
+    // Callback time O(T), space O(S) (including spawnMob() and shipped()).
     const auto spawn = [&](Rarity tier, Vec2 at) {
         return sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), hornet, tier, at,
                                     Realm::Overworld, sim.now, sim.rng);
     };
+    // Callback time O(spawns), space O(1).
     const auto queued = [&](Entity e) {
         for (const SpawnSystem::BossSpawn& boss : sim.spawner.bossSpawns) {
             if (boss.entity == e) return true;
@@ -7604,6 +7971,7 @@ TEST(a_super_is_announced_only_where_supers_are_rare) {
                                 sim.rng));
     int quietPieces = 0;
     Query<MobTag, DividedMob> pieces{sim.world};
+    // Callback time O(1), space O(1).
     pieces.each([&](Entity e, MobTag&, DividedMob&) {
         quietPieces += sim.world.has<QuietBoss>(e) ? 1 : 0;
     });
@@ -7611,6 +7979,7 @@ TEST(a_super_is_announced_only_where_supers_are_rare) {
     std::remove(path.c_str());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_shipped_map_never_spawns_above_the_difficulty_its_ground_declares) {
     // The SHIPPED data, end to end. The bands the author has brushed on are the
     // only ground that grows anything at all, and each one may only be as hard
@@ -7649,6 +8018,7 @@ TEST(the_shipped_map_never_spawns_above_the_difficulty_its_ground_declares) {
     // ground -- otherwise it may have been born under a band and strolled out,
     // and the square it is standing on now never chose it.
     const double kWanderMargin = 4000.0;
+    // Callback time O(elements), space O(1).
     const auto clearOfEveryBand = [&](Vec2 at) {
         for (const MapElement& element : world.elements()) {
             if (!element.isSpawnBand()) continue;
@@ -7664,6 +8034,7 @@ TEST(the_shipped_map_never_spawns_above_the_difficulty_its_ground_declares) {
     int onDefaultGround = 0;
     int onBandedGround = 0;
     Query<MobTag, MobType, Transform> live{sim.world};
+    // Callback time O(bytes + T), space O(bytes + S).
     live.each([&](Entity e, MobTag&, MobType& type, Transform& transform) {
         // An escort is not an ambient spawn, and the ground it stands on did not
         // choose it: a nest is placed by a band at that band's tier, and its
@@ -7733,6 +8104,7 @@ TEST(the_shipped_map_never_spawns_above_the_difficulty_its_ground_declares) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_band_is_the_only_ground_that_grows_anything) {
     // THE RULE, stated on one map. Its `defaultMobGroup` says garden, and one
     // difficulty-0 band is drawn on it. Inside the band: commons, from the
@@ -7778,6 +8150,7 @@ TEST(a_band_is_the_only_ground_that_grows_anything) {
         for (int i = 0; i < 400; ++i) sim.tick(players);
         int mobs = 0;
         Query<MobTag, MobType, Transform> live{sim.world};
+        // Callback time O(groups + bytes + T), space O(bytes + S) (including contains() and shipped()).
         live.each([&](Entity e, MobTag&, MobType& type, Transform& t) {
             if (!map.elements()[0].contains(t.position)) return;
             ++mobs;
@@ -7818,6 +8191,7 @@ TEST(a_band_is_the_only_ground_that_grows_anything) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_harness_with_no_map_at_all_grows_nothing) {
     // The `worldMaps == nullptr` contract, pinned. No maps means no bands, and
     // no bands means no mobs -- a bare-Terrain harness gets an EMPTY world and
@@ -7837,6 +8211,7 @@ TEST(a_harness_with_no_map_at_all_grows_nothing) {
     CHECK_EQ(sim.spawner.census().spawnedTotal, 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_map_with_no_band_at_all_grows_nothing) {
     // The consequence stated on its own, because it is the one that looks like
     // a bug: a map an author has drawn no band on is EMPTY. Not thinly
@@ -7883,6 +8258,7 @@ TEST(a_map_with_no_band_at_all_grows_nothing) {
     CHECK_EQ(sim.spawner.census().spawnedTotal, 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(every_ambient_mob_on_the_shipped_map_stands_inside_a_band) {
     // THE INVARIANT, driven over the game's own data with the real spawn pass.
     //
@@ -7925,6 +8301,7 @@ TEST(every_ambient_mob_on_the_shipped_map_stands_inside_a_band) {
     int children = 0;
     int loose = 0;
     Query<MobTag, Transform> live{sim.world};
+    // Callback time O(bytes + bands * vertices), space O(bytes).
     live.each([&](Entity e, MobTag&, Transform& transform) {
         bool covered = false;
         for (const MapElement* band : bands) covered |= band->contains(transform.position);
@@ -7954,6 +8331,7 @@ TEST(every_ambient_mob_on_the_shipped_map_stands_inside_a_band) {
 // finds: C++ and C-- never come out of its computer row, and nothing weighted
 // under kRareGroupWeight comes out of any row -- while the same roll without
 // the flag still grows them.
+// Time O(items * members + T), space O(S).
 TEST(a_band_with_no_rare_mobs_never_rolls_a_groups_rare_finds) {
     const ContentRegistry& content = shipped();
     const std::uint16_t computer = content.mobGroupIndex("computer");
@@ -7993,6 +8371,7 @@ TEST(a_band_with_no_rare_mobs_never_rolls_a_groups_rare_finds) {
     }
 }
 
+// Time O(items + T), space O(S).
 TEST(a_neverambient_mob_never_comes_from_a_group_roll_however_hard_the_ground) {
     // The target dummy is in no group and is marked neverAmbient, so the group
     // roll can never produce one at any difficulty: the spawner's only way to
@@ -8019,6 +8398,7 @@ TEST(a_neverambient_mob_never_comes_from_a_group_roll_however_hard_the_ground) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bands_density_property_thins_its_population) {
     // `density` scales the population a band's area buys: at 0.5 a band stocks
     // to half what the same outline would hold at ordinary density.
@@ -8047,6 +8427,7 @@ TEST(a_bands_density_property_thins_its_population) {
     CHECK(sim.bandPlacedIn(band) + static_cast<int>(sim.latent().size()) <= thinned);
 }
 
+// Time O(maps * elements + T), space O(S) (including load() and dataDir()).
 TEST(shipped_hel_runs_at_1_2x_with_a_thinner_mythic_ring_and_ultra_pit) {
     // Hel and its prestige twin read the same file: every band at 1.2x, the
     // mythic ring and ultra pit at 0.54.

@@ -15,6 +15,9 @@
 //
 // Also prints what the shooter's own client downloads per second once the
 // cloud has built up: every shot in view is an entity on the wire.
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -34,10 +37,12 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+// Time O(1), space O(1).
 double millisSince(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
+// Time O(samples log samples), space O(log samples).
 double percentile(std::vector<double> samples, double p) {
     if (samples.empty()) return 0.0;
     std::sort(samples.begin(), samples.end());
@@ -48,6 +53,7 @@ double percentile(std::vector<double> samples, double p) {
 
 } // namespace
 
+// Time O(n^2 + T), space O(n + S) (amortized).
 int main(int argc, char** argv) {
     const std::string petal = argc > 1 ? argv[1] : "gas";
     const double seconds = argc > 2 ? std::atof(argv[2]) : 20.0;
@@ -74,8 +80,10 @@ int main(int argc, char** argv) {
         clients.back()->joinGame(1920, 1080, {}, name);
         all.push_back(clients.back().get());
     }
+    // Callback time O(items), space O(1).
     if (!h.stepUntil(all, [&] {
             return std::all_of(all.begin(), all.end(),
+                               // Callback time O(1), space O(1).
                                [](NetClient* c) { return c->status() == NetClient::Status::Playing; });
         })) {
         std::printf("clients never reached Playing\n");
@@ -142,6 +150,7 @@ int main(int argc, char** argv) {
 
         std::size_t shots = 0;
         Query<ProjectileTag> projectiles{world};
+        // Callback time O(1), space O(1).
         projectiles.each([&](Entity, ProjectileTag&) { ++shots; });
         peakShots = std::max(peakShots, shots);
         shotTicks += static_cast<double>(shots);

@@ -19,6 +19,7 @@
 // players dial: the path is how the port tells a server from a client, in
 // either build (net::Dialer::serverLink).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -60,6 +61,7 @@ inline constexpr std::size_t kMaxTransitBytes = 8u << 20;
 /// How many servers a game can have, and how the wire ids are shared out: the
 /// top six bits of a net id are the server's slot, and slot 0 is nobody's.
 inline constexpr int kMaxServers = 63;
+// Time O(1), space O(1).
 inline constexpr std::uint32_t netIdBase(int slot) {
     return static_cast<std::uint32_t>(slot) << 26;
 }
@@ -180,12 +182,16 @@ struct Greeting {
     /// gateway straight, not through a proxy, is ever sent to it.
     std::uint16_t port = 0;
 
+    // Time O(bytes), space O(bytes).
     void write(ByteWriter& w) const;
+    // Time O(bytes), space O(bytes).
     static Greeting read(ByteReader& r);
     /// Why a server of this build cannot take that one, or empty.
+    /// Time O(1), space O(1).
     std::string refusal() const;
     /// The whole greeting in one value, which both proofs and the link's keys
     /// are made over: nothing in it can be altered on the way.
+    /// Time O(bytes), space O(bytes).
     std::string digest() const;
 };
 
@@ -204,7 +210,9 @@ struct ClientInfo {
     /// The biome of the body this client has on ANOTHER server, if any.
     std::string elsewhere;
 
+    // Time O(bytes), space O(bytes).
     void write(ByteWriter& w) const;
+    // Time O(bytes), space O(bytes).
     static ClientInfo read(ByteReader& r);
 };
 
@@ -265,7 +273,9 @@ struct FlowerState {
     std::uint8_t equippedCorruption = 0;
     double corruptionHarmlessLeft = -1; ///< negative: not in its harmless opening
 
+    // Time O(items^2 + bytes), space O(bytes).
     void write(ByteWriter& w) const;
+    // Time O(slots * items + bytes), space O(bytes) (amortized).
     static FlowerState read(ByteReader& r);
 };
 
@@ -275,10 +285,12 @@ enum class Where : std::uint8_t {
     There,  ///< the server the flower is on
     Fenced, ///< the gateway, once the server has carried out everything before it
 };
+// Time O(1), space O(1).
 Where whereHandled(net::ClientMessage id);
 /// What a server sends the gateway and then holds the client's next frames
 /// behind until it is told the request was carried out (ToServer::Handled):
 /// the requests that spend, whose answer the next frame may need.
+/// Time O(1), space O(1).
 bool awaitsGateway(net::ClientMessage id);
 
 /// What the gateway's own handlers have to know about a body elsewhere.
@@ -295,7 +307,9 @@ struct ClientState {
     double oracleWait = 0;
     double traderWait = 0;
 
+    // Time O(1), space O(1).
     void write(ByteWriter& w) const;
+    // Time O(1), space O(1).
     static ClientState read(ByteReader& r);
 };
 
@@ -305,7 +319,9 @@ struct SquadState {
     net::ConnectionId leader = 0;
     std::vector<net::ConnectionId> members;
 
+    // Time O(members + bytes), space O(bytes).
     void write(ByteWriter& w) const;
+    // Time O(items + bytes), space O(bytes) (amortized).
     static SquadState read(ByteReader& r);
 };
 
@@ -326,13 +342,16 @@ struct ServerStats {
     };
     std::vector<BossClock> clocks;
 
+    // Time O(items + clocks * bytes), space O(bytes).
     void write(ByteWriter& w) const;
+    // Time O(items + clocks * bytes), space O(bytes) (amortized).
     static ServerStats read(ByteReader& r);
 };
 
 /// The answer to a challenge: proof of holding the shared secret without the
 /// secret ever crossing the link. `who` keeps one side's proof from being
 /// played back as the other's.
+/// Time O(bytes), space O(bytes).
 std::string linkProof(const std::string& secret, const char* who, const std::string& nonce,
                       const std::string& otherNonce);
 
@@ -346,11 +365,15 @@ std::string linkProof(const std::string& secret, const char* who, const std::str
 /// machines with the internet between.
 class LinkCipher {
   public:
+    // Time O(bytes), space O(bytes).
     void start(const std::string& secret, const std::string& serverNonce,
                const std::string& gatewayNonce, bool gateway);
+    // Time O(1), space O(1).
     bool started() const { return started_; }
+    // Time O(bytes + items), space O(bytes).
     ByteWriter seal(const ByteWriter& message);
     /// The frame's content, or false for one the other end did not seal.
+    /// Time O(items + bytes), space O(items + bytes).
     bool open(const std::byte* data, std::size_t size, std::vector<std::byte>& out);
 
   private:

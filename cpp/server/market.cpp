@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 #include "server/text.h"
 #include "server/collection_ranks.h"
@@ -8,6 +11,7 @@
 #include <cmath>
 namespace flix {
 namespace {
+// Time O(1), space O(1).
 bool integer(const Json& j, int lo, int hi, int& out) {
     const double v = j.asDouble(-1);
     if (!std::isfinite(v) || v < lo || v > hi || std::floor(v) != v) return false;
@@ -17,11 +21,13 @@ bool integer(const Json& j, int lo, int hi, int& out) {
 /// The bag key a row's petal goes back under. A row saved before a petal was
 /// renamed holds the old id (magic_eye), which petalIndex() still resolves:
 /// returned under it, it would sit in the bag as a second stack of the petal.
+/// Time O(bytes), space O(bytes).
 std::string marketKey(const std::string& item) {
     const std::uint16_t index = content().petalIndex(item);
     return "petal_" + (index == kInvalidIndex ? item : content().petal(index).id);
 }
 }
+// Time O(sessions * bytes + T), space O(S) (including find() and sendProfile()).
 void GameServer::syncCommerceAccount(const std::string& id) {
     const auto& record = database_.progress(id);
     for (auto& [cid, s] : sessions_)
@@ -31,6 +37,7 @@ void GameServer::syncCommerceAccount(const std::string& id) {
             if (auto* peer = listener_.find(cid)) sendProfile(s, *peer);
         }
 }
+// Time O(n^2 + T), space O(n + S) (expected).
 void GameServer::expireMarketListings() {
     const double now = double(database_.nowMillis());
     const auto keys = database_.storedTable("petalMarket").keys();
@@ -79,6 +86,7 @@ void GameServer::expireMarketListings() {
     for (const auto& owner : changed)
         syncCommerceAccount(owner);
 }
+// Time O(n^2 + T), space O(n + S) (amortized).
 void GameServer::runMarket(Session& s, net::Connection& peer, const Json& q) {
     expireMarketListings();
     const bool standing = s.playing() && world_.isAlive(s.entity) && !world_.has<Dead>(s.entity);
@@ -104,6 +112,7 @@ void GameServer::runMarket(Session& s, net::Connection& peer, const Json& q) {
         return;
     }
     const bool orders = q["orders"].asBool();
+    // Callback time O(T), space O(S) (including sendAdminTools()).
     const auto fail = [&](const std::string& text) { sendAdminTools(s, peer, "market", false, text); };
     if (q["filter"].asString().size() > 64 || q["rarityFilter"].asString().size() > 32 ||
         q["item"].asString().size() > 64 || q["id"].asString().size() > 80) {
@@ -299,6 +308,7 @@ void GameServer::runMarket(Session& s, net::Connection& peer, const Json& q) {
             continue;
         sorted.push_back(row);
     }
+    // Callback time O(log fields + bytes), space O(bytes).
     std::sort(sorted.begin(), sorted.end(), [&](const Json& a, const Json& b) {
         const double ap = a["price"].asDouble(), bp = b["price"].asDouble();
         const int ar = a["rarity"].asInt(), br = b["rarity"].asInt();

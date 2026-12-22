@@ -11,6 +11,8 @@
 // -- is the single server's, run over the biomes it was given. The methods
 // are GameServer's (server/cluster/shard.cpp).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -23,10 +25,14 @@
 namespace flix {
 
 struct GameServer::Shard : net::TransportHandler {
+    // Time O(1), space O(1).
     explicit Shard(GameServer& server) : owner(server) {}
 
+    // Time O(bytes + frames), space O(bytes).
     void onConnect(net::Connection& c) override { owner.shLinkOpened(c); }
+    // Time O(T), space O(S) (including shLinkMessage()).
     void onMessage(net::Connection&, ByteReader& reader) override { owner.shLinkMessage(reader); }
+    // Time O(T), space O(S) (including shLinkLost()).
     void onDisconnect(net::Connection&, const std::string& reason) override {
         owner.shLinkLost(reason);
     }
@@ -38,11 +44,15 @@ struct GameServer::Shard : net::TransportHandler {
 
     /// This server's own port: the clients the gateway sent here.
     struct Door : net::TransportHandler {
+        // Time O(1), space O(1).
         explicit Door(GameServer& server) : owner(server) {}
+        // Time O(bytes), space O(1).
         void onConnect(net::Connection& c) override { owner.shDoorOpened(c); }
+        // Time O(T), space O(S) (including shDoorFrame()).
         void onMessage(net::Connection& c, ByteReader& reader) override {
             owner.shDoorFrame(c, reader);
         }
+        // Time O(bytes + frames + items), space O(bytes).
         void onDisconnect(net::Connection& c, const std::string&) override { owner.shDoorClosed(c); }
         GameServer& owner;
         net::Listener listener;

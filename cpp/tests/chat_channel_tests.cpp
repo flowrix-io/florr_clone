@@ -1,6 +1,8 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "test.h"
 #include "client/chat_channels.h"
 using namespace flix;
+// Time O(iterations + bytes), space O(bytes).
 TEST(chat_admin_tab_cycles_only_for_full_admins_and_uses_the_announce_command) {
     for (bool admin : {false,true}) {
         int current=kTabLocal,steps=0;

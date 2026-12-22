@@ -52,6 +52,9 @@
 // is body, grey was cut as too thin or detached, dark is see-through (all in
 // the first pose); yellow is the outline's outside edge and red is the
 // hitbox (the median over every pose).
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "canvas.h"
 #include "client/render/mob_art.h"
 #include "client/render/sprites.h"
@@ -126,6 +129,7 @@ struct Options {
 
 struct Circle {
     double x = 0, y = 0, r = -1;
+    // Time O(1), space O(1).
     bool contains(Vec2 p) const { return std::hypot(p.x - x, p.y - y) <= r + 1e-7; }
 };
 
@@ -147,12 +151,14 @@ struct Fit {
 
 // --- masks -------------------------------------------------------------------
 
+// Time O(1), space O(1).
 std::size_t at(int x, int y) {
     return static_cast<std::size_t>(y) * kN + x;
 }
 
 // One row or column of Felzenszwalb & Huttenlocher's squared distance
 // transform: the lower envelope of the parabolas rooted at each sample.
+// Time O(items * iterations), space O(1).
 void distance1d(const std::vector<double>& f, std::vector<double>& d, std::vector<int>& v,
                 std::vector<double>& z) {
     const int n = static_cast<int>(f.size());
@@ -181,6 +187,7 @@ void distance1d(const std::vector<double>& f, std::vector<double>& d, std::vecto
 }
 
 // Squared distance from every pixel to the nearest one set in `seeds`.
+// Time O(1), space O(1).
 std::vector<double> distanceSq(const Mask& seeds) {
     constexpr double kFar = 1e20;
     std::vector<double> grid(seeds.size());
@@ -206,9 +213,11 @@ std::vector<double> distanceSq(const Mask& seeds) {
 }
 
 // Everything the outside cannot reach becomes part of the shape.
+// Time O(iterations + items), space O(1).
 void fillHoles(Mask& mask) {
     Mask outside(mask.size(), 0);
     std::vector<int> stack;
+    // Callback time O(1), space O(1) (amortized).
     const auto push = [&](int x, int y) {
         if (x < 0 || y < 0 || x >= kN || y >= kN) return;
         const std::size_t i = at(x, y);
@@ -235,6 +244,7 @@ void fillHoles(Mask& mask) {
         mask[i] = outside[i] ? 0 : 1;
 }
 
+// Time O(items * iterations), space O(items * iterations) (amortized).
 Mask largestComponent(const Mask& mask) {
     std::vector<int> label(mask.size(), 0);
     std::vector<int> sizes{0};
@@ -272,10 +282,12 @@ Mask largestComponent(const Mask& mask) {
 
 // --- the smallest enclosing circle (Welzl, iterative) --------------------------
 
+// Time O(1), space O(1).
 Circle circleOf(Vec2 a, Vec2 b) {
     return {(a.x + b.x) * 0.5, (a.y + b.y) * 0.5, std::hypot(a.x - b.x, a.y - b.y) * 0.5};
 }
 
+// Time O(1), space O(1).
 Circle circleOf(Vec2 a, Vec2 b, Vec2 c) {
     const double d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
     if (std::fabs(d) < 1e-9) {
@@ -291,6 +303,7 @@ Circle circleOf(Vec2 a, Vec2 b, Vec2 c) {
     return {x, y, std::hypot(a.x - x, a.y - y)};
 }
 
+// Time O(n^3), space O(1).
 Circle enclosing(std::vector<Vec2> points) {
     if (points.empty()) return {};
     std::mt19937 rng(1); // fixed: the same art prints the same numbers
@@ -315,7 +328,9 @@ Circle enclosing(std::vector<Vec2> points) {
 // out from the centre. A ray that runs a long way in without the colour
 // changing has found a body with no outline there, and if most rays do, the
 // body has none and the answer is zero.
+// Time O(items), space O(items) (amortized).
 double outlineWidth(const std::vector<std::uint8_t>& rgba, const Mask& body, const Circle& outer) {
+    // Callback time O(1), space O(1).
     const auto inside = [&](double x, double y, int& index) {
         const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
         if (ix < 0 || iy < 0 || ix >= kN || iy >= kN) return false;
@@ -353,6 +368,7 @@ double outlineWidth(const std::vector<std::uint8_t>& rgba, const Mask& body, con
             if (diff > kOutlineTolerance) {
                 if (misses++ == 0) firstMiss = r;
                 if (misses >= 3) {
+                    // Callback time O(1), space O(1).
                     const auto luma = [](const std::uint8_t* c) {
                         return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
                     };
@@ -371,6 +387,7 @@ double outlineWidth(const std::vector<std::uint8_t>& rgba, const Mask& body, con
 
 // --- fitting ---------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes).
 std::string whyNotFitted(const ContentRegistry& content, const SpriteCache& sprites,
                          std::uint16_t index, bool named) {
     const MobConfig& config = content.mob(index);
@@ -388,6 +405,7 @@ std::string whyNotFitted(const ContentRegistry& content, const SpriteCache& spri
 
 // Puts back what the opening cut that never strays far from the body: the
 // corners it rounded off, as opposed to the legs it removed.
+// Time O(items * iterations + items^2), space O(items * iterations) (amortized).
 void restoreSlivers(const Mask& solid, Mask& body, double reach) {
     const std::vector<double> toBody = distanceSq(body);
     Mask seen(solid.size(), 0);
@@ -422,6 +440,7 @@ void restoreSlivers(const Mask& solid, Mask& body, double reach) {
 
 // Finds the body in one rendered pose and the circle around it. False when
 // the pose has nothing solid in it.
+// Time O(items + T), space O(S) (amortized).
 bool fitFrame(const std::vector<std::uint8_t>& rgba, const Options& options, FrameFit& out) {
     out.alpha.assign(static_cast<std::size_t>(kN) * kN, 0.0f);
     for (std::size_t i = 0; i < out.alpha.size(); ++i)
@@ -476,11 +495,13 @@ bool fitFrame(const std::vector<std::uint8_t>& rgba, const Options& options, Fra
     return true;
 }
 
+// Time O(values), space O(1).
 double median(std::vector<double> values) {
     std::nth_element(values.begin(), values.begin() + values.size() / 2, values.end());
     return values[values.size() / 2];
 }
 
+// Time O(bytes + items + T), space O(bytes + items + S) (amortized).
 Fit fitMob(const SpriteCache& sprites, Canvas& canvas, std::uint16_t index, const Options& options) {
     Fit fit;
     std::vector<double> xs, ys, rs, outlines;
@@ -522,6 +543,7 @@ constexpr int kPanel = 240;
 constexpr double kPanelHitbox = 50.0;
 constexpr int kGap = 4;
 
+// Time O(items), space O(1).
 std::uint32_t crc32(const std::uint8_t* data, std::size_t size, std::uint32_t crc = 0) {
     static std::uint32_t table[256];
     static bool built = false;
@@ -542,6 +564,7 @@ std::uint32_t crc32(const std::uint8_t* data, std::size_t size, std::uint32_t cr
 
 // An RGB PNG with stored (uncompressed) deflate blocks: no zlib to link, and
 // a preview is small enough that the size does not matter.
+// Time O(n^2), space O(height + items + bytes) (amortized).
 bool writePng(const std::string& path, int width, int height, const std::vector<std::uint8_t>& rgb) {
     std::vector<std::uint8_t> raw;
     raw.reserve(static_cast<std::size_t>(width * 3 + 1) * height);
@@ -573,10 +596,12 @@ bool writePng(const std::string& path, int width, int height, const std::vector<
 
     FILE* file = std::fopen(path.c_str(), "wb");
     if (!file) return false;
+    // Callback time O(1), space O(1).
     const auto be32 = [](std::uint32_t v, std::uint8_t* out) {
         for (int i = 0; i < 4; ++i)
             out[i] = static_cast<std::uint8_t>(v >> (24 - 8 * i));
     };
+    // Callback time O(items + bytes), space O(1).
     const auto chunk = [&](const char* type, const std::vector<std::uint8_t>& body) {
         std::uint8_t head[8];
         be32(static_cast<std::uint32_t>(body.size()), head);
@@ -603,6 +628,7 @@ bool writePng(const std::string& path, int width, int height, const std::vector<
 }
 
 // The art at a given scale and offset, over grass, with the hitbox in red.
+// Time O(T), space O(S) (including drawMob()).
 std::vector<std::uint8_t> artPanel(const SpriteCache& sprites, std::uint16_t index, double scale,
                                    double offsetX, double offsetY) {
     Canvas canvas = Canvas::createVirtual(kPanel, kPanel);
@@ -624,10 +650,12 @@ std::vector<std::uint8_t> artPanel(const SpriteCache& sprites, std::uint16_t ind
     return canvas.getImageData(0, 0, kPanel, kPanel);
 }
 
+// Time O(T), space O(S) (including artPanel() and writePng()).
 bool writePreview(const std::string& path, const SpriteCache& sprites, std::uint16_t index,
                   const MobConfig& config, const Fit& fit) {
     const int width = kPanel * 3 + kGap * 2;
     std::vector<std::uint8_t> rgb(static_cast<std::size_t>(width) * kPanel * 3, 255);
+    // Callback time O(1), space O(1).
     const auto put = [&](int x, int y, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
         if (x < 0 || y < 0 || x >= width || y >= kPanel) return;
         std::uint8_t* p = &rgb[(static_cast<std::size_t>(y) * width + x) * 3];
@@ -635,6 +663,7 @@ bool writePreview(const std::string& path, const SpriteCache& sprites, std::uint
         p[1] = g;
         p[2] = b;
     };
+    // Callback time O(1), space O(1).
     const auto blit = [&](const std::vector<std::uint8_t>& rgba, int left) {
         for (int y = 0; y < kPanel; ++y)
             for (int x = 0; x < kPanel; ++x) {
@@ -667,6 +696,7 @@ bool writePreview(const std::string& path, const SpriteCache& sprites, std::uint
             put(left + x, y, shade, shade, shade);
         }
     }
+    // Callback time O(1), space O(1).
     const auto ring = [&](double radius, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
         const double cx = (fit.outer.x - origin) / step, cy = (fit.outer.y - origin) / step;
         const double rr = radius / step;
@@ -684,6 +714,7 @@ bool writePreview(const std::string& path, const SpriteCache& sprites, std::uint
 // --- output ----------------------------------------------------------------------
 
 // `digits` decimals, trailing zeros dropped, and never "-0".
+// Time O(iterations + bytes), space O(bytes).
 std::string num(double v, int digits) {
     char text[64];
     std::snprintf(text, sizeof text, "%.*f", digits, v);
@@ -696,9 +727,11 @@ std::string num(double v, int digits) {
     return s == "-0" ? "0" : s;
 }
 
+// Time O(arguments * bytes), space O(bytes) (amortized).
 bool parse(int argc, char** argv, Options& options) {
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
+        // Callback time O(1), space O(1).
         const auto value = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
         if (arg == "--outer") {
             options.outer = true;
@@ -735,6 +768,7 @@ bool parse(int argc, char** argv, Options& options) {
 
 } // namespace
 
+// Time O(n^2 + T), space O(n + S) (amortized).
 int main(int argc, char** argv) {
     Options options;
     if (!parse(argc, argv, options)) {
@@ -801,6 +835,7 @@ int main(int argc, char** argv) {
                         std::fabs(fit.offsetX - config.visualOffsetX) < kOffsetTolerance &&
                         std::fabs(fit.offsetY - config.visualOffsetY) < kOffsetTolerance;
         const int digits = options.digits;
+        // Callback time O(bytes + iterations), space O(bytes).
         const auto pair = [digits](double now, double fitted) {
             return num(now, digits) + " -> " + num(fitted, digits);
         };
@@ -814,6 +849,7 @@ int main(int argc, char** argv) {
             // An offset inside the tolerance is noise -- a hundredth of a drawn
             // radius is a third of a pixel on a common mob -- so it is left
             // out, unless the entry has one now that has to move.
+            // Callback time O(1), space O(1).
             const auto wanted = [](double now, double fitted) {
                 return std::fabs(fitted) >= kOffsetTolerance ||
                        std::fabs(fitted - now) >= kOffsetTolerance;

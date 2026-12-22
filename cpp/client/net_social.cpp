@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "client/net_client.h"
 
 #include <algorithm>
@@ -8,6 +10,7 @@
 
 namespace flix {
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::sendChat(const std::string& text) {
     if (text.empty()) return;
     ByteWriter w;
@@ -16,6 +19,7 @@ void NetClient::sendChat(const std::string& text) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::deleteChat(std::uint64_t messageId) {
     if (messageId == 0) return;
     ByteWriter w;
@@ -24,6 +28,7 @@ void NetClient::deleteChat(std::uint64_t messageId) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuildCreate(const std::string& tag, const std::string& displayName) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::GuildCreate);
@@ -32,6 +37,7 @@ void NetClient::requestGuildCreate(const std::string& tag, const std::string& di
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuildEdit(const std::string& displayName, const std::string& description) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::GuildEdit);
@@ -40,6 +46,7 @@ void NetClient::requestGuildEdit(const std::string& displayName, const std::stri
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuildInvite(const std::string& username) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::GuildInvite);
@@ -47,18 +54,21 @@ void NetClient::requestGuildInvite(const std::string& username) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuildAccept() {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::GuildAccept);
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuildDecline() {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::GuildDecline);
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuildKick(const std::string& username) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::GuildKick);
@@ -66,18 +76,21 @@ void NetClient::requestGuildKick(const std::string& username) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuildLeave() {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::GuildLeave);
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuildSquadAll() {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::GuildSquadAll);
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuildSetOfficer(const std::string& username, bool officer) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::GuildSetOfficer);
@@ -86,6 +99,7 @@ void NetClient::requestGuildSetOfficer(const std::string& username, bool officer
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuildInviteToSquad(const std::string& username) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::GuildInviteToSquad);
@@ -93,6 +107,7 @@ void NetClient::requestGuildInviteToSquad(const std::string& username) {
     send(w);
 }
 
+// Time O(items * bytes), space O(items + bytes) (amortized).
 void NetClient::handleNotifications(ByteReader& reader) {
     const bool more = reader.boolean();
     const std::uint16_t count = reader.u16();
@@ -120,6 +135,7 @@ void NetClient::handleNotifications(ByteReader& reader) {
     ++notificationsRevision_;
 }
 
+// Time O(members + items * bytes), space O(bytes + members) (amortized).
 void NetClient::handleSquadUpdate(ByteReader& reader) {
     SquadState next;
     next.inSquad = reader.boolean();
@@ -145,6 +161,7 @@ void NetClient::handleSquadUpdate(ByteReader& reader) {
     squad_ = std::move(next);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleSquadInviteReceived(ByteReader& reader) {
     SquadInvite invite;
     invite.fromUsername = reader.str();
@@ -155,6 +172,7 @@ void NetClient::handleSquadInviteReceived(ByteReader& reader) {
     squadInvite_ = std::move(invite);
 }
 
+// Time O(members + items * bytes), space O(bytes + members) (amortized).
 void NetClient::handleGuildUpdate(ByteReader& reader) {
     GuildState next;
     next.joined = reader.boolean();
@@ -181,6 +199,7 @@ void NetClient::handleGuildUpdate(ByteReader& reader) {
     if (guild_.joined) guildInvite_ = {};
 }
 
+// Time O(items + ids), space O(ids + items) (amortized).
 void NetClient::handleGuildMapUpdate(ByteReader& reader) {
     const std::uint16_t count = reader.u16();
     std::vector<std::uint32_t> ids;
@@ -191,6 +210,7 @@ void NetClient::handleGuildMapUpdate(ByteReader& reader) {
     guildmateIds_ = std::move(ids);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleGuildInviteReceived(ByteReader& reader) {
     GuildInvite invite;
     invite.guildName = reader.str();
@@ -202,6 +222,7 @@ void NetClient::handleGuildInviteReceived(ByteReader& reader) {
     guildInvite_ = std::move(invite);
 }
 
+// Time O(bytes + items + T), space O(bytes + S) (amortized).
 void NetClient::pushChat(net::ChatChannel channel, std::string author, std::string text,
                          std::uint32_t speakerNetId, std::uint64_t messageId) {
     ChatLine line;
@@ -239,15 +260,18 @@ void NetClient::pushChat(net::ChatChannel channel, std::string author, std::stri
     trimChat();
 }
 
+// Time O(bytes + T), space O(bytes + S) (including pushChat()).
 void NetClient::addSystemMessage(const std::string& text) {
     pushChat(net::ChatChannel::System, "System", text);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including pushChat()).
 void NetClient::addLocalChat(const std::string& author, const std::string& text,
                              net::ChatChannel channel) {
     pushChat(channel, author, text);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including pushChat() and markupPlainText()).
 void NetClient::handleChat(ByteReader& reader) {
     const auto channel = static_cast<net::ChatChannel>(reader.u8());
     std::string author = reader.str();
@@ -266,15 +290,18 @@ void NetClient::handleChat(ByteReader& reader) {
     }
 }
 
+// Time O(items), space O(1).
 void NetClient::handleChatDeleted(ByteReader& reader) {
     const std::uint64_t id = reader.u64();
     if (!reader.ok() || id == 0) return;
     chatBubbles_.remove(id);
     chat_.erase(std::remove_if(chat_.begin(), chat_.end(),
+                               // Callback time O(1), space O(1).
                                [id](const ChatLine& line) { return line.messageId == id; }),
                 chat_.end());
 }
 
+// Time O(items * bytes), space O(items + bytes) (amortized).
 void NetClient::handleChatHistory(ByteReader& reader) {
     const std::uint8_t count = reader.u8();
     std::vector<ChatLine> backlog;
@@ -303,6 +330,7 @@ void NetClient::handleChatHistory(ByteReader& reader) {
     trimChat();
 }
 
+// Time O(items + bytes), space O(items).
 void NetClient::trimChat() {
     if (chat_.size() <= kMaxChatLines) return;
     // Newest first, counting each kind: a line is kept while its kind is
@@ -326,6 +354,7 @@ void NetClient::trimChat() {
     chat_.resize(out);
 }
 
+// Time O(T), space O(S) (including consume() and addSystemMessage()).
 void NetClient::handleNotice(ByteReader& reader) {
     const auto severity = static_cast<net::NoticeSeverity>(reader.u8());
     std::string text = reader.str();

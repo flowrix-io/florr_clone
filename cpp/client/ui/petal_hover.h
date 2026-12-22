@@ -1,5 +1,7 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 // The petal tooltip, on every surface that draws a petal.
 //
 // The inventory used to be the only place a petal said what it was. Now every
@@ -46,6 +48,7 @@ namespace flix::ui {
 /// `reloadScale` (defined in menu_inventory.cpp, beside the rows it builds).
 /// `flowerHealth` is the viewer's own max health before petals -- what a
 /// health multiplier is shown as a number of.
+/// Time O(bytes), space O(bytes).
 std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity, const SkillSet& skills,
                                       const ReloadScale& reloadScale, double flowerHealth);
 
@@ -53,18 +56,22 @@ std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity, c
 /// at its base transform -- design units, which is what the pointer is in.
 /// Tiles drawn on any other canvas (a cached picture, a scratch layer) are
 /// not on the screen where they were drawn, and are ignored.
+/// Time O(1), space O(1).
 void beginPetalHover(const Canvas& screen, double mouseX, double mouseY);
 
 /// A tile drawn on `canvas` into `rect`, under the canvas's current transform.
 /// drawItemTile calls this for every filled tile; nothing else needs to.
+/// Time O(1), space O(1).
 void notePetalHover(const Canvas& canvas, Rect rect, std::uint16_t petalIndex, Rarity rarity);
 
 /// The same, for a caller that knows the tile's box in design units already --
 /// one painted through a scratch layer, which notePetalHover cannot place.
+/// Time O(1), space O(1).
 void notePetalHoverAt(Rect designRect, std::uint16_t petalIndex, Rarity rarity);
 
 /// Something opaque was painted over `designRect`: a tile noted before it,
 /// under the pointer, is hidden and no longer answers.
+/// Time O(1), space O(1).
 void coverPetalHover(Rect designRect);
 
 /// Limits what is noted to `rect` (on `canvas`, under its current transform)
@@ -73,7 +80,9 @@ void coverPetalHover(Rect designRect);
 /// that is not drawn.
 class PetalHoverClip {
   public:
+    // Time O(1), space O(1).
     PetalHoverClip(const Canvas& canvas, Rect rect);
+    // Time O(1), space O(1).
     ~PetalHoverClip();
     PetalHoverClip(const PetalHoverClip&) = delete;
     PetalHoverClip& operator=(const PetalHoverClip&) = delete;
@@ -86,6 +95,7 @@ class PetalHoverClip {
 /// Paints the tooltip for the petal under the pointer, fading it in, and
 /// fading out the last one shown once nothing is. Last thing in the frame's
 /// menu layer, over everything a tile could have been drawn on.
+/// Time O(events + T), space O(S).
 void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag, const Profile& profile,
                      double timeSeconds);
 

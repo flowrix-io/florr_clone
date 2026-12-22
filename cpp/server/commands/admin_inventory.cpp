@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/commands/admin_command.h"
 
 #include "server/game_server_internal.h"
@@ -8,6 +11,7 @@
 namespace flix {
 using namespace command;
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::giveXp() {
     // Reuse the existing give permission, including full lower-tier
     // admins' self-only exception; no additional rank or privilege.
@@ -67,6 +71,7 @@ void GameServer::AdminCommand::giveXp() {
     audit("gave " + words[1] + (maze ? " maze XP to " : " XP to ") + account->username);
 }
 
+// Time O(n^3 + T), space O(bytes + S).
 void GameServer::AdminCommand::givePetals() {
     // A tier that may give petals gives them to anyone. A database admin
     // of a lower tier gives them to their own account only -- "own" by
@@ -82,6 +87,7 @@ void GameServer::AdminCommand::givePetals() {
     }
     // Asked before "not found", so a refused tier learns nothing of which
     // offline accounts exist.
+    // Callback time O(bytes + frames), space O(bytes).
     const auto refusedFor = [&](const std::string& userId) {
         if (toAnyone || (!userId.empty() && userId == session.userId)) return false;
         out("Tier " + std::to_string(server.adminTier(session)) +
@@ -205,6 +211,7 @@ void GameServer::AdminCommand::givePetals() {
     target.session = server.sessionForUser(words[1]);
     const bool online = target.session != nullptr;
     if (online) target.name = target.session->username;
+    // Callback time O(bytes), space O(bytes).
     const std::string userId = online ? target.session->userId : [&] {
         const Account* account = server.database_.findUser(words[1]);
         return account != nullptr ? account->id : std::string();
@@ -229,6 +236,7 @@ void GameServer::AdminCommand::givePetals() {
           (online ? target.name : server.database_.canonicalUsername(words[1]) + " (offline)"));
 }
 
+// Time O(items * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::takePetals() {
     // The reverse of give, under the same power: tiers that may give to
     // anyone may take from anyone. Taking from another admin follows the

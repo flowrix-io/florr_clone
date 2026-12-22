@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include <sys/stat.h>
@@ -17,6 +19,7 @@ namespace assets = flix::ui::assets;
 namespace {
 
 /// The token at byte `at` of a highlighted line, or Text past its end.
+/// Time O(assets), space O(1).
 assets::Token tokenAt(const std::vector<assets::Span>& spans, std::size_t at) {
     for (const assets::Span& span : spans) {
         if (at >= span.begin && at < span.end) return span.token;
@@ -25,6 +28,7 @@ assets::Token tokenAt(const std::vector<assets::Span>& spans, std::size_t at) {
 }
 
 /// Whether the runs cover [0, size) end to end, in order, with no gap.
+/// Time O(assets), space O(1).
 bool coversWhole(const std::vector<assets::Span>& spans, std::size_t size) {
     std::size_t at = 0;
     for (const assets::Span& span : spans) {
@@ -34,6 +38,7 @@ bool coversWhole(const std::vector<assets::Span>& spans, std::size_t size) {
     return at == size;
 }
 
+// Time O(1), space O(1).
 TextSelection caretAt(std::size_t at) {
     TextSelection selection;
     selection.collapse(at);
@@ -42,6 +47,7 @@ TextSelection caretAt(std::size_t at) {
 
 } // namespace
 
+// Time O(bytes + iterations), space O(bytes).
 TEST(asset_paths_join_and_split) {
     CHECK_EQ(assets::joinPath("/", "data"), std::string("/data"));
     CHECK_EQ(assets::joinPath("/data", "mobs.json"), std::string("/data/mobs.json"));
@@ -66,6 +72,7 @@ TEST(asset_paths_join_and_split) {
     CHECK_EQ(assets::extensionOf("/boot.d/run"), std::string());
 }
 
+// Time O(bytes), space O(1).
 TEST(asset_file_names_are_checked) {
     CHECK(assets::validFileName("tool.js"));
     CHECK(assets::validFileName(".hidden"));
@@ -76,6 +83,7 @@ TEST(asset_file_names_are_checked) {
     CHECK(!assets::validFileName(std::string(256, 'x')));
 }
 
+// Time O(bytes + log items), space O(bytes).
 TEST(asset_line_index) {
     const std::vector<std::size_t> none = assets::lineStarts("");
     CHECK_EQ(none.size(), std::size_t{1});
@@ -92,6 +100,7 @@ TEST(asset_line_index) {
     CHECK_EQ(assets::lineOf(starts, 5), std::size_t{2});
 }
 
+// Time O(bytes * items), space O(bytes).
 TEST(asset_text_detection) {
     CHECK(assets::looksLikeText(""));
     CHECK(assets::looksLikeText("hello\n\tworld\r\n"));
@@ -104,6 +113,7 @@ TEST(asset_text_detection) {
     CHECK(!assets::looksLikeText("\x89PNG\r\n\x1A\n")); // what a PNG opens with
 }
 
+// Time O(bytes), space O(bytes).
 TEST(asset_sizes_read_the_way_people_say_them) {
     CHECK_EQ(assets::formatSize(0), std::string("0 B"));
     CHECK_EQ(assets::formatSize(1023), std::string("1023 B"));
@@ -111,6 +121,7 @@ TEST(asset_sizes_read_the_way_people_say_them) {
     CHECK_EQ(assets::formatSize(3u * 1024u * 1024u), std::string("3.0 MB"));
 }
 
+// Time O(bytes), space O(bytes).
 TEST(asset_hex_rows_keep_their_columns) {
     const std::string bytes = "Hello world\n";
     const std::string expected = std::string("00000000  ") + "48 65 6c 6c 6f 20 77 6f " + " " +
@@ -129,6 +140,7 @@ TEST(asset_hex_rows_keep_their_columns) {
     CHECK_EQ(row.substr(60), std::string("@ABCDEFGHIJKLMNO"));
 }
 
+// Time O(bytes^2 + bytes * items), space O(bytes).
 TEST(asset_script_summary_is_the_first_comment) {
     CHECK_EQ(assets::scriptSummary("// Hello there\n// more\ncode();"), std::string("Hello there"));
     CHECK_EQ(assets::scriptSummary("#!/usr/bin/env node\n// Tool: does x\n"),
@@ -141,6 +153,7 @@ TEST(asset_script_summary_is_the_first_comment) {
     CHECK_EQ(assets::scriptSummary(""), std::string());
 }
 
+// Time O(bytes + iterations), space O(bytes).
 TEST(asset_syntax_by_extension) {
     CHECK(assets::syntaxFor("mobs.json") == assets::Syntax::Json);
     CHECK(assets::syntaxFor("garden.tmj") == assets::Syntax::Json);
@@ -151,6 +164,7 @@ TEST(asset_syntax_by_extension) {
     CHECK(assets::syntaxFor("session") == assets::Syntax::Plain);
 }
 
+// Time O(bytes^2 + assets), space O(bytes).
 TEST(asset_highlight_json) {
     const std::string line = "  \"name\": \"bee\", \"hp\": -1.5e3, \"boss\": true, \"x\": null";
     const auto spans = assets::highlightLine(line, assets::Syntax::Json);
@@ -170,6 +184,7 @@ TEST(asset_highlight_json) {
     CHECK(tokenAt(escapedSpans, escaped.find('1')) == assets::Token::Number);
 }
 
+// Time O(bytes^2 + assets), space O(bytes).
 TEST(asset_highlight_script) {
     const std::string line = "const a = \"s\" + 0x1F; /* c */ go(); // note";
     const auto spans = assets::highlightLine(line, assets::Syntax::Script);
@@ -188,6 +203,7 @@ TEST(asset_highlight_script) {
           assets::Token::Comment);
 }
 
+// Time O(bytes^2 + assets), space O(bytes).
 TEST(asset_highlight_markup) {
     const std::string line = "<circle cx=\"5\" fill='red'/> text <!-- hi -->";
     const auto spans = assets::highlightLine(line, assets::Syntax::Markup);
@@ -208,6 +224,7 @@ TEST(asset_highlight_markup) {
     CHECK(tokenAt(more, continued.find("\"black\"")) == assets::Token::String);
 }
 
+// Time O(bytes^2 + assets), space O(bytes).
 TEST(asset_highlight_plain_and_empty) {
     CHECK(assets::highlightLine("", assets::Syntax::Json).empty());
     CHECK(assets::highlightLine("", assets::Syntax::Plain).empty());
@@ -216,6 +233,7 @@ TEST(asset_highlight_plain_and_empty) {
     CHECK(coversWhole(plain, 10));
 }
 
+// Time O(bytes * items), space O(bytes).
 TEST(asset_undo_groups_a_burst_of_typing) {
     assets::EditHistory history;
     std::string text = "ab";
@@ -234,6 +252,7 @@ TEST(asset_undo_groups_a_burst_of_typing) {
     CHECK_EQ(selection.caret, std::size_t{4});
 }
 
+// Time O(bytes * items), space O(bytes).
 TEST(asset_undo_splits_on_a_pause_and_a_newline) {
     assets::EditHistory history;
     std::string text = "ab";
@@ -257,6 +276,7 @@ TEST(asset_undo_splits_on_a_pause_and_a_newline) {
     CHECK_EQ(text, std::string("ab\n"));
 }
 
+// Time O(bytes * items), space O(bytes).
 TEST(asset_undo_groups_erasing_both_ways) {
     assets::EditHistory history;
     TextSelection selection;
@@ -282,6 +302,7 @@ TEST(asset_undo_groups_erasing_both_ways) {
     CHECK_EQ(text, std::string("abcd"));
 }
 
+// Time O(bytes * items), space O(bytes).
 TEST(asset_undo_puts_a_replaced_selection_back) {
     assets::EditHistory history;
     std::string text = "hello";
@@ -303,6 +324,7 @@ TEST(asset_undo_puts_a_replaced_selection_back) {
     CHECK(!history.canRedo());
 }
 
+// Time O(bytes * items), space O(bytes).
 TEST(asset_undo_refuses_a_text_changed_behind_its_back) {
     assets::EditHistory history;
     std::string text = "abc";
@@ -316,6 +338,7 @@ TEST(asset_undo_refuses_a_text_changed_behind_its_back) {
     CHECK(!history.canUndo());
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(asset_files_on_disk) {
     const std::string dir = flix::testsupport::tempUnique("asset_files");
     ::mkdir(dir.c_str(), 0755);

@@ -12,6 +12,8 @@
 // (GameServer::screenChatLine); the client refuses to fetch one even if a
 // line carrying it arrives anyway (shared/game/markup.cpp).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <string>
 
 namespace flix {
@@ -20,9 +22,11 @@ namespace flix {
 /// the list, or a subdomain of one ("media.tenor.com" is under "tenor.com").
 /// Anything the browser might read differently from this check is refused
 /// outright: credentials, backslashes, whitespace, a host outside [a-z0-9.-].
+/// Time O(bytes + items), space O(bytes).
 bool chatImageUrlAllowed(const std::string& url);
 
 /// The first few hosts, for the line that tells a sender why a picture went.
+/// Time O(1), space O(1).
 std::string chatImageHostSummary();
 
 /// `text` with every <img> whose src is not allowed cut out, and how many were.
@@ -30,6 +34,7 @@ struct ChatImageFilter {
     std::string text;
     int removed = 0;
 };
+// Time O(bytes^2 + T), space O(bytes + S) (amortized).
 ChatImageFilter filterChatImages(const std::string& text);
 
 } // namespace flix

@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/game_server_internal.h"
 #include "server/commands/arguments.h"
 #include "server/text.h"
@@ -14,8 +16,10 @@ constexpr const char* kSquadCommands =
     "/squad-accept, /squad-decline, /squad-leave, /squad-info";
 } // namespace
 
+// Time O(items * bytes + members * bytes + T), space O(bytes + S).
 void GameServer::runSquadCommand(Session& session, net::Connection& connection, const std::string& sub,
                                  const std::string& argument) {
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, text); };
     const SquadMemberId me = squadIdOf(session);
     const auto now = static_cast<std::int64_t>(clockMillis_);
@@ -119,6 +123,7 @@ void GameServer::runSquadCommand(Session& session, net::Connection& connection, 
         // things to type `/squad-join` at, and a squad they would be refused
         // is not one of them.
         open.erase(std::remove_if(open.begin(), open.end(),
+                                  // Callback time O(T), space O(S) (including squadAcceptsBiome()).
                                   [&](const Squad* squad) { return !squadAcceptsBiome(*squad, me); }),
                    open.end());
         // Same rule as the biome filter beside it: a listing is a list of

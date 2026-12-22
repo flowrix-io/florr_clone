@@ -16,6 +16,9 @@
 // cell through the document's viewBox, labelled with its id, and anything that
 // is not drawable SVG is marked in place rather than left as a blank tile.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "canvas.h"
 #include "svg.h"
 
@@ -51,6 +54,7 @@ struct Sprite {
     Kind kind = Kind::Drawn;
 };
 
+// Time O(1), space O(1).
 const char* marker(Kind kind) {
     switch (kind) {
         case Kind::Empty:
@@ -66,16 +70,19 @@ const char* marker(Kind kind) {
     }
 }
 
+// Time O(1), space O(1).
 int rowsFor(std::size_t count) {
     return static_cast<int>((count + kColumns - 1) / kColumns);
 }
 
+// Time O(strings * bytes), space O(1).
 bool mentionsRaster(const SvgDocument& doc) {
     for (const std::string& warning : doc.warnings())
         if (warning.find("<image>") != std::string::npos) return true;
     return false;
 }
 
+// Time O(n^3 log n), space O(bytes + keys) (amortized).
 void load(const flix::Json& table, std::vector<Sprite>& out, std::map<std::string, int>& warnings) {
     for (const std::string& key : table.keys()) {
         std::string source = table[key]["image"].asString();
@@ -103,6 +110,7 @@ void load(const flix::Json& table, std::vector<Sprite>& out, std::map<std::strin
     }
 }
 
+// Time O(bytes), space O(bytes).
 void section(Canvas& canvas, const char* title, float y) {
     canvas.setFillStyle(Color{236, 240, 245});
     canvas.setFont("17px sans-serif");
@@ -111,6 +119,7 @@ void section(Canvas& canvas, const char* title, float y) {
     canvas.fillText(title, kMargin, y + kHeader / 2);
 }
 
+// Time O(sprites * bytes), space O(bytes).
 void drawGrid(Canvas& canvas, std::vector<Sprite>& sprites, float top, float time) {
     for (std::size_t i = 0; i < sprites.size(); ++i) {
         const float x = kMargin + static_cast<float>(i % kColumns) * kCell;
@@ -144,6 +153,7 @@ void drawGrid(Canvas& canvas, std::vector<Sprite>& sprites, float top, float tim
     }
 }
 
+// Time O(items), space O(1).
 int countOf(const std::vector<Sprite>& a, const std::vector<Sprite>& b, Kind kind) {
     int n = 0;
     for (const Sprite& s : a)
@@ -155,6 +165,7 @@ int countOf(const std::vector<Sprite>& a, const std::vector<Sprite>& b, Kind kin
 
 } // namespace
 
+// Time O(strings * bytes + T), space O(bytes + S).
 int main(int argc, char** argv) {
     // The build's staged copy, by the absolute path CMake bakes in
     // (FLIX_TEST_DATA_DIR, as bot_probe and hitbox_fit read it), so the tool

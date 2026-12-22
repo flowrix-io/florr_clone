@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // Browser-side persistence for the emscripten client.
 //
 // Everything the client reads at startup -- the fonts, the SVGs, mobs.json,
@@ -49,12 +50,14 @@ inline constexpr const char* kDefaultStoragePrefix = "flowrix/";
 /// Returns false, having changed nothing, when the browser will not give the
 /// page storage at all (private windows and blocked cookies both do this). The
 /// client still runs in that case; it just forgets, as it did before.
+/// Time O(names + bytes), space O(names + bytes) (including paths).
 bool mountStorage(const std::vector<std::string>& names,
                   const std::string& prefix = kDefaultStoragePrefix);
 
 /// Copies what browser storage holds under `key` into the file at `path`,
 /// creating the file's directory if it is missing. False when nothing is
 /// stored under that key -- a first run -- or when there is no storage.
+/// Time O(bytes), space O(bytes) (including file contents).
 bool restoreFile(const std::string& key, const std::string& path);
 
 /// Copies the file at `path` into browser storage under `key`, unless its
@@ -62,6 +65,7 @@ bool restoreFile(const std::string& key, const std::string& path);
 /// call often for that reason: a file that has not changed costs one read and
 /// a compare, never a storage write. False when the file cannot be read or
 /// storage refused the write.
+/// Time O(bytes), space O(bytes) (including file contents).
 bool mirrorFile(const std::string& key, const std::string& path);
 
 /// Calls `flush` when the page is going away.

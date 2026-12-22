@@ -16,6 +16,9 @@
 //
 // DUMP=<path> writes the last frame as a PPM, for diffing a render change
 // against the same scene rendered before it.
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "canvas.h"
 #include "client/camera.h"
 #include "client/render/sprites.h"
@@ -32,6 +35,7 @@
 
 using namespace flix;
 
+// Time O(n^2 + T), space O(bytes + S) (expected).
 int main(int argc, char** argv) {
     const std::string which = argc > 1 ? argv[1] : "glitch_flower";
     const int count = argc > 2 ? std::atoi(argv[2]) : 8;

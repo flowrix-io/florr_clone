@@ -23,6 +23,7 @@ struct ForwardedHeaders {
     /// every request it proxies and overwrites if a client sent one.
     std::string cfConnectingIp;
 
+    // Time O(1), space O(1).
     bool empty() const { return forwardedFor.empty() && realIp.empty() && cfConnectingIp.empty(); }
 };
 

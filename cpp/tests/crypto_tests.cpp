@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "test.h"
 
 #include "server/crypto.h"
@@ -11,6 +12,7 @@ using namespace flix::crypto;
 // these stop verifying, every player is locked out of their account. Treat a
 // failure here as a release blocker, not a test to adjust.
 
+// Time O(bytes), space O(bytes).
 TEST(sha256_matches_the_published_vectors) {
     CHECK_EQ(sha256Hex("abc"),
              std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
@@ -22,6 +24,7 @@ TEST(sha256_matches_the_published_vectors) {
     CHECK_EQ(sha256Hex(std::string(1000, 'a')).size(), std::size_t(64));
 }
 
+// Time O(bytes + rounds + passwordBytes), space O(bytes).
 TEST(bcrypt_verifies_the_openbsd_reference_vectors) {
     struct Vector { const char* password; const char* hash; };
     static const Vector kVectors[] = {
@@ -46,6 +49,7 @@ TEST(bcrypt_verifies_the_openbsd_reference_vectors) {
     }
 }
 
+// Time O(bytes + rounds + passwordBytes), space O(bytes).
 TEST(bcrypt_verifies_hashes_written_by_the_previous_server) {
     struct Vector { const char* password; const char* hash; };
     static const Vector kNodeHashes[] = {
@@ -69,6 +73,7 @@ TEST(bcrypt_verifies_hashes_written_by_the_previous_server) {
     }
 }
 
+// Time O(bytes + rounds + passwordBytes), space O(bytes).
 TEST(bcrypt_ignores_bytes_past_seventy_two) {
     // Documented bcrypt behaviour, and the reason the password length cap in
     // session.cpp exists -- it is a work limit, not a strength rule.
@@ -78,6 +83,7 @@ TEST(bcrypt_ignores_bytes_past_seventy_two) {
     CHECK(!bcryptVerify(std::string(71, 'a') + "b", hash));
 }
 
+// Time O(rounds + passwordBytes), space O(1).
 TEST(fresh_hashes_round_trip_and_use_a_random_salt) {
     const std::string hash = bcryptHash("correct horse battery staple", 6);
     CHECK_EQ(hash.size(), std::size_t(60));
@@ -92,6 +98,7 @@ TEST(fresh_hashes_round_trip_and_use_a_random_salt) {
     CHECK(bcryptHash("same", 6) != bcryptHash("same", 6));
 }
 
+// Time O(rounds + passwordBytes), space O(1).
 TEST(malformed_hashes_are_refused_rather_than_crashing) {
     CHECK(!bcryptVerify("x", ""));
     CHECK(!bcryptVerify("x", "not-a-hash"));
@@ -105,6 +112,7 @@ TEST(malformed_hashes_are_refused_rather_than_crashing) {
     CHECK(isBcryptHash("$2b$10$rzSCxDNoOpZCvoqIOV9COeDf72b.2.BrFKB.nglQgpG1r6knpj32m"));
 }
 
+// Time O(bytes), space O(1).
 TEST(constant_time_compare_still_compares) {
     CHECK(constantTimeEquals("abcdef", "abcdef"));
     CHECK(!constantTimeEquals("abcdef", "abcdeg"));
@@ -113,6 +121,7 @@ TEST(constant_time_compare_still_compares) {
     CHECK(constantTimeEquals("", ""));
 }
 
+// Time O(bytes), space O(bytes).
 TEST(secure_random_produces_distinct_unpredictable_tokens) {
     // A session token stands in for a password for thirty days, so this must
     // be seeded from the kernel, not from the clock.

@@ -19,6 +19,8 @@
 // through the wire: a bot is a plain player entity, so it is findable by
 // having a PlayerTag and no session behind it.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include <algorithm>
 #include <string>
 #include <unordered_map>
@@ -35,9 +37,11 @@ using namespace flix::testsupport;
 namespace {
 
 /// Every bot body in the world: a flower with a nameplate and no account.
+/// Time O(players), space O(1).
 std::vector<Entity> botBodies(World& world) {
     std::vector<Entity> out;
     Query<PlayerTag, PlayerAccount, Transform> players{world};
+    // Callback time O(1), space O(1) (amortized).
     players.each([&](Entity e, PlayerTag&, PlayerAccount& account, Transform&) {
         if (account.userId.empty()) out.push_back(e);
     });
@@ -46,6 +50,7 @@ std::vector<Entity> botBodies(World& world) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(bots_populate_and_move) {
     Harness h("bots-move");
     CHECK(h.ready);
@@ -54,6 +59,7 @@ TEST(bots_populate_and_move) {
     NetClient client;
     CHECK(loginNew(h, client, "botwatcher", "hunter22"));
     client.joinGame(1280, 720, {}, "botwatcher");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     // Two maintenance passes plus a little, so the burst cap has had time to
@@ -87,6 +93,7 @@ TEST(bots_populate_and_move) {
     CHECK(moved * 2 > alive);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(bots_spread_out_and_stay_in_the_world) {
     // A thicker population than the shipped target: this measures a CROWD
     // inside one biome, and the default fourteen spread over seven of them is
@@ -98,6 +105,7 @@ TEST(bots_spread_out_and_stay_in_the_world) {
     NetClient client;
     CHECK(loginNew(h, client, "botspread", "hunter22"));
     client.joinGame(1280, 720, {}, "botspread");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     h.step(300, {&client});
 
@@ -144,6 +152,7 @@ TEST(bots_spread_out_and_stay_in_the_world) {
     CHECK(measured > 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(bots_are_spread_evenly_over_the_biomes) {
     Harness h("bots-biomes");
     CHECK(h.ready);
@@ -152,6 +161,7 @@ TEST(bots_are_spread_evenly_over_the_biomes) {
     NetClient client;
     CHECK(loginNew(h, client, "biomewatch", "hunter22"));
     client.joinGame(1280, 720, {}, "biomewatch");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     // Long enough for the burst cap to have filled the whole target.
     h.step(400, {&client});
@@ -198,6 +208,7 @@ TEST(bots_are_spread_evenly_over_the_biomes) {
     CHECK(most - fewest <= 1);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(bot_corpses_are_replaced) {
     Harness h("bots-respawn");
     CHECK(h.ready);
@@ -206,6 +217,7 @@ TEST(bot_corpses_are_replaced) {
     NetClient client;
     CHECK(loginNew(h, client, "botreaper", "hunter22"));
     client.joinGame(1280, 720, {}, "botreaper");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     h.step(200, {&client});
 
@@ -251,6 +263,7 @@ TEST(bot_corpses_are_replaced) {
     world.get<Transform>(corpse).position = Terrain::tileCenter(farTx, farTy);
 
     // The population pass takes it away and builds a replacement.
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !world.isAlive(corpse); }, 400));
     CHECK(!world.isAlive(corpse));
     // The population is back where it was: a bot that died and was never
@@ -258,6 +271,7 @@ TEST(bot_corpses_are_replaced) {
     CHECK(botBodies(world).size() >= populated);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(bot_traversal_petals_are_handed_back) {
     Harness h("bots-swap");
     CHECK(h.ready);
@@ -266,6 +280,7 @@ TEST(bot_traversal_petals_are_handed_back) {
     NetClient client;
     CHECK(loginNew(h, client, "botswap", "hunter22"));
     client.joinGame(1280, 720, {}, "botswap");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     h.step(400, {&client});
 
@@ -294,12 +309,15 @@ namespace {
 
 /// The admin account these tests log in as, seeded before the server opens
 /// the database.
+/// Time O(bytes * log records), space O(bytes).
 void seedAdmin(const std::string& path) { seedUser(path, "boss", "password7", true); }
 
+// Time O(players), space O(1).
 int countBots(World& world) { return static_cast<int>(botBodies(world).size()); }
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(set_bot_count_moves_the_population_at_once) {
     // The console test beside this one asserts what `set_bot_count` SAYS. This
     // asserts what it DOES, which is the half that was never covered: an
@@ -313,8 +331,10 @@ TEST(set_bot_count_moves_the_population_at_once) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("boss", "password7");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1280, 720, {}, "boss");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     h.step(200, {&client});
 
@@ -347,6 +367,7 @@ TEST(set_bot_count_moves_the_population_at_once) {
     CHECK(countBots(world) < kMaxBots);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bot_never_takes_a_pad) {
     // Bots exist to populate the biome they were posted to, and their
     // controller reads only that map's grid. A bot carried through a pad would
@@ -367,6 +388,7 @@ TEST(a_bot_never_takes_a_pad) {
     NetClient client;
     CHECK(loginNew(h, client, "padwatcher", "hunter22"));
     client.joinGame(1280, 720, {}, "padwatcher");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     h.step(200, {&client});
 
@@ -410,12 +432,14 @@ TEST(a_bot_never_takes_a_pad) {
     // The same pad, the same hold, a player: gone to the other map.
     Entity player = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> players{world};
+    // Callback time O(1), space O(1).
     players.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.username == "padwatcher") player = e;
     });
     CHECK(player != NULL_ENTITY);
     if (player == NULL_ENTITY) { removeDataDir(dir); return; }
     world.get<Transform>(player).position = pad->centre();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return world.get<Transform>(player).realm != Realm::Overworld;
     }, ticks));
@@ -436,9 +460,11 @@ TEST(a_bot_never_takes_a_pad) {
 namespace {
 
 /// Every live ambient mob in the overworld, with its health.
+/// Time O(mobs), space O(1).
 std::unordered_map<Entity, double> mobHealths(World& world) {
     std::unordered_map<Entity, double> out;
     Query<MobTag, Transform, Health> mobs{world};
+    // Callback time O(1), space O(1) (expected).
     mobs.each([&](Entity e, MobTag&, Transform& transform, Health& health) {
         if (world.has<Pet>(e) || world.has<Dead>(e)) return;
         if (transform.realm != Realm::Overworld) return;
@@ -451,6 +477,7 @@ std::unordered_map<Entity, double> mobHealths(World& world) {
 /// operator uses -- so a test that stages a fight stages it the way the game
 /// can, rather than by assembling a mob out of components and hoping it
 /// carries everything combat needs.
+/// Time O(bytes + frames), space O(bytes).
 void adminSpawn(NetClient& client, const char* mob, const char* rarity, Vec2 at, int count) {
     client.sendChat("/admin spawn " + std::string(mob) + " " + rarity + " " +
                     std::to_string(static_cast<int>(at.x)) + " " +
@@ -459,6 +486,7 @@ void adminSpawn(NetClient& client, const char* mob, const char* rarity, Vec2 at,
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bot_fights_what_is_put_in_front_of_it) {
     // Enough bots that the player's own biome holds a working handful: the
     // population is spread evenly over every biome with a door, so the default
@@ -470,8 +498,10 @@ TEST(a_bot_fights_what_is_put_in_front_of_it) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("boss", "password7");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1280, 720, {}, "boss");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     h.step(200, {&client});
 
@@ -487,6 +517,7 @@ TEST(a_bot_fights_what_is_put_in_front_of_it) {
     // rule rather than this one.
     Entity me = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> people{world};
+    // Callback time O(1), space O(1).
     people.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.username == "boss") me = e;
     });
@@ -498,12 +529,14 @@ TEST(a_bot_fights_what_is_put_in_front_of_it) {
     // realm the admin is standing in, and a bot two biomes away is being
     // asked to fight a mob that is not in its world.
     bots.erase(std::remove_if(bots.begin(), bots.end(),
+                              // Callback time O(1), space O(1).
                               [&](Entity bot) {
                                   return world.get<Transform>(bot).realm != realm;
                               }),
                bots.end());
     CHECK(bots.size() >= 5);
     if (bots.size() < 5) return;
+    // Callback time O(1), space O(1).
     std::sort(bots.begin(), bots.end(), [&](Entity a, Entity b) {
         return distanceSq(world.get<Transform>(a).position, human) >
                distanceSq(world.get<Transform>(b).position, human);
@@ -539,6 +572,7 @@ TEST(a_bot_fights_what_is_put_in_front_of_it) {
     std::unordered_set<Entity> known;
     {
         Query<MobTag, MobType> mobs{world};
+        // Callback time O(1), space O(1) (expected).
         mobs.each([&](Entity e, MobTag&, MobType& type) {
             if (type.configIndex == beetle) known.insert(e);
         });
@@ -566,6 +600,7 @@ TEST(a_bot_fights_what_is_put_in_front_of_it) {
         for (int step = 0; step < 18; ++step) {
             h.step(1, {&client});
             Query<MobTag, MobType, Transform, Health> mobs{world};
+            // Callback time O(1), space O(1) (expected, amortized).
             mobs.each([&](Entity e, MobTag&, MobType& type, Transform& where, Health& health) {
                 if (type.configIndex != beetle || type.rarity != kStagedTier) return;
                 if (where.realm != realm) return;
@@ -598,6 +633,7 @@ TEST(a_bot_fights_what_is_put_in_front_of_it) {
     CHECK(hurt >= 3);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(bots_rally_onto_a_boss) {
     // Same reason as the fight test: a rally is measured in one biome, and
     // the default population spread over seven of them is too thin to crowd.
@@ -608,8 +644,10 @@ TEST(bots_rally_onto_a_boss) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("boss", "password7");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1280, 720, {}, "boss");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     h.step(200, {&client});
 
@@ -620,6 +658,7 @@ TEST(bots_rally_onto_a_boss) {
     // which would read as the controller ignoring it.
     Entity watcher = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount, Transform> watchers{world};
+    // Callback time O(1), space O(1).
     watchers.each([&](Entity e, PlayerTag&, PlayerAccount& account, Transform&) {
         if (!account.userId.empty()) watcher = e;
     });
@@ -651,6 +690,7 @@ TEST(bots_rally_onto_a_boss) {
     Entity boss = NULL_ENTITY;
     double bossDistance = 0;
     Query<MobTag, MobType, Transform> mobs{world};
+    // Callback time O(1), space O(1) (expected).
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& at) {
         if (before.count(e) != 0) return;
         if (type.rarity != Rarity::Super || at.realm != realm) return;
@@ -663,6 +703,7 @@ TEST(bots_rally_onto_a_boss) {
     CHECK(boss != NULL_ENTITY);
     if (boss == NULL_ENTITY) return;
 
+    // Callback time O(bots), space O(1).
     const auto crowdAround = [&](double radius) {
         if (!world.isAlive(boss)) return 0;
         const Vec2 at = world.get<Transform>(boss).position;

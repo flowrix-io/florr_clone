@@ -2,6 +2,8 @@
 // the kit a new account starts with. Declared in game_server_internal.h for the
 // server files that move petals in and out of a record.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -25,16 +27,19 @@ namespace flix {
 // id, `custom_petal:<skin id>`, is its whole key, with no `petal_` in front
 // (kCustomPetalPrefix). Only a Custom-mode record ever holds one.
 
+// Time O(bytes), space O(bytes).
 std::string inventoryKeyForPetalId(const std::string& petalId) {
     return isCustomPetalId(petalId) ? petalId : "petal_" + petalId;
 }
 
+// Time O(bytes), space O(bytes).
 std::string inventoryKey(std::uint16_t petalIndex) {
     return inventoryKeyForPetalId(content().petal(petalIndex).id);
 }
 
 // Declared in game_server.h rather than game_server_internal.h, because the
 // dashboard's view of a bag (server/admin_dashboard.cpp) reads these keys too.
+// Time O(bytes), space O(bytes).
 std::uint16_t petalIndexFromInventoryKey(const std::string& key) {
     if (key.rfind("petal_", 0) == 0) {
         const std::string id = key.substr(6);
@@ -47,6 +52,7 @@ std::uint16_t petalIndexFromInventoryKey(const std::string& key) {
 /// Takes `count` from the inventory, or nothing at all when short. Never
 /// partially succeeds: a craft that consumed three of the five it needed and
 /// then failed would quietly destroy them.
+/// Time O(log fields + fields * bytes), space O(bytes).
 bool takeFromInventory(PlayerRecord& record, std::uint16_t petalIndex, Rarity rarity, int count) {
     if (petalIndex == kNoPetal || count <= 0) return false;
     const std::string key = inventoryKey(petalIndex);
@@ -55,6 +61,7 @@ bool takeFromInventory(PlayerRecord& record, std::uint16_t petalIndex, Rarity ra
     return true;
 }
 
+// Time O(log fields + fields * bytes), space O(bytes).
 void giveToInventory(PlayerRecord& record, std::uint16_t petalIndex, Rarity rarity, int count) {
     if (petalIndex == kNoPetal || count <= 0) return;
     record.addItem(rarity, inventoryKey(petalIndex), count);
@@ -63,6 +70,7 @@ void giveToInventory(PlayerRecord& record, std::uint16_t petalIndex, Rarity rari
 /// A slot holding `petalType` at `rarity`: what a preset remembers, and what
 /// equipping puts on the bar. None of the per-instance state a worn slot can
 /// carry.
+/// Time O(bytes), space O(bytes).
 StoredItem petalItem(const std::string& petalType, Rarity rarity) {
     StoredItem item;
     item.type = "petal";
@@ -82,6 +90,7 @@ StoredItem petalItem(const std::string& petalType, Rarity rarity) {
 /// Both the body and the profile the client draws its loadout bar from go
 /// through here, or the bar would advertise a rarity the flower is not
 /// actually swinging.
+/// Time O(bytes), space O(bytes).
 WornSlot wornSlot(const PlayerRecord& record, std::size_t slot, Realm realm) {
     WornSlot worn;
     if (slot >= record.loadout.size() || !record.loadout[slot].has_value()) return worn;
@@ -103,6 +112,7 @@ WornSlot wornSlot(const PlayerRecord& record, std::size_t slot, Realm realm) {
     return worn;
 }
 
+// Time O(slots * bytes), space O(slots + bytes).
 std::uint16_t wearStarterKit(PlayerRecord& record, int petals) {
     record.loadout.assign(kLoadoutSlots, std::nullopt);
     const std::uint16_t basic = content().petalIndex("basic");
@@ -121,6 +131,7 @@ std::uint16_t wearStarterKit(PlayerRecord& record, int petals) {
 /// flower starts with a complete ring rather than half of one, and the five
 /// spares beside them are exactly one craft batch -- a brand-new account can
 /// walk to the crafting panel and roll its first Unusual.
+/// Time O(n^2), space O(bytes + slots).
 void grantStarterKit(PlayerRecord& record) {
     // A content set with no basic petal leaves a new account as it was made.
     if (content().petalIndex("basic") == kInvalidIndex) return;

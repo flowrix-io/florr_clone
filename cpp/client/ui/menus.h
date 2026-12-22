@@ -5,6 +5,9 @@
 // Each panel lays out its controls, handles input and draws in one pass.
 // Only ongoing interactions, scroll offsets and animations survive a frame.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -34,6 +37,7 @@ namespace flix {
 /// Opens an external HTTP(S) URL with the host platform. The web build uses
 /// window.open directly, keeping Emscripten's SDL shim out of the browser
 /// artifact; the desktop build delegates to SDL.
+/// Time O(lines + bytes), space O(bytes).
 bool openExternalLink(const std::string& url);
 
 /// The NPC a flower is standing at, as the client measures it (App::nearbyNpc):
@@ -145,6 +149,7 @@ struct ControlMeta {
 /// The label, default key and menu of an action. Indexed by ControlAction; an
 /// action out of range reports an unbound, unlabelled row rather than reading
 /// off the end.
+/// Time O(1), space O(1).
 const ControlMeta& controlMeta(ControlAction action);
 
 /// keyDown/keyPressed for a BOUND key, which is not quite the same question.
@@ -152,10 +157,13 @@ const ControlMeta& controlMeta(ControlAction action);
 /// binds that; a client that names physical keys has to answer for either half
 /// of the pair, or a binding made on one side of the keyboard is dead on the
 /// other. An unbound action (Key::Unknown) is never down and never pressed.
+/// Time O(1), space O(1).
 bool boundKeyDown(const Window& window, Key key);
+// Time O(1), space O(1).
 bool boundKeyPressed(const Window& window, Key key);
 
 enum class AdminCursorChord { None, Kill, Teleport };
+// Time O(1), space O(1).
 inline AdminCursorChord adminCursorChord(bool enabled, bool minus, bool backspace, bool shift,
                                          bool equals, bool ctrl) {
     if (!enabled || ctrl) return AdminCursorChord::None;
@@ -163,6 +171,7 @@ inline AdminCursorChord adminCursorChord(bool enabled, bool minus, bool backspac
     if (minus && backspace) return AdminCursorChord::Kill;
     return AdminCursorChord::None;
 }
+// Time O(1), space O(1).
 AdminCursorChord adminCursorChord(const Window&, bool enabled);
 
 /// The loadout the bar draws: ten primary slots, ten secondary slots under
@@ -203,16 +212,19 @@ inline constexpr double kZoomKeyStep = 0.1;
 /// better one, exactly as the browser's getEquippedZoomMultiplier did -- and
 /// floored at the browser's 0.3 so no tier can invert the camera. Storage
 /// grants nothing, the same rule the server applies to the equipment bits.
+/// Time O(n^3), space O(bytes).
 double loadoutCameraZoom(const Profile& profile, const ContentRegistry& registry);
 
 /// loadoutCameraZoom for the loadout the row-swap key would wear: the second
 /// row moved up into the active slots. What the terrain bakes ahead for, so
 /// swapping antennae in finds the zoomed-out view already drawn.
+/// Time O(items * bytes), space O(bytes).
 double swappedRowCameraZoom(const Profile& profile, const ContentRegistry& registry);
 
 /// The camera zoom of the widest-viewing petal the account owns, worn or in
 /// the bag (1 with none): the zoom the ground is baked ahead at when no other
 /// row is waiting, so the FIRST antennae equip finds its chunks ready.
+/// Time O(n^3), space O(bytes).
 double bestOwnedCameraZoom(const Profile& profile, const ContentRegistry& registry);
 
 /// How far the loadout bar reaches up from the bottom edge of an in-game
@@ -223,6 +235,7 @@ double bestOwnedCameraZoom(const Profile& profile, const ContentRegistry& regist
 /// ClientSettings::classicLoadoutBar.
 /// `viewWidth` is the viewport's width in design units, which the bar may have
 /// had to shrink to fit; 0 asks for the unclamped height.
+/// Time O(1), space O(1).
 double inGameLoadoutBarHeight(bool classic = false, double viewWidth = 0.0);
 
 /// Where the title screen's block of control hints starts, as an offset down
@@ -230,12 +243,14 @@ double inGameLoadoutBarHeight(bool classic = false, double viewWidth = 0.0);
 /// lowest inside its own box: the secondary row with the classic metrics, the
 /// key caps beneath that row with the modern ones. Takes the same flag
 /// inGameLoadoutBarHeight does, and for the same reason.
+/// Time O(1), space O(1).
 double titleHintsOffsetY(bool classic = false);
 
 /// The highest the title screen's loadout bar paints, as an offset down from
 /// the centre of the window: the primary row's top edge with the modern
 /// metrics, the key caps above that row with the classic ones. What the XP
 /// gauge over the bar has to clear.
+/// Time O(1), space O(1).
 double titleLoadoutTopY(bool classic = false);
 
 /// ClientSettings::chatChannels' bits, for the chat box's six tabs in strip
@@ -322,8 +337,10 @@ struct ClientSettings {
     /// else in its sort. Client-side only: it is a view preference, not
     /// something the account or the server needs to know.
     std::vector<std::string> favoritePetals;
+    // Time O(bytes + petals), space O(1).
     bool isFavoritePetal(const std::string& id) const;
     /// Stars `id`, or unstars it when it already is.
+    /// Time O(petals + bytes), space O(1) (amortized).
     void toggleFavoritePetal(const std::string& id);
     /// The key that opens each menu, indexed by MenuId.
     std::array<Key, kMenuCount> hotkeys{};
@@ -399,24 +416,30 @@ struct ClientSettings {
     bool tutorialCompleted = false;
     int tutorialStep = 0;
 
+    // Time O(1), space O(1).
     ClientSettings();
 
     /// The touch controls, resolved for a device that answers `coarse` to the
     /// pointer query. A player's own choice wins; before they have made one,
     /// a touchscreen gets the controls and a desktop does not.
+    /// Time O(1), space O(1).
     bool touchControlsWanted(bool coarsePointer) const {
         return requestMobileChosen ? requestMobile : coarsePointer;
     }
 
     /// The key bound to an action, wherever that binding is kept.
+    /// Time O(1), space O(1).
     Key controlKey(ControlAction action) const;
     /// Binds a key to an action. A key already opening some OTHER menu is
     /// taken from it rather than the rebind being refused: two menus on one
     /// key is the only broken state, and telling the player off for it is
     /// worse than just moving it.
+    /// Time O(1), space O(1).
     void bindControl(ControlAction action, Key key);
 
+    // Time O(bytes^2 + T), space O(bytes) (amortized).
     bool load(const std::string& path);
+    // Time O(items + petals + bytes), space O(bytes).
     bool save(const std::string& path) const;
 };
 
@@ -431,7 +454,9 @@ struct DragState {
     std::uint16_t petalIndex = kNoPetal;
     Rarity rarity = Rarity::Common;
     int slot = -1; ///< the loadout slot a LoadoutSlot drag left
+    // Time O(1), space O(1).
     bool active() const { return source != Source::None; }
+    // Time O(1), space O(1).
     void clear() { *this = DragState{}; }
 };
 
@@ -532,13 +557,19 @@ struct MenuContext {
     bool rightPressTaken = false;
 
     bool pointerBlocked = false;
+    // Time O(1), space O(1).
     Vec2 mouse() const { return {window.mouseX(), window.mouseY()}; }
+    // Time O(1), space O(1).
     bool over(Rect r) const { return r.contains(mouse()); }
+    // Time O(1), space O(1).
     bool pressed() const { return !pointerBlocked && window.mousePressed(MouseButton::Left); }
+    // Time O(1), space O(1).
     bool released() const { return !pointerBlocked && window.mouseReleased(MouseButton::Left); }
     /// A click that both began and ended inside `r`. Press-and-release is what
     /// separates a click from the end of a drag that happens to land here.
+    /// Time O(1), space O(1).
     bool clicked(Rect r) const { return released() && over(r); }
+    // Time O(1), space O(1).
     float wheel() const { return pointerBlocked ? 0 : window.wheelDelta(); }
 };
 
@@ -550,17 +581,22 @@ struct MenuContext {
 class InventoryPanel {
   public:
     /// Returns false when the panel asked to be closed.
+    /// Time O(n^2 + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
 
     /// The panel's natural width: five cells and their gaps, plus padding.
+    /// Time O(1), space O(1).
     static double preferredWidth();
     /// Where the card hangs in a view of this size. Defined in menus.cpp with
     /// the rest of the panel geometry, so the anchors can be read side by side.
+    /// Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
     /// The petal type of the cell under the pointer at the last paint, or
     /// kNoPetal.
+    /// Time O(1), space O(1).
     std::uint16_t hoveredPetal() const { return hoveredPetal_; }
 
   private:
@@ -612,37 +648,45 @@ inline constexpr double kSlotCardClosedDrop = 50.0;
 /// Whether `petalIndex` names a petal this build has: not kNoPetal, and not
 /// past the end of the content table. What every card asks before it draws or
 /// stages a petal that came from its own staging or from the server.
+/// Time O(1), space O(1).
 inline bool knownPetal(std::uint16_t petalIndex) {
     return petalIndex != kNoPetal && petalIndex < content().petalCount();
 }
 
 /// A card's skin from its theme alone, the way florr derives one.
+/// Time O(1), space O(1).
 ui::PanelSkin slotCardSkin(std::uint32_t theme);
 
 /// The craft windows' slot shade: `theme` with every channel scaled by 0.81
 /// (0.9 in square-root space), which florr paints the empty slots, the empty
 /// cells and the talent tree's nodes in. Slots only -- a window's own border
 /// is borderOf(fill), like every other menu's.
+/// Time O(1), space O(1).
 std::uint32_t slotCardShade(std::uint32_t theme);
 
 /// florr's window: `fill`, under a 7-wide round-joined stroke of borderOf(fill)
 /// centred on the edge -- which is what rounds the corners.
+/// Time O(1), space O(1).
 void drawFlorrPanel(Canvas&, Rect, std::uint32_t fill);
 /// The stroke alone. florr paints it a second time once the content is down,
 /// so nothing drawn inside the window overruns its edge.
+/// Time O(1), space O(1).
 void drawFlorrRim(Canvas&, Rect, std::uint32_t rim);
 /// A rounded rect whose corners are quadratics through the corner point, not
 /// arcs -- how every florr widget rounds a corner.
+/// Time O(1), space O(1).
 void fillQuadRound(Canvas&, Rect, double radius, std::uint32_t rgb);
 /// florr's bordered button (0x1007ab640). Its rim is `rect` grown by
 /// border/2 and rounded radius + border, in borderOf(the BASE face); its face
 /// is `rect` shrunk by border/2 and rounded `radius`. Hovered the face goes
 /// c * 0.9 + 25.5 a channel, pressed (held, or forced -- an open tab) c * 0.9;
 /// the rim never changes.
+/// Time O(1), space O(1).
 void drawFlorrButton(Canvas&, Rect rect, std::uint32_t face, double border, double radius, bool hovered,
                      bool pressed);
 /// florr's close button in the 25-square `square`: a b4 r4 button of
 /// #BB5555 on its borderOf rim with a #CCCCCC cross.
+/// Time O(1), space O(1).
 void drawFlorrClose(Canvas&, Rect square, bool hovered, bool pressed);
 
 /// Where everything on a slot card is this frame. Derived from the card's rect,
@@ -670,44 +714,56 @@ struct SlotCardLayout {
 
 /// The window's width for a grid `columns` cells across (never narrower than
 /// florr's 610), and for one through eternal or, `withApex`, apex.
+/// Time O(1), space O(1).
 double slotCardColumnsWidth(std::size_t columns);
+// Time O(1), space O(1).
 double slotCardWidth(bool withApex);
 /// The window's height for a grid `rows` rows deep: as tall as the grid needs,
 /// up to 700, past which the grid scrolls.
+/// Time O(1), space O(1).
 double slotCardHeight(std::size_t rows);
 /// Where a slot card of this size stands, seated: at x = 95, its bottom 20
 /// above the view's, and never reaching up over the HUD in the top-left.
+/// Time O(1), space O(1).
 Rect slotCardBounds(double width, double height, int viewWidth, int viewHeight);
 
 /// Draws the window, its title and its close button, and lays out the rest;
 /// `button` is the action button's label, which sizes it.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 SlotCardLayout drawSlotCard(Canvas&, Rect panel, const ui::PanelSkin&, const char* title,
                             const char* button, Vec2 mouse);
 /// The forge's Switch button, beside the close button: an 80 x 25 b4 r4
 /// button in `face` -- the theme of the side it switches TO -- labelled
 /// "Switch". Returns where it answers the cursor (its rim).
+/// Time O(bytes + pixels), space O(bytes + pixels).
 Rect drawSlotSwitch(Canvas&, const SlotCardLayout&, std::uint32_t face, Vec2 mouse, bool held);
 /// A slot's plate: flat in the skin's border colour, so an empty slot reads as
 /// a place to put something rather than as a hole in the card.
+/// Time O(T), space O(S) (including drawItemTile()).
 void drawSlotPlate(Canvas&, const SpriteCache&, Rect, const ui::PanelSkin&);
 /// `tile` in a square of `side` centred on `centre`, turned by `rotation`. The
 /// transform is set before the tile opens a path and restored after it closes
 /// the last, so both canvas backends see the same geometry.
+/// Time O(T), space O(S) (including drawItemTile()).
 void drawSlotTile(Canvas&, const SpriteCache&, Vec2 centre, double side, double rotation,
                   const ui::ItemTile&);
 /// The action button: florr's grey button while it cannot be used, and
 /// `tint` -- a rarity's colour -- once it can. Only a usable button answers
 /// the cursor, florr's way: hovered, its face is 10% toward white; pressed,
 /// 10% toward black. The rim is borderOf(face) either way.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void drawSlotButton(Canvas&, Rect, const char* label, std::optional<std::uint32_t> tint, bool hovered,
                     bool pressed = false);
 /// The odds under the button.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void drawSlotChance(Canvas&, const SlotCardLayout&, const std::string& text);
 /// The line of text, in the labels' white or in `ink`; `second` is the
 /// smaller line under it.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void drawSlotLine(Canvas&, const SlotCardLayout&, const std::string& text,
                   std::optional<std::uint32_t> ink = std::nullopt, bool second = false);
 /// Why an NPC said no, under the slot, where the player is looking.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void drawSlotRefusal(Canvas&, const SlotCardLayout&, const std::string& text);
 
 /// What one cell of the grid says, as its panel decides it.
@@ -734,14 +790,17 @@ class SlotGrid {
         Rarity rarity = Rarity::Common;
     };
 
+    // Time O(1), space O(1).
     void reset() { scroll_ = {}; }
     /// How many rows the account's petals make: one a type held at a tier the
     /// grid has a column for.
+    /// Time O(stacks * items), space O(items).
     static std::size_t rows(const Profile&, bool withApex);
     /// Scrolls, draws, and returns the cell under the cursor when `look` left
     /// it clickable -- held, and not greyed.
     /// `shown`, when given, is the profile the grid reads in place of the
     /// live one -- a craft holds the bag as it was until its outcome shows.
+    /// Time O(n^3 + T), space O(bytes + S).
     std::optional<Pick>
     render(MenuContext&, const SlotCardLayout&, const ui::PanelSkin&, bool withApex,
            const std::function<SlotCell(std::uint16_t petalIndex, Rarity, std::uint32_t owned)>& look,
@@ -765,10 +824,13 @@ class SlotTierGrid {
         bool greyed = false;
     };
 
+    // Time O(1), space O(1).
     void reset() { scroll_ = {}; }
     /// How many rows the account's petals at `tier` make, `columns` to a row.
+    /// Time O(stacks * items), space O(items).
     static std::size_t rows(const Profile&, Rarity tier, std::size_t columns);
     /// Scrolls, draws, and returns the held cell under the cursor, if any.
+    /// Time O(n^3 + T), space O(bytes + S).
     std::optional<Pick>
     render(MenuContext&, const SlotCardLayout&, const ui::PanelSkin&, Rarity tier, std::size_t columns,
            double top,
@@ -800,36 +862,49 @@ struct SlotBurstShape {
 
 class SlotMotion {
   public:
+    // Time O(items), space O(1).
     void clear();
 
     /// Steps the roll: `spin` eases to `spinTarget` rad/s while `rolling`
     /// (at `upRate`) and back to rest after (at `downRate`); the shake follows
     /// `rolling` and the show follows `showing`.
+    /// Time O(1), space O(1).
     void stepRoll(double dtMs, bool rolling, bool showing, double spinTarget, double upRate,
                   double downRate);
+    // Time O(1), space O(1).
     double spin() const { return spin_; }
+    // Time O(1), space O(1).
     double phase() const { return phase_; }
+    // Time O(1), space O(1).
     double shake() const { return shake_; }
+    // Time O(1), space O(1).
     double show() const { return show_; }
     /// Puts the roll back at rest at once.
+    /// Time O(1), space O(1).
     void stopRoll() { spin_ = phase_ = shake_ = show_ = 0.0; }
 
     /// The slot petal's grow, eased once a frame by `step`, and started over
     /// whenever what the slot shows changes (`key`). Draws `tile` growing in
     /// at `centre`, at `side` and `alpha`.
+    /// Time O(T), space O(S) (including drawSlotTile()).
     void drawGrowing(Canvas&, const SpriteCache&, Vec2 centre, double side, double alpha,
                      std::uint32_t key, double dtMs, ui::ItemTile tile);
     /// Starts the outcome's pop and its pulse, on its first frame.
+    /// Time O(1), space O(1).
     void startPop();
     /// Draws the popped outcome at `centre` and `side`.
+    /// Time O(T), space O(S) (including drawSlotTile()).
     void drawPopped(Canvas&, const SpriteCache&, Vec2 centre, double side, double dtMs,
                     ui::ItemTile tile);
     /// A tile that has just been replaced, to vanish where it stood.
+    /// Time O(1), space O(1) (amortized).
     void vanish(Vec2 centre, double side, const ui::ItemTile& tile);
     /// A burst of `count` grains of `rarity`'s colour from `at`, each also
     /// carrying `carry` (the velocity of whatever threw them).
+    /// Time O(items), space O(1).
     void burst(Vec2 at, Rarity rarity, int count, const SlotBurstShape& shape = {}, Vec2 carry = {});
     /// The same, in `color` rather than a rarity's.
+    /// Time O(items), space O(1) (amortized).
     void burst(Vec2 at, std::uint32_t color, int count, const SlotBurstShape& shape = {},
                Vec2 carry = {});
 
@@ -841,13 +916,16 @@ class SlotMotion {
     /// popping in with its burst on its first frame. Whatever stood in the
     /// slot vanishes where it stood when it is replaced. Hover is the
     /// caller's, on the tiles it passes.
+    /// Time O(T), space O(S) (including draw calls).
     void drawSlotScene(Canvas&, const SpriteCache&, const SlotCardLayout&, const ui::PanelSkin&,
                        double sinceClickMs, double dtMs, const ui::ItemTile* shown,
                        std::uint32_t shownKey, const ui::ItemTile* result, std::uint32_t resultKey,
                        const SlotBurstShape& shape);
     /// Steps and draws the grains, then the vanishing tiles (call where
     /// each belongs in the paint order).
+    /// Time O(items), space O(1).
     void drawGrains(Canvas&, double dtMs);
+    // Time O(items + T), space O(S) (including drawSlotTile()).
     void drawVanishing(Canvas&, const SpriteCache&, double dtMs);
 
   private:
@@ -883,6 +961,7 @@ class SlotMotion {
 
 /// florr's grains per outcome by tier, before its own multiplier
 /// (u64 table 0x100e19360); the top figure carries on up our longer ladder.
+/// Time O(1), space O(1).
 int slotBurstGrains(Rarity rarity);
 
 /// The forge: five slots in a ring about where the other cards hold their one,
@@ -892,23 +971,30 @@ int slotBurstGrains(Rarity rarity);
 /// its middle. See menu_crafting.cpp.
 class CraftingPanel {
   public:
+    // Time O(items + bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(items), space O(1).
     void reset();
     /// The window's width and height for this account: the grid's columns
     /// set the one and its rows the other.
+    /// Time O(stacks * items), space O(items).
     static Vec2 size(const Profile&);
     /// Whether the Switch button was pressed since the last call: the menu
     /// system turns the window over to Absorb.
+    /// Time O(1), space O(1).
     bool takeSwitch() { return std::exchange(switchPressed_, false); }
 
   private:
     enum class Phase : std::uint8_t { Idle, Spinning, Result };
 
     /// Adds up to one more batch of this petal to the staging area.
+    /// Time O(1), space O(1).
     void stage(const Profile&, std::uint16_t petalIndex, Rarity rarity, bool wholeStack);
     /// How many staged petals ring slot `i` shows.
+    /// Time O(1), space O(1).
     int slotCount(int i) const;
     /// Steps the ring's eases by `dtMs`.
+    /// Time O(1), space O(1).
     void animate(double dtMs);
 
     SlotGrid grid_;
@@ -992,14 +1078,18 @@ class CraftingPanel {
 /// that client (see menu_absorb.cpp).
 class AbsorbPanel {
   public:
+    // Time O(n^2 + T), space O(n + S) (amortized).
     bool render(MenuContext&);
     /// Empties the slot. The bar keeps what it has shown: like florr's, it
     /// carries on from where it was the last time the window was open.
+    /// Time O(items), space O(1).
     void reset();
     /// The window's width and height for this account.
+    /// Time O(stacks * items), space O(items).
     static Vec2 size(const Profile&);
     /// Whether the Switch button was pressed since the last call: the menu
     /// system turns the window back over to Craft.
+    /// Time O(1), space O(1).
     bool takeSwitch() { return std::exchange(switchPressed_, false); }
 
   private:
@@ -1024,11 +1114,14 @@ class AbsorbPanel {
         double side = 0;
     };
 
+    // Time O(items), space O(1).
     std::uint32_t staged(std::uint16_t petalIndex, Rarity) const;
     /// Puts `count` more of this stack in the slot, as many as are left of it.
+    /// Time O(items + bytes), space O(1) (amortized).
     void stage(const Profile&, std::uint16_t petalIndex, Rarity, std::uint32_t count);
     /// Steps the XP bar toward the account's level and XP; a level filled
     /// throws its sparks from the bar's left cap at `barLeft`.
+    /// Time O(bytes + items), space O(bytes).
     void stepBar(const std::string& account, double totalXp, double dtMs, Vec2 barLeft);
 
     SlotGrid grid_;
@@ -1084,10 +1177,13 @@ class AbsorbPanel {
 /// staged. See menu_oracle.cpp.
 class OraclePanel {
   public:
+    // Time O(bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(items), space O(1).
     void reset();
     /// The window's width and height for this account: the grid's columns
     /// set the one and its rows the other.
+    /// Time O(stacks * items), space O(items).
     static Vec2 size(const Profile&);
 
   private:
@@ -1095,6 +1191,7 @@ class OraclePanel {
 
     /// Puts one upgrade's price of this petal in the slot, replacing whatever
     /// was there: the oracle sells one upgrade per craft.
+    /// Time O(1), space O(1).
     void stage(const Profile&, std::uint16_t petalIndex, Rarity rarity);
 
     SlotGrid grid_;
@@ -1135,10 +1232,13 @@ class OraclePanel {
 /// stack sits on grey. See menu_trade.cpp.
 class TradePanel {
   public:
+    // Time O(bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(items), space O(1).
     void reset();
     /// The window's width and height for this account: the grid's columns
     /// set the one and its rows the other.
+    /// Time O(stacks * items), space O(items).
     static Vec2 size(const Profile&);
 
   private:
@@ -1180,10 +1280,13 @@ class TradePanel {
 /// See menu_titan.cpp.
 class TitanPanel {
   public:
+    // Time O(bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(items), space O(1).
     void reset();
     /// The window's width and height for this account: the grid's columns
     /// set the one and its rows the other.
+    /// Time O(stacks * items), space O(items).
     static Vec2 size(const Profile&);
 
   private:
@@ -1230,9 +1333,12 @@ class AssemblerPanel {
   public:
     /// `mobIndex`, `tier` and `recipe` are the assembler the flower is
     /// standing at: whose recipes, at what tier, and which one it makes.
+    /// Time O(n^2 + T), space O(n + S) (amortized).
     bool render(MenuContext&, std::uint16_t mobIndex, Rarity tier, std::uint8_t recipe);
+    // Time O(items), space O(1).
     void reset();
     /// The card's body and its recipe-choice row, with no inventory grid.
+    /// Time O(1), space O(1).
     static Vec2 size();
 
   private:
@@ -1286,6 +1392,7 @@ class AssemblerPanel {
 /// first. A mob drawn from an SVG document is not gardn's: 1.15x its common
 /// radius x 2, capped at 48. The digger is a flower at gardn's size. See
 /// menu_gallery.cpp.
+/// Time O(bytes + T), space O(bytes + depth + S) (including mobIndex() and mobPictureSpan()).
 double galleryMobDiameter(const ContentRegistry& content, const SpriteCache& sprites,
                           std::uint16_t mobIndex);
 
@@ -1294,6 +1401,7 @@ double galleryMobDiameter(const ContentRegistry& content, const SpriteCache& spr
 /// two mobs gardn's gallery draws its own way -- the digger, an upright flower
 /// through `renderer`, and a centipede, its head on the plate's centre and
 /// one body segment behind, clipped to the plate.
+/// Time O(T), space O(S) (including draw calls).
 void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const SpriteCache& sprites,
                     const WorldRenderer& renderer, std::uint16_t mobIndex, Rarity rarity, Rect plate,
                     double timeSeconds);
@@ -1302,22 +1410,29 @@ void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const Sprite
 /// and drop table, beside `cellOnScreen` (the cell it describes, in screen
 /// coordinates), kept on screen and no higher than `minTop`. Painted at
 /// `opacity`, through `layer` while it is below one.
+/// Time O(n^2 + T), space O(bytes + S) (amortized).
 void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds, std::uint16_t mob,
                   Rarity rarity, Rect cellOnScreen, double minTop, double opacity,
                   std::unique_ptr<Canvas>& layer);
 
 /// Every mob in the bestiary's row order: mobs.json's own order, not the
 /// registry's sorted one. The profile card's gallery reads the same rows.
+/// Time O(n^2), space O(items + bytes + depth).
 const std::vector<std::uint16_t>& galleryMobOrder();
 
 /// The bestiary: every mob at every tier it can appear at, and what the
 /// account has actually killed.
 class GalleryPanel {
   public:
+    // Time O(rows * columns + cells * bytes + T), space O(rows * columns + bytes + S) (amortized).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static double preferredHeight();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
@@ -1332,15 +1447,19 @@ class GalleryPanel {
 /// it down.
 class TalentsPanel {
   public:
+    // Time O(n^2 + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(nodes + branches * tiers + items), space O(1).
     void reset();
     /// The window's open progress (0 = 50 below the view, 1 = seated), which
     /// is also its opacity, and whether it is on its way out. Input is dead
     /// below 0.9 and while closing, florr's rule.
+    /// Time O(1), space O(1).
     void setOpen(double open, bool closing) {
         open_ = open;
         closing_ = closing;
     }
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
@@ -1365,6 +1484,7 @@ class TalentsPanel {
         double requestedMs = 0;
     };
 
+    // Time O(branches * tiers + nodes), space O(1) (amortized).
     void layout();
 
     std::vector<Node> nodes_;
@@ -1408,26 +1528,35 @@ class TalentsPanel {
 /// tabs.
 class ShopPanel {
   public:
+    // Time O(n^2 + T), space O(bytes + items + S) (amortized).
     bool render(MenuContext&);
+    // Time O(lines + items), space O(1).
     void reset();
+    // Time O(1), space O(1).
     void openMarket(bool orders = false) {
         mode_ = Mode::Market;
         tab_ = orders ? Tab::Orders : Tab::Market;
     }
     /// The Bounty Keeper's window: the kill-coin roll and nothing else.
+    /// Time O(1), space O(1).
     void openKillCoins() {
         mode_ = Mode::KillCoins;
         tab_ = Tab::KillCoins;
     }
+    // Time O(1), space O(1).
     bool killCoinsOpen() const { return mode_ == Mode::KillCoins; }
+    // Time O(1), space O(1).
     static double preferredWidth();
     /// Fixed: the title row, the tab strip, the header and two rows of offer
     /// cards come to this, and the other two tabs are laid out inside it.
+    /// Time O(1), space O(1).
     static double preferredHeight();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
     /// How far the window has slid in (0..1), and whether it is on its way
     /// out. florr's window takes no input until it is 0.9 of the way in, and
     /// none at all while it leaves.
+    /// Time O(1), space O(1).
     void setSlide(double open, bool closing) {
         open_ = open;
         closing_ = closing;
@@ -1447,19 +1576,26 @@ class ShopPanel {
 /// Cosmetic flower skins.
 class SkinsPanel {
   public:
+    // Time O(bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(regions), space O(1).
     void reset();
     /// Puts back the skin being made when the last page went away, and names
     /// the file it is kept in from here on. Before the first frame.
+    /// Time O(bytes + T), space O(bytes + S).
     static void loadDraft(const std::string& path);
     /// Writes that file if the skin has changed since it was last written or
     /// read -- never otherwise, so a tab that left the editor alone does not
     /// write over what another tab drew.
+    /// Time O(bytes + T), space O(bytes + S).
     static void saveDraft();
+    // Time O(1), space O(1).
     static double preferredWidth();
     /// Taller than the other corner overlays: this is the only one that has to
     /// show a drawing board, a shape list and that shape's properties at once.
+    /// Time O(1), space O(1).
     static double preferredHeight();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 };
 
@@ -1467,9 +1603,13 @@ class SkinsPanel {
 /// history beside them.
 class LeaderboardPanel {
   public:
+    // Time O(rows * bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
@@ -1483,13 +1623,18 @@ class LeaderboardPanel {
 /// Display switches, camera zoom and the menu keys.
 class SettingsPanel {
   public:
+    // Time O(bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
     /// True while waiting for a key to bind. The app must not treat that
     /// keystroke as a hotkey.
+    /// Time O(1), space O(1).
     bool capturingKey() const { return rebinding_ >= 0; }
 
   private:
@@ -1502,10 +1647,15 @@ class SettingsPanel {
 /// under the top icon row like the other corner cards.
 class AccountPanel {
   public:
+    // Time O(bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(values), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static double preferredHeight();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
@@ -1516,9 +1666,13 @@ class AccountPanel {
 /// beside the bottom column: it is an overlay, not one of the tall lists.
 class ChangelogPanel {
   public:
+    // Time O(n^2 + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
@@ -1527,14 +1681,19 @@ class ChangelogPanel {
 
 /// How many releases the changelog holds: the length of its table, counted
 /// where the table is (menu_changelog.cpp). See MenuSystem::changelogUnread.
+/// Time O(1), space O(1).
 int changelogReleaseCount();
 
 /// Server notices, invites and rewards.
 class NotificationsPanel {
   public:
+    // Time O(n^2 log n + T), space O(entries + bytes + S) (amortized).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
@@ -1548,6 +1707,7 @@ class NotificationsPanel {
 ///
 /// Lives with the panel because the panel owns the read marks' lookup set, and
 /// two mirrors of one list is one more thing to keep true.
+/// Time O(n^2 log n), space O(1).
 int notificationsUnread(const NetClient&, const ClientSettings&);
 
 /// How many entries one page of the feed asks for. The browser's page size,
@@ -1558,8 +1718,11 @@ inline constexpr int kNotificationPage = 50;
 /// The player's guild: its roster, and the join/create form when they have none.
 class GuildPanel {
   public:
+    // Time O(n^2 + T), space O(n + S) (amortized).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
@@ -1570,8 +1733,11 @@ class GuildPanel {
 /// leaderboard's Polls tab (renderPollResults).
 class PollCreatorPanel {
   public:
+    // Time O(n^2 + T), space O(bytes + nodes + S).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static Rect bounds(int w, int h);
 };
 
@@ -1580,8 +1746,11 @@ class PollCreatorPanel {
 /// who ran it or what it said. Full admins only, as the server checks.
 class AdminHistoryPanel {
   public:
+    // Time O(n^2 + T), space O(bytes + items + S) (amortized).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
@@ -1604,9 +1773,13 @@ class AdminHistoryPanel {
 /// ask the server again. Opened centred, like the poll creator.
 class PlayerProfilePanel {
   public:
+    // Time O(bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
     /// The card's two pages, chosen by the counters down its left: the bar
@@ -1629,11 +1802,16 @@ class PlayerProfilePanel {
 /// every few seconds while it stays open.
 class AchievementsPanel {
   public:
+    // Time O(items * lines + items * bytes + T), space O(items + bytes + S) (amortized).
     bool render(MenuContext&);
+    // Time O(items), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
     /// As tall as the view under the icon row allows, within a range.
+    /// Time O(1), space O(1).
     static double preferredHeight(int viewHeight);
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
@@ -1662,9 +1840,13 @@ class DebugPanel {
     /// Server is the last second of the server's tick, phase by phase.
     enum class Tab { Graphs, Profiling, Server };
 
+    // Time O(bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
     /// One frame of client samples, and any server packet that has arrived.
@@ -1673,6 +1855,7 @@ class DebugPanel {
     /// browser's own arrangement: recordClientFrame runs from the render loop
     /// and the debugStats handler from the socket, so the graphs already hold
     /// two minutes of history the moment the panel is opened.
+    /// Time O(items), space O(1).
     void recordFrame(double dtSeconds, NetClient&);
 
   private:
@@ -1712,8 +1895,11 @@ class DebugPanel {
     double sampleTotal_ = 0;
     int sampleCount_ = 0;
 
+    // Time O(bytes + T), space O(bytes + S).
     bool drawGraphsTab(MenuContext&, Rect body);
+    // Time O(kinds log kinds + kinds * bytes + T), space O(bytes + log kinds + S) (amortized).
     void drawProfilingTab(MenuContext&, Rect body);
+    // Time O(items log items + items * bytes + T), space O(bytes + items + S).
     void drawServerTab(MenuContext&, Rect body);
 
     /// One series on one graph.
@@ -1725,6 +1911,7 @@ class DebugPanel {
     /// drawn on a shared auto-scaled axis with the newest sample against the
     /// right edge, and the LAST of them tints the value text -- which is what
     /// lets a two-line graph read without a legend.
+    /// Time O(lines * values + bytes + pixels), space O(bytes + pixels).
     static void drawGraph(Canvas&, Rect plot, const std::string& label, const std::string& value,
                           const std::vector<Series>& lines, const char* unit);
 };
@@ -1738,16 +1925,22 @@ class DebugPanel {
 /// the database editor's does; reopening it keeps the open file and its edits.
 class AssetsPanel {
   public:
+    // Time O(regions + bytes + T), space O(bytes + S).
     bool render(MenuContext&);
+    // Time O(T), space O(S) (including start() and relist()).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static double preferredHeight();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 
     /// Where this client's content and settings file are: the browser's
     /// places are fixed, a native client's are wherever it was pointed. Saving
     /// the settings file in the editor reloads the settings from it, or the
     /// client would write its own copy back over the edit on the way out.
+    /// Time O(bytes), space O(bytes).
     static void setPaths(const std::string& dataDirectory, const std::string& settingsFile);
 };
 
@@ -1758,10 +1951,15 @@ class AssetsPanel {
 /// guild panel's form does.
 class AdminDbPanel {
   public:
+    // Time O(n^2 log n + T), space O(n + S) (amortized).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static double preferredHeight();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 };
 
@@ -1773,12 +1971,19 @@ class AdminDbPanel {
 /// editor's does, and opening the panel starts it over.
 class AdminDashboardPanel {
   public:
+    // Time O(n^3 + T), space O(n + S) (amortized).
     bool render(MenuContext&);
+    // Time O(1), space O(1).
     void showArena();
+    // Time O(1), space O(1).
     static bool expanded();
+    // Time O(1), space O(1).
     void reset();
+    // Time O(1), space O(1).
     static double preferredWidth();
+    // Time O(1), space O(1).
     static double preferredHeight();
+    // Time O(1), space O(1).
     static Rect bounds(int viewWidth, int viewHeight);
 };
 
@@ -1790,19 +1995,24 @@ class MenuSystem {
   public:
     /// Handles the menu hotkeys, Escape among them. Returns true when the key
     /// was consumed, so the game does not also act on it.
+    /// Time O(T), space O(S) (including toggle()).
     bool handleKeys(Window&, bool adminCursorEnabled = false);
 
     /// What the row swap key records, for the touch button that stands in for
     /// it on a phone. Applied by drawLoadoutBar, as the key's press is.
+    /// Time O(1), space O(1).
     void requestLoadoutRowSwap() { pendingRowSwap_ = true; }
     /// Puts a bank's presets up for this frame, as holding its key does: the
     /// touch HUD's long press. See presetBankShown_.
+    /// Time O(1), space O(1).
     void showPresetBank(int bank) { presetBankShown_ = bank; }
     /// Whether the touch controls are up this frame. They force
     /// autoSaveLoadouts() on.
+    /// Time O(1), space O(1).
     void setTouchControls(bool on) { touchControls_ = on; }
     /// Whether loading a preset saves the current loadout into the one it
     /// leaves: the setting, or always with the touch controls up.
+    /// Time O(1), space O(1).
     bool autoSaveLoadouts() const { return touchControls_ || settings_.autoSaveLoadouts; }
 
     /// True while the client is in a game, which is the only time the exit
@@ -1812,6 +2022,7 @@ class MenuSystem {
     /// The screen owns the loadout bar's slide: the browser builds a fresh
     /// `CanvasLoadoutBar` per screen, so crossing between them replays the
     /// rise rather than leaving the bar already seated from last time.
+    /// Time O(1), space O(1).
     void setInGame(bool inGame) {
         if (inGame == inGame_) return;
         inGame_ = inGame;
@@ -1822,6 +2033,7 @@ class MenuSystem {
     }
     /// Set when the exit button was clicked. The app reads and clears it --
     /// leaving a game is the app's business, not a menu's.
+    /// Time O(1), space O(1).
     bool takeExitRequest() {
         const bool requested = exitRequested_;
         exitRequested_ = false;
@@ -1830,6 +2042,7 @@ class MenuSystem {
 
     /// Set when Settings' Log Out was clicked, read and cleared by the app the
     /// same way the exit request is.
+    /// Time O(1), space O(1).
     bool takeLogoutRequest() {
         const bool requested = logoutRequested_;
         logoutRequested_ = false;
@@ -1838,13 +2051,16 @@ class MenuSystem {
 
     /// Set when the Clear dummy DPS key was pressed in game, read and cleared
     /// like the requests above: the DPS log lives in the world renderer.
+    /// Time O(1), space O(1).
     bool takeDummyDpsClearRequest() { return std::exchange(dummyDpsClearRequested_, false); }
 
     /// Whether Settings offers its local Admin row. Off unless the app says
     /// otherwise, so a client with no way to grant one draws no button.
+    /// Time O(1), space O(1).
     void setAdminGrantOffered(bool offered) { adminGrantOffered_ = offered; }
 
     /// Set when that row was clicked, read and cleared like the two above.
+    /// Time O(1), space O(1).
     bool takeAdminGrantRequest() {
         const bool requested = adminGrantRequested_;
         adminGrantRequested_ = false;
@@ -1853,10 +2069,12 @@ class MenuSystem {
 
     /// Whether the skin studio offers "Add to game" for petal and mob
     /// designs. Off unless the app has a way to do it (the offline page).
+    /// Time O(1), space O(1).
     void setCreationInstallOffered(bool offered) { creationInstallOffered_ = offered; }
 
     /// The design "Add to game" was last pressed for, read and cleared like
     /// the requests above.
+    /// Time O(1), space O(1).
     std::optional<CreationRequest> takeCreationRequest() {
         return std::exchange(creationRequest_, std::nullopt);
     }
@@ -1871,36 +2089,48 @@ class MenuSystem {
     /// and the dragged petal. The four of them do not have one fixed order --
     /// see `PanelLayer` for which card is painted where, and note that the bar
     /// and the strip themselves trade places between the two screens.
+    /// Time O(panels + T), space O(S) (including layout and drawing).
     void render(Canvas&, Window&, NetClient&, const SpriteCache&, const WorldRenderer&,
                 double timeSeconds, double dt, const OverlayFn& overStripUnderBar = {});
 
     /// The icon strip on its own, for the login screen: the browser paints the
     /// strip over the auth form, but there is no account yet for a panel to
     /// read and no loadout for the bar to draw.
+    /// Time O(T), space O(S) (including drawIconStrip()).
     void renderStripOnly(Canvas&, Window&, double timeSeconds);
 
+    // Time O(T), space O(S) (including reset()).
     void toggle(MenuId);
+    // Time O(T), space O(S) (including toggle()).
     void openAdminArena();
+    // Time O(1), space O(1).
     void close();
+    // Time O(1), space O(1).
     MenuId open() const { return open_; }
+    // Time O(1), space O(1).
     bool anyOpen() const { return open_ != MenuId::None; }
 
     /// True when the cursor is over menu furniture, so the game must not treat
     /// the click as aiming or the wheel as a zoom.
+    /// Time O(buttons), space O(1).
     bool capturesMouse(Vec2 mouse) const;
     /// Drops every hit area the last paint left behind, for a frame the menus
     /// are not painted at all (App's hidden HUD): nothing on screen may still
     /// take a click.
+    /// Time O(1), space O(1).
     void forgetHitAreas();
     /// Set by the app for the frame when the pointer is over something drawn
     /// above every panel -- the right-click menu -- so a click on one of its
     /// rows does not also land on the inventory cell underneath it.
+    /// Time O(1), space O(1).
     void setPointerBlocked(bool blocked) { externalPointerBlock_ = blocked; }
     /// The petal type under the pointer in the open inventory as of its last
     /// paint, or kNoPetal. What a right-click there offers to favourite.
+    /// Time O(1), space O(1).
     std::uint16_t inventoryPetalUnderPointer() const {
         return open_ == MenuId::Inventory ? inventory_.hoveredPetal() : kNoPetal;
     }
+    // Time O(1), space O(1).
     bool pollCapturesMouse(Vec2 mouse) const { return pollRect_.w > 0 && pollRect_.contains(mouse); }
 
     /// How far in from the left edge something hung under the top icon row
@@ -1908,8 +2138,10 @@ class MenuSystem {
     /// laid out, and its gap. The Release chip is placed by it, and by
     /// stripBottom(); the HUD is not -- its block sits at the reference's
     /// fixed coordinates (app_hud.cpp).
+    /// Time O(1), space O(1).
     double reservedLeft() const;
     /// The first y below the top icon row, strip inset included.
+    /// Time O(1), space O(1).
     double stripBottom() const;
 
     /// True while the strip's changelog button should shake: while the
@@ -1918,12 +2150,14 @@ class MenuSystem {
     /// (`CHANGELOG.length > lastSeenChangelogCount`), and opening the panel is
     /// what writes the count back -- the same gesture, not a separate
     /// acknowledgement.
+    /// Time O(1), space O(1).
     bool changelogUnread() const { return changelogReleaseCount() > settings_.changelogSeen; }
 
     /// The NPC the player's flower is standing at, its service None when it is
     /// at none. The app measures it every frame; the craft panel reads it to
     /// decide whether it is the forge, the oracle, the trader, the titan or an
     /// assembler this frame -- and, at an assembler, which one.
+    /// Time O(1), space O(1).
     void setNearbyNpc(const NearbyNpc& npc) {
         nearbyNpc_ = npc.service;
         nearbyMob_ = npc.mobIndex;
@@ -1933,21 +2167,27 @@ class MenuSystem {
     /// The craft menu's card for a `w` x `h` view as it stands this frame: the
     /// forge's, or the oracle's, the trader's or the titan's while the flower
     /// is at one.
+    /// Time O(1), space O(1).
     Rect craftPanelBounds(int w, int h) const;
 
     /// Feeds the debug panel one frame of samples. See DebugPanel::recordFrame
     /// for why this is not done inside render().
+    /// Time O(items), space O(1).
     void recordDebugSample(double dtSeconds, NetClient& net) { debug_.recordFrame(dtSeconds, net); }
 
+    // Time O(1), space O(1).
     ClientSettings& settings() { return settings_; }
+    // Time O(1), space O(1).
     const ClientSettings& settings() const { return settings_; }
 
     /// The chat box and the login form both take typed text; the menus must
     /// not also eat it. Panels with a text field set MenuContext::wantsText
     /// while it is focused, and this reports it.
+    /// Time O(1), space O(1).
     bool wantsText() const { return wantsText_; }
 
     /// Whether the open panel answered this frame's right press itself.
+    /// Time O(1), space O(1).
     bool rightPressTaken() const { return rightPressTaken_; }
 
     /// Drawing calls the menu layer made since this was last called, split by
@@ -1959,28 +2199,35 @@ class MenuSystem {
         int bar = 0;
         int panel = 0;
     };
+    // Time O(1), space O(1).
     OpCounts takeOpCounts();
 
     /// Where the debug panel's Profiling tab reads its figures from. The app
     /// owns them -- they span the whole frame, not just the menus -- so it
     /// lends the panel a pointer rather than the menus gathering a copy.
+    /// Time O(1), space O(1).
     void setProfiling(const ProfilingStats* stats) { profiling_ = stats; }
 
     /// Gives up the surface the loadout bar is laid out on; see
     /// App::dropCanvasCaches.
+    /// Time O(1), space O(1).
     void dropCanvasCaches() { loadoutLayer_.reset(); }
 
     /// See AssetsPanel::setPaths.
+    /// Time O(bytes), space O(bytes).
     void setFilePaths(const std::string& dataDirectory, const std::string& settingsFile) {
         AssetsPanel::setPaths(dataDirectory, settingsFile);
     }
 
     /// See SkinsPanel::loadDraft and saveDraft.
+    /// Time O(T), space O(S) (including loadDraft()).
     void loadSkinDraft(const std::string& path) { SkinsPanel::loadDraft(path); }
+    // Time O(T), space O(S) (including saveDraft()).
     void saveSkinDraft() { SkinsPanel::saveDraft(); }
 
   private:
     const ProfilingStats* profiling_ = nullptr;
+    // Time O(1), space O(1).
     static int canvasOpsMark();
     int opsStrip_ = 0;
     int opsBar_ = 0;
@@ -2001,6 +2248,7 @@ class MenuSystem {
     /// The strip's slots, in the browser build's order. That order is at once
     /// the layout order, the draw order, the hit-test order and the slide-in
     /// stagger order, so it is spelled out once rather than derived.
+    /// Time O(1), space O(1).
     static const std::array<StripSlot, kStripSlotCount>& strip();
 
     /// Where the open card falls in the paint order. It is always clear of the
@@ -2010,33 +2258,45 @@ class MenuSystem {
     /// card lands over them. In game every card is over both, so the loadout
     /// bar never paints across an open menu.
     enum class PanelLayer : std::uint8_t { Under, Over };
+    // Time O(1), space O(1).
     static PanelLayer panelLayer(MenuId, bool inGame);
 
+    // Time O(1), space O(1).
     static Rect panelBounds(MenuId, int viewWidth, int viewHeight);
     /// Draws whichever card is on screen -- which is `drawn_`, not `open_`,
     /// while one is still sliding out.
+    /// Time O(rectangles + T), space O(S) (including render() and toggle()).
     void renderOpenPanel(Canvas&, Window&, NetClient&, const SpriteCache&, const WorldRenderer&,
                          double timeSeconds, double dt);
+    // Time O(bytes + T), space O(bytes + S).
     void drawIconStrip(Canvas&, Window&, double timeSeconds);
+    // Time O(bytes), space O(bytes).
     const SvgDocument* icon(int index);
     /// The bar's box and slot scale for the screen it is being drawn on. The
     /// title screen gives it a fixed 900x210 region below centre; in game it
     /// owns the whole viewport at three-quarter scale. `renderer` is where the
     /// tiles' hit flashes come from (WorldRenderer::slotHitTint).
+    /// Time O(n + T), space O(bytes + S).
     void drawLoadoutBar(Canvas&, Window&, NetClient&, const SpriteCache&, const WorldRenderer& renderer,
                         double timeSeconds);
     /// Pick-up and drop, run AFTER the open panel has had the same click. The
     /// bar is painted under the panel and so must not answer for a press the
     /// panel is standing on top of.
+    /// Time O(items * bytes + frames), space O(bytes).
     void updateLoadoutInput(Window&, NetClient&, double timeSeconds);
     /// The three loadout edits the bar can make. Each one sends the request
     /// AND records what the answer should be, so the tiles start moving on
     /// the click rather than on the echo -- see expectedLoadout_.
+    /// Time O(1), space O(1).
     void expectLoadout(const NetClient&, double timeSeconds);
+    // Time O(bytes + frames), space O(bytes).
     void swapLoadoutSlots(NetClient&, double timeSeconds, int a, int b);
+    // Time O(bytes + frames), space O(bytes).
     void swapLoadoutRows(NetClient&, double timeSeconds);
+    // Time O(bytes + frames), space O(bytes).
     void setLoadoutSlot(NetClient&, double timeSeconds, int slot, std::uint16_t petalIndex,
                         Rarity rarity);
+    // Time O(bytes + frames), space O(bytes).
     void clearLoadoutSlot(NetClient&, double timeSeconds, int slot);
     /// A CLICK or tap on a filled loadout slot -- pressed and released in
     /// place.
@@ -2045,12 +2305,16 @@ class MenuSystem {
     /// is filled too. The exception is a petal that does something when used
     /// (the splitter), on the active row in game: it is used instead, since
     /// this client has no other way to do that.
+    /// Time O(items * bytes + frames), space O(bytes).
     void clickLoadoutSlot(NetClient&, double timeSeconds, int slot);
+    // Time O(T), space O(S) (including drawItemTile()).
     void drawDragged(Canvas&, Window&, const SpriteCache&, double timeSeconds);
+    // Time O(bytes + T), space O(bytes + S) (including openExternalLink() and toggle()).
     void activateStripSlot(int slot);
     /// While this client is steering another player's flower: a "Release
     /// <name>" chip under the strip, clear of the bottom column, and its click.
     /// Painted under the open card, which keeps any click it is standing on.
+    /// Time O(bytes + pixels + frames), space O(bytes + pixels).
     void drawReleaseChip(Canvas&, Window&, NetClient&);
 
     MenuId open_ = MenuId::None;
@@ -2286,10 +2550,12 @@ class MenuSystem {
 };
 
 /// A menu's display name, which main.cpp's `--menu <name>` is matched against.
+/// Time O(1), space O(1).
 const char* menuLabel(MenuId);
 /// A key's name as the strip's key caps and the bar's row-swap caption print
 /// it ("Z", "Esc"). "Unbound" for Key::Unknown. The settings list spells its
 /// keys its own way (menu_settings.cpp's keyLabel).
+/// Time O(1), space O(1).
 const char* keyName(Key);
 
 } // namespace flix

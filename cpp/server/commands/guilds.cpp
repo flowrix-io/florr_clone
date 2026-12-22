@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server_internal.h"
 #include "server/commands/arguments.h"
 #include "server/text.h"
@@ -6,8 +9,10 @@
 namespace flix {
 using namespace command;
 
+// Time O(n^2 + T), space O(bytes + S).
 void GameServer::runGuildCommand(Session& session, net::Connection& connection, const std::string& verb,
                                  const std::string& argument) {
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, text); };
     // Use the same permission checks and actions as the guild panel.
     if (verb == "/guild-create") {

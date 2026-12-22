@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/systems/mode_spawning.h"
 
 #include <algorithm>
@@ -5,11 +8,13 @@
 
 namespace flix {
 
+// Time O(values), space O(1).
 int ModeSpawner::mazePopulationTarget() {
     const double raw = std::round(activeMaze().floorCellCount() * kMazeMobsPerFloorCell);
     return static_cast<int>(std::min<double>(kMazeMaxMobs, raw));
 }
 
+// Time O(n^2), space O(bytes) (amortized).
 void ModeSpawner::resolvePools(const ContentRegistry& content) {
     if (!arenaPoolReady_) {
         arenaPool_.clear();
@@ -62,6 +67,7 @@ void ModeSpawner::resolvePools(const ContentRegistry& content) {
     }
 }
 
+// Time O(entries), space O(1).
 std::uint16_t ModeSpawner::pickWeighted(const std::vector<PoolEntry>& pool, Rng& rng) const {
     double total = 0.0;
     for (const PoolEntry& entry : pool)
@@ -75,6 +81,7 @@ std::uint16_t ModeSpawner::pickWeighted(const std::vector<PoolEntry>& pool, Rng&
     return pool.back().mobIndex;
 }
 
+// Time O(1), space O(1).
 Rarity ModeSpawner::rollArenaTier(Rng& rng) const {
     double total = 0.0;
     for (const double w : kArenaTierWeights)
@@ -87,6 +94,7 @@ Rarity ModeSpawner::rollArenaTier(Rng& rng) const {
     return Rarity::Mythic;
 }
 
+// Time O(items), space O(1).
 bool ModeSpawner::nearPlayer(Realm realm, Vec2 at, double gap) const {
     for (const RealmPoint& player : laps_) {
         if (player.realm != realm) continue;
@@ -95,6 +103,7 @@ bool ModeSpawner::nearPlayer(Realm realm, Vec2 at, double gap) const {
     return false;
 }
 
+// Time O(candidates + cells + entries), space O(hits).
 bool ModeSpawner::nearMob(World& world, const SpatialGrid& grid, Realm realm, Vec2 at, double radius,
                           double gap) {
     // Own radius plus clearance; the grid has already accounted for every
@@ -111,6 +120,7 @@ bool ModeSpawner::nearMob(World& world, const SpatialGrid& grid, Realm realm, Ve
     return false;
 }
 
+// Time O(1), space O(1).
 bool ModeSpawner::mazeBodyFits(const Maze& maze, Vec2 at, double radius) {
     if (!maze.isFloor(at)) return false;
     const double r = std::min(radius, kMazeCellSize - 10.0);
@@ -118,6 +128,7 @@ bool ModeSpawner::mazeBodyFits(const Maze& maze, Vec2 at, double radius) {
            maze.isFloor({at.x, at.y - r}) && maze.isFloor({at.x, at.y + r});
 }
 
+// Time O(players + mobs + values), space O(1).
 void ModeSpawner::count(World& world, const std::vector<RealmPoint>& players,
                         const std::vector<RealmPoint>& laps) {
     census_ = Census{};
@@ -131,6 +142,7 @@ void ModeSpawner::count(World& world, const std::vector<RealmPoint>& players,
 
     Query<MobTag, Transform, MobType> mobs{world};
     mobs.without<Dead, Pet>();
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobTag&, Transform& transform, MobType& type) {
         if (transform.realm == Realm::Arena) ++census_.arenaMobs;
         if (transform.realm == kCustomRealm) {
@@ -150,6 +162,7 @@ void ModeSpawner::count(World& world, const std::vector<RealmPoint>& players,
     });
 }
 
+// Time O(T), space O(S) (including resolvePools() and runArena()).
 void ModeSpawner::run(World& world, const Terrain& terrain, const ContentRegistry& content,
                       SpawnSystem& spawner, const SpatialGrid& grid,
                       const std::vector<RealmPoint>& players, const std::vector<RealmPoint>& laps,
@@ -168,6 +181,7 @@ void ModeSpawner::run(World& world, const Terrain& terrain, const ContentRegistr
     }
 }
 
+// Time O(items + T), space O(S).
 void ModeSpawner::runArena(World& world, const Terrain& terrain, const ContentRegistry& content,
                            SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis) {
     if (arenaPool_.empty()) return;
@@ -197,6 +211,7 @@ void ModeSpawner::runArena(World& world, const Terrain& terrain, const ContentRe
     }
 }
 
+// Time O(1), space O(1).
 Rarity ModeSpawner::rollCustomTier(Rng& rng) const {
     double total = 0.0;
     for (const double w : kCustomTierWeights)
@@ -209,6 +224,7 @@ Rarity ModeSpawner::rollCustomTier(Rng& rng) const {
     return Rarity::Ultra;
 }
 
+// Time O(T), space O(S) (including blocked() and resolveCircle()).
 bool ModeSpawner::customSpot(World& world, const Terrain& terrain, const SpatialGrid& grid, Rng& rng,
                              double radius, Vec2& out) {
     const Rect bounds = terrain.realmBounds(kCustomRealm);
@@ -231,6 +247,7 @@ bool ModeSpawner::customSpot(World& world, const Terrain& terrain, const Spatial
     return false;
 }
 
+// Time O(items + T), space O(S).
 void ModeSpawner::runCustom(World& world, const Terrain& terrain, const ContentRegistry& content,
                             SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis) {
     if (customPool_.empty()) return;
@@ -273,6 +290,7 @@ void ModeSpawner::runCustom(World& world, const Terrain& terrain, const ContentR
     }
 }
 
+// Time O(items + T), space O(S).
 void ModeSpawner::runMaze(World& world, const Terrain& terrain, const ContentRegistry& content,
                           SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis) {
     if (mazePool_.empty()) return;
@@ -323,6 +341,7 @@ void ModeSpawner::runMaze(World& world, const Terrain& terrain, const ContentReg
     }
 }
 
+// Time O(points * mobs + T), space O(S).
 void ModeSpawner::runMazeBosses(World& world, const Terrain& terrain, const ContentRegistry& content,
                                 SpawnSystem& spawner, Rng& rng, double nowMillis) {
     if (mazePool_.empty()) return;
@@ -337,6 +356,7 @@ void ModeSpawner::runMazeBosses(World& world, const Terrain& terrain, const Cont
         bool bossHere = false;
         Query<MobTag, Transform, MobType> mobs{world};
         mobs.without<Dead, Pet>();
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, Transform& transform, MobType& type) {
             if (bossHere || transform.realm != Realm::Maze) return;
             if (rarityIndex(type.rarity) < rarityIndex(Rarity::Ultra)) return;
@@ -359,9 +379,11 @@ void ModeSpawner::runMazeBosses(World& world, const Terrain& terrain, const Cont
     }
 }
 
+// Time O(entities + mobs), space O(1).
 void ModeSpawner::clearMaze(World& world, CommandBuffer& commands) {
     doomed_.clear();
     Query<MobTag, Transform> mobs{world};
+    // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, Transform& transform) {
         if (transform.realm == Realm::Maze) doomed_.push_back(e);
     });

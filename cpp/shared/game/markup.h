@@ -40,6 +40,8 @@
 //  * Any other tag is dropped with its content, which is what the browser's
 //    sanitiser did with a tag outside its allowlist.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -106,11 +108,13 @@ struct MarkupOptions {
 
 /// Splits `source` into styled runs. Never throws and never fails: markup it
 /// cannot make sense of degrades to text, exactly as a browser's parser does.
+/// Time O(bytes^2 + T), space O(bytes + outputBytes + S) (unmatched closing tags can rescan the stack).
 std::vector<MarkupSpan> parseMarkup(const std::string& source, const MarkupOptions& options = {});
 
 /// The same content with every tag resolved away and every entity decoded,
 /// for the surfaces that draw one flat string. <br> becomes '\n', and an
 /// <img> the word "[image]".
+/// Time O(bytes^2 + T), space O(bytes + S) (including markup parsing and replacements).
 std::string markupPlainText(const std::string& source);
 
 } // namespace flix

@@ -15,6 +15,9 @@
 // density for both, because a bitmap baked for a 1x display and shown on a
 // Retina one is the single blocky rectangle on an otherwise crisp screen.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/app.h"
 
 #include <algorithm>
@@ -50,6 +53,7 @@ constexpr std::array<std::uint32_t, kMazeZoneCount> kMazeZoneTints = {
 };
 constexpr double kMazeZoneTintAlpha = 0.30;
 
+// Time O(1), space O(1).
 const char* mazeBiomeLabel(MazeBiome biome) {
     switch (biome) {
         case MazeBiome::Garden:
@@ -69,11 +73,13 @@ constexpr int kEndlessMinimapChunks = 3;
 
 /// The endless realm's minimap window round `me`: its first chunk. False in a
 /// realm that is not endless.
+/// Time O(1), space O(1).
 bool endlessMinimapWindow(const WorldMaps& maps, Realm realm, Vec2 me, int& cx, int& cy) {
     const MapData* map = maps.forRealm(realm);
     if (map == nullptr || map->endless() == nullptr) return false;
     const double chunkWorld = kEndlessChunkTiles * kTileSize;
     const int first = -kEndlessReachChunks, last = kEndlessReachChunks - kEndlessMinimapChunks;
+    // Callback time O(1), space O(1).
     const auto chunkOf = [&](double at) {
         return static_cast<int>(std::clamp(std::floor(at / chunkWorld), -1e9, 1e9));
     };
@@ -91,6 +97,7 @@ constexpr double kEndlessMinimapShownChunks = kEndlessMinimapChunks - 1;
 /// follows the flower, which sits in the middle of the box and the map slides
 /// under it continuously rather than jumping a chunk at a time. Held inside
 /// the baked window, which only matters at the realm's far reach.
+/// Time O(1), space O(1).
 MinimapFit minimapFitFor(const Terrain& terrain, const WorldMaps& maps, Realm realm, Vec2 me) {
     int cx = 0, cy = 0;
     if (!endlessMinimapWindow(maps, realm, me, cx, cy))
@@ -110,6 +117,7 @@ MinimapFit minimapFitFor(const Terrain& terrain, const WorldMaps& maps, Realm re
 
 } // namespace
 
+// Time O(T), space O(S) (including bakeMinimap()).
 const Canvas* App::minimapStatic(bool rarityGlow) {
     // ALT is NOT part of the key. The reference keys its bake cache on it
     // (minimap.ts:216) and so rebakes on every press and every release, and
@@ -139,6 +147,7 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
     return rarityGlow ? minimapStaticGlow_.get() : minimapStatic_.get();
 }
 
+// Time O(items + T), space O(S) (including bakeMinimap()).
 const Canvas* App::endlessMinimapChunk(int cx, int cy, bool rarityGlow, bool mayBake) {
     const Realm realm = net_.view().realm();
     const double density = window_.uiScale();
@@ -160,6 +169,7 @@ const Canvas* App::endlessMinimapChunk(int cx, int cy, bool rarityGlow, bool may
     return rarityGlow ? found->second.glow.get() : found->second.plain.get();
 }
 
+// Time O(tiles + vertices + T), space O(pixels + S) (including drawing the terrain).
 void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
                       std::unique_ptr<Canvas>& plainOut, std::unique_ptr<Canvas>& glowOut) {
     const Realm realm = net_.view().realm();
@@ -177,9 +187,11 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
         fit.offsetY = -windowY * chunkWorld * fit.scale;
         box = chunks * chunkWorld * fit.scale;
     }
+    // Callback time O(1), space O(1).
     const auto toBox = [&](Vec2 world) { return fit.toBox(world); };
 
     const int bakeSide = std::max(1, static_cast<int>(std::lround(box * density)));
+    // Callback time O(1), space O(1).
     const auto newBake = [&]() {
         auto bake = std::make_unique<Canvas>(Canvas::createVirtual(bakeSide, bakeSide));
         // Everything below is written in design units, exactly as it was when
@@ -197,6 +209,7 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
     // What lies UNDER the walls: the paper, the letterbox, and -- in the ALT
     // variant -- the spawn bands. Painted once per variant; the walls are
     // then laid over each from the one layer below.
+    // Callback time O(n^2 + T), space O(S) (including sectionsNear()).
     const auto paintGround = [&](Canvas& map, bool bands) {
         // The map's own rectangle, in the barely-translucent paper the corner has
         // always been drawn on, and the letterbox bars either side of it in solid
@@ -348,6 +361,7 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
     Canvas& walls = *wallLayer;
     Path2D run;
     bool runWater = false;
+    // Callback time O(1), space O(1).
     const auto fillRun = [&]() {
         if (run.empty()) return;
         setFill(walls, runWater ? 0x4169E1u : 0x000000u);
@@ -357,6 +371,7 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
     const int windowTiles = chunks * kEndlessChunkTiles;
     eachMinimapSolid(
         terrain, realm,
+        // Callback time O(items), space O(1).
         [&](const MinimapSolid& solid) {
             if (!run.empty() && solid.water != runWater) fillRun();
             runWater = solid.water;
@@ -466,6 +481,7 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
     // over it pixel for pixel. The blit is in raw pixels (identity transform,
     // the source's own size), so the walls land exactly where they were
     // rasterised rather than being resampled through the design scale.
+    // Callback time O(T), space O(S).
     const auto compose = [&](bool bands) {
         auto bake = newBake();
         paintGround(*bake, bands);
@@ -479,6 +495,7 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
     glowOut = compose(true);
 }
 
+// Time O(n^2 + T), space O(bytes + S) (expected).
 void App::drawMinimap(Canvas& canvas) {
     // The corner belongs to whichever realm the flower is in: the maze draws
     // its own layout there, and the arena -- which has no map worth showing --
@@ -527,6 +544,7 @@ void App::drawMinimap(Canvas& canvas) {
         // toward are ready before the box reaches them.
         ++minimapFrame_;
         const double chunkWorld = kEndlessChunkTiles * kTileSize;
+        // Callback time O(1), space O(1).
         const auto chunkOf = [&](double at) {
             return static_cast<int>(std::clamp(std::floor(at / chunkWorld), -2e9, 2e9));
         };
@@ -551,6 +569,7 @@ void App::drawMinimap(Canvas& canvas) {
         const double side = chunkWorld * fit.scale;
         const double left = -fit.offsetX / fit.scale, top = -fit.offsetY / fit.scale;
         const double span = kMinimapSize / fit.scale;
+        // Callback time O(1), space O(1).
         const auto snap = [&](double v) { return std::round(v * density) / density; };
         canvas.save();
         canvas.beginPath();
@@ -594,6 +613,7 @@ void App::drawMinimap(Canvas& canvas) {
     canvas.rect(static_cast<float>(x), static_cast<float>(y), static_cast<float>(kMinimapSize),
                 static_cast<float>(kMinimapSize));
     canvas.clip();
+    // Callback time O(1), space O(1).
     const auto dot = [&](Vec2 world, double radius, std::uint32_t fill, bool outlined) {
         const Vec2 box = fit.toBox(world);
         const double dx = x + box.x;
@@ -770,6 +790,7 @@ struct PlaceCheck {
     std::string why;
 };
 
+// Time O(entries + bytes), space O(bytes).
 PlaceCheck placeCheck(const CheckpointState& state, const GeneratedSection& here) {
     if (!state.known) return {false, "Loading..."};
     if (static_cast<int>(state.entries.size()) >= kMaxCheckpoints)
@@ -785,12 +806,14 @@ PlaceCheck placeCheck(const CheckpointState& state, const GeneratedSection& here
 
 } // namespace
 
+// Time O(1), space O(1).
 bool App::checkpointsShown() const {
     if (hudHidden_ || net_.status() != NetClient::Status::Playing) return false;
     const MapData* map = worldMaps_.forRealm(net_.view().realm());
     return map != nullptr && map->endless() != nullptr && map->showsMinimap();
 }
 
+// Time O(1), space O(1).
 App::CheckpointsLayout App::checkpointsLayout() const {
     CheckpointsLayout layout;
     const double x = window_.width() - kMinimapSize - kMinimapPadding;
@@ -824,12 +847,14 @@ App::CheckpointsLayout App::checkpointsLayout() const {
     return layout;
 }
 
+// Time O(1), space O(1).
 bool App::overCheckpoints(Vec2 pointer) const {
     if (!checkpointsShown()) return false;
     const CheckpointsLayout layout = checkpointsLayout();
     return hit(layout.toggle, pointer) || (checkpointsOpen_ && hit(layout.panel, pointer));
 }
 
+// Time O(rows + T), space O(S).
 bool App::updateCheckpoints() {
     if (!checkpointsShown()) {
         // Out of the realm, or the HUD put away: asked afresh on the way back.
@@ -890,6 +915,7 @@ bool App::updateCheckpoints() {
     return true;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void App::drawCheckpoints(Canvas& canvas) {
     if (!checkpointsShown()) return;
     const CheckpointsLayout layout = checkpointsLayout();
@@ -1027,6 +1053,7 @@ void App::drawCheckpoints(Canvas& canvas) {
 // The maze, and the arena's scoreboard
 // ---------------------------------------------------------------------------
 
+// Time O(items^2), space O(1).
 const Canvas* App::mazeMinimapStatic() {
     const Maze& maze = activeMaze();
     const double density = window_.uiScale();
@@ -1098,6 +1125,7 @@ const Canvas* App::mazeMinimapStatic() {
     return mazeMinimapStatic_.get();
 }
 
+// Time O(entities + bytes + T), space O(bytes + S).
 void App::drawMazeMinimap(Canvas& canvas, bool altHeld) {
     const Maze& maze = activeMaze();
     const double x = canvas.width() - kMinimapSize - kMinimapPadding;
@@ -1118,6 +1146,7 @@ void App::drawMazeMinimap(Canvas& canvas, bool altHeld) {
     canvas.clip();
     // Player dots under the same rules as the world map: self always,
     // squadmates always, everyone else only while ALT is held.
+    // Callback time O(1), space O(1).
     const auto dot = [&](Vec2 world, double radius, std::uint32_t fill, bool outlined) {
         const double dx = x + (world.x - kMazeOriginX) * scale;
         const double dy = y + (world.y - kMazeOriginY) * scale;

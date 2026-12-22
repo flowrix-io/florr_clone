@@ -3,6 +3,8 @@
 // client derives for itself. The seed is the mob's net id, so a pile shoved
 // across the floor stays the same pile.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "canvas.h"
@@ -28,6 +30,7 @@ constexpr int kFrameSize = 160;
 
 /// One plain disc of a colour of its own, so piles built of different petals
 /// read as different pixels.
+/// Time O(bytes), space O(bytes).
 std::string discPetal(const char* id, const char* fill) {
     return std::string("\"") + id + "\": {\"name\":\"" + id +
            "\",\"damage\":1,\"health\":1,\"size\":1,\"cooldown\":1,\"count\":1,"
@@ -39,7 +42,9 @@ std::string discPetal(const char* id, const char* fill) {
 /// A garbage mob and eight petals for it to be built from. No egg: a
 /// synthesised garbage egg would sort first and paint the empty artwork, so
 /// any pile that picked it would be partly invisible.
+/// Time O(T), space O(S).
 const ContentRegistry& pileContent() {
+    // Callback time O(bytes + T), space O(bytes + S).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
         std::string error;
@@ -64,7 +69,9 @@ const ContentRegistry& pileContent() {
     return registry;
 }
 
+// Time O(T), space O(S).
 const SpriteCache& pileSprites() {
+    // Callback time O(T), space O(S) (including build() and pileContent()).
     static const SpriteCache sprites = [] {
         SpriteCache cache;
         cache.build(pileContent(), testsupport::dataDir());
@@ -74,6 +81,7 @@ const SpriteCache& pileSprites() {
 }
 
 /// The frame with the camera on a garbage pile `netId` standing at `at`.
+/// Time O(bytes^2 + T), space O(bytes + S).
 std::vector<std::uint8_t> pileFrame(std::uint32_t netId, Vec2 at) {
     WorldView view;
     view.setRealm(Realm::Overworld);
@@ -107,6 +115,7 @@ std::vector<std::uint8_t> pileFrame(std::uint32_t netId, Vec2 at) {
 
 } // namespace
 
+// Time O(T), space O(S) (including mobIndex() and pileContent()).
 TEST(a_garbage_pile_stays_the_same_pile_when_it_is_pushed) {
     if (pileContent().mobIndex("garbage") == kInvalidIndex) {
         CHECK(false);

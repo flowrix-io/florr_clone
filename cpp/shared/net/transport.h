@@ -27,6 +27,8 @@
 //                ignored, because neither a browser tab nor a Node event loop
 //                may be blocked.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -43,24 +45,33 @@ namespace flix::net {
 /// One accepted socket and its buffers.
 class Connection {
   public:
+    // Time O(1), space O(1).
     Connection(int fd, ConnectionId id, std::string peer);
+    // Time O(1), space O(1).
     ~Connection();
     Connection(const Connection&) = delete;
     Connection& operator=(const Connection&) = delete;
 
+    // Time O(1), space O(1).
     ConnectionId id() const { return id_; }
+    // Time O(1), space O(1).
     const std::string& peer() const { return peer_; }
     /// What the request that opened this connection said about its origin.
     /// Empty but for a WebSocket accepted by the web backend. Client-written:
     /// see clientAddress() (server/account_limits.h) for which parts count.
+    /// Time O(1), space O(1).
     const ForwardedHeaders& forwarded() const { return forwarded_; }
     /// The path a WebSocket was opened at ("/ws" for a page, "/link" for the
     /// link between two servers of a sharded game); empty for a connection
     /// that is not one.
+    /// Time O(1), space O(1).
     const std::string& path() const { return path_; }
+    // Time O(1), space O(1).
     int fd() const { return fd_; }
+    // Time O(1), space O(1).
     bool open() const { return fd_ >= 0 || sink_ != nullptr; }
     /// True for a connection with no transport of its own: see Listener::adopt.
+    /// Time O(1), space O(1).
     bool adopted() const { return sink_ != nullptr; }
     /// The largest frame this end accepts. kMaxFrameBytes for a client; the
     /// link between two servers of a sharded game raises it.
@@ -70,29 +81,37 @@ class Connection {
     std::size_t maxPendingBytes = 0;
 
     /// Queues a frame. Never blocks; the bytes leave in later drains.
+    /// Time O(bytes + frames), space O(bytes) (per batch).
     void send(const ByteWriter& message);
+    // Time O(bytes + frames), space O(bytes) (per batch).
     void send(const std::byte* data, std::size_t size);
 
     /// Bytes queued but not yet handed to the kernel. The server drops a
     /// connection whose backlog grows without bound rather than buying memory
     /// on behalf of a client that has stopped reading.
+    /// Time O(1), space O(1).
     std::size_t pendingBytes() const { return outbound_.size() - outboundSent_; }
     /// Everything sent and not yet gone: queued here plus what the transport
     /// is still holding (zero for a native socket, see transportBuffered).
+    /// Time O(1), space O(1).
     std::size_t backlogBytes() const { return pendingBytes() + transportBuffered(); }
 
     /// Every byte read off the socket, and every byte handed to it, since it
     /// opened. The two ends of one connection compare these to know whether
     /// anything is still on its way between them: the test harness waits on a
     /// socket only while its peer has written more than it has read.
+    /// Time O(1), space O(1).
     std::uint64_t bytesRead() const { return streamRead_; }
+    // Time O(1), space O(1).
     std::uint64_t bytesWritten() const { return streamWritten_; }
 
     /// Marks the connection for close once its queued bytes have drained, or
     /// once kCloseDrainMillis have passed, whichever is first: a peer that
     /// has stopped reading never drains anything. Nothing it sends from here
     /// on is handed to the handler.
+    /// Time O(1), space O(1).
     void closeGracefully();
+    // Time O(1), space O(1).
     bool closing() const { return closing_; }
 
     /// How long ago the frame being handled arrived: when the bytes that
@@ -100,6 +119,7 @@ class Connection {
     /// backend knows the moment the page or Node took them off the network,
     /// which can be most of a frame before a client's poll reads them; a
     /// socket only knows when they were read, so there it is about zero.
+    /// Time O(1), space O(1).
     double frameAgeMillis() const;
 
   private:
@@ -108,36 +128,48 @@ class Connection {
 
     /// Reads what the socket has. Returns false when the peer hung up or the
     /// connection broke its framing contract.
+    /// Time O(bytes + frames), space O(bytes) (per batch).
     bool readAvailable(std::string& errorOut);
     /// Writes what the socket will take. Returns false on a fatal error.
+    /// Time O(bytes + frames), space O(bytes) (per batch).
     bool writeAvailable(std::string& errorOut);
     /// Pops one complete frame into `out`. False when none is buffered yet.
+    /// Time O(bytes + frames), space O(bytes) (per batch).
     bool nextFrame(std::vector<std::byte>& out);
     /// Bytes the transport itself still holds, on top of what this object has
     /// queued. Zero on a socket, where the kernel's buffer is not ours to see;
     /// the web backend's real backpressure signal.
+    /// Time O(1), space O(1).
     std::size_t transportBuffered() const;
+    // Time O(1), space O(1).
     bool wantsWrite() const;
     /// Known to be what it is: plain framing or an open WebSocket, not still
     /// in a handshake. A listener announces a connection (onConnect) once it is.
+    /// Time O(1), space O(1).
     bool ready() const;
     /// Drops what has already gone out. Called at the end of every write
     /// drain, by both backends.
+    /// Time O(items), space O(1).
     void compactOutbound();
     /// Throws away everything read and not yet framed. What a closing
     /// connection's reads come to: its peer is not listened to any more, and
     /// keeping what it sends would let a socket that never drains buffer
     /// without limit.
+    /// Time O(items), space O(1).
     void discardInbound();
+    // Time O(1), space O(1).
     void shutdownNow();
     /// An adopted connection's write drain: every queued frame to the sink.
+    /// Time O(bytes + T), space O(S).
     void drainToSink();
     /// Records that the connection is dead: a write outside poll() -- a flush
     /// -- found the socket gone, or the peer broke the framing contract. The
     /// descriptor stays open and nothing more is queued or sent; the owner's
     /// next poll() reports it through the handler and only then closes it.
     /// See Listener::flush for why the close may not happen here.
+    /// Time O(bytes + items), space O(bytes).
     void markFailed(const std::string& reason);
+    // Time O(1), space O(1).
     bool failed() const { return !failure_.empty(); }
 
     int fd_;
@@ -160,6 +192,7 @@ class Connection {
     std::size_t inboundConsumed_ = 0;
 
     /// Records that `bytes` more were read, which arrived at `atMillis`.
+    /// Time O(1), space O(1) (amortized).
     void noteArrival(std::size_t bytes, double atMillis);
     /// When each read's bytes arrived, oldest first, keyed by where they end
     /// in the stream (counted from the first byte ever read, so compacting
@@ -190,12 +223,16 @@ class Connection {
     std::vector<std::byte> wireOut_;
     std::size_t wireOutSent_ = 0;
     /// A dialler: starts the upgrade to `path` on a socket that has just connected.
+    /// Time O(items * bytes), space O(bytes) (amortized).
     void beginClientHandshake(const std::string& path);
     /// Unwraps what wireIn_ holds into inbound_ (and answers handshakes, pings
     /// and closes into wireOut_). False when the peer is done or broke the rules.
+    /// Time O(bytes + frames), space O(bytes) (per batch).
     bool unwrap(std::string& errorOut);
     /// Wraps what outbound_ holds into wireOut_.
+    /// Time O(bytes + frames), space O(bytes) (per batch).
     void wrap();
+    // Time O(bytes + frames), space O(bytes) (per batch).
     bool writeWire(std::string& errorOut);
 };
 
@@ -210,30 +247,40 @@ class Connection {
 /// per-connection state (the game server keeps a whole session and the flower
 /// it steers) and onDisconnect is the only way it learns to let go of it.
 struct TransportHandler {
+    // Time O(1), space O(1).
     virtual ~TransportHandler() = default;
+    // Time O(T), space O(S) (depends on the handler).
     virtual void onConnect(Connection& c) {}
+    // Time O(T), space O(S) (depends on the handler).
     virtual void onMessage(Connection& c, ByteReader& reader) {}
+    // Time O(T), space O(S) (depends on the handler).
     virtual void onDisconnect(Connection& c, const std::string& reason) {}
 };
 
 /// Accepts connections on a TCP port.
 class Listener {
   public:
+    // Time O(1), space O(1).
     Listener();
+    // Time O(connections), space O(1).
     ~Listener();
 
     /// Binds and listens. Returns false with `errorOut` set on failure.
+    /// Time O(bytes + connections), space O(bytes).
     bool start(std::uint16_t port, std::string& errorOut);
+    // Time O(connections), space O(1).
     void stop();
 
     /// Services sockets for up to `timeoutMillis`, dispatching to `handler`.
     /// Returns the number of frames delivered.
+    /// Time O(connections + bytes + T), space O(connections + buffers + S) (including callbacks).
     int poll(TransportHandler& handler, int timeoutMillis);
 
     /// Pushes queued bytes out without waiting for readability. Called at the
     /// end of a tick so a snapshot leaves immediately rather than after the
     /// next poll timeout. A connection whose write fails here is not closed
     /// here: it is reported, and closed, by the next poll().
+    /// Time O(connections + bytes + T), space O(buffers + S) (including writes).
     void flush();
 
     /// Adds a connection that has no transport: each frame sent on it is
@@ -243,12 +290,15 @@ class Listener {
     /// any connection already holding `id`, and is announced to nobody:
     /// closing one still reports onDisconnect from poll(). How a server of a
     /// sharded game holds the players whose sockets are the gateway's.
+    /// Time O(connections), space O(1) (amortized).
     Connection& adopt(ConnectionId id, std::string peer,
                       std::function<void(const std::byte*, std::size_t)> sink);
     /// An id no accepted connection will have, for adopt().
+    /// Time O(1), space O(1).
     ConnectionId reserveId() { return nextId_++; }
     /// Forgets an adopted connection now, undelivered frames and all, without
     /// reporting it: the owner is the one letting go.
+    /// Time O(connections), space O(1).
     void abandon(ConnectionId id);
 
     /// Hands a real connection over to another listener in this process,
@@ -256,23 +306,30 @@ class Listener {
     /// there. Never from inside this listener's own poll(), which is walking
     /// its connections. How a gateway gives a client that is going to its own
     /// simulation that simulation's socket, on the gateway's port.
+    /// Time O(connections), space O(1).
     std::unique_ptr<Connection> release(ConnectionId id);
     /// Takes one `release`d by another listener, under a new id of this one's,
     /// announced to nobody; its close is reported like any other's. Serviced
     /// by poll() even on a listener that was never started.
+    /// Time O(1), space O(1) (amortized).
     Connection& take(std::unique_ptr<Connection> connection);
 
     /// Why the port could not be listened on, where that is only known after
     /// start() has returned: Node says so from its event loop. Else empty.
+    /// Time O(1), space O(1).
     std::string lateError() const;
 
+    // Time O(connections), space O(1).
     Connection* find(ConnectionId id);
+    // Time O(1), space O(1).
     std::size_t connectionCount() const { return connections_.size(); }
 
     /// Runs `fn` for every live connection.
+    /// Time O(connections + T), space O(S) (including callbacks).
     void each(const std::function<void(Connection&)>& fn);
 
     /// Disconnects `id` after its queued bytes drain.
+    /// Time O(connections), space O(1).
     void close(ConnectionId id);
 
     /// A connection queuing more than this is dropped: it has stopped reading,
@@ -318,15 +375,20 @@ class Listener {
     std::string webRoot;
 
   private:
+    // Time O(pending + T), space O(pending + S) (including connection callbacks).
     void acceptPending(TransportHandler& handler);
+    // Time O(T), space O(S) (including onDisconnect()).
     void drop(Connection& c, TransportHandler& handler, const std::string& reason);
     /// Drops, through drop(), every connection a flush() found dead since the
     /// last poll, so the handler hears of each one. Run first thing in both
     /// backends' poll().
+    /// Time O(connections + T), space O(S) (including drop()).
     void dropFailed(TransportHandler& handler);
     /// The adopted connections' half of a poll: drained, and dropped once
     /// closing. They have no descriptor for poll() to wait on.
+    /// Time O(connections + bytes + T), space O(connections + buffers + S) (including callbacks).
     void pollAdopted(TransportHandler& handler);
+    // Time O(connections), space O(1).
     void sweepClosed();
     /// Everything that happens to one connection once the transport says it
     /// may read and/or write: the write drain, the read, the frame loop, and
@@ -337,6 +399,7 @@ class Listener {
     /// connection is ready -- poll() revents against a JavaScript queue -- and
     /// in nothing else; a copy of these rules per backend is how they would
     /// come to differ in more.
+    /// Time O(bytes + frames + T), space O(bytes + S) (including message dispatch).
     bool service(Connection& c, bool readable, bool writable, TransportHandler& handler, int& delivered,
                  std::string& error);
 
@@ -349,18 +412,25 @@ class Listener {
 /// The client end: one outgoing connection.
 class Dialer {
   public:
+    // Time O(1), space O(1).
     Dialer();
+    // Time O(1), space O(1).
     ~Dialer();
 
     enum class State { Idle, Connecting, Connected, Failed };
 
     /// Starts a non-blocking connect. Progress is made inside poll(), so the
     /// caller's frame loop never stalls on a slow or dead host.
+    /// Time O(items + bytes), space O(bytes).
     bool connect(const std::string& host, std::uint16_t port, std::string& errorOut);
+    // Time O(1), space O(1).
     void disconnect();
 
+    // Time O(1), space O(1).
     State state() const { return state_; }
+    // Time O(1), space O(1).
     bool connected() const { return state_ == State::Connected; }
+    // Time O(1), space O(1).
     const std::string& error() const { return error_; }
     /// Connection::maxFrameBytes of the next connect().
     std::uint32_t maxFrameBytes = kMaxFrameBytes;
@@ -380,26 +450,33 @@ class Dialer {
     /// As Listener::beforeWrite.
     std::function<void()> beforeWrite;
     /// Bytes queued and not yet handed over.
+    /// Time O(1), space O(1).
     std::size_t pendingBytes() const { return connection_ ? connection_->pendingBytes() : 0; }
     /// The socket, while there is one: from connect() until a failure or a
     /// disconnect() lets go of it.
+    /// Time O(1), space O(1).
     const Connection* connection() const { return connection_.get(); }
 
     /// Queues a frame. Safe before the connect completes; it drains after.
+    /// Time O(bytes + frames), space O(bytes).
     void send(const ByteWriter& message);
 
     /// Services the socket for up to `timeoutMillis` and dispatches frames.
     /// Returns the number delivered.
+    /// Time O(bytes + frames + T), space O(bytes + S) (including callbacks).
     int poll(TransportHandler& handler, int timeoutMillis);
 
     /// As Listener::flush: a write that fails here is reported to the handler
     /// by the next poll(), not dropped silently.
+    /// Time O(bytes + frames), space O(bytes).
     void flush();
 
   private:
+    // Time O(bytes + T), space O(bytes + S) (including onDisconnect()).
     void fail(const std::string& reason, TransportHandler* handler);
     /// Fails the connection through the handler if a flush() found it dead.
     /// Returns whether it did. Run first thing in both backends' poll().
+    /// Time O(bytes + T), space O(bytes + S) (including fail()).
     bool failReported(TransportHandler& handler);
 
     std::unique_ptr<Connection> connection_;
@@ -408,6 +485,7 @@ class Dialer {
     std::vector<std::byte> frameScratch_;
     bool announced_ = false;
     /// The path of the WebSocket this dials, or empty for plain framing.
+    /// Time O(bytes), space O(bytes).
     std::string wsPath() const;
     /// Natively: connected, and waiting on the WebSocket upgrade (serverLink).
     bool upgrading_ = false;

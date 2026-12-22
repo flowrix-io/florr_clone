@@ -22,18 +22,22 @@ using Entity = std::uint64_t;
 inline constexpr Entity NULL_ENTITY = 0;
 inline constexpr std::uint32_t ENTITY_INDEX_MASK = 0xFFFFFFFFu;
 
+// Time O(1), space O(1).
 inline constexpr std::uint32_t entityIndex(Entity e) {
     return static_cast<std::uint32_t>(e & ENTITY_INDEX_MASK);
 }
 
+// Time O(1), space O(1).
 inline constexpr std::uint32_t entityGeneration(Entity e) {
     return static_cast<std::uint32_t>(e >> 32);
 }
 
+// Time O(1), space O(1).
 inline constexpr Entity makeEntity(std::uint32_t index, std::uint32_t generation) {
     return (static_cast<Entity>(generation) << 32) | static_cast<Entity>(index);
 }
 
+// Time O(1), space O(1).
 std::string entityToString(Entity e);
 
 } // namespace flix

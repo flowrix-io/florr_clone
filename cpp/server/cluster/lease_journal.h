@@ -26,6 +26,9 @@
 // only what was done here. A torn last line is dropped on reading: whatever it
 // held, nobody was shown.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstdint>
 #include <map>
 #include <string>
@@ -35,40 +38,53 @@ namespace flix::cluster {
 
 class LeaseJournal {
   public:
+    // Time O(bytes^2), space O(1).
     ~LeaseJournal();
 
     /// Opens the file at `path`, reading what an earlier run left in it. An
     /// empty path keeps everything in memory: a test, or a server with no
     /// disk of its own.
+    /// Time O(n^2 log n), space O(bytes + depth) (amortized).
     bool open(const std::string& path, std::string& errorOut);
+    // Time O(bytes^2), space O(1).
     void close();
 
     /// The row as the gateway lent it. Not a change: the gateway has it.
+    /// Time O(n log n), space O(bytes + depth).
     std::uint64_t granted(const std::string& user, std::uint32_t lease, const std::string& row);
     /// A row this server changed, about to go on the link.
+    /// Time O(n log n), space O(bytes + depth).
     std::uint64_t changed(const std::string& user, std::uint32_t lease, const std::string& row);
     /// The row as it is handed back with its lease.
+    /// Time O(n log n), space O(bytes + depth).
     std::uint64_t returned(const std::string& user, std::uint32_t lease, const std::string& row);
     /// An edit of the gateway's applied to the row here: `difference` is
     /// row_merge's. Recorded before the row it is now part of.
+    /// Time O(n log n), space O(bytes + depth).
     std::uint64_t patched(const std::string& user, std::uint32_t lease, const std::string& difference);
 
     /// Writes what has been recorded since the last call. Called before any
     /// byte leaves for a client. False when the write failed; what it held is
     /// kept and written by the next call.
+    /// Time O(bytes^2), space O(1).
     bool flush();
     /// fdatasync on a timer, as the database's journal does.
+    /// Time O(1), space O(1).
     void sync(double nowMillis);
 
     /// The gateway has everything up to `seq` in its own journal.
+    /// Time O(n^2 log n + T), space O(S) (including compact()).
     void taken(std::uint64_t seq);
     /// The last entry recorded.
+    /// Time O(1), space O(1).
     std::uint64_t lastSeq() const { return seq_; }
     /// Numbers from past `seq` from here on: the gateway remembers having
     /// taken that much, and a server whose file was lost must not reuse them.
+    /// Time O(1), space O(1).
     void startFrom(std::uint64_t seq);
     /// Every lease recorded so far is over (the link went, and every row on
     /// loan with it): each is dropped once the gateway has taken its last row.
+    /// Time O(n^2 log n), space O(1).
     void closeAll();
 
     /// A row whose last state the gateway has not taken.
@@ -81,6 +97,7 @@ class LeaseJournal {
         std::string row;
     };
     /// Every row with entries past `takenSeq`, as of the last of them.
+    /// Time O(n^2 + T), space O(bytes + strings + S) (amortized).
     std::vector<Recovery> unacknowledged(std::uint64_t takenSeq) const;
 
     /// Rewritten when it has grown past this and the gateway has taken most of
@@ -100,12 +117,16 @@ class LeaseJournal {
         std::uint32_t lease = 0;
         std::vector<Entry> entries;
         bool closed = false;
+        // Time O(1), space O(1).
         bool ended() const { return closed || (!entries.empty() && entries.back().kind == 'e'); }
     };
 
+    // Time O(n log n), space O(bytes + depth) (amortized).
     std::uint64_t record(char kind, const std::string& user, std::uint32_t lease,
                          const std::string& row);
+    // Time O(bytes + nodes * log fields), space O(bytes + depth).
     static std::string line(const std::string& user, const Entry& entry);
+    // Time O(entries + bytes + T), space O(bytes + S) (across all chains).
     void compact();
 
     std::string path_;

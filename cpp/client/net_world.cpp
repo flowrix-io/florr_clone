@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "client/net_client.h"
 
 #include <algorithm>
@@ -9,6 +11,7 @@
 
 namespace flix {
 
+// Time O(bytes + T), space O(bytes + S).
 void NetClient::installLocalCollision(Realm realm) {
     // The wire has just installed this realm's COARSE grid, which is
     // authoritative and is what the minimap paints and what every shape test
@@ -88,6 +91,7 @@ void NetClient::installLocalCollision(Realm realm) {
     }
 }
 
+// Time O(T), space O(S) (including readMapGrid() and installLocalCollision()).
 void NetClient::handleJoinAccepted(ByteReader& reader) {
     // Joining resets nothing on the server's session, but a reconnect makes a
     // new one that wants the board; forget what was sent so the next frame
@@ -137,6 +141,7 @@ void NetClient::handleJoinAccepted(ByteReader& reader) {
     realmArrival_ = spawn;
 }
 
+// Time O(T), space O(S) (including readMapGrid() and clientLog()).
 void NetClient::handleRealmChange(ByteReader& reader, bool preserveView) {
     const Vec2 arrival = reader.position();
     Realm realm = Realm::Overworld;
@@ -168,6 +173,7 @@ void NetClient::handleRealmChange(ByteReader& reader, bool preserveView) {
     realmChanged_ = true;
 }
 
+// Time O(1), space O(1).
 void NetClient::handleRiftState(ByteReader& reader) {
     RiftView rift;
     rift.open = reader.u8() != 0;
@@ -177,6 +183,7 @@ void NetClient::handleRiftState(ByteReader& reader) {
     if (reader.ok()) rift_ = rift;
 }
 
+// Time O(groups), space O(groups) (amortized).
 void NetClient::handleWaveState(ByteReader& reader) {
     WaveView wave;
     wave.known = true;
@@ -212,6 +219,7 @@ void NetClient::handleWaveState(ByteReader& reader) {
     wave_ = std::move(wave);
 }
 
+// Time O(1), space O(1).
 void NetClient::handleTrialProgress(ByteReader& reader) {
     TrialProgressView progress;
     progress.known = true;
@@ -237,6 +245,7 @@ void NetClient::handleTrialProgress(ByteReader& reader) {
     trialProgress_ = progress;
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleTrialRewardClaimed(ByteReader& reader) {
     TrialRewardReceipt receipt;
     receipt.known = true;
@@ -251,6 +260,7 @@ void NetClient::handleTrialRewardClaimed(ByteReader& reader) {
     if (reader.ok()) trialReward_ = std::move(receipt);
 }
 
+// Time O(1), space O(1).
 void NetClient::handleTrialState(ByteReader& reader) {
     TrialView trial;
     trial.known = true;
@@ -287,12 +297,14 @@ void NetClient::handleTrialState(ByteReader& reader) {
     trial_ = trial;
 }
 
+// Time O(cells), space O(cells).
 void NetClient::handleMazeInfo(ByteReader& reader) {
     const std::int64_t day = reader.i64();
     if (!reader.ok()) return;
     setActiveMazeDay(day);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleDied(ByteReader& reader) {
     killerName_ = reader.str();
     reader.u32(); // xp lost
@@ -301,6 +313,7 @@ void NetClient::handleDied(ByteReader& reader) {
     dead_ = true;
 }
 
+// Time O(bytes + T), space O(bytes + S) (including addSystemMessage()).
 void NetClient::handleRevived(ByteReader& reader) {
     std::string reviverName = reader.str();
     if (!reader.ok()) return;

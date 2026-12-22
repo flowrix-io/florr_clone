@@ -1,6 +1,9 @@
 // Effects drawn over the world: floating damage numbers, explosions and their
 // debris, petal glints, lightning bolts, and sacrifice rituals.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/render/world_renderer_internal.h"
 
 #include <algorithm>
@@ -32,6 +35,7 @@ constexpr double kSparkleAlpha = 0.6;
 /// One petal glint: a disc that shrinks and fades together. Culled to the
 /// screen for the reason drawSparkleGrain is; whoever calls this puts
 /// globalAlpha back.
+/// Time O(1), space O(1).
 void drawPetalGlint(Canvas& canvas, const Camera& camera, const EffectParticle& p) {
     const double left = p.lifeSeconds / p.maxLifeSeconds;
     if (left <= 0) return;
@@ -50,12 +54,14 @@ void drawPetalGlint(Canvas& canvas, const Camera& camera, const EffectParticle& 
 /// apex: a parabola solved so it passes through 1 at kNumberArcPeak and keeps
 /// falling afterwards, which puts the number below its spawn by the time it is
 /// invisible.
+/// Time O(1), space O(1).
 double numberArc(double t) {
     return 2.0 * t / kNumberArcPeak - t * t / (kNumberArcPeak * kNumberArcPeak);
 }
 
 /// Keep ordinary hit numbers whole; large hits use the shared suffix range
 /// instead of overflowing llround's signed 64-bit result.
+/// Time O(bytes), space O(bytes).
 std::string formatDamage(double value) {
     return !std::isfinite(value) || std::fabs(value) >= 1e12 ? ui::abbreviate(value)
                                                              : ui::formatWhole(value);
@@ -63,6 +69,7 @@ std::string formatDamage(double value) {
 
 } // namespace
 
+// Time O(n^2 + T), space O(bytes + S).
 void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
     const double zoom = camera.zoom();
     // Effects are spawned wherever the server says something happened, which
@@ -72,6 +79,7 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
     // layer uses, in world units, with the margin each effect's own extent
     // asks for.
     const Rect visible = camera.visibleWorld(0);
+    // Callback time O(1), space O(1).
     const auto onScreen = [&visible](Vec2 at, double margin) {
         return at.x + margin >= visible.left() && at.x - margin <= visible.right() &&
                at.y + margin >= visible.top() && at.y - margin <= visible.bottom();
@@ -176,6 +184,7 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
     }
 }
 
+// Time O(items + entities), space O(1) (expected, amortized).
 void WorldRenderer::drawSacrificeRituals(Canvas& canvas, const EntityMap& entities,
                                          const Camera& camera) const {
     // Forget the rituals that have gone, so one id reused later starts over.
@@ -216,6 +225,7 @@ void WorldRenderer::drawSacrificeRituals(Canvas& canvas, const EntityMap& entiti
         const double r = radius * zoom;
         // Turned the way the server rolled it: point 0 lies along the
         // ritual's facing.
+        // Callback time O(1), space O(1).
         const auto point = [&](double along, double reach) {
             const double angle = entity.angle + along * kTau / 5.0;
             return Vec2{centre.x + std::cos(angle) * reach, centre.y + std::sin(angle) * reach};
@@ -260,6 +270,7 @@ void WorldRenderer::drawSacrificeRituals(Canvas& canvas, const EntityMap& entiti
     }
 }
 
+// Time O(items * points), space O(1).
 void WorldRenderer::drawLightning(Canvas& canvas, const Camera& camera) const {
     if (bolts_.empty()) return;
     const double zoom = camera.zoom();

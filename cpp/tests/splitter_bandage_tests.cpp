@@ -7,6 +7,9 @@
 // End to end on a real server, with accounts seeded through the Database the
 // way loadout_preset_tests.cpp seeds them.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include <array>
@@ -28,6 +31,7 @@ constexpr const char* kName = "mender";
 constexpr const char* kPassword = "password7";
 constexpr const char* kBandageId = "bandage";
 
+// Time O(bytes), space O(bytes).
 StoredItem petal(const char* id, Rarity rarity) {
     StoredItem item;
     item.petalType = id;
@@ -35,8 +39,10 @@ StoredItem petal(const char* id, Rarity rarity) {
     return item;
 }
 
+// Time O(bytes), space O(bytes).
 std::string bagKey(const char* id) { return std::string("petal_") + id; }
 
+// Time O(bytes + slots + T), space O(bytes + slots + S).
 void seedMender(const std::string& path, const std::function<void(PlayerRecord&)>& fill) {
     Database db;
     std::string error;
@@ -52,9 +58,11 @@ void seedMender(const std::string& path, const std::function<void(PlayerRecord&)
 }
 
 /// Logs the seeded account in and puts it in the world.
+/// Time O(bytes + T), space O(bytes + S).
 bool play(Harness& h, NetClient& client) {
     if (!connectClient(h, client)) return false;
     client.requestLogin(kName, kPassword);
+    // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] {
             return client.status() == NetClient::Status::LoggedIn &&
                    client.profile().loadout.size() == static_cast<std::size_t>(kLoadoutSlots);
@@ -62,18 +70,22 @@ bool play(Harness& h, NetClient& client) {
         return false;
     }
     client.joinGame(1280, 720, {}, kName);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; });
 }
 
+// Time O(bytes), space O(bytes).
 bool slotIs(const NetClient& client, int slot, const char* id) {
     const auto& loadout = client.profile().loadout;
     return slot >= 0 && static_cast<std::size_t>(slot) < loadout.size() &&
            loadout[static_cast<std::size_t>(slot)].petalIndex == content().petalIndex(id);
 }
 
+// Time O(bodies * bytes), space O(1).
 std::vector<Entity> flowers(World& world) {
     std::vector<Entity> found;
     Query<PlayerTag, PlayerAccount> bodies{world};
+    // Callback time O(bytes), space O(1) (amortized).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.username == kName) found.push_back(e);
     });
@@ -81,6 +93,7 @@ std::vector<Entity> flowers(World& world) {
 }
 
 /// Ring petals out for `slot` on any of the account's flowers.
+/// Time O(flowers * slots + bodies * bytes), space O(1).
 int outOnRing(World& world, int slot) {
     int n = 0;
     for (const Entity body : flowers(world)) {
@@ -94,6 +107,7 @@ int outOnRing(World& world, int slot) {
 
 /// Skips `slot`'s equip reload on every flower, so the next ring pass fields
 /// whatever the slot is going to field.
+/// Time O(flowers + bodies * bytes), space O(1).
 void skipReload(World& world, int slot) {
     for (const Entity body : flowers(world)) {
         world.get<Loadout>(body).slots[static_cast<std::size_t>(slot)].reloadReadyAtMillis = 0.0;
@@ -103,12 +117,14 @@ void skipReload(World& world, int slot) {
 /// Puts `body` under a bandage's Undead that will not run out during the
 /// test -- what CombatSystem::tryUndead leaves on a flower after a killing
 /// blow, without needing a mob to deal one.
+/// Time O(1), space O(1).
 void makeUndead(World& world, Entity body) {
     world.add<Undead>(body, Undead{1e12, NULL_ENTITY, 30000.0, 0.25});
 }
 
 } // namespace
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(the_splitter_switch_is_off_only_on_an_undead_flower) {
     const ContentRegistry& shipped = shippedContent();
     const std::uint16_t splitter = shipped.petalIndex(kSplitterPetalId);
@@ -119,8 +135,11 @@ TEST(the_splitter_switch_is_off_only_on_an_undead_flower) {
     CHECK(!petalDisabledWhileUndead(shipped.petal(bandage)));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_splitter_beside_a_bandage_splits_as_ever) {
+    // Callback time O(T), space O(S) (including seedMender()).
     Harness h("splitter-bandage-works", [](const std::string& path) {
+        // Callback time O(log fields + fields * bytes), space O(bytes).
         seedMender(path, [](PlayerRecord& record) {
             record.loadout[0] = petal(kBandageId, Rarity::Mythic);
             record.addItem(Rarity::Common, bagKey(kSplitterPetalId), 1);
@@ -134,9 +153,12 @@ TEST(a_splitter_beside_a_bandage_splits_as_ever) {
     CHECK_EQ(flowers(world).size(), std::size_t{1});
 
     client.setLoadoutSlot(1, content().petalIndex(kSplitterPetalId), Rarity::Common);
+    // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&client}, [&] { return slotIs(client, 1, kSplitterPetalId); }));
+    // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return flowers(world).size() == 2; }));
     skipReload(world, 1);
+    // Callback time O(T), space O(1) (including outOnRing()).
     CHECK(h.stepUntil({&client}, [&] { return outOnRing(world, 1) > 0; }, 30));
     // And the bandage is worn on both halves.
     for (const Entity body : flowers(world)) {
@@ -144,8 +166,11 @@ TEST(a_splitter_beside_a_bandage_splits_as_ever) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_undead_steered_half_despawns_the_other_and_cannot_split) {
+    // Callback time O(T), space O(S) (including seedMender()).
     Harness h("splitter-bandage-undead-active", [](const std::string& path) {
+        // Callback time O(1), space O(1).
         seedMender(path, [](PlayerRecord& record) {
             record.loadout[0] = petal(kSplitterPetalId, Rarity::Common);
             record.loadout[3] = petal(kBandageId, Rarity::Mythic);
@@ -156,6 +181,7 @@ TEST(an_undead_steered_half_despawns_the_other_and_cannot_split) {
     NetClient client;
     CHECK(play(h, client));
     World& world = h.server.world();
+    // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return flowers(world).size() == 2; }));
 
     Session* session = GameServerPeer::sessionOf(h.server, kName);
@@ -164,6 +190,7 @@ TEST(an_undead_steered_half_despawns_the_other_and_cannot_split) {
     const Entity parked = session->splitOther;
     makeUndead(world, steered);
 
+    // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return flowers(world).size() == 1; }));
     CHECK(!world.isAlive(parked));
     CHECK(!session->split());
@@ -175,6 +202,7 @@ TEST(an_undead_steered_half_despawns_the_other_and_cannot_split) {
     session->splitReadyAtMillis = 0.0;
     skipReload(world, 0);
     client.usePetal(0);
+    // Callback time O(T), space O(1) (including outOnRing() and flowers()).
     CHECK(!h.stepUntil({&client}, [&] {
         return outOnRing(world, 0) > 0 || flowers(world).size() != 1;
     }, 30));
@@ -183,8 +211,11 @@ TEST(an_undead_steered_half_despawns_the_other_and_cannot_split) {
     CHECK(slotIs(client, 3, kBandageId));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_undead_parked_half_is_despawned_and_the_steered_one_carries_on) {
+    // Callback time O(T), space O(S) (including seedMender()).
     Harness h("splitter-bandage-undead-parked", [](const std::string& path) {
+        // Callback time O(1), space O(1).
         seedMender(path, [](PlayerRecord& record) {
             record.loadout[0] = petal(kSplitterPetalId, Rarity::Common);
             record.loadout[3] = petal(kBandageId, Rarity::Mythic);
@@ -195,6 +226,7 @@ TEST(an_undead_parked_half_is_despawned_and_the_steered_one_carries_on) {
     NetClient client;
     CHECK(play(h, client));
     World& world = h.server.world();
+    // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return flowers(world).size() == 2; }));
 
     Session* session = GameServerPeer::sessionOf(h.server, kName);
@@ -203,6 +235,7 @@ TEST(an_undead_parked_half_is_despawned_and_the_steered_one_carries_on) {
     const Entity parked = session->splitOther;
     makeUndead(world, parked);
 
+    // Callback time O(bodies * bytes), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return flowers(world).size() == 1; }));
     CHECK(!world.isAlive(parked));
     CHECK(!session->split());

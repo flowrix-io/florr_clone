@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/commands/admin_command.h"
 
 #include "server/game_server_internal.h"
@@ -9,6 +11,7 @@
 namespace flix {
 using namespace command;
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::AdminCommand::temporaryAdmin() {
     const bool granting = verb == "grant_admin";
     // The console is lent, not given: only a database-flagged admin hands
@@ -90,6 +93,7 @@ void GameServer::AdminCommand::temporaryAdmin() {
     out("Revoked temporary admin from " + target.name + " (" + grantId + ").");
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::adminBan() {
     const bool banning = verb == "ban_admin";
     // A database admin's act, as grant_admin is: a console lent for one
@@ -148,6 +152,7 @@ void GameServer::AdminCommand::adminBan() {
         (online ? "." : " (offline)."));
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::changeAdminTier() {
     // ban_admin's rules, in both directions: a full admin moves an admin
     // of a lower tier, up to their own tier and no further, or down to the
@@ -231,6 +236,7 @@ void GameServer::AdminCommand::changeAdminTier() {
         std::to_string(from) + " to tier " + std::to_string(to) + (online ? "." : " (offline)."));
 }
 
+// Time O(sessions * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::rename() {
     // Tier 1 and the owner (server/admin_tiers.h). By account name, online
     // or not, as mute is: the name is the account's, not the session's.
@@ -299,6 +305,7 @@ void GameServer::AdminCommand::rename() {
     out("Renamed " + oldName + " to " + newName + (online ? "." : " (offline)."));
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::AdminCommand::databaseEditor() {
     // The database flag, as grant_admin checks it: the editor resets
     // passwords and rewrites any record, which a console lent for one life
@@ -358,6 +365,7 @@ void GameServer::AdminCommand::databaseEditor() {
                           : std::string("Opened the database editor."));
 }
 
+// Time O(items * bytes + strings * bytes + T), space O(bytes + strings + S) (amortized).
 void GameServer::AdminCommand::listAdmins() {
     // Temporary grants, and banned admins. Permanent admins in good
     // standing are a database flag, not a thing with a lifetime, and

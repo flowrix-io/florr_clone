@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/boost_view.h"
 
 #include <charconv>
@@ -10,6 +11,7 @@
 namespace flix {
 namespace {
 
+// Time O(1), space O(1).
 bool readNumber(std::string_view& input, char separator, int& value) {
     const char* end = input.data() + input.size();
     const auto result = std::from_chars(input.data(), end, value);
@@ -20,6 +22,7 @@ bool readNumber(std::string_view& input, char separator, int& value) {
 
 } // namespace
 
+// Time O(bytes + entries * log items), space O(1).
 bool BoostView::consume(const std::string& text) {
     if (text.rfind(net::kFarmBoostTag, 0) == 0) {
         const char* start = text.c_str() + sizeof(net::kFarmBoostTag) - 1;

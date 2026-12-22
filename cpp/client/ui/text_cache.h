@@ -12,6 +12,8 @@
 // by everything that decides those pixels, and blitted next time. See
 // paintRunCached for what "everything" is and why the key can be finite.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <string>
 
 #include "canvas.h"
@@ -28,12 +30,14 @@ namespace flix::ui {
 /// which case the caller must draw it directly instead.
 ///
 /// `strokeWidth` is already resolved (the caller has applied the size ratio).
+/// Time O(n^2), space O(bytes + points) (expected).
 bool paintRunCached(Canvas& canvas, const std::string& s, double penX, double baseline,
                     const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
                     bool fillFirst);
 
 /// Builds the run's outlines and strokes then fills them, straight onto the
 /// canvas. What the cache bakes with, and what the caller falls back to.
+/// Time O(bytes + points), space O(points + bytes).
 void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double baseline,
                     const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
                     bool fillFirst);
@@ -41,9 +45,11 @@ void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double ba
 /// Drops every entry, so that a test starts from an empty cache. Nothing in
 /// the client needs it: the face never changes once loaded, and the display
 /// scale is part of the key already.
+/// Time O(entries), space O(1).
 void clearTextCache();
 
 /// Entries held and the bytes they occupy, for the tests.
+/// Time O(1), space O(1).
 void textCacheStats(std::size_t& entries, std::size_t& bytes);
 
 } // namespace flix::ui

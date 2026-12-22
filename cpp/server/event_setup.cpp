@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 #include "server/text.h"
 #include "shared/game/admin_arena.h"
@@ -10,8 +13,10 @@
 
 namespace flix {
 
+// Time O(n^3 + T), space O(n + S) (amortized).
 void GameServer::runEventSetup(Session& host, net::Connection& peer, const Json& q) {
     const auto kind = q["kind"].asString(), action = q["action"].asString();
+    // Callback time O(T), space O(S) (including sendAdminTools()).
     const auto fail = [&](const std::string& msg) { sendAdminTools(host, peer, kind, false, msg); };
     if (!host.admin || !adminMay(host, AdminPower::SpawnMobs)) {
         fail("Full admin hosting permission required.");
@@ -372,6 +377,7 @@ void GameServer::runEventSetup(Session& host, net::Connection& peer, const Json&
             roster.push_back(row);
         }
     std::sort(roster.begin(), roster.end(),
+              // Callback time O(bytes + log fields), space O(bytes).
               [](const Json& a, const Json& b) { return a["name"].asString() < b["name"].asString(); });
     int offset = std::clamp(q["offset"].asInt(), 0, int(roster.size()));
     Json players = Json::array();

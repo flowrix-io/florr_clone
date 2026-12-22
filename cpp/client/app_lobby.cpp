@@ -1,6 +1,9 @@
 // The lobby shows the spawn picker, player name and daily gift. Each map supplies its spawn
 // points. pickerTabs() groups them by biome.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/app.h"
 
 #include <algorithm>
@@ -91,6 +94,7 @@ struct TrialPickerLayout {
     std::vector<Rect> claims;
 };
 
+// Time O(height + items + claims), space O(items + claims) (amortized).
 TrialPickerLayout trialPickerLayout(double viewWidth, double viewHeight, bool refreshing) {
     TrialPickerLayout out;
     const double width = std::max(320.0, std::min(1120.0, viewWidth - 24.0));
@@ -130,6 +134,7 @@ constexpr std::uint32_t kStreakPanel = 0x66FFFFu;
 constexpr double kStreakPulseSeconds = 3.0;
 
 /// "17h 34m" / "4m 12s" / "9s", as the streak widget formats a countdown.
+/// Time O(bytes), space O(bytes).
 std::string formatDuration(std::int64_t millis) {
     if (millis <= 0) return "0s";
     const std::int64_t total = millis / 1000;
@@ -142,6 +147,7 @@ std::string formatDuration(std::int64_t millis) {
 }
 
 // Keep the default button width until the row runs out of space.
+// Time O(1), space O(1).
 double pickerButtonWidth(std::size_t count, double rowSpace) {
     if (count == 0) return kPickerNaturalWidth;
     const double fitted =
@@ -151,6 +157,7 @@ double pickerButtonWidth(std::size_t count, double rowSpace) {
 
 /// One row of `count` buttons of `width` by `height`, centred on centreX at
 /// `y`.
+/// Time O(height), space O(height) (amortized).
 void layPickerRow(std::vector<Rect>& out, std::size_t count, double width, double centreX, double y,
                   double height = kPickerRowHeight) {
     if (count == 0) return;
@@ -163,12 +170,14 @@ void layPickerRow(std::vector<Rect>& out, std::size_t count, double width, doubl
 /// How far through its level an XP total is, for the title gauge. Clamped,
 /// unlike the in-game bar: here there is no plate for an over-full fill to
 /// overhang.
+/// Time O(1), space O(1).
 double levelFraction(const LevelProgress& progress) {
     return progress.xpForNext > 0 ? clamp(progress.xpIntoLevel / progress.xpForNext, 0.0, 1.0) : 0.0;
 }
 
 } // namespace
 
+// Time O(items * bytes + doors * bytes + T), space O(bytes + S).
 void App::updateLobby() {
     // Who hears the Custom mode's news off the title screen is whoever has it
     // picked: the server is told what is.
@@ -296,6 +305,7 @@ void App::updateLobby() {
             if (insideInclusive(layout.trials, mouse)) pressedControl_ = "trials";
         }
         if (window_.mouseReleased(MouseButton::Left)) {
+            // Callback time O(bytes), space O(bytes).
             const auto choose = [&](std::size_t choice) {
                 if (spawnChoices_[choice].id == kTrialsSpawnChoice) return;
                 menus_.settings().spawnChoice = spawnChoices_[choice].id;
@@ -368,6 +378,7 @@ void App::updateLobby() {
     }
 }
 
+// Time O(loot + entities * samples), space O(1).
 void App::enterGame() {
     net_.view().snapAll();
     // The join's spawn point: the first snapshot has not placed the body
@@ -387,6 +398,7 @@ void App::enterGame() {
     }
 }
 
+// Time O(bytes + frames), space O(bytes).
 void App::startGame() {
     // One join in flight at a time. Ready cannot be pressed through the
     // loading screen, but Enter in the name field and the scripted join --
@@ -418,6 +430,7 @@ void App::startGame() {
     nameField_.blur();
 }
 
+// Time O(T), space O(S) (including drawTitleStatus()).
 void App::drawLoading(Canvas& canvas, double time) {
     // The connecting screen's layout -- the title and one static line under
     // it -- over the live backdrop. Drawn every frame the join is out, so the
@@ -431,6 +444,7 @@ void App::drawLoading(Canvas& canvas, double time) {
 // The backdrop
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes) (expected).
 const SvgDocument* App::titleBackground(const std::string& backdrop) {
     // Use the spawn point's ID as its default backdrop. Unknown IDs fall back to Garden.
     static const std::unordered_map<std::string, std::string> kFiles = {
@@ -467,6 +481,7 @@ const SvgDocument* App::titleBackground(const std::string& backdrop) {
     return cached->second->empty() ? nullptr : cached->second.get();
 }
 
+// Time O(tiles^2 + choices * bytes + T), space O(bytes + S).
 void App::drawTitleBackground(Canvas& canvas, double time) {
     // The chosen door's own artwork, so the title screen shows the ground the
     // player is about to be dropped onto. A door that names no backdrop
@@ -541,6 +556,7 @@ void App::drawTitleBackground(Canvas& canvas, double time) {
     drawTitlePetals(canvas, time);
 }
 
+// Time O(petals + T), space O(S) (including drawPetal()).
 void App::drawTitlePetals(Canvas& canvas, double time) {
     if (titlePetalTypes_.empty()) return;
 
@@ -568,6 +584,7 @@ void App::drawTitlePetals(Canvas& canvas, double time) {
         petal.rotation += petal.rotationSpeed;
     }
     titlePetals_.erase(std::remove_if(titlePetals_.begin(), titlePetals_.end(),
+                                      // Callback time O(1), space O(1).
                                       [exit](const TitlePetal& p) { return p.x > exit; }),
                        titlePetals_.end());
 
@@ -585,6 +602,7 @@ void App::drawTitlePetals(Canvas& canvas, double time) {
 // Layout and drawing
 // ---------------------------------------------------------------------------
 
+// Time O(n^3), space O(bytes + choices) (amortized).
 std::vector<App::PickerTab> App::pickerTabs() const {
     // Every biome the doors are filed under, in the order the doors were
     // loaded -- which is the order maps.json lists the maps, so the
@@ -638,10 +656,12 @@ std::vector<App::PickerTab> App::pickerTabs() const {
     return tabs;
 }
 
+// Time O(1), space O(1).
 bool App::prestigeOn() const {
     return menus_.settings().prestige && net_.profile().skills.prestigeUnlocked();
 }
 
+// Time O(n^3), space O(bytes + choices).
 std::string App::pickerTabOf(const std::string& choiceId) const {
     const std::vector<PickerTab> tabs = pickerTabs();
     for (const PickerTab& tab : tabs) {
@@ -652,6 +672,7 @@ std::string App::pickerTabOf(const std::string& choiceId) const {
     return tabs.empty() ? std::string() : tabs.front().id;
 }
 
+// Time O(n^3), space O(bytes + choices).
 std::string App::defaultSpawnChoice() const {
     // There is no Default button any more: no choice means the first tab's
     // first door, so the picker always has something lit.
@@ -661,6 +682,7 @@ std::string App::defaultSpawnChoice() const {
     return {};
 }
 
+// Time O(n^3), space O(bytes + choices + height).
 App::LobbyLayout App::lobbyLayout(int viewWidth, int viewHeight) const {
     // Center the name and Ready button together above the spawn picker.
     const double centreX = viewWidth * 0.5;
@@ -731,6 +753,7 @@ App::LobbyLayout App::lobbyLayout(int viewWidth, int viewHeight) const {
     return layout;
 }
 
+// Time O(items * bytes + choices * bytes + T), space O(bytes + S).
 void App::drawLobby(Canvas& canvas, double time) {
     const double centreX = canvas.width() * 0.5;
     const double centreY = canvas.height() * 0.5;
@@ -781,6 +804,7 @@ void App::drawLobby(Canvas& canvas, double time) {
     // tab. The chosen one in each row is drawn darker with a heavier
     // outline, rather than brighter: hover already means brighter, and two
     // states that both brighten are two states nobody can tell apart.
+    // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto pickerButton = [&](const Rect& box, const std::string& text_, std::uint32_t colour,
                                   bool chosen, const std::string& id) {
         ButtonStyle style;
@@ -850,6 +874,7 @@ void App::drawLobby(Canvas& canvas, double time) {
     if (statsVisible()) drawStatsCounters(canvas, true);
 }
 
+// Time O(items + T), space O(S).
 void App::updateTrialPicker() {
     if (window_.keyPressed(Key::Escape)) {
         trialPickerOpen_ = false;
@@ -897,6 +922,7 @@ void App::updateTrialPicker() {
     }
 }
 
+// Time O(items * bytes + T), space O(bytes + S).
 void App::drawTrialPicker(Canvas& canvas) {
     canvas.save();
     setFill(canvas, kInk, 0.72);
@@ -1024,6 +1050,7 @@ void App::drawTrialPicker(Canvas& canvas) {
     canvas.restore();
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 void App::drawPrestigeButton(Canvas& canvas, const Rect& box, bool hovered, bool pressed) {
     if (box.w <= 0.0) return;
     const bool up = prestigeOn();
@@ -1061,6 +1088,7 @@ constexpr const char* kTrophyIconPath = "M256.156 21.625c-45.605 0-86.876 2.852-
 
 } // namespace
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 void App::drawTrialsButton(Canvas& canvas, const Rect& box, bool hovered, bool pressed) {
     if (box.w <= 0.0) return;
     // The Trial Grounds card's own purple, so the button reads as the card
@@ -1080,6 +1108,7 @@ void App::drawTrialsButton(Canvas& canvas, const Rect& box, bool hovered, bool p
     canvas.restore();
 }
 
+// Time O(bytes + items + pixels), space O(bytes + pixels).
 void App::drawTitleXpBar(Canvas& canvas, const Rect& track) {
     // Gauge.ts strokes a line along the track's middle with round caps: the
     // track as thick as the gauge, the fill at eight tenths of it. Here they
@@ -1123,6 +1152,7 @@ void App::drawTitleXpBar(Canvas& canvas, const Rect& track) {
 // The daily-login card
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes) (expected).
 const SvgDocument* App::streakStar(std::uint32_t fill) {
     auto cached = streakStars_.find(fill);
     if (cached != streakStars_.end()) return cached->second->empty() ? nullptr : cached->second.get();
@@ -1147,6 +1177,7 @@ const SvgDocument* App::streakStar(std::uint32_t fill) {
     return cached->second->empty() ? nullptr : cached->second.get();
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void App::drawDailyStreak(Canvas& canvas, double time) {
     const DailyStreak& streak = net_.dailyStreak();
     if (!streak.known) return;

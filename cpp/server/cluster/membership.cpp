@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/cluster/membership.h"
 
 #include <cerrno>
@@ -18,24 +21,29 @@ namespace {
 /// What a database is on disk (Database::replayJournal).
 constexpr const char* kDatabaseFiles[] = {"", ".journal", ".journal.next"};
 
+// Time O(1), space O(1).
 bool exists(const std::string& path) {
     struct stat info{};
     return ::stat(path.c_str(), &info) == 0;
 }
 
+// Time O(1), space O(1).
 bool move(const std::string& from, const std::string& to) {
     return std::rename(from.c_str(), to.c_str()) == 0;
 }
 
 } // namespace
 
+// Time O(bytes), space O(bytes).
 std::string membershipPathFor(const std::string& databasePath) {
     return databasePath + ".cluster";
 }
+// Time O(bytes), space O(bytes).
 std::string copyPathFor(const std::string& databasePath) {
     return databasePath + ".replica";
 }
 
+// Time O(bytes + iterations), space O(bytes).
 std::string serverName(const std::string& name) {
     std::string out;
     for (const char c : name) {
@@ -52,6 +60,7 @@ std::string serverName(const std::string& name) {
     return out.empty() ? std::string("server") : out;
 }
 
+// Time O(bytes), space O(bytes).
 bool parseAddress(const std::string& text, std::string& host, std::uint16_t& port) {
     const std::size_t colon = text.rfind(':');
     host = text.substr(0, colon);
@@ -67,6 +76,7 @@ bool parseAddress(const std::string& text, std::string& host, std::uint16_t& por
     return true;
 }
 
+// Time O(bytes^2 + bytes * log fields), space O(bytes + depth).
 Membership Membership::load(const std::string& path, std::string& note) {
     Membership m;
     std::FILE* file = std::fopen(path.c_str(), "rb");
@@ -98,6 +108,7 @@ Membership Membership::load(const std::string& path, std::string& note) {
     return m;
 }
 
+// Time O(bytes + nodes * log fields), space O(bytes + depth).
 bool Membership::save(const std::string& path, std::string& errorOut) const {
     Json root = Json::object();
     root["role"] = Json(std::string(role == Role::Gateway ? "gateway"
@@ -128,6 +139,7 @@ bool Membership::save(const std::string& path, std::string& errorOut) const {
     return true;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 bool promote(const std::string& databasePath, std::string& note) {
     const std::string copy = copyPathFor(databasePath);
     const std::string where = membershipPathFor(databasePath);
@@ -173,6 +185,7 @@ bool promote(const std::string& databasePath, std::string& note) {
     return true;
 }
 
+// Time O(n^2), space O(bytes + depth).
 bool unlink(const std::string& databasePath, std::string& note) {
     const std::string path = membershipPathFor(databasePath);
     note.clear();
@@ -186,6 +199,7 @@ bool unlink(const std::string& databasePath, std::string& note) {
     return m.save(path, note);
 }
 
+// Time O(items * bytes), space O(bytes).
 std::string setAside(const std::string& path) {
     const std::size_t slash = path.rfind('/');
     const std::string base = (slash == std::string::npos ? std::string() : path.substr(0, slash + 1)) +
@@ -214,6 +228,7 @@ std::string setAside(const std::string& path) {
     return target;
 }
 
+// Time O(bytes), space O(bytes).
 bool isCopyOf(const std::string& path, const std::string& lineage) {
     if (lineage.empty()) return false;
     for (const char* mark : {".of", ".was"}) {
@@ -227,6 +242,7 @@ bool isCopyOf(const std::string& path, const std::string& lineage) {
     return false;
 }
 
+// Time O(bytes), space O(bytes).
 bool markCopyOf(const std::string& path, const std::string& lineage) {
     std::FILE* file = std::fopen((path + ".of").c_str(), "wb");
     if (file == nullptr) return false;
@@ -236,6 +252,7 @@ bool markCopyOf(const std::string& path, const std::string& lineage) {
     return written && closed;
 }
 
+// Time O(bytes), space O(bytes).
 void retireCopy(const std::string& databasePath) {
     const std::string copy = copyPathFor(databasePath);
     if (exists(copy + ".of")) move(copy + ".of", copy + ".was");

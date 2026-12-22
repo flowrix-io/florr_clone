@@ -48,6 +48,8 @@
 //           longer. Render Resolution sizes the backing canvas through
 //           Window::setRenderScale and genuinely buys frame rate.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -121,6 +123,7 @@ struct WidgetId {
     Widget kind = Widget::None;
     int index = 0;
 };
+// Time O(1), space O(1).
 bool operator==(WidgetId a, WidgetId b) {
     return a.kind == b.kind && a.index == b.index;
 }
@@ -171,6 +174,7 @@ enum Button : int { kSaveControls, kResetControls, kResetTutorial, kGrantAdmin }
 
 /// A key as the browser's `event.key` spells it, which is what the browser
 /// panel stores and shows: lower-case letters, "Space", "Shift", "=", "-".
+/// Time O(1), space O(1).
 const char* keyLabel(Key key) {
     switch (key) {
         case Key::A:
@@ -349,11 +353,13 @@ struct PanelState {
 
 /// The one settings panel's state. See the note at the top of the file for
 /// why it lives here rather than in SettingsPanel.
+/// Time O(1), space O(1).
 PanelState& panelState() {
     static PanelState s;
     return s;
 }
 
+// Time O(1), space O(1).
 bool* toggleValue(PanelState& st, ClientSettings& settings, int id) {
     switch (id) {
         case kShowHitboxes:
@@ -418,17 +424,20 @@ bool* toggleValue(PanelState& st, ClientSettings& settings, int id) {
 /// The rows worded as the opposite of the setting they hold: ticked when it is
 /// off. "Disable Ultra+ Particles" is the browser's caption; the renderer asks
 /// whether to draw them.
+/// Time O(1), space O(1).
 bool invertedRow(int id) {
     return id == kDisableUltraParticles;
 }
 
 /// The row index the panel lays out in, as the action it binds.
+/// Time O(1), space O(1).
 ControlAction rowAction(int row) {
     return static_cast<ControlAction>(row);
 }
 
 // --- primitives -------------------------------------------------------------
 
+// Time O(1), space O(1).
 TextStyle bodyStyle(double size, std::uint32_t fill, std::uint32_t stroke, Align align = Align::Left) {
     TextStyle style;
     style.size = size;
@@ -440,6 +449,7 @@ TextStyle bodyStyle(double size, std::uint32_t fill, std::uint32_t stroke, Align
 
 /// A white inset surface in a grey surround: the key boxes. Rounded outside,
 /// SHARP inside, as the browser draws it.
+/// Time O(1), space O(1).
 void insetSurface(Canvas& canvas, Rect r, std::uint32_t surface) {
     fillRound(canvas, r, 3.0, kSurroundFill);
     setFill(canvas, surface);
@@ -447,11 +457,13 @@ void insetSurface(Canvas& canvas, Rect r, std::uint32_t surface) {
                     static_cast<float>(r.w - 6.0), static_cast<float>(r.h - 6.0));
 }
 
+// Time O(1), space O(1).
 std::uint32_t surfaceColour(bool active, bool hovered) {
     if (active) return kSurfaceActive;
     return hovered ? kSurfaceHover : kSurfaceIdle;
 }
 
+// Time O(1), space O(1).
 ButtonStyle gardnStyle(std::uint32_t fill, double textSize) {
     ButtonStyle style;
     style.fill = fill;
@@ -475,24 +487,30 @@ struct Painter {
     double cy = 0;         ///< running layout cursor
     bool consumed = false; ///< a widget answered this frame's release
 
+    // Time O(1), space O(1).
     Canvas& canvas() const { return ctx.canvas; }
+    // Time O(1), space O(1).
     Vec2 mouse() const { return ctx.mouse(); }
+    // Time O(1), space O(1).
     bool over(Rect r) const { return inView && r.contains(mouse()); }
 
     /// Records the press and reports whether this widget is the pressed one.
     /// The browser keeps its press on the widget it started on even as the
     /// cursor leaves, so this deliberately does not re-test the hover.
+    /// Time O(1), space O(1).
     bool press(Rect r, WidgetId id) {
         if (over(r) && ctx.pressed()) st.pressed = id;
         return st.pressed == id;
     }
 
+    // Time O(1), space O(1).
     bool click(Rect r) {
         if (!over(r) || !ctx.released()) return false;
         consumed = true;
         return true;
     }
 
+    // Time O(bytes + pixels), space O(bytes + pixels).
     void label(const std::string& caption, double y, double size, std::uint32_t fill,
                std::uint32_t stroke, Align align = Align::Left) {
         const double at = align == Align::Centre ? x + w * 0.5 : x;
@@ -500,6 +518,7 @@ struct Painter {
     }
 
     /// A gardn button, laid out and hit-tested. Returns true when clicked.
+    /// Time O(bytes + pixels), space O(bytes + pixels).
     bool button(Rect r, const std::string& caption, std::uint32_t fill, double textSize, int id) {
         const WidgetId self{Widget::Button, id};
         const bool pressed = press(r, self);
@@ -508,6 +527,7 @@ struct Painter {
     }
 
     /// One checkbox row. Advances the cursor by a full row.
+    /// Time O(bytes + pixels), space O(bytes + pixels).
     void checkbox(int toggleId, const std::string& caption) {
         const Rect row{x, cy, w, kRowStride};
         const bool hovered = over(row);
@@ -546,6 +566,7 @@ struct Painter {
     ///
     /// `atMax`, when given, is the caption's value at the top of the range,
     /// for a slider whose last stop means "no limit".
+    /// Time O(bytes + pixels), space O(bytes + pixels).
     void sliderRow(int id, const char* prefix, const char* suffix, double& value, double lo, double hi,
                    double step, double scale, int decimals, std::uint32_t captionStroke,
                    double trailing, const char* atMax = nullptr) {
@@ -624,10 +645,12 @@ constexpr std::array<CreditLine, 17> kCredits = {{
 
 } // namespace
 
+// Time O(1), space O(1).
 double SettingsPanel::preferredWidth() {
     return 420.0;
 }
 
+// Time O(1), space O(1).
 void SettingsPanel::reset() {
     // Deliberately not the scroll offset. The browser's toggle() only re-reads
     // the stored values, so a player who scrolled down to the Controls
@@ -641,6 +664,7 @@ void SettingsPanel::reset() {
     st.ipField.blur();
 }
 
+// Time O(bytes + T), space O(bytes + S).
 bool SettingsPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     ClientSettings& settings = ctx.settings;

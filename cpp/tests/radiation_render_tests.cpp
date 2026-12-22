@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "canvas.h"
@@ -31,6 +33,7 @@ struct Shot {
 
 /// The frame with nothing in it, or with one uranium cloud on kAt, sent at
 /// its reach as the server sends it.
+/// Time O(items * bytes + T), space O(S).
 Shot radiationFrame(bool withCloud) {
     Shot shot{{}, testsupport::frameCamera(kFrameSize, kAt)};
     WorldView view;
@@ -66,6 +69,7 @@ Shot radiationFrame(bool withCloud) {
 
 /// How far the cloud moved the pixel `fraction` of its radius east of its
 /// centre: the largest change in any colour channel.
+/// Time O(1), space O(1).
 int tintAt(const Shot& bare, const Shot& clouded, double fraction) {
     const Vec2 screen = clouded.camera.worldToScreen(
         kAt + Vec2{fraction * kRadiusPixels / clouded.camera.zoom(), 0.0});
@@ -82,6 +86,7 @@ int tintAt(const Shot& bare, const Shot& clouded, double fraction) {
 
 } // namespace
 
+// Time O(T), space O(S) (including radiationFrame()).
 TEST(a_uranium_cloud_fades_from_its_petal_to_nothing_at_its_rim) {
     // The pulse is strongest on the petal and nothing at the rim, and the
     // cloud is drawn the same way: a tint that thins out with distance and

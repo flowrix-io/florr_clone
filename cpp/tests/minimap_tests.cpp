@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include <cstdio>
@@ -17,6 +19,7 @@ namespace {
 constexpr double kBox = 200.0;
 }
 
+// Time O(1), space O(1).
 TEST(a_square_map_fills_the_minimap_box) {
     // A square map, as the shipped garden is (128 cells a side). Square, so
     // there is nothing to letterbox and the map uses every pixel of the box.
@@ -39,6 +42,7 @@ TEST(a_square_map_fills_the_minimap_box) {
     CHECK_NEAR(middle.y, kBox * 0.5, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(a_wide_map_letterboxes_top_and_bottom) {
     // Twice as wide as it is tall: the width is what runs out first, so the
     // map spans the box across and takes half of it down, centred. Stretching
@@ -60,6 +64,7 @@ TEST(a_wide_map_letterboxes_top_and_bottom) {
                fit.toBox({0.0, 20000.0}).y - topLeft.y, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(a_tall_map_letterboxes_left_and_right) {
     const MinimapFit fit = minimapFit({15000.0, 30000.0}, kBox);
     CHECK_NEAR(fit.scale * 30000.0, kBox, 1e-9);
@@ -70,6 +75,7 @@ TEST(a_tall_map_letterboxes_left_and_right) {
     CHECK_NEAR(far.y, kBox, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(a_point_off_the_map_lands_off_the_box) {
     // What the dots are clipped against. A body outside the map -- past its
     // edge, or in the bar beside a letterboxed one -- has to fall outside the
@@ -90,6 +96,7 @@ TEST(a_point_off_the_map_lands_off_the_box) {
     CHECK(above.y > 0.0);
 }
 
+// Time O(1), space O(1).
 TEST(a_map_with_no_size_still_gives_a_finite_fit) {
     // Terrain answers with the historical world size for a realm nothing is
     // staged for, so this is not reachable through it -- but an infinite scale
@@ -115,6 +122,7 @@ namespace {
 
 /// Writes a fixture file into this file's scratch directory and hands back its
 /// path.
+/// Time O(bytes + iterations), space O(bytes).
 std::string writeFixture(const std::string& name, const std::string& text) {
     const std::string path = testsupport::tempDir("flix_minimap_tests") + "/" + name;
     testsupport::writeText(path, text);
@@ -152,6 +160,7 @@ constexpr const char* kTileset = R"({
 
 /// A 3x3 map: scenery underneath, then one or two colliding layers whose cells
 /// are exactly the gids handed in.
+/// Time O(bytes), space O(bytes).
 std::string shapeMap(const std::vector<std::uint32_t>& lower,
                      const std::vector<std::uint32_t>& upper = {}) {
     std::string background, low, high;
@@ -182,6 +191,7 @@ std::string shapeMap(const std::vector<std::uint32_t>& lower,
  "layers": [)" + layers + "] }";
 }
 
+// Time O(bytes + T), space O(bytes + S).
 bool loadShapeMap(Terrain& out, const std::string& name,
                   const std::vector<std::uint32_t>& lower,
                   const std::vector<std::uint32_t>& upper = {}) {
@@ -198,8 +208,10 @@ struct Solid {
     bool water = false;
 };
 
+// Time O(T), space O(S) (including eachMinimapSolid()).
 std::vector<Solid> solidsOf(const Terrain& terrain) {
     std::vector<Solid> out;
+    // Callback time O(1), space O(1) (amortized).
     eachMinimapSolid(terrain, Realm::Overworld, [&](const MinimapSolid& solid) {
         Solid copy;
         copy.origin = solid.origin;
@@ -212,6 +224,7 @@ std::vector<Solid> solidsOf(const Terrain& terrain) {
 
 /// Whether a solid covers a world point: the ring by crossing count, the
 /// fallback by its cell square. What "the minimap paints this black" means.
+/// Time O(points), space O(1).
 bool covers(const Solid& solid, Vec2 p) {
     if (solid.points.empty()) {
         return p.x >= solid.origin.x && p.x <= solid.origin.x + kTileSize &&
@@ -231,6 +244,7 @@ bool covers(const Solid& solid, Vec2 p) {
 
 }   // namespace
 
+// Time O(items + T), space O(S).
 TEST(every_blocking_point_of_a_map_is_under_some_minimap_solid) {
     // The whole job in one check: paint what the engine collides with. A ring
     // the walk drops is an invisible wall, and a solid over open ground is a
@@ -268,6 +282,7 @@ TEST(every_blocking_point_of_a_map_is_under_some_minimap_solid) {
     CHECK_EQ(disagreed, 0);
 }
 
+// Time O(items + T), space O(S).
 TEST(a_shape_authored_outside_its_own_tile_is_still_drawn_once) {
     // The same `off` tile on its own. It is emitted -- the regression is that
     // it was not -- and it is emitted ONCE, because a contour laid down twice
@@ -301,6 +316,7 @@ TEST(a_shape_authored_outside_its_own_tile_is_still_drawn_once) {
     CHECK(t.blocked({150.0, 450.0}, Realm::Overworld));
 }
 
+// Time O(items + T), space O(S) (including loadShapeMap() and solidsOf()).
 TEST(a_shape_that_overhangs_into_its_neighbours_is_drawn_once) {
     // The ordinary overhang: filed in its own cell and in the ones it reaches.
     // Every cell hands it back, and it belongs on the minimap once.
@@ -320,6 +336,7 @@ TEST(a_shape_that_overhangs_into_its_neighbours_is_drawn_once) {
     CHECK_EQ(rings, 2);
 }
 
+// Time O(items + T), space O(S).
 TEST(a_blocking_cell_with_no_shapes_falls_back_to_its_square) {
     // A grid with no authored geometry at all -- a client with no local map
     // file, a test that called setTile. The collision there IS the cell, so the
@@ -340,6 +357,7 @@ TEST(a_blocking_cell_with_no_shapes_falls_back_to_its_square) {
     }
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and blocked()).
 TEST(the_last_solid_over_a_point_is_the_kind_the_collision_reports) {
     // The colour question. The solids are painted in the order they come out,
     // so the LAST one covering a point decides what that point looks like, and
@@ -359,6 +377,7 @@ TEST(the_last_solid_over_a_point_is_the_kind_the_collision_reports) {
     CHECK(t.inWater(river, Realm::Overworld));
 
     const std::vector<Solid> solids = solidsOf(t);
+    // Callback time O(items * points), space O(1).
     const auto kindAt = [&](Vec2 p, bool& found) {
         bool water = false;
         found = false;

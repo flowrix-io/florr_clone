@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "client/ui/command_match.h"
@@ -29,6 +31,7 @@ const std::vector<std::string> kTable = {
     "/whisper",
 };
 
+// Time O(matches + T), space O(matches + S) (including rankCommandMatches()).
 std::vector<std::string> offered(const std::string& typed) {
     std::vector<std::string> out;
     for (const std::size_t i : ui::rankCommandMatches(typed, kTable)) out.push_back(kTable[i]);
@@ -37,6 +40,7 @@ std::vector<std::string> offered(const std::string& typed) {
 
 } // namespace
 
+// Time O(bytes + T), space O(bytes + S) (including offered()).
 TEST(a_whole_typed_command_is_offered_before_the_longer_ones_it_starts) {
     // Enter completes the top row: "/admin give" must stay itself, not turn
     // into "/admin give_xp" because that row came first in the table.
@@ -46,11 +50,13 @@ TEST(a_whole_typed_command_is_offered_before_the_longer_ones_it_starts) {
     CHECK_EQ(offered("/admin give").size(), std::size_t(2));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including offered()).
 TEST(command_suggestions_ignore_case_and_doubled_spaces) {
     CHECK_EQ(offered("/ADMIN  Spawn").front(), std::string("/admin spawn"));
     CHECK_EQ(offered("/admin sp").size(), std::size_t(2));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including offered()).
 TEST(a_word_inside_a_command_finds_it) {
     const std::vector<std::string> waves = offered("/admin waves");
     CHECK_EQ(waves.size(), std::size_t(2));
@@ -61,6 +67,7 @@ TEST(a_word_inside_a_command_finds_it) {
     CHECK(offered("/give").empty());
 }
 
+// Time O(bytes + T), space O(bytes + S) (including offered()).
 TEST(a_misspelt_command_is_still_offered) {
     CHECK_EQ(offered("/admin spwan").front(), std::string("/admin spawn"));
     CHECK_EQ(offered("/admin kill_all").front(), std::string("/admin killall"));
@@ -70,6 +77,7 @@ TEST(a_misspelt_command_is_still_offered) {
     CHECK(offered("/admin xyzzy").empty());
 }
 
+// Time O(T), space O(S) (including offered()).
 TEST(a_line_already_on_its_arguments_offers_nothing) {
     // Otherwise Enter would complete over what was typed instead of sending.
     CHECK(offered("/admin give bob rose ultra").empty());

@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/inventory.h"
 
 #include <algorithm>
@@ -5,6 +6,7 @@
 
 namespace flix {
 
+// Time O(1 + newSlots), space O(newSlots) (amortized).
 void Inventory::index(std::size_t i) {
     const auto& stack = stacks_[i];
     const auto at = key(stack.petalIndex, stack.rarity);
@@ -15,11 +17,13 @@ void Inventory::index(std::size_t i) {
         hasDuplicates_ = true;
 }
 
+// Time O(1 + newSlots), space O(1 + newSlots) (amortized).
 void Inventory::push_back(Stack stack) {
     stacks_.push_back(stack);
     index(stacks_.size() - 1);
 }
 
+// Time O(stacks), space O(1).
 void Inventory::subtractStaged(std::uint16_t petal, Rarity rarity, std::uint32_t amount) {
     for (Stack& stack : stacks_) {
         if (stack.petalIndex == petal && stack.rarity == rarity) {
@@ -28,11 +32,13 @@ void Inventory::subtractStaged(std::uint16_t petal, Rarity rarity, std::uint32_t
     }
 }
 
+// Time O(stacks + updates + counts + newSlots), space O(stacks + updates + counts + newSlots) (expected).
 void Inventory::apply(const std::vector<Update>& updates) {
     if (updates.empty()) return;
 
     // Most pickups update or add one stack. The existing index is enough
     // until a deletion or a legacy split stack changes the order.
+    // Callback time O(1), space O(1).
     if (!hasDuplicates_ && std::all_of(updates.begin(), updates.end(), [](const Update& update) {
             return update.counts.size() == 1;
         })) {

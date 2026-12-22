@@ -455,13 +455,16 @@ inline constexpr double kBotSquadJoinChance = 0.5;
 
 /// Raid rally points. Ultra is deliberately NOT one: bots treat an ultra as a
 /// high-tier mob to fight, not as something to cross the map for.
+/// Time O(1), space O(1).
 inline constexpr bool isBotBossTier(Rarity r) {
     return r == Rarity::Super || r == Rarity::Eternal || r == Rarity::Apex;
 }
+// Time O(1), space O(1).
 inline constexpr bool isBotHighTier(Rarity r) {
     return r == Rarity::Epic || r == Rarity::Legendary || r == Rarity::Mythic || r == Rarity::Ultra;
 }
 
+// Time O(1), space O(1).
 inline constexpr double botNoticeRangeForTier(Rarity r) {
     if (isBotBossTier(r)) return kBotBossNoticeRange;
     if (isBotHighTier(r)) return kBotHighTierNoticeRange;
@@ -487,6 +490,7 @@ enum class BotActivity : std::uint8_t {
     Revive,  ///< standing over a downed bot with a yggdrasil out
 };
 
+// Time O(1), space O(1).
 const char* botActivityName(BotActivity);
 
 /// How a bot plays, as distinct from how well.

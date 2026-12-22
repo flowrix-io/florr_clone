@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "shared/game/worldgen.h"
 
 #include <algorithm>
@@ -29,17 +32,20 @@ constexpr int N = kChunk * kChunk;
 // ---------------------------------------------------------------------------
 
 /// Math.floor(a / b) for integers, b > 0.
+/// Time O(1), space O(1).
 inline int floorDiv(int a, int b) {
     const int q = a / b;
     return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q;
 }
 
 /// The page's mod(): always in [0, n).
+/// Time O(1), space O(1).
 inline int mod(int a, int n) {
     return ((a % n) + n) % n;
 }
 
 /// Math.round: half way rounds toward +infinity.
+/// Time O(1), space O(1).
 inline int jsRound(double v) {
     return static_cast<int>(std::floor(v + 0.5));
 }
@@ -50,6 +56,7 @@ inline int jsRound(double v) {
 // Hashing
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(1).
 std::uint32_t stringHash(const std::string& text) {
     std::uint32_t h = 2166136261u;
     for (unsigned char c : text) {
@@ -59,6 +66,7 @@ std::uint32_t stringHash(const std::string& text) {
     return h;
 }
 
+// Time O(1), space O(1).
 std::uint32_t hash2(std::int32_t x, std::int32_t y, std::uint32_t seed) {
     std::uint32_t h = seed ^ (static_cast<std::uint32_t>(x) * 0x27d4eb2du);
     h = (h ^ (h >> 15)) * 0x85ebca6bu;
@@ -68,6 +76,7 @@ std::uint32_t hash2(std::int32_t x, std::int32_t y, std::uint32_t seed) {
     return h;
 }
 
+// Time O(1), space O(1).
 double rand2(std::int32_t x, std::int32_t y, std::uint32_t seed) {
     return static_cast<double>(hash2(x, y, seed)) / 4294967296.0;
 }
@@ -76,6 +85,7 @@ namespace {
 
 // Value noise at (x, y), -1..1: a random value at each lattice point, blended
 // across the square with smoothstep.
+// Time O(1), space O(1).
 double smoothNoise(double x, double y, std::uint32_t seed) {
     const double fx = std::floor(x), fy = std::floor(y);
     const double tx = x - fx, ty = y - fy;
@@ -100,6 +110,7 @@ using Grid = std::vector<std::uint8_t>;
 // Life-like rule over the 8 neighbours: an open cell becomes wall with at least
 // `birth` wall neighbours, a wall stays with at least `survive`. Rim cells keep
 // their values; the halo absorbs them.
+// Time O(iterations * cells), space O(cells) (one grid per pass, at most 16 states).
 Grid stepBinary(Grid a, int w, int h, int birth, int survive, int iters) {
     Grid b(static_cast<std::size_t>(w) * h);
     for (int it = 0; it < iters; ++it) {
@@ -119,6 +130,7 @@ Grid stepBinary(Grid a, int w, int h, int birth, int survive, int iters) {
 
 // Multi-state majority rule: each cell takes the most common state in its 3x3
 // block, keeping its own on a tie.
+// Time O(iterations * cells), space O(cells) (one grid per pass, at most 16 states).
 Grid stepMajority(Grid a, int w, int h, int K, int iters) {
     Grid b(static_cast<std::size_t>(w) * h);
     std::array<std::uint8_t, 16> cnt{};
@@ -191,6 +203,7 @@ struct Pyramid {
     double total = 0.0;
     std::vector<Level> levels;
 
+    // Time O(items), space O(1).
     int pick(double r) const {
         double acc = 0.0;
         for (int i = 0; i < K; ++i) {
@@ -200,11 +213,13 @@ struct Pyramid {
         return K - 1;
     }
 
+    // Time O(items), space O(1).
     std::uint8_t init(int X, int Y) const {
         if (multi) return static_cast<std::uint8_t>(pick(rand2(X, Y, s)));
         return rand2(X, Y, s) < levels[0].p ? 1 : 0;
     }
 
+    // Time O(items), space O(1).
     std::uint8_t refine(const Level& L, std::uint8_t v, int X, int Y) const {
         if (!(L.flip > 0.0)) return v;
         if (multi) {
@@ -216,12 +231,14 @@ struct Pyramid {
         return rand2(X, Y, L.refineSeed) < L.flip ? static_cast<std::uint8_t>(v ^ 1) : v;
     }
 
+    // Time O(iterations * cells), space O(cells) (one grid per pass, at most 16 states).
     Grid step(const Level& L, Grid g, int w, int h, int n) const {
         if (multi) return stepMajority(std::move(g), w, h, K, n);
         return stepBinary(std::move(g), w, h, L.birth, L.survive, n);
     }
 };
 
+// Time O(levels + weights), space O(levels + weights).
 Pyramid makePyramid(std::uint32_t s, bool multi, std::vector<double> weights,
                     const std::vector<LevelSpec>& spec) {
     Pyramid P;
@@ -252,6 +269,7 @@ Pyramid makePyramid(std::uint32_t s, bool multi, std::vector<double> weights,
 
 // Values of pyramid level i over the rect [X0, X0+W) x [Y0, Y0+H), in that
 // level's own lattice coordinates.
+// Time O(cells * passes), space O(cells) (cells include borders at every level).
 Grid field(const Pyramid& P, int i, int X0, int Y0, int W, int H) {
     const Level& L = P.levels[static_cast<std::size_t>(i)];
     const int halo = L.iters;
@@ -298,6 +316,7 @@ Grid field(const Pyramid& P, int i, int X0, int Y0, int W, int H) {
 }
 
 // A whole pyramid sampled over a rect of world cells (the last level has scale 1).
+// Time O(cells * passes), space O(cells) (cells include borders at every level).
 Grid sample(const Pyramid& P, int wx0, int wy0, int w, int h) {
     return field(P, static_cast<int>(P.levels.size()) - 1, wx0, wy0, w, h);
 }
@@ -305,6 +324,7 @@ Grid sample(const Pyramid& P, int wx0, int wy0, int w, int h) {
 // Distance (in steps over 8 neighbours) from each cell to the nearest cell
 // whose value differs from one of its 4 neighbours. Exact for cells at least
 // maxD + 1 inside the grid; capped at maxD + 1.
+// Time O(cells), space O(cells) (each cell enters the frontier at most once).
 Grid edgeDistance(const Grid& F, int w, int h, int maxD) {
     Grid d(static_cast<std::size_t>(w) * h, static_cast<std::uint8_t>(maxD + 1));
     std::vector<int> frontier;
@@ -380,6 +400,7 @@ constexpr int kSewerGrid = 12;
 constexpr int kRing = 8; // how far each chunk looks into its neighbours
 
 // Whether coordinate g is within the 3-cell band of a sewer grid line.
+// Time O(1), space O(1).
 inline bool onSewerLine(int g) {
     return std::abs(mod(g + 1, kSewerGrid) - 1) <= 1;
 }
@@ -391,6 +412,7 @@ struct Terrain {
 
 } // namespace
 
+// Time O(1), space O(1).
 const BiomeInfo& biomeInfo(int biome) {
     return kBiomes[static_cast<std::size_t>(std::clamp(biome, 0, static_cast<int>(kBiomeCount) - 1))];
 }
@@ -402,13 +424,16 @@ const BiomeInfo& biomeInfo(int biome) {
 struct Generator::Impl {
     std::uint32_t seed = 0;
 
+    // Time O(1), space O(1).
     std::uint32_t sub(std::uint32_t k) const {
         return hash2(static_cast<std::int32_t>(k), 0x51ed, seed);
     }
 
+    // Time O(levels + weights), space O(levels + weights).
     Pyramid binary(std::uint32_t k, const std::vector<LevelSpec>& spec) const {
         return makePyramid(sub(k), false, {}, spec);
     }
+    // Time O(levels + weights), space O(levels + weights).
     Pyramid multi(std::uint32_t k, std::vector<double> weights,
                   const std::vector<LevelSpec>& spec) const {
         return makePyramid(sub(k), true, std::move(weights), spec);
@@ -432,6 +457,7 @@ struct Generator::Impl {
     std::uint32_t crossHash = 0, costSeed = 0, circuitWater = 0;
     std::uint32_t warpSeedX = 0, warpSeedY = 0, pathSeed = 0;
 
+    // Time O(bytes + levels + weights), space O(levels + weights).
     explicit Impl(const std::string& text) : seed(stringHash(text)) {
         biomeLevels = multi(1, {1, 1, 1, 1, 1, 1, 0.6},
                             {{128, 1},
@@ -519,6 +545,7 @@ struct Generator::Impl {
 
     // ---- Terrain: each biome's own automata ----
 
+    // Time O(T), space O(S) (including bankTerrain() and oceanTerrain()).
     Terrain terrain(int b, int x0, int y0, int w, int h) const {
         switch (b) {
             case Garden:
@@ -546,6 +573,7 @@ struct Generator::Impl {
         }
     }
 
+    // Time O(items + cells * passes), space O(cells).
     Terrain bankTerrain(const Pyramid& walls, const Pyramid& water, int x0, int y0, int w,
                         int h) const {
         Terrain t;
@@ -557,6 +585,7 @@ struct Generator::Impl {
         return t;
     }
 
+    // Time O(height * width + cells * passes), space O(cells).
     Terrain oceanTerrain(int x0, int y0, int w, int h) const {
         const int P = 16, W = w + 2 * P, H = h + 2 * P;
         const Grid F = sample(oceanContour, x0 - P, y0 - P, W, H);
@@ -576,6 +605,7 @@ struct Generator::Impl {
         return t;
     }
 
+    // Time O(height * width + cells * passes), space O(cells).
     Terrain computerTerrain(int x0, int y0, int w, int h) const {
         const int P = 10, W = w + 2 * P, H = h + 2 * P;
         const Grid D = sample(districtLevels, x0 - P, y0 - P, W, H);
@@ -616,6 +646,7 @@ struct Generator::Impl {
         return t;
     }
 
+    // Time O(n^2), space O(cells).
     Terrain fireTerrain(int x0, int y0, int w, int h) const {
         const int P = 2, W = w + 2 * P, H = h + 2 * P;
         const Grid S = sample(fireCracks, x0 - P, y0 - P, W, H);
@@ -625,6 +656,7 @@ struct Generator::Impl {
         for (int y = 1; y < H - 1; ++y) {
             for (int x = 1; x < W - 1; ++x) {
                 const int j = y * W + x, s = S[j];
+                // Callback time O(1), space O(1).
                 const auto to = [&](int t) { return t != s && (s < 5 || t < 5); };
                 crack[j] = to(S[j - 1]) || to(S[j + 1]) || to(S[j - W]) || to(S[j + W]) ? 1 : 0;
             }
@@ -645,6 +677,7 @@ struct Generator::Impl {
     }
 
     // Segments m0 .. m0+n-1 of sewer grid line `line`: 1 where a walkway runs.
+    // Time O(items + bytes), space O(bytes).
     Grid segments(int line, int m0, int n, std::uint32_t segSeed) const {
         const int halo = 2, len = n + 2 * halo;
         Grid a(static_cast<std::size_t>(len));
@@ -662,16 +695,19 @@ struct Generator::Impl {
     // sewers.tmj: sewage everywhere, crossed by straight grate walkways three
     // cells wide on the lines of a 12-cell grid, with clumps of dirt in the
     // sewage and the odd big grate platform.
+    // Time O(height * width + T), space O(S).
     Terrain sewerTerrain(int x0, int y0, int w, int h) const {
         const int S = kSewerGrid;
         const int m0x = floorDiv(x0 - 1, S), nx = floorDiv(x0 + w, S) - m0x + 1;
         const int m0y = floorDiv(y0 - 1, S), ny = floorDiv(y0 + h, S) - m0y + 1;
         std::map<int, Grid> rows, cols;
+        // Callback time O(log rows + items + bytes), space O(bytes).
         const auto row = [&](int k) -> const Grid& {
             auto it = rows.find(k);
             if (it == rows.end()) it = rows.emplace(k, segments(k, m0x, nx, segSeedH)).first;
             return it->second;
         };
+        // Callback time O(log columns + items + bytes), space O(bytes).
         const auto col = [&](int k) -> const Grid& {
             auto it = cols.find(k);
             if (it == cols.end()) it = cols.emplace(k, segments(k, m0y, ny, segSeedV)).first;
@@ -716,12 +752,14 @@ struct Generator::Impl {
     // to kWarp cells in all -- and the borders wander.
     static constexpr int kWarp = 32;
     static constexpr int kClean = 2;
+    // Time O(1), space O(1).
     static double warp(int x, int y, std::uint32_t s) {
         return 24 * smoothNoise(x / 96.0, y / 96.0, s) +
                8 * smoothNoise(x / 32.0, y / 32.0, s ^ 0x5bd1e995u);
     }
 
     // Warp the borders, then smooth the isolated cells left by rounding.
+    // Time O(n^2), space O(cells).
     Grid biomeLayout(int x0, int y0, int w, int h) const {
         const int ew = w + 2 * kClean, eh = h + 2 * kClean;
         const int P = kWarp + kClean, pw = w + 2 * P, ph = h + 2 * P;
@@ -775,6 +813,7 @@ struct Generator::Impl {
     }
 
     // Generate terrain only for biomes that occur in this rectangle.
+    // Time O(items + height + T), space O(S) (including biomeLayout() and terrain()).
     Raw raw(int x0, int y0, int w, int h) const {
         Raw r;
         r.biome = biomeLayout(x0, y0, w, h);
@@ -798,6 +837,7 @@ struct Generator::Impl {
 
     // ---- Crossings: where neighbouring chunks are sure to meet ----
 
+    // Time O(iterations), space O(1).
     template <typename At>
     int crossing(const At& at, int cx, int cy, bool vertical) const {
         for (int k = 0; k < kChunk; ++k)
@@ -841,6 +881,7 @@ struct Generator::Impl {
         std::vector<bool> touchesBorder;
     };
 
+    // Time O(iterations + items), space O(1) (amortized).
     static Components labelComponents(const Grid& cells, Scratch& s) {
         std::fill(s.comp.begin(), s.comp.end(), -1);
         Components out;
@@ -880,6 +921,7 @@ struct Generator::Impl {
         return out;
     }
 
+    // Time O(1), space O(1).
     static void carve(Grid& cells, int i) {
         if (cells[i] == Wall) cells[i] = Tunnel;
     }
@@ -899,6 +941,7 @@ struct Generator::Impl {
     // width). Water is cut at the tunnel width still: it is planked over, and
     // a bridge is narrow.
     static constexpr int kSmooth = 3;
+    // Time O(n^3), space O(1).
     void roundCut(Grid& cells, const Grid& biome, const Grid& kind, const std::vector<int>& path,
                   int cx, int cy) const {
         const int n = static_cast<int>(path.size());
@@ -913,6 +956,7 @@ struct Generator::Impl {
             qx[static_cast<std::size_t>(i)] = sx / (2 * w + 1);
             qy[static_cast<std::size_t>(i)] = sy / (2 * w + 1);
         }
+        // Callback time O(rows * columns), space O(1).
         const auto stamp = [&](double x, double y) {
             const int b = biome[jsRound(y) * kChunk + jsRound(x)];
             const double r = std::max(1.0, kBiomes[b].tunnel / 2.0);
@@ -953,6 +997,7 @@ struct Generator::Impl {
 
     // Join every open region of the chunk into one. cost[i]: what cutting
     // through wall cell i costs.
+    // Time O(n^3 + T), space O(items) (amortized).
     void connectChunk(Grid& cells, const Grid& biome, Grid& kind, const std::vector<double>& cost,
                       int cx, int cy, Scratch& s) const {
         for (int pass = 0; pass < 4; ++pass) {
@@ -997,6 +1042,7 @@ struct Generator::Impl {
             int size = 0;
             std::int32_t* heapI = s.heapI.data();
             double* heapD = s.heapD.data();
+            // Callback time O(iterations), space O(1).
             const auto push = [&](int i, double d) {
                 int k = size++;
                 while (k > 0) {
@@ -1009,6 +1055,7 @@ struct Generator::Impl {
                 heapD[k] = d;
                 heapI[k] = i;
             };
+            // Callback time O(items), space O(1).
             const auto pop = [&]() {
                 const int top = heapI[0];
                 const double lastD = heapD[--size];
@@ -1121,11 +1168,13 @@ struct Generator::Impl {
 
     // ---- Chunks ----
 
+    // Time O(T), space O(S) (including crossing() and connectChunk()).
     Chunk generateChunk(int cx, int cy) const {
         // The raw automata over the chunk plus a ring around it, so the
         // crossings can see into the neighbours.
         const int E = kChunk + 2 * kRing;
         const Raw r = raw(cx * kChunk - kRing, cy * kChunk - kRing, E, E);
+        // Callback time O(1), space O(1).
         const auto wallAt = [&](int x, int y) {
             return r.wall[static_cast<std::size_t>(y + kRing) * E + x + kRing];
         };
@@ -1162,10 +1211,15 @@ struct Generator::Impl {
         }
 
         // Cut the crossings this chunk is responsible for (its side of them).
+        // Callback time O(1), space O(1).
         const int east = crossing([&](int d, int k) { return wallAt(kChunk + d, k); }, cx, cy, true);
+        // Callback time O(1), space O(1).
         const int west = crossing([&](int d, int k) { return wallAt(-1 - d, k); }, cx - 1, cy, true);
+        // Callback time O(1), space O(1).
         const int south = crossing([&](int d, int k) { return wallAt(k, kChunk + d); }, cx, cy, false);
+        // Callback time O(1), space O(1).
         const int north = crossing([&](int d, int k) { return wallAt(k, -1 - d); }, cx, cy - 1, false);
+        // Callback time O(1), space O(1).
         const auto cut = [&](int k, int index) {
             if (k >= 0 && c.cells[index] == Wall) c.cells[index] = Tunnel;
         };
@@ -1180,18 +1234,23 @@ struct Generator::Impl {
     }
 };
 
+// Time O(1), space O(1).
 Generator::Generator(const std::string& seed) : impl_(std::make_unique<Impl>(seed)) {
 }
+// Time O(1), space O(1).
 Generator::~Generator() = default;
 
+// Time O(1), space O(1).
 std::uint32_t Generator::sub(std::uint32_t k) const {
     return impl_->sub(k);
 }
 
+// Time O(T), space O(S) (including generateChunk()).
 Chunk Generator::chunk(int cx, int cy) const {
     return impl_->generateChunk(cx, cy);
 }
 
+// Time O(n^2), space O(bytes + cells).
 std::vector<std::uint8_t> Generator::chunkBiomes(int cx, int cy) const {
     // Use the same halo as generateChunk so a border tile sees the same neighbours.
     constexpr int side = kChunk + 2 * kRing;
@@ -1204,6 +1263,7 @@ std::vector<std::uint8_t> Generator::chunkBiomes(int cx, int cy) const {
     return result;
 }
 
+// Time O(n^2 + T), space O(cells + items + S) (including chunk()).
 Region Generator::region(int x0, int y0, int w, int h) const {
     Region out;
     out.x0 = x0;

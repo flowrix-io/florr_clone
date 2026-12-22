@@ -21,6 +21,8 @@
 // Nothing is rolled, so nothing is handed back: a refusal is the only way
 // the five return.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -78,6 +80,7 @@ constexpr double kForgeTimeoutSeconds = 8.0;
 constexpr double kRefusalSeconds = 3.0;
 
 /// An apex stack as the staging counts it, held below what an int holds.
+/// Time O(1), space O(1).
 std::uint32_t apexOwned(const Profile& profile, std::uint16_t petalIndex) {
     return std::min<std::uint32_t>(profile.stackCount(petalIndex, Rarity::Apex),
                                    static_cast<std::uint32_t>(kMaxStackCount));
@@ -86,6 +89,7 @@ std::uint32_t apexOwned(const Profile& profile, std::uint16_t petalIndex) {
 /// Whether the account already holds this petal at universal, in the bag or
 /// on the bar. One of each petal exists at universal, so the titan forges
 /// none for an account that has it -- the server's rule, shown here first.
+/// Time O(slots), space O(1).
 bool holdsUniversal(const Profile& profile, std::uint16_t petalIndex) {
     if (profile.stackCount(petalIndex, Rarity::Universal) > 0) return true;
     for (const Profile::Slot& slot : profile.loadout) {
@@ -99,6 +103,7 @@ bool holdsUniversal(const Profile& profile, std::uint16_t petalIndex) {
 /// Whether the titan will forge none of this petal for this account: one it
 /// already holds at universal, or one the titan never forges (the crown,
 /// titanMayForge) -- the server's rules, shown here first.
+/// Time O(bytes + slots), space O(bytes).
 bool forgesNone(const Profile& profile, std::uint16_t petalIndex) {
     // Held is about what comes OUT -- five apex Fragments make the Mjolnir.
     const std::uint16_t product =
@@ -109,6 +114,7 @@ bool forgesNone(const Profile& profile, std::uint16_t petalIndex) {
 
 } // namespace
 
+// Time O(stacks * items), space O(items).
 Vec2 TitanPanel::size(const Profile& profile) {
     const std::size_t rows =
         std::max<std::size_t>(1, SlotTierGrid::rows(profile, Rarity::Apex, kColumns));
@@ -117,6 +123,7 @@ Vec2 TitanPanel::size(const Profile& profile) {
         std::min(kMaxHeight, kGridTop + kGridPadding * 2.0 + static_cast<double>(rows) * kGridPitch)};
 }
 
+// Time O(items), space O(1).
 void TitanPanel::reset() {
     grid_.reset();
     motion_.clear();
@@ -128,6 +135,7 @@ void TitanPanel::reset() {
     askedAt_ = -1.0;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 bool TitanPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Profile& profile = ctx.net.profile();
@@ -260,6 +268,7 @@ bool TitanPanel::render(MenuContext& ctx) {
     // holds that petal at universal.
     const std::optional<SlotTierGrid::Pick> hovered =
         grid_.render(ctx, card, kTitanSkin, Rarity::Apex, kColumns, kGridTop,
+                     // Callback time O(bytes + slots), space O(bytes).
                      [&](std::uint16_t petalIndex, std::uint32_t owned) {
                          SlotCell cell;
                          cell.count = owned;

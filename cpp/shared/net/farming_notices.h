@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
 #include <string>
 
@@ -14,6 +15,7 @@ inline constexpr char kFarmBoostTag[] = "\x01"
 inline constexpr char kFarmLootTag[] = "\x01"
                                        "farm-loot:";
 
+// Time O(bytes), space O(bytes).
 inline void appendLootAdjustment(std::string& message, std::uint16_t petal, Rarity rarity, int delta) {
     if (delta == 0) return;
     if (message.empty()) message = kFarmLootTag;

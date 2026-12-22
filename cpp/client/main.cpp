@@ -12,6 +12,8 @@
 // returning from main() there is normal and must not tear the runtime down,
 // which is what -sEXIT_RUNTIME=0 in the emscripten link flags is for.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -40,6 +42,7 @@ flix::App* g_app = nullptr;
 constexpr const char* kSessionName = "session";
 #endif
 
+// Time O(bytes), space O(1).
 void usage(const char* program) {
     std::printf("usage: %s [options]\n"
                 "  --host <address>   server to connect to (default 127.0.0.1)\n"
@@ -86,6 +89,7 @@ void usage(const char* program) {
 
 #ifdef __EMSCRIPTEN__
 /// The rest of main()'s work, run once the loader has been painted.
+/// Time O(contentBytes + T), space O(contentBytes + S) (including app startup).
 void startClient(const flix::AppConfig& config) {
     std::string error;
     if (!g_app->start(config, error)) {
@@ -95,10 +99,12 @@ void startClient(const flix::AppConfig& config) {
 
     // The native client saves from run(), on its way out. A tab has no way
     // out, so the page's own teardown is what stands in for it.
+    // Callback time O(1), space O(1).
     flix::web::onPageHide([] {
         if (g_app) g_app->persist();
     });
     emscripten_set_main_loop_arg(
+        // Callback time O(1), space O(1).
         [](void* handle) {
             auto* running = static_cast<flix::App*>(handle);
             if (running->step()) return;
@@ -117,6 +123,7 @@ void startClient(const flix::AppConfig& config) {
 
 } // namespace
 
+// Time O(setup + frames * frameCost), space O(state) (over the session).
 int main(int argc, char** argv) {
     flix::AppConfig config;
 #ifdef __EMSCRIPTEN__
@@ -126,6 +133,7 @@ int main(int argc, char** argv) {
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
+        // Callback time O(bytes), space O(1).
         const auto next = [&](const char* name) -> const char* {
             if (i + 1 >= argc) {
                 std::fprintf(stderr, "%s needs a value\n", name);
@@ -151,6 +159,7 @@ int main(int argc, char** argv) {
             // Matched against the menu's own label, lowercased and with the
             // spaces taken out, so "mobgallery" reaches "Mob Gallery" without
             // a second table of names to keep in step with the first.
+            // Callback time O(bytes), space O(bytes).
             const auto slug = [](const std::string& text) {
                 std::string out;
                 for (const char c : flix::lowerCase(text)) {
@@ -292,6 +301,7 @@ int main(int argc, char** argv) {
     }
     static flix::AppConfig pending;
     pending = config;
+    // Callback time O(1), space O(1).
     flix::web::afterPaint([] { startClient(pending); });
     return 0;
 #else

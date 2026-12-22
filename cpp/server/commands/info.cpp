@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server_internal.h"
 #include "server/commands/arguments.h"
 #include "server/text.h"
@@ -11,8 +14,10 @@
 namespace flix {
 using namespace command;
 
+// Time O(n^2 + T), space O(n + S) (expected).
 bool GameServer::handleInfoCommand(Session& session, net::Connection& connection,
                                    const std::string& verb, const std::string& argument) {
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, text); };
     if (verb == "/biome") {
         if (gateway_) {
@@ -27,6 +32,7 @@ bool GameServer::handleInfoCommand(Session& session, net::Connection& connection
         std::unordered_map<std::string, int> population;
         int total = 0;
         Query<PlayerTag, Transform> flowers{world_};
+        // Callback time O(bytes + T), space O(S) (including biomeOfEntity() and biomeLabel()).
         flowers.each([&](Entity entity, PlayerTag&, Transform&) {
             if (world_.has<Dead>(entity)) return;
             if (parkedHalves.count(entity)) return;
@@ -42,6 +48,7 @@ bool GameServer::handleInfoCommand(Session& session, net::Connection& connection
             return true;
         }
         std::vector<std::pair<std::string, int>> counts(population.begin(), population.end());
+        // Callback time O(1), space O(1).
         std::sort(counts.begin(), counts.end(), [](const auto& a, const auto& b) {
             if (a.second != b.second) return a.second > b.second;
             return a.first < b.first;

@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "test.h"
 
 #include "canvas.h"
@@ -21,6 +22,7 @@ namespace {
 constexpr int kWidth = 517;
 constexpr int kHeight = 300;
 
+// Time O(1), space O(1).
 Canvas paintedBackground() {
     Canvas canvas = Canvas::createVirtual(kWidth, kHeight);
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kWidth) * kHeight * 4);
@@ -38,6 +40,7 @@ Canvas paintedBackground() {
 }
 
 // Every value 0..255 somewhere, with long empty runs as a vignette has.
+// Time O(1), space O(1).
 std::vector<std::uint8_t> testMask() {
     std::vector<std::uint8_t> mask(static_cast<std::size_t>(kWidth) * kHeight, 0);
     for (int y = 0; y < kHeight; ++y) {
@@ -52,6 +55,7 @@ std::vector<std::uint8_t> testMask() {
 
 } // namespace
 
+// Time O(items), space O(1).
 TEST(darken_device_matches_a_black_blit_through_the_same_mask) {
     const std::vector<std::uint8_t> mask = testMask();
     std::vector<std::uint8_t> black(mask.size() * 4, 0);
@@ -78,6 +82,7 @@ TEST(darken_device_matches_a_black_blit_through_the_same_mask) {
     }
 }
 
+// Time O(items), space O(1).
 TEST(darken_device_leaves_pixels_under_an_empty_mask_untouched) {
     const std::vector<std::uint8_t> mask = testMask();
     Canvas darkened = paintedBackground();

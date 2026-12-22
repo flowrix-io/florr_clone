@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/ui/menu_style.h"
 
 #include <algorithm>
@@ -42,12 +43,14 @@ constexpr double kCloseHoverLift = 0.18;
 // Shapes
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 void roundPath(Canvas& canvas, Rect r, double radius) {
     canvas.beginPath();
     canvas.roundRect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
                      static_cast<float>(r.h), static_cast<float>(radius));
 }
 
+// Time O(1), space O(1).
 void fillRound(Canvas& canvas, Rect r, double radius, std::uint32_t rgb, double alpha) {
     if (r.w <= 0 || r.h <= 0) return;
     setFill(canvas, rgb, alpha);
@@ -55,6 +58,7 @@ void fillRound(Canvas& canvas, Rect r, double radius, std::uint32_t rgb, double 
     canvas.fill();
 }
 
+// Time O(1), space O(1).
 void strokeRound(Canvas& canvas, Rect r, double radius, std::uint32_t rgb, double width) {
     if (r.w <= 0 || r.h <= 0) return;
     canvas.save();
@@ -65,6 +69,7 @@ void strokeRound(Canvas& canvas, Rect r, double radius, std::uint32_t rgb, doubl
     canvas.restore();
 }
 
+// Time O(1), space O(1).
 void fillStar(Canvas& canvas, Vec2 centre, double radius, std::uint32_t rgb) {
     setFill(canvas, rgb);
     canvas.beginPath();
@@ -85,6 +90,7 @@ void fillStar(Canvas& canvas, Vec2 centre, double radius, std::uint32_t rgb) {
 // The card
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 void cardFrame(Canvas& canvas, Rect r, std::uint32_t fill, double borderWidth, double radius) {
     if (r.w <= 0 || r.h <= 0) return;
     fillRound(canvas, r, radius, borderOf(fill));
@@ -94,6 +100,7 @@ void cardFrame(Canvas& canvas, Rect r, std::uint32_t fill, double borderWidth, d
                     static_cast<float>(r.w - inset * 2), static_cast<float>(r.h - inset * 2));
 }
 
+// Time O(1), space O(1).
 void inlaid(Canvas& canvas, Rect r, std::uint32_t fill, double borderWidth, double radius, double alpha,
             std::uint32_t face) {
     if (r.w <= 0 || r.h <= 0) return;
@@ -110,10 +117,12 @@ void inlaid(Canvas& canvas, Rect r, std::uint32_t fill, double borderWidth, doub
     canvas.setGlobalAlpha(1.0f);
 }
 
+// Time O(1), space O(1).
 void panelCard(Canvas& canvas, Rect r, const PanelSkin& skin, double borderWidth, double radius) {
     cardFrame(canvas, r, skin.fill, borderWidth, radius);
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 void panelTitle(Canvas& canvas, Rect panel, const std::string& title, const std::string& subtitle) {
     // Round-joined: every panel sets ctx.lineJoin = 'round' before its title
     // and drawText inherits it. At a 4px stroke a miter grows spikes off the
@@ -132,6 +141,7 @@ void panelTitle(Canvas& canvas, Rect panel, const std::string& title, const std:
     text(canvas, subtitle, panel.x + panel.w * 0.5, panel.y + kMenuTitleTop + kMenuSubtitleDrop, sub);
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 void panelHeading(Canvas& canvas, Rect panel, const std::string& title) {
     TextStyle heading = labelStyle(20.0, kPaper);
     heading.baseline = Baseline::Top;
@@ -142,11 +152,13 @@ void panelHeading(Canvas& canvas, Rect panel, const std::string& title) {
 // Buttons
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 Rect closeButtonRect(Rect panel) {
     return {panel.right() - kMenuPadding - kCloseSize, panel.y + kMenuPadding + 2.0, kCloseSize,
             kCloseSize};
 }
 
+// Time O(1), space O(1).
 Rect closeButtonHit(Rect panel, const Window& window) {
     const Rect button = closeButtonRect(panel);
     if (!window.pointerIsTouch()) return button;
@@ -159,6 +171,7 @@ Rect closeButtonHit(Rect panel, const Window& window) {
     return {left, panel.y, panel.right() - left, button.bottom() - panel.y};
 }
 
+// Time O(bytes), space O(bytes).
 void closeCross(Canvas& canvas, Rect r, double arm, double width, bool roundCap) {
     const double cx = r.x + r.w * 0.5;
     const double cy = r.y + r.h * 0.5;
@@ -175,6 +188,7 @@ void closeCross(Canvas& canvas, Rect r, double arm, double width, bool roundCap)
     canvas.restore();
 }
 
+// Time O(bytes), space O(bytes).
 void panelClose(Canvas& canvas, Rect r, bool hovered) {
     // Not inlaid(): that derives the inner corner as radius - 2, where this
     // button's face is one step inside its outer 4 rather than two.
@@ -185,6 +199,7 @@ void panelClose(Canvas& canvas, Rect r, bool hovered) {
     closeCross(canvas, r, r.w * (0.5 - kCrossPadRatio), std::max(2.0, r.w * kCloseCrossRatio), true);
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 void pillButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t fill, double textSize) {
     TextCaptureScope off(false);
     fillRound(canvas, r, 5.0, fill);
@@ -195,6 +210,7 @@ void pillButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t 
     text(canvas, label, r.x + r.w * 0.5, r.y + r.h * 0.5, caption);
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 void chip(Canvas& canvas, Rect r, const std::string& label, bool hovered, const ChipStyle& style) {
     TextCaptureScope off(false);
     const std::uint32_t hoverFill =
@@ -212,6 +228,7 @@ void chip(Canvas& canvas, Rect r, const std::string& label, bool hovered, const 
 // Labels
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 TextStyle labelStyle(double size, std::uint32_t fill) {
     TextStyle style;
     style.size = size;
@@ -227,6 +244,7 @@ TextStyle labelStyle(double size, std::uint32_t fill) {
 /// own, at the pen text() would have used. Round join throughout: every text
 /// call site in the browser panel sets it, and a mitred outline grows spikes
 /// off sharp letter corners at width 3.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void outlinedText(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& style,
                   double strokeAlpha) {
     if (s.empty() || !Fonts::ready()) return;
@@ -239,6 +257,7 @@ void outlinedText(Canvas& canvas, const std::string& s, double x, double y, cons
     paintRun(canvas, s, pen.x, pen.y, rounded, strokeAlpha);
 }
 
+// Time O(1), space O(1).
 TextStyle panelLabel(double size, Align align, Baseline baseline) {
     TextStyle style;
     style.size = size;

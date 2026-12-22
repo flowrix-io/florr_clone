@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "canvas.h"
@@ -32,6 +34,7 @@ constexpr std::uint32_t kVictim = 31;
 constexpr int kFrameSize = 200;
 constexpr Vec2 kAt{1000.0, 1000.0};
 
+// Time O(1), space O(1).
 ViewEvent hitFor(double share, std::uint32_t netId = kVictim) {
     ViewEvent hit;
     hit.kind = net::EventKind::Damage;
@@ -42,16 +45,19 @@ ViewEvent hitFor(double share, std::uint32_t netId = kVictim) {
     return hit;
 }
 
+// Time O(events + T), space O(S) (including ingestEvents()).
 void ingest(WorldRenderer& renderer, const std::vector<ViewEvent>& events) {
     WorldView view;
     for (const ViewEvent& event : events) view.events().push_back(event);
     renderer.ingestEvents(view);
 }
 
+// Time O(1), space O(1).
 bool near(int a, int b, int tolerance = 2) { return std::abs(a - b) <= tolerance; }
 
 } // namespace
 
+// Time O(T), space O(S) (including hitTint() and ingest()).
 TEST(a_hit_flashes_white_then_red_and_is_gone_after_150_ms) {
     WorldRenderer renderer;
     CHECK_EQ(static_cast<int>(renderer.hitTint(kVictim).a), 0);
@@ -83,6 +89,7 @@ TEST(a_hit_flashes_white_then_red_and_is_gone_after_150_ms) {
     CHECK_EQ(static_cast<int>(renderer.hitTint(kVictim).a), 0);
 }
 
+// Time O(T), space O(S) (including ingest() and update()).
 TEST(a_hit_flashes_as_hard_as_its_share_of_the_bar) {
     // A twenty-fifth of the bar: 0.04^0.5 = 0.2.
     WorldRenderer small;
@@ -117,6 +124,7 @@ TEST(a_hit_flashes_as_hard_as_its_share_of_the_bar) {
     CHECK_EQ(static_cast<int>(two.hitTint(kVictim + 1).a), 0);
 }
 
+// Time O(T), space O(S) (including ingest() and update()).
 TEST(a_swing_shared_over_a_colony_flashes_once_not_once_per_share) {
     // A termite overmind next to twenty others takes a sliver of every swing
     // at any of them, each its own Damage event. Each alone is a hit for
@@ -130,6 +138,7 @@ TEST(a_swing_shared_over_a_colony_flashes_once_not_once_per_share) {
     CHECK(near(renderer.hitTint(kVictim).a, 25));
 }
 
+// Time O(T), space O(S) (including ingest() and update()).
 TEST(a_chip_for_a_sliver_of_a_huge_bar_flashes_at_the_floor) {
     // An apex leaf takes half a percent of an ultra termite overmind's bar and
     // a fortieth of that off a super's. On florr's byte curve the ultra's chip
@@ -145,6 +154,7 @@ TEST(a_chip_for_a_sliver_of_a_huge_bar_flashes_at_the_floor) {
     CHECK_EQ(static_cast<int>(ultra.hitTint(kVictim).a), static_cast<int>(super.hitTint(kVictim).a));
 }
 
+// Time O(T), space O(S) (including ingest() and update()).
 TEST(a_flash_never_passes_half_strength) {
     // Hits for the whole bar every frame: florr's would hold full white.
     WorldRenderer renderer;
@@ -155,6 +165,7 @@ TEST(a_flash_never_passes_half_strength) {
     }
 }
 
+// Time O(1), space O(1).
 TEST(a_color_tint_washes_every_style_set_after_it) {
     Canvas canvas = Canvas::createVirtual(4, 4);
     canvas.setColorTint(Color{204, 0, 0, 204});
@@ -175,6 +186,7 @@ TEST(a_color_tint_washes_every_style_set_after_it) {
     CHECK_EQ(static_cast<int>(px[2]), 255);
 }
 
+// Time O(T), space O(S) (including setRealm() and ingest()).
 TEST(a_struck_flower_is_drawn_white_then_back_to_yellow) {
     WorldView view;
     view.setRealm(Realm::Overworld);
@@ -188,6 +200,7 @@ TEST(a_struck_flower_is_drawn_white_then_back_to_yellow) {
     view.seedForTest(flower);
 
     WorldRenderer renderer;
+    // Callback time O(T), space O(S) (including draw()).
     const auto petalAt = [&](int x, int y) {
         Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
         renderer.draw(canvas, view, testsupport::frameCamera(kFrameSize, kAt), kAt, 0.0);
@@ -211,12 +224,14 @@ TEST(a_struck_flower_is_drawn_white_then_back_to_yellow) {
     CHECK_EQ(testsupport::differingPixels(before, after, 1), 0);
 }
 
+// Time O(T), space O(S) (including fontsReady() and setRealm()).
 TEST(a_squadmates_hit_off_screen_flashes_but_puts_no_number_in_the_world) {
     // The server sends a squadmate's hits however far away they land, for the
     // party HUD's avatar, and marks those it would otherwise have culled.
     CHECK(testsupport::fontsReady());
     WorldView view;
     view.setRealm(Realm::Overworld);
+    // Callback time O(T), space O(S) (including ingest() and update()).
     const auto frameAfter = [&](std::uint8_t flag) {
         WorldRenderer renderer;
         renderer.options.hideOtherDamage = false;
@@ -238,6 +253,7 @@ TEST(a_squadmates_hit_off_screen_flashes_but_puts_no_number_in_the_world) {
     CHECK_EQ(testsupport::differingPixels(nothing, frameAfter(net::DamageOffView), 8), 0);
 }
 
+// Time O(T), space O(S) (including fontsReady() and setRealm()).
 TEST(a_flash_only_hit_flashes_its_body_and_puts_no_number_in_the_world) {
     // A petal's or a shot's hit: the server marks it, and it is there for the
     // flash alone.
@@ -263,7 +279,9 @@ TEST(a_flash_only_hit_flashes_its_body_and_puts_no_number_in_the_world) {
 
 namespace {
 
+// Time O(T), space O(S).
 const SpriteCache& shippedSprites() {
+    // Callback time O(T), space O(S) (including build() and shippedContent()).
     static const SpriteCache sprites = [] {
         SpriteCache cache;
         cache.build(testsupport::shippedContent(), testsupport::dataDir());
@@ -274,10 +292,12 @@ const SpriteCache& shippedSprites() {
 
 /// `body` drawn by a renderer that has just struck it and by one that has
 /// not, otherwise alike, at the clock `timeSeconds`: how many pixels differ.
+/// Time O(T), space O(S) (including setRealm() and differingPixels()).
 int pixelsTheFlashChanges(const RemoteEntity& body, double timeSeconds = 0.0) {
     WorldView view;
     view.setRealm(Realm::Overworld);
     view.seedForTest(body);
+    // Callback time O(T), space O(S) (including shippedContent() and shippedSprites()).
     const auto frame = [&](bool struck) {
         WorldRenderer renderer;
         renderer.setContent(&testsupport::shippedContent());
@@ -294,6 +314,7 @@ int pixelsTheFlashChanges(const RemoteEntity& body, double timeSeconds = 0.0) {
     return testsupport::differingPixels(frame(false), frame(true), 8);
 }
 
+// Time O(1), space O(1).
 RemoteEntity bodyAt(net::EntityKind kind, std::uint16_t typeIndex, double radius) {
     RemoteEntity body;
     body.netId = kVictim;
@@ -308,11 +329,13 @@ RemoteEntity bodyAt(net::EntityKind kind, std::uint16_t typeIndex, double radius
 
 } // namespace
 
+// Time O(T), space O(S) (including fontsReady() and shippedContent()).
 TEST(every_kind_of_body_that_can_be_struck_is_drawn_flashed) {
     CHECK(testsupport::fontsReady());
     const ContentRegistry& content = testsupport::shippedContent();
     CHECK(content.loaded());
     if (!content.loaded()) return;
+    // Callback time O(bytes), space O(bytes).
     const auto mob = [&](const char* id) {
         return bodyAt(net::EntityKind::Mob, content.mobIndex(id),
                       content.mobStats(content.mobIndex(id), Rarity::Common).radius);
@@ -340,6 +363,7 @@ TEST(every_kind_of_body_that_can_be_struck_is_drawn_flashed) {
               bodyAt(net::EntityKind::Projectile, content.petalIndex("missile"), 10.0)) > 30);
 }
 
+// Time O(T), space O(S) (including ingest() and update()).
 TEST(a_hit_on_a_worn_petal_flashes_its_tile_on_the_bar) {
     // The server writes 1 + the slot into a flash-only hit on the viewer's
     // own petal; 0 is a petal that has no tile here.
@@ -369,11 +393,13 @@ TEST(a_hit_on_a_worn_petal_flashes_its_tile_on_the_bar) {
     CHECK_EQ(static_cast<int>(renderer.slotHitTint(2).a), 0);
 }
 
+// Time O(T), space O(S) (including loadContent() and dataDir()).
 TEST(a_flashed_tile_washes_its_petal_and_nothing_else) {
     std::string error;
     CHECK(loadContent(testsupport::dataDir(), error));
     CHECK(testsupport::fontsReady());
     constexpr int kSide = 120;
+    // Callback time O(T), space O(S) (including petalIndex() and drawItemTile()).
     const auto drawn = [&](Color flash) {
         Canvas canvas = Canvas::createVirtual(kSide, kSide);
         ui::ItemTile tile;
@@ -388,6 +414,7 @@ TEST(a_flashed_tile_washes_its_petal_and_nothing_else) {
     const std::vector<std::uint8_t> struck = drawn(Color{127, 0, 0, 127});
 
     // The petal in the middle is washed red...
+    // Callback time O(rows), space O(1).
     const auto changedIn = [&](int top, int bottom) {
         int changed = 0;
         for (int y = top; y < bottom; ++y) {
@@ -410,6 +437,7 @@ TEST(a_flashed_tile_washes_its_petal_and_nothing_else) {
     for (int c = 0; c < 4; ++c) CHECK_EQ(static_cast<int>(struck[corner + c]), plain[corner + c]);
 }
 
+// Time O(T), space O(S) (including fontsReady() and shippedContent()).
 TEST(a_glitched_body_flashes_through_its_bursts_and_between_them) {
     // A glitched flower, and the glitch flower mob, are recomposed out of a
     // buffer of their own while a burst is on, and a blit carries no tint:
@@ -438,6 +466,7 @@ TEST(a_glitched_body_flashes_through_its_bursts_and_between_them) {
 
 namespace {
 
+// Time O(entities + events), space O(1).
 WorldView viewWithSelf() {
     WorldView view;
     view.setRealm(Realm::Overworld);
@@ -453,6 +482,7 @@ WorldView viewWithSelf() {
 }
 
 /// The largest push over `seconds` of 60 fps frames.
+/// Time O(ticks + T), space O(S) (including update()).
 double largestShake(WorldRenderer& renderer, double seconds) {
     double largest = 0.0;
     for (int i = 0; i < static_cast<int>(seconds * 60.0); ++i) {
@@ -462,6 +492,7 @@ double largestShake(WorldRenderer& renderer, double seconds) {
     return largest;
 }
 
+// Time O(T), space O(S) (including viewWithSelf() and ingestEvents()).
 double shakeAfterHitOn(std::uint32_t netId, bool enabled) {
     WorldView view = viewWithSelf();
     WorldRenderer renderer;
@@ -473,6 +504,7 @@ double shakeAfterHitOn(std::uint32_t netId, bool enabled) {
 
 } // namespace
 
+// Time O(T), space O(S) (including viewWithSelf() and ingestEvents()).
 TEST(a_hit_on_your_own_flower_shakes_the_screen_and_settles) {
     WorldView view = viewWithSelf();
     WorldRenderer renderer;
@@ -489,12 +521,14 @@ TEST(a_hit_on_your_own_flower_shakes_the_screen_and_settles) {
     CHECK(renderer.shakeOffset().length() < 0.05);
 }
 
+// Time O(T), space O(S) (including shakeAfterHitOn()).
 TEST(only_your_own_flower_being_hit_shakes_the_screen_and_the_setting_turns_it_off) {
     CHECK(shakeAfterHitOn(kVictim, true) > 1.0);
     CHECK_EQ(shakeAfterHitOn(kVictim + 1, true), 0.0);
     CHECK_EQ(shakeAfterHitOn(kVictim, false), 0.0);
 }
 
+// Time O(T), space O(S) (including viewWithSelf() and ingestEvents()).
 TEST(the_screen_shake_is_the_same_size_on_screen_at_any_zoom) {
     WorldView view = viewWithSelf();
     WorldRenderer renderer;
@@ -504,6 +538,7 @@ TEST(the_screen_shake_is_the_same_size_on_screen_at_any_zoom) {
     for (int i = 0; i < 6 && renderer.shakeOffset().length() < 1.0; ++i) renderer.update(1.0 / 60.0);
     CHECK(renderer.shakeOffset().length() >= 1.0);
 
+    // Callback time O(1), space O(1).
     const auto pushOnScreen = [&](double loadoutZoom) {
         Camera camera = testsupport::frameCamera(kFrameSize, kAt);
         camera.loadoutZoom = loadoutZoom;
@@ -515,8 +550,10 @@ TEST(the_screen_shake_is_the_same_size_on_screen_at_any_zoom) {
     CHECK_NEAR(pushOnScreen(0.25), renderer.shakeOffset().length(), 1e-9);
 }
 
+// Time O(T), space O(S) (including fontsReady()).
 TEST(a_harmless_corrupted_flowers_health_bar_is_pure_red) {
     CHECK(testsupport::fontsReady());
+    // Callback time O(T), space O(S) (including setRealm() and draw()).
     const auto frame = [](std::uint16_t equipFlags, std::uint8_t state) {
         RemoteEntity flower;
         flower.netId = kVictim;
@@ -539,6 +576,7 @@ TEST(a_harmless_corrupted_flowers_health_bar_is_pure_red) {
     };
     // The plate is laid at kHudLayerAlpha, so full red over any ground keeps
     // green and blue at most what little of the ground shows through.
+    // Callback time O(items), space O(1).
     const auto red = [](const std::vector<std::uint8_t>& px) {
         int found = 0;
         for (std::size_t i = 0; i + 3 < px.size(); i += 4) {
@@ -552,10 +590,12 @@ TEST(a_harmless_corrupted_flowers_health_bar_is_pure_red) {
     CHECK(red(frame(EquipCorruptionHarmless, net::StateInvulnerable)) > 100);
 }
 
+// Time O(T), space O(S) (including fontsReady()).
 TEST(an_underground_flower_is_a_see_through_silhouette_with_dirt_round_it) {
     // A popped shovel: the body is a dark shadow the ground still shows
     // through, and clods of dirt are thrown out past its rim.
     CHECK(testsupport::fontsReady());
+    // Callback time O(T), space O(S) (including drawFlower()).
     const auto frame = [&](std::uint16_t equipFlags, double time) {
         RemoteEntity flower;
         flower.netId = kVictim;
@@ -574,6 +614,7 @@ TEST(an_underground_flower_is_a_see_through_silhouette_with_dirt_round_it) {
     };
     const std::vector<std::uint8_t> plain = frame(EquipNone, 0.3);
     const std::vector<std::uint8_t> under = frame(EquipUnderground, 0.3);
+    // Callback time O(1), space O(1).
     const auto at = [&](const std::vector<std::uint8_t>& px, int x, int y) {
         return &px[static_cast<std::size_t>((y * kFrameSize + x) * 4)];
     };

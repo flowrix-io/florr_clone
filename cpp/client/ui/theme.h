@@ -130,7 +130,9 @@ inline constexpr double kButtonTextSize = 18.0;
 /// `Math.round`, and truncating instead shifts every derived border one step
 /// darker -- enough that a slot's edge and the same slot's edge in a sibling
 /// panel no longer match.
+/// Time O(1), space O(1).
 inline constexpr std::uint32_t shade(std::uint32_t rgb, double factor) {
+    // Callback time O(1), space O(1).
     const auto channel = [factor](std::uint32_t c) -> std::uint32_t {
         const double v = static_cast<double>(c) * factor + 0.5;
         return static_cast<std::uint32_t>(v < 0 ? 0 : (v > 255.0 ? 255 : v));
@@ -145,6 +147,7 @@ inline constexpr std::uint32_t shade(std::uint32_t rgb, double factor) {
 /// Not the same as scaling the channels: past full brightness the value clamps
 /// and hue and saturation are kept, so brightening a saturated colour moves it
 /// toward its own pure form rather than washing it out toward white.
+/// Time O(1), space O(1).
 inline constexpr std::uint32_t hsvScale(std::uint32_t rgb, double factor) {
     const std::uint32_t r = (rgb >> 16) & 0xFF;
     const std::uint32_t g = (rgb >> 8) & 0xFF;
@@ -157,11 +160,14 @@ inline constexpr std::uint32_t hsvScale(std::uint32_t rgb, double factor) {
     return shade(rgb, clamped / value);
 }
 
+// Time O(1), space O(1).
 inline constexpr std::uint32_t darken(std::uint32_t rgb, double amount = 0.25) {
     return shade(rgb, 1.0 - amount);
 }
 
+// Time O(1), space O(1).
 inline constexpr std::uint32_t lighten(std::uint32_t rgb, double amount = 0.25) {
+    // Callback time O(1), space O(1).
     const auto channel = [amount](std::uint32_t c) -> std::uint32_t {
         const double v = c + (255.0 - c) * amount + 0.5;
         return static_cast<std::uint32_t>(v > 255.0 ? 255 : v);
@@ -181,7 +187,9 @@ inline constexpr double kBorderShade = 0.8;
 ///
 /// gardn's `Renderer::HSV(c, v)` exactly: `MIX(black, c, v)`, each channel
 /// scaled and truncated to a byte.
+/// Time O(1), space O(1).
 inline constexpr std::uint32_t borderOf(std::uint32_t fill) {
+    // Callback time O(1), space O(1).
     const auto channel = [](std::uint32_t c) -> std::uint32_t {
         return static_cast<std::uint32_t>(static_cast<double>(c) * kBorderShade);
     };
@@ -194,6 +202,7 @@ inline constexpr std::uint32_t kPanelDark = borderOf(kPanel);
 
 /// Outline width for an element of the given size, kept within sane bounds so
 /// a tiny icon is not swallowed by its own border.
+/// Time O(1), space O(1).
 inline double outlineFor(double size) {
     const double w = size * kOutlineRatio;
     return w < kMinOutline ? kMinOutline : (w > kMaxOutline ? kMaxOutline : w);

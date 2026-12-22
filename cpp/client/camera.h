@@ -37,11 +37,13 @@ class Camera {
     /// Centres the camera on `target`. The only way the camera moves: it is
     /// called every frame with the flower's drawn position, and again on
     /// respawn and teleport.
+    /// Time O(1), space O(1).
     void snapTo(Vec2 target) { centre_ = target; }
 
     /// The visible extent in DESIGN units -- Window::width()/height(), never
     /// a pixel count. Feeding it pixels is what makes a HiDPI display show
     /// twice as much world as everyone else.
+    /// Time O(1), space O(1).
     void setViewport(int width, int height) {
         viewportWidth_ = width;
         viewportHeight_ = height;
@@ -52,8 +54,10 @@ class Camera {
     /// of the window size and of the display's pixel density, both of which
     /// are absorbed by the frame's base transform long before anything asks
     /// the camera anything.
+    /// Time O(1), space O(1).
     double zoom() const { return userZoom * loadoutZoom; }
 
+    // Time O(1), space O(1).
     Vec2 worldToScreen(Vec2 world) const {
         const double z = zoom();
         return {
@@ -62,6 +66,7 @@ class Camera {
         };
     }
 
+    // Time O(1), space O(1).
     Vec2 screenToWorld(Vec2 screen) const {
         const double z = zoom();
         return {
@@ -72,6 +77,7 @@ class Camera {
 
     /// The world rectangle currently on screen, grown by `margin` world units.
     /// Used to skip drawing anything outside it.
+    /// Time O(1), space O(1).
     Rect visibleWorld(double margin = 0) const {
         const double z = zoom();
         const double halfW = viewportWidth_ * 0.5 / z + margin;
@@ -79,8 +85,11 @@ class Camera {
         return {centre_.x - halfW, centre_.y - halfH, halfW * 2, halfH * 2};
     }
 
+    // Time O(1), space O(1).
     Vec2 centre() const { return centre_; }
+    // Time O(1), space O(1).
     int viewportWidth() const { return viewportWidth_; }
+    // Time O(1), space O(1).
     int viewportHeight() const { return viewportHeight_; }
 
     /// Player-controlled zoom: the settings value the wheel and the zoom keys

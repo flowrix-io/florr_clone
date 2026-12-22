@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/commands/admin_command.h"
 
 #include "server/game_server_internal.h"
@@ -8,6 +11,7 @@
 namespace flix {
 using namespace command;
 
+// Time O(n^2 + T), space O(bytes + nodes + S).
 void GameServer::AdminCommand::renameGuild() {
     if (words.size() < 2 || lowerCase(words[1]) != "rename") return;
     if (lacks(AdminPower::RenameGuilds)) return;
@@ -47,6 +51,7 @@ void GameServer::AdminCommand::renameGuild() {
     out("Renamed guild [" + previous + "] to [" + next + "].");
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 void GameServer::AdminCommand::guildList() {
     const Json& guilds = server.database_.storedTable("guilds");
     if (!guilds.isObject() || guilds.keys().empty()) {
@@ -62,6 +67,7 @@ void GameServer::AdminCommand::guildList() {
     }
 }
 
+// Time O(log fields + members * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::guildInfo() {
     const std::string name = normalizeGuildName(rest);
     const Json& guilds = server.database_.storedTable("guilds");
@@ -89,6 +95,7 @@ void GameServer::AdminCommand::guildInfo() {
     out("Members: " + list);
 }
 
+// Time O(n^2 + T), space O(bytes + nodes + S).
 void GameServer::AdminCommand::guildForceJoin() {
     // Guild names can contain spaces. Read the username from the end.
     if (words.size() < 3) {

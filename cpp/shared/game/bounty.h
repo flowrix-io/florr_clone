@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstddef>
 #include <unordered_map>
 #include <utility>
@@ -20,11 +21,15 @@ struct Bounty {
     double xp = 0;
     double spawnedAtMillis = 0;
 
+    // Time O(1), space O(1).
     Bounty() = default;
+    // Time O(1), space O(1).
     Bounty(double reward, double spawnedAt) : xp(reward), spawnedAtMillis(spawnedAt) {}
 
+    // Time O(1), space O(1).
     const std::vector<Share>& contributors() const { return shares_; }
 
+    // Time O(1), space O(1) (expected amortized with a bounded small list).
     double damageBy(Entity player) const {
         if (player == NULL_ENTITY) return 0;
         if (byPlayer_.empty()) {
@@ -37,11 +42,13 @@ struct Bounty {
         return row == byPlayer_.end() ? 0.0 : shares_[row->second].damage;
     }
 
+    // Time O(contributors), space O(contributors) (expected).
     void replaceContributors(std::vector<Share> shares) {
         shares_ = std::move(shares);
         rebuildIndex();
     }
 
+    // Time O(1), space O(1) (expected amortized with a bounded small list).
     void credit(Entity player, double damage) {
         // Most mobs only ever see one or two flowers. Allocate an index
         // when a crowd joins the fight.
@@ -62,6 +69,7 @@ struct Bounty {
             shares_[row->second].damage += damage;
     }
 
+    // Time O(contributors), space O(contributors) (expected).
     void transferCredit(Entity from, Entity to) {
         if (!byPlayer_.empty() && !byPlayer_.count(from)) return;
         handOver(shares_, from, to);
@@ -69,6 +77,7 @@ struct Bounty {
     }
 
     // Nest waves keep a separate snapshot of the same ledger.
+    // Time O(contributors), space O(1).
     static void handOver(std::vector<Share>& shares, Entity from, Entity to) {
         if (from == to || from == NULL_ENTITY || to == NULL_ENTITY) return;
         const std::size_t none = shares.size();
@@ -96,6 +105,7 @@ struct Bounty {
     std::vector<Share> shares_;
     std::unordered_map<Entity, std::size_t> byPlayer_;
 
+    // Time O(contributors), space O(contributors) (expected).
     void rebuildIndex() {
         byPlayer_.clear();
         if (shares_.size() < kIndexThreshold) return;

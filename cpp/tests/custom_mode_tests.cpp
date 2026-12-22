@@ -9,6 +9,10 @@
 // not its account's, keeps it between visits, and loses its three best petals
 // to the ground when it dies.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "client/net_client.h"
@@ -37,6 +41,7 @@ using flix::testsupport::sawText;
 
 namespace {
 
+// Time O(bytes), space O(bytes).
 std::vector<SkinShape> bugShapes(const char* fill = "#c0399b") {
     SkinShape body;
     body.t = SkinShapeType::Circle;
@@ -58,6 +63,7 @@ std::vector<SkinShape> bugShapes(const char* fill = "#c0399b") {
     return {body, spot, horn};
 }
 
+// Time O(1), space O(1).
 CreationStats bugStats() {
     CreationStats stats = defaultCreationStats(SkinKind::Mob);
     stats.health = 200;
@@ -68,14 +74,17 @@ CreationStats bugStats() {
 
 /// A fresh registry from the staged data: never the process-wide one, which
 /// every other test reads.
+/// Time O(T), space O(S) (including load() and dataDir()).
 bool loadRegistry(ContentRegistry& registry) {
     std::string error;
     return registry.load(flix::testsupport::dataDir(), error);
 }
 
+// Time O(items), space O(items).
 std::vector<CreationDrop> rows(const CreationStats& stats) { return stats.drops; }
 
 /// `artist`, `rival`, `picker` and `elsewhere`, all password hunter2!.
+/// Time O(T), space O(S) (including load() and createUser()).
 void seedAccounts(const std::string& path) {
     Database db;
     std::string error;
@@ -91,6 +100,7 @@ void seedAccounts(const std::string& path) {
 
 } // namespace
 
+// Time O(n + T), space O(bytes + S) (amortized).
 TEST(a_designs_drop_rows_are_sanitised_and_cross_the_wire_and_the_database) {
     CreationStats stats = defaultCreationStats(SkinKind::Mob);
     stats.drops = {{"c++", 2.0},     {"  c-- ", -1.0},          {" \t\"", 0.5},
@@ -139,6 +149,7 @@ TEST(a_designs_drop_rows_are_sanitised_and_cross_the_wire_and_the_database) {
     CHECK(!skinToJson(bare)["stats"].contains("drops"));
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(a_design_is_a_mob_after_the_files_edited_in_place_and_retired_not_removed) {
     ContentRegistry registry;
     CHECK(loadRegistry(registry));
@@ -225,6 +236,7 @@ TEST(a_design_is_a_mob_after_the_files_edited_in_place_and_retired_not_removed) 
     CHECK_EQ(registry.mobCount(), files);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(file_drop_tables_reject_custom_mob_and_petal_ids) {
     ContentRegistry registry;
     CHECK(loadRegistry(registry));
@@ -241,6 +253,7 @@ TEST(file_drop_tables_reject_custom_mob_and_petal_ids) {
     CHECK(error.find("reserved drop id") != std::string::npos);
 }
 
+// Time O(entries + bytes + T), space O(bytes + S) (amortized).
 TEST(a_designs_drop_rows_reach_the_loot_tables_as_common_rows) {
     ContentRegistry registry;
     CHECK(loadRegistry(registry));
@@ -293,6 +306,7 @@ TEST(a_designs_drop_rows_reach_the_loot_tables_as_common_rows) {
     CHECK(registry.petalIndex(ContentRegistry::creationMobId("sk_bug") + "_egg") == kInvalidIndex);
 }
 
+// Time O(items + bytes + T), space O(items + bytes + S).
 TEST(a_petal_design_is_a_petal_after_the_files_and_only_a_design_drops_it) {
     ContentRegistry registry;
     CHECK(loadRegistry(registry));
@@ -362,6 +376,7 @@ TEST(a_petal_design_is_a_petal_after_the_files_and_only_a_design_drops_it) {
     CHECK_EQ(registry.petalCount(), files + 1);
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 TEST(the_offline_merge_files_a_designs_drops_in_the_drop_table) {
     const std::string dir = flix::testsupport::tempDir("creation-drops-merge");
     CHECK(flix::testsupport::writeText(dir + "/petals.json",
@@ -387,6 +402,7 @@ TEST(the_offline_merge_files_a_designs_drops_in_the_drop_table) {
     CHECK(creationDropEntry(defaultCreationStats(SkinKind::Mob)).isNull());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_petals) {
     Harness h("custom-mode", seedAccounts, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -411,6 +427,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     std::uint64_t mark = artist.chatSequence();
     artist.publishSkin("Zap", bugShapes("#ffe763"), SkinKind::Petal,
                        defaultCreationStats(SkinKind::Petal));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&artist, &rival}, [&] { return artist.chatSequence() != mark; }));
     CHECK(sawText(artist, "a mob design can drop it"));
     CHECK_EQ(content().petalCount(), filePetals + 1);
@@ -426,6 +443,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     CreationStats bugDrops = bugStats();
     bugDrops.drops.push_back({zapId, 1.0});
     artist.publishSkin("Bug", bugShapes(), SkinKind::Mob, bugDrops);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&artist, &rival}, [&] { return artist.chatSequence() != mark; }));
     CHECK(sawText(artist, "spawns in the Custom mode"));
     CHECK_EQ(content().mobCount(), files + 1);
@@ -440,6 +458,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     const std::string accountBag = account.inventory.dump();
     artist.joinGame(1000, 800, kCustomSpawnChoice, "Artist");
     CHECK(h.stepUntil({&artist, &rival},
+                      // Callback time O(1), space O(1).
                       [&] { return artist.status() == NetClient::Status::Playing; }));
     Session* session = GameServerPeer::sessionOf(h.server, "artist");
     CHECK(session != nullptr);
@@ -472,9 +491,11 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
         const double now = GameServerPeer::clockMillis(h.server);
         CHECK(clock > now);
         CHECK(clock <= now + kCustomPetalDropIntervalMillis);
+        // Callback time O(entities), space O(1).
         const auto zapDrops = [&] {
             std::vector<Entity> found;
             Query<DropTag, Transform, DropItem> items{h.server.world()};
+            // Callback time O(1), space O(1) (amortized).
             items.each([&](Entity e, DropTag&, Transform& t, DropItem& item) {
                 if (t.realm == kCustomRealm && item.configIndex == zap && item.singleCopy) {
                     found.push_back(e);
@@ -549,10 +570,12 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     // Its mobs are the designs: the square fills with Bugs, of every tier
     // from common to ultra and none above, each on open ground inside it.
     std::array<int, kRarityCount> tiers{};
+    // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&artist, &rival}, [&] {
         int count = 0;
         tiers.fill(0);
         Query<MobTag, Transform, MobType> mobs{h.server.world()};
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& t, MobType& type) {
             if (t.realm != kCustomRealm) return;
             CHECK_EQ(type.configIndex, bug);
@@ -571,6 +594,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     {
         int checked = 0;
         Query<MobTag, Transform, MobType, Health, ContactDamage> mobs{h.server.world()};
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& t, MobType& type, Health& health,
                       ContactDamage& contact) {
             if (t.realm != kCustomRealm || type.configIndex != bug) return;
@@ -597,18 +621,22 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     CHECK(modes.nextCustomApexMillis() > now);
     CHECK(modes.nextCustomApexMillis() <= now + kCustomApexIntervalMillis);
     modes.scheduleCustomApex(now);
+    // Callback time O(mobs), space O(1).
     const auto apexCount = [&] {
         int n = 0;
         Query<MobTag, Transform, MobType> mobs{h.server.world()};
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& t, MobType& type) {
             if (t.realm == kCustomRealm && type.rarity == Rarity::Apex) ++n;
         });
         return n;
     };
+    // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&artist, &rival, &picker, &elsewhere}, [&] { return apexCount() == 1; }));
     // Told to the mode: whoever is in it (the artist), and whoever has it
     // picked on the title screen -- and to nobody else: not a player with
     // another mode picked, nor the rival, signed in but never in the mode.
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&artist, &rival, &picker, &elsewhere}, [&] {
         return sawText(artist, "in the Custom mode") && sawText(picker, "in the Custom mode");
     }));
@@ -627,12 +655,14 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     // A Bug killed by the flower leaves the petal design: on the ground, or
     // already in the bag of a flower standing on it.
     PlayerRecord& run = *session->arena;
+    // Callback time O(entities + log fields + bytes), space O(bytes).
     const auto zapHeld = [&] {
         int held = 0;
         for (int t = 0; t < kRarityCount; ++t) {
             held += run.itemCount(static_cast<Rarity>(t), zapId);
         }
         Query<DropTag, DropItem> items{h.server.world()};
+        // Callback time O(1), space O(1).
         items.each([&](Entity, DropTag&, DropItem& item) {
             if (item.configIndex == zap) ++held;
         });
@@ -641,6 +671,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     {
         Entity victim = NULL_ENTITY;
         Query<MobTag, Transform, MobType> mobs{h.server.world()};
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, Transform& t, MobType& type) {
             if (t.realm == kCustomRealm && type.configIndex == bug && victim == NULL_ENTITY) {
                 victim = e;
@@ -655,19 +686,23 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
             world.get<Bounty>(victim).credit(body, health.max);
             health.current = 0.0;
             world.add<Dead>(victim, Dead{body});
+            // Callback time O(entities + log fields + bytes), space O(bytes).
             CHECK(h.stepUntil({&artist, &rival}, [&] { return zapHeld() > 0; }));
         }
     }
 
     // Picked up, it is banked under its own key -- `custom_petal:<skin id>`,
     // not a `petal_` one -- in the mode's record, never the account's.
+    // Callback time O(log fields + bytes), space O(bytes).
     const auto bagged = [&] {
         int n = 0;
         for (int t = 0; t < kRarityCount; ++t) n += run.itemCount(static_cast<Rarity>(t), zapId);
         return n;
     };
+    // Callback time O(entities + log fields + bytes), space O(bytes).
     CHECK(h.stepUntil({&artist, &rival}, [&] {
         Query<DropTag, Transform, DropItem> items{h.server.world()};
+        // Callback time O(1), space O(1).
         items.each([&](Entity, DropTag&, Transform& t, DropItem& item) {
             if (item.configIndex == zap) h.server.world().get<Transform>(body).position = t.position;
         });
@@ -683,6 +718,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     // may the Zap it left.
     run.inventory = Json::object();
     run.addItem(Rarity::Apex, "petal_basic", 1);
+    // Callback time O(slots * bytes), space O(bytes).
     const std::string ringBefore = [&] {
         std::string out;
         for (const auto& slot : run.loadout) out += slot ? slot->petalType + "," : "-,";
@@ -691,9 +727,11 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     run.addItem(Rarity::Mythic, "petal_rose", 1);
     run.addItem(Rarity::Legendary, "petal_stinger", 2);
     run.addItem(Rarity::Rare, "petal_leaf", 1);
+    // Callback time O(entities), space O(1).
     const auto countDrops = [&] {
         int drops = 0;
         Query<DropTag, Transform, DropItem> items{h.server.world()};
+        // Callback time O(1), space O(1).
         items.each([&](Entity, DropTag&, Transform& t, DropItem& item) {
             // A mob's loot is a copy per flower; a death's is one in all.
             if (t.realm != kCustomRealm || !item.singleCopy) return;
@@ -706,6 +744,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     health.invulnerableUntilMillis = 0;
     health.current = 0;
     h.server.world().add<Dead>(body, Dead{NULL_ENTITY});
+    // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&artist, &rival}, [&] { return countDrops() >= before + 3; }));
     CHECK_EQ(countDrops(), before + 3);
     CHECK_EQ(run.itemCount(Rarity::Mythic, "petal_rose"), 0);
@@ -722,6 +761,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     // Leaving keeps the record for the next visit; the account never saw any
     // of it.
     artist.leaveGame();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&artist, &rival}, [&] { return !session->playing(); }));
     CHECK(!session->customRun);
     CHECK(GameServerPeer::customRuns(h.server).count(session->userId) == 1);
@@ -729,6 +769,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     CHECK_NEAR(GameServerPeer::record(h.server, "artist").stars, 700.0, 1e-9);
     artist.joinGame(1000, 800, kCustomSpawnChoice, "Artist");
     CHECK(h.stepUntil({&artist, &rival},
+                      // Callback time O(1), space O(1).
                       [&] { return artist.status() == NetClient::Status::Playing; }));
     CHECK(session->customRun && session->arena);
     if (session->arena) CHECK_EQ(session->arena->itemCount(Rarity::Rare, "petal_leaf"), 1);
@@ -736,6 +777,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     // A deleted design is retired: no more of it, but it is still a mob.
     const std::string skinId = content().mob(bug).creationSkinId;
     artist.deleteSkin(skinId);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&artist, &rival}, [&] { return content().mob(bug).creationRetired; }));
     CHECK_EQ(content().mobCount(), files + 1);
 
@@ -744,6 +786,7 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     loadContent(flix::testsupport::dataDir(), error);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(custom_designs_cannot_enter_a_regular_biome_through_drops_or_saved_gear) {
     Harness h("custom-namespace", seedAccounts, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -785,12 +828,14 @@ TEST(custom_designs_cannot_enter_a_regular_biome_through_drops_or_saved_gear) {
         record.recordKill(registry.mob(bug).id, Rarity::Apex);
     }
     artist.joinGame(1000, 800, "garden");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&artist}, [&] { return artist.status() == NetClient::Status::Playing; }));
     const Entity body = GameServerPeer::bodyOf(h.server, "artist");
     if (body != NULL_ENTITY && world.isAlive(drop)) {
         world.get<Transform>(drop) = world.get<Transform>(body);
         artist.setLoadoutSlot(1, zap, Rarity::Common);
         artist.requestCraft(zap, Rarity::Common, 5);
+        // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&artist}, [&] { return artist.craftOutcome().pending; }));
         CHECK(!artist.craftOutcome().success);
         CHECK(!world.isAlive(drop));
@@ -801,6 +846,7 @@ TEST(custom_designs_cannot_enter_a_regular_biome_through_drops_or_saved_gear) {
         CHECK_EQ(artist.profile().killCount(bug, Rarity::Apex), 0u);
         CHECK_EQ(GameServerPeer::record(h.server, "artist").itemCount(Rarity::Common, key), 10);
         artist.sendChat("/profile");
+        // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&artist}, [&] { return artist.playerProfileView().name == "artist"; }));
         const PlayerProfileView& card = artist.playerProfileView();
         CHECK_EQ(card.killCount(bug, Rarity::Apex), 0u);
@@ -812,6 +858,7 @@ TEST(custom_designs_cannot_enter_a_regular_biome_through_drops_or_saved_gear) {
     CHECK(loadContent(flix::testsupport::dataDir(), error));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_custom_apex_cannot_pay_the_regular_account_after_leaving) {
     Harness h("custom-late-loot", seedAccounts, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -821,6 +868,7 @@ TEST(a_custom_apex_cannot_pay_the_regular_account_after_leaving) {
     CHECK(loginAs(h, rival, "rival", "hunter2!"));
     const std::vector<NetClient*> clients{&artist, &picker, &rival};
     for (NetClient* client : clients) client->joinGame(1000, 800, kCustomSpawnChoice);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] {
         return artist.status() == NetClient::Status::Playing &&
                picker.status() == NetClient::Status::Playing &&
@@ -843,6 +891,7 @@ TEST(a_custom_apex_cannot_pay_the_regular_account_after_leaving) {
     world.get<Bounty>(mob).credit(leaving->entity, hp * 0.2);
     world.get<Bounty>(mob).credit(waiting->entity, hp * 0.2);
     world.get<Bounty>(mob).xp = 100;
+    // Callback time O(bytes), space O(1).
     const auto account = [&](const Session* session) -> const PlayerRecord& {
         return *h.server.database().findProgress(session->userId);
     };
@@ -862,9 +911,11 @@ TEST(a_custom_apex_cannot_pay_the_regular_account_after_leaving) {
         kCustomRealm, {old});
     CHECK(rose != NULL_ENTITY);
     artist.leaveGame();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] { return !leaving->playing() && !waiting->playing(); }));
     CHECK(!world.isAlive(rose));
     artist.joinGame(1000, 800, "garden");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] { return leaving->playing(); }));
     CHECK(!leaving->arena && !leaving->customRun);
     // One contributor has a new body, another is still on the title screen.
@@ -877,6 +928,7 @@ TEST(a_custom_apex_cannot_pay_the_regular_account_after_leaving) {
     CHECK_EQ(staying->arena->killCount("ladybug", Rarity::Apex), 1);
     CHECK(staying->arena->killCoins > 0);
     CHECK(staying->arena->inventory.dump().find("petal_rose") != std::string::npos);
+    // Callback time O(bytes + nodes * log fields), space O(depth + bytes).
     const auto unchanged = [](const PlayerRecord& after, const PlayerRecord& before) {
         CHECK_EQ(after.inventory.dump(), before.inventory.dump());
         CHECK_EQ(after.mobKills.dump(), before.mobKills.dump());
@@ -889,6 +941,7 @@ TEST(a_custom_apex_cannot_pay_the_regular_account_after_leaving) {
     unchanged(account(staying), rivalBefore);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_or_talents) {
     Harness h("custom-titan", seedAccounts, flix::testsupport::dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -910,6 +963,7 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
     int elsewhereTitans = 0;
     {
         Query<NpcTag, Npc, Transform> npcs{world};
+        // Callback time O(1), space O(1).
         npcs.each([&](Entity e, NpcTag&, Npc& npc, Transform& t) {
             if (npc.configIndex != titanMob) return;
             if (t.realm == kCustomRealm) {
@@ -957,6 +1011,7 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
     }
 
     artist.joinGame(1000, 800, kCustomSpawnChoice, "Artist");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(both, [&] { return artist.status() == NetClient::Status::Playing; }));
     const Entity body = GameServerPeer::bodyOf(h.server, "artist");
     CHECK(body != NULL_ENTITY);
@@ -975,9 +1030,11 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
     {
         const std::uint16_t basicIndex = content().petalIndex("basic");
         CHECK(world.get<Loadout>(body).scaling == StatScaling::Rift);
+        // Callback time O(petals), space O(1).
         CHECK(h.stepUntil(both, [&] {
             bool seen = false;
             Query<PetalInstance, ContactDamage> petals{world};
+            // Callback time O(1), space O(1).
             petals.each([&](Entity, PetalInstance& petal, ContactDamage& contact) {
                 if (petal.owner != body || petal.configIndex != basicIndex) return;
                 CHECK(petal.scaling == StatScaling::Rift);
@@ -995,6 +1052,7 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
     CHECK_NEAR(world.get<ContactDamage>(body).amount, bodyDamageForLevel(1), 1e-9);
     // Nor can a talent be bought or reset there.
     artist.requestUpgradeSkill(SkillId::Damage, 1);
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(both, [&] { return sawText(artist, "Talents are disabled in the Custom mode."); }));
     CHECK_EQ(artistSession->arena->skills.level(SkillId::Damage), SkillSet{}.level(SkillId::Damage));
 
@@ -1003,6 +1061,7 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
         titanAt + Vec2{world.get<Body>(titan).radius + 60.0, 0.0};
     h.step(1, both);
     artist.requestTitanForge(rose);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(both, [&] { return artist.titanForgeOutcome().pending; }, 200));
     CHECK(artist.titanForgeOutcome().success);
     PlayerRecord& run = *artistSession->arena;
@@ -1015,9 +1074,11 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
     CHECK_EQ(rivalRun.itemCount(Rarity::Apex, roseKey), kTitanForgeRefund);
     CHECK_EQ(GameServerPeer::record(h.server, "rival").itemCount(Rarity::Universal, roseKey), 1);
     CHECK_EQ(GameServerPeer::record(h.server, "artist").itemCount(Rarity::Universal, roseKey), 0);
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(both, [&] { return sawText(rival, "in the Custom mode"); }));
     // Said to the mode, not the main game.
     const std::string forged = "Universal " + content().petal(rose).name + " has been forged by";
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(both, [&] { return sawText(artist, forged); }));
     h.step(5, both);
     CHECK(!sawText(rival, forged));
@@ -1043,6 +1104,7 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
     }
 
     // The mode's titan names the mode's holder.
+    // Callback time O(bytes + frames), space O(bytes).
     CHECK(h.stepUntil(both, [&] {
         if (artist.titanHolder(rose) == nullptr) artist.requestTitanHolder(rose);
         return artist.titanHolder(rose) != nullptr;
@@ -1051,6 +1113,7 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
 
     // No kill lines and no pickup lines in the mode. A super falling there is
     // not told; one falling anywhere else is.
+    // Callback time O(T), space O(S) (including mobIndex() and announceBossDefeat()).
     const auto fallen = [&](Realm realm) {
         const Entity mob = world.create();
         world.add<MobTag>(mob);
@@ -1064,15 +1127,18 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
     CHECK(!sawText(artist, "has been defeated"));
     CHECK(!sawText(rival, "has been defeated"));
     fallen(Realm::Overworld);
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(both, [&] { return sawText(rival, "has been defeated"); }));
     GameServerPeer::announceRarePickup(h.server, *artistSession, rose, Rarity::Apex);
     h.step(5, both);
     CHECK(!sawText(artist, "has been collected by"));
     CHECK(!sawText(rival, "has been collected by"));
     GameServerPeer::announceRarePickup(h.server, *rivalSession, rose, Rarity::Apex);
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(both, [&] { return sawText(rival, "has been collected by"); }));
 }
 
+// Time O(T), space O(S) (including loadContent() and dataDir()).
 TEST(the_rift_ladders_are_florrs) {
     std::string error;
     CHECK(loadContent(flix::testsupport::dataDir(), error));

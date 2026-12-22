@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/net_client.h"
 
 #include <algorithm>
@@ -10,6 +13,7 @@ namespace flix {
 namespace {
 
 // Full profiles and deltas use the same format for each section.
+// Time O(items * slots + bytes), space O(bytes + items * slots) (amortized).
 void readProfileSection(ByteReader& reader, std::uint8_t section, Profile& profile) {
     switch (section) {
         case net::kProfileIdentity: {
@@ -74,6 +78,7 @@ void readProfileSection(ByteReader& reader, std::uint8_t section, Profile& profi
 
 } // namespace
 
+// Time O(n + T), space O(kills + S).
 void NetClient::handleProfile(ByteReader& reader) {
     Profile next;
     next.revision = reader.u32();
@@ -113,6 +118,7 @@ void NetClient::handleProfile(ByteReader& reader) {
     traderReadyAtMillis_ = renderClockMillis() + static_cast<double>(profile_.traderCooldownMillis);
 }
 
+// Time O(n^2 + T), space O(counts + bytes + S) (including readProfileSection() and apply()).
 void NetClient::handleProfileDelta(ByteReader& reader) {
     const std::uint32_t revision = reader.u32();
     const double totalXp = reader.f64();
@@ -178,6 +184,7 @@ void NetClient::handleProfileDelta(ByteReader& reader) {
     }
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleChangePasswordResult(ByteReader& reader) {
     PasswordOutcome outcome;
     outcome.ok = reader.boolean();
@@ -196,6 +203,7 @@ void NetClient::handleChangePasswordResult(ByteReader& reader) {
     passwordOutcome_ = std::move(outcome);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleSetUsernameResult(ByteReader& reader) {
     UsernameOutcome outcome;
     outcome.ok = reader.boolean();
@@ -211,6 +219,7 @@ void NetClient::handleSetUsernameResult(ByteReader& reader) {
     usernameOutcome_ = std::move(outcome);
 }
 
+// Time O(rows + items * bytes), space O(rows + bytes + items) (amortized).
 void NetClient::handleLeaderboard(ByteReader& reader) {
     std::vector<LeaderboardRow> rows;
     const std::uint8_t count = reader.u8();
@@ -231,9 +240,11 @@ void NetClient::handleLeaderboard(ByteReader& reader) {
     leaderboardPending_ = false;
 }
 
+// Time O(n), space O(n) (amortized).
 void NetClient::handlePlayerProfileView(ByteReader& reader) {
     // A number off the wire the panel will format and divide by: a non-finite
     // one is the server's bug, shown as zero rather than as "nan".
+    // Callback time O(1), space O(1).
     const auto finite = [](double value) { return std::isfinite(value) ? value : 0.0; };
 
     PlayerProfileView next;

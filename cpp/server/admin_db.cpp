@@ -52,6 +52,9 @@
 // typed over for a minute does not put back the petals its player picked up
 // during that minute.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/admin_db.h"
 
 #include <algorithm>
@@ -78,6 +81,7 @@ namespace {
 
 /// An array step: a plain decimal, no sign and no leading zero, so "01" and
 /// "1" cannot both name the same element.
+/// Time O(bytes), space O(1).
 bool parseIndex(const std::string& step, std::size_t& out) {
     if (step.empty() || step.size() > 9) return false;
     if (step.size() > 1 && step[0] == '0') return false;
@@ -90,6 +94,7 @@ bool parseIndex(const std::string& step, std::size_t& out) {
 
 /// The first `steps` steps of `path`, walked mutably. Never inserts: the
 /// inserting operator[] is only reached for a key that is already there.
+/// Time O(steps * keyBytes * log fields + T), space O(bytes + S) (including path decoding).
 Json* walk(Json& root, const net::AdminDbPath& path, std::size_t steps, std::string& error) {
     Json* node = &root;
     for (std::size_t i = 0; i < steps; ++i) {
@@ -115,6 +120,7 @@ Json* walk(Json& root, const net::AdminDbPath& path, std::size_t steps, std::str
 
 } // namespace
 
+// Time O(items * log fields + items * bytes), space O(1).
 const Json* nodeAt(const Json& root, const net::AdminDbPath& path) {
     const Json* node = &root;
     for (const std::string& step : path) {
@@ -132,6 +138,7 @@ const Json* nodeAt(const Json& root, const net::AdminDbPath& path) {
     return node;
 }
 
+// Time O(steps * keyBytes * log fields + T), space O(bytes + S) (including row updates).
 bool setAt(Json& root, const net::AdminDbPath& path, Json value, std::string& error) {
     if (path.empty()) {
         error = "Pick a field to change.";
@@ -166,6 +173,7 @@ bool setAt(Json& root, const net::AdminDbPath& path, Json value, std::string& er
     return false;
 }
 
+// Time O(n + T), space O(bytes + S).
 bool removeAt(Json& root, const net::AdminDbPath& path, std::string& error) {
     if (path.empty()) {
         error = "Pick a field to delete.";
@@ -187,6 +195,7 @@ bool removeAt(Json& root, const net::AdminDbPath& path, std::string& error) {
     return false;
 }
 
+// Time O(items * bytes), space O(bytes).
 std::string describePath(const net::AdminDbPath& path) {
     std::string out;
     for (const std::string& step : path) {
@@ -198,6 +207,7 @@ std::string describePath(const net::AdminDbPath& path) {
 
 namespace {
 
+// Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 void diffInto(const Json& base, const Json& edited, net::AdminDbPath& path, std::vector<Change>& out) {
     if (base.isObject() && edited.isObject()) {
         for (const std::string& key : base.keys()) {
@@ -221,6 +231,7 @@ void diffInto(const Json& base, const Json& edited, net::AdminDbPath& path, std:
 
 } // namespace
 
+// Time O(T), space O(S) (including diffInto()).
 std::vector<Change> diff(const Json& base, const Json& edited) {
     std::vector<Change> out;
     net::AdminDbPath path;
@@ -228,6 +239,7 @@ std::vector<Change> diff(const Json& base, const Json& edited) {
     return out;
 }
 
+// Time O(bytes + changes * nodes + T), space O(bytes + nodes + S).
 bool patchAt(Json& root, const net::AdminDbPath& path, const std::vector<Change>& changes,
              std::string& error) {
     const Json* target = nodeAt(root, path);
@@ -270,6 +282,7 @@ using net::AdminDbScope;
 
 /// A value as the log prints it: compact, and cut short. The log is for
 /// finding out who changed what, not for restoring it -- the backups are.
+/// Time O(bytes + nodes * log fields), space O(bytes + depth).
 std::string logValue(const Json& value) {
     std::string text = value.dump();
     constexpr std::size_t kMax = 160;
@@ -277,6 +290,7 @@ std::string logValue(const Json& value) {
     return text;
 }
 
+// Time O(1), space O(1).
 ByteWriter beginReply(AdminDbReply kind) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::AdminDb));
@@ -288,6 +302,7 @@ ByteWriter beginReply(AdminDbReply kind) {
 /// which is no use to read and is set through its own action, and the mute
 /// history, which is tier 1's and the owner's to read (`/admin mute_history`)
 /// while the editor opens at tier 2.
+/// Time O(log fields + T), space O(S).
 Json accountDocument(const Account& account, const PlayerRecord* record) {
     Json shown = accountRecordJson(account);
     shown.erase("password");
@@ -301,6 +316,7 @@ Json accountDocument(const Account& account, const PlayerRecord* record) {
 
 /// Why the account row's `field` cannot be changed from the editor, or empty
 /// when it can. See the top of this file for each.
+/// Time O(bytes), space O(1).
 std::string lockedFieldReason(const std::string& field) {
     if (field == "password") {
         return "Use Set password: a password is stored hashed, never as typed.";
@@ -327,12 +343,14 @@ std::string lockedFieldReason(const std::string& field) {
 
 } // namespace
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendAdminDbOpen(net::Connection& connection, const std::string& username) {
     ByteWriter w = beginReply(AdminDbReply::Open);
     w.str(username);
     connection.send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendAdminDbResult(net::Connection& connection, bool ok, net::AdminDbScope scope,
                                    const std::string& key, bool gone, const std::string& message) {
     ByteWriter w = beginReply(AdminDbReply::Result);
@@ -344,6 +362,7 @@ void GameServer::sendAdminDbResult(net::Connection& connection, bool ok, net::Ad
     connection.send(w);
 }
 
+// Time O(sessions * bytes), space O(1).
 std::uint8_t GameServer::adminDbAccountFlags(const Account& account) const {
     std::uint8_t flags = 0;
     if (account.admin) flags |= net::AdminDbIsAdmin;
@@ -357,6 +376,7 @@ std::uint8_t GameServer::adminDbAccountFlags(const Account& account) const {
     return flags;
 }
 
+// Time O(sessions * bytes + T), space O(bytes + S).
 bool GameServer::sendAdminDbAccount(net::Connection& connection, const std::string& username,
                                     const net::AdminDbPath& path) {
     const Account* account = std::as_const(database_).findUser(username);
@@ -382,6 +402,7 @@ bool GameServer::sendAdminDbAccount(net::Connection& connection, const std::stri
     return true;
 }
 
+// Time O(bytes + names + T), space O(bytes + S).
 bool GameServer::sendAdminDbTable(net::Connection& connection, const std::string& table,
                                   const net::AdminDbPath& path) {
     const std::vector<std::string> names = database_.storedTableNames();
@@ -399,6 +420,7 @@ bool GameServer::sendAdminDbTable(net::Connection& connection, const std::string
     return true;
 }
 
+// Time O(names * bytes + T), space O(bytes + S).
 void GameServer::handleAdminDb(Session& session, net::Connection& connection, ByteReader& reader) {
     // Not a word to anyone else, as `/admin` answers a stranger: an editor
     // that said "you are not allowed" would be confirming it exists.
@@ -461,9 +483,11 @@ void GameServer::handleAdminDb(Session& session, net::Connection& connection, By
     }
 }
 
+// Time O(n + T), space O(strings + S) (amortized).
 std::vector<GameServer::AccountSearchHit>
 GameServer::searchAccounts(const account_search::Query& query) {
     const bool readsLevel =
+        // Callback time O(1), space O(1).
         std::any_of(query.terms.begin(), query.terms.end(), [](const account_search::Term& t) {
             return t.field == account_search::Field::Level;
         });
@@ -492,6 +516,7 @@ GameServer::searchAccounts(const account_search::Query& query) {
     return hits;
 }
 
+// Time O(n^3 + T), space O(n + S) (expected, amortized).
 void GameServer::adminDbList(net::Connection& connection, const std::string& search,
                              std::uint32_t offset) {
     // An unreadable search lists nobody and says why, rather than falling
@@ -528,6 +553,7 @@ void GameServer::adminDbList(net::Connection& connection, const std::string& sea
     const bool fewestFirst =
         !query.terms.empty() && (query.terms[0].compare == account_search::Compare::Less ||
                                  query.terms[0].compare == account_search::Compare::AtMost);
+    // Callback time O(bytes), space O(1).
     std::sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
         if (a.exact != b.exact) return a.exact;
         if (!a.values.empty() && a.values[0] != b.values[0]) {
@@ -573,6 +599,7 @@ void GameServer::adminDbList(net::Connection& connection, const std::string& sea
     connection.send(w);
 }
 
+// Time O(n^2 + T), space O(bytes + changes + S) (amortized).
 void GameServer::adminDbEdit(Session& session, net::Connection& connection, ByteReader& reader,
                              net::AdminDbOp op) {
     const bool remove = op == AdminDbOp::Remove;
@@ -591,6 +618,7 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
     if (!reader.ok()) return;
     if (scope != AdminDbScope::Account && scope != AdminDbScope::Table) return;
 
+    // Callback time O(bytes + frames), space O(bytes).
     const auto refuse = [&](const std::string& why) {
         sendAdminDbResult(connection, false, scope, key, false, why);
     };
@@ -620,6 +648,7 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
             return;
         }
     }
+    // Callback time O(nodes + T), space O(nodes + S).
     const auto apply = [&](Json& doc, const AdminDbPath& at, std::string& error) {
         if (remove) return admin_db::removeAt(doc, at, error);
         if (patch) return admin_db::patchAt(doc, at, changes, error);
@@ -795,6 +824,7 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
         // A change counts as stored if it landed as typed, or if it moved the
         // field at all -- a value set back to its default reads back absent.
         // One that left the field as it was did nothing.
+        // Callback time O(bytes + nodes * log fields), space O(depth + bytes).
         const auto same = [](const Json* a, const Json* b) {
             return a == nullptr || b == nullptr ? a == b : a->dump() == b->dump();
         };
@@ -856,6 +886,7 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
     sendAdminDbResult(connection, stored, scope, key, false, message);
 }
 
+// Time O(sessions * bytes + T), space O(S).
 void GameServer::adminDbRefreshLive(const std::string& userId) {
     // The edit may have rewritten the row's skinVotes, which the skins'
     // counts are derived from.
@@ -892,6 +923,7 @@ void GameServer::adminDbRefreshLive(const std::string& userId) {
     }
 }
 
+// Time O(sessions * bytes + T), space O(S).
 int GameServer::adminDbSignOutConnections(const std::string& userId, const std::string& reason) {
     int signedOut = 0;
     for (auto& [id, other] : sessions_) {
@@ -911,6 +943,7 @@ int GameServer::adminDbSignOutConnections(const std::string& userId, const std::
     return signedOut;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::adminDbAccountAction(Session& session, net::Connection& connection, net::AdminDbOp op,
                                       ByteReader& reader) {
     const std::string key = reader.str();
@@ -926,6 +959,7 @@ void GameServer::adminDbAccountAction(Session& session, net::Connection& connect
     const std::string username = account->username;
     const std::string userId = account->id;
     const bool self = userId == session.userId;
+    // Callback time O(bytes + frames), space O(bytes).
     const auto refuse = [&](const std::string& why) {
         sendAdminDbResult(connection, false, scope, username, false, why);
     };

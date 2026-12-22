@@ -18,6 +18,9 @@
 // GuildInviteReceived to whoever was invited. Nothing here caches either, so
 // there is only ever one answer to "what guild am I in".
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -189,6 +192,7 @@ struct Form {
     std::string member;
 
     /// Back to View, dropping whatever was being typed into it.
+    /// Time O(1), space O(1).
     void view() {
         mode = Mode::View;
         editName = {};
@@ -198,6 +202,7 @@ struct Form {
     }
 };
 
+// Time O(1), space O(1).
 Form& form() {
     static Form state;
     return state;
@@ -210,6 +215,7 @@ struct ThumbDrag {
     double startOffset = 0;
 };
 
+// Time O(1), space O(1).
 ThumbDrag& thumbDrag() {
     static ThumbDrag drag;
     return drag;
@@ -241,12 +247,14 @@ struct HitRegion {
     std::string member;
 };
 
+// Time O(bytes), space O(bytes).
 bool sameName(const std::string& a, const std::string& b) {
     return lowerCase(a) == lowerCase(b);
 }
 
 /// Bold white over the default size-scaled outline: every line of text on the
 /// card is this, at one of five sizes.
+/// Time O(1), space O(1).
 TextStyle cardText(double size, Align align = Align::Left, Baseline baseline = Baseline::Middle) {
     TextStyle style;
     style.size = size;
@@ -259,6 +267,7 @@ TextStyle cardText(double size, Align align = Align::Left, Baseline baseline = B
 
 /// Every button on the card: a rim with the face one step inside it, the
 /// label in the card's own outlined white.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void cardButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t face, std::uint32_t rim,
                 bool hovered, double textSize = kCardButtonTextSize) {
     TextCaptureScope off(false);
@@ -272,6 +281,7 @@ void cardButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t 
 
 /// A button's width: the label with 18.5 units either side of it, and never
 /// narrower than Leave.
+/// Time O(bytes), space O(bytes).
 double buttonWidth(const std::string& label, double textSize = kCardButtonTextSize,
                    double minWidth = kButtonMinWidth) {
     return std::max(minWidth, std::ceil(measure(label, textSize)) + 37.0);
@@ -281,6 +291,7 @@ double buttonWidth(const std::string& label, double textSize = kCardButtonTextSi
 /// a leader typed to push something to the far side of the box stays a run,
 /// and only the space a line breaks at -- and any that would lead the next
 /// line -- is dropped. A word too long for a line is broken where it fills it.
+/// Time O(n^3 + T), space O(words * bytes + lines + S) (amortized).
 std::vector<std::string> wrapAbout(const std::string& s, double width, double size, int maxLines) {
     std::vector<std::string> words;
     std::size_t at = 0;
@@ -294,6 +305,7 @@ std::vector<std::string> wrapAbout(const std::string& s, double width, double si
     std::vector<std::string> lines;
     std::string line;
     bool fresh = true; ///< nothing placed on `line` yet
+    // Callback time O(bytes), space O(bytes).
     const auto fits = [&](const std::string& t) { return measure(t, size) <= width; };
     for (std::string word : words) {
         if (fresh && word.empty()) continue;
@@ -335,6 +347,7 @@ std::vector<std::string> wrapAbout(const std::string& s, double width, double si
     return lines;
 }
 
+// Time O(1), space O(1).
 void presenceDot(Canvas& canvas, double cx, double cy, bool online) {
     canvas.beginPath();
     canvas.arc(static_cast<float>(cx), static_cast<float>(cy), static_cast<float>(kDotRadius), 0.0f,
@@ -356,6 +369,7 @@ struct LiveField {
 
 } // namespace
 
+// Time O(1), space O(1).
 Rect GuildPanel::bounds(int, int viewHeight) {
     // Full height wherever it fits, and shorter -- out of the roster -- on a
     // viewport that would otherwise run the footer off its bottom edge.
@@ -363,6 +377,7 @@ Rect GuildPanel::bounds(int, int viewHeight) {
     return {kMenuCornerX, kMenuCornerY, kPanelWidth, clamp(room, kPanelMinHeight, kPanelHeight)};
 }
 
+// Time O(1), space O(1).
 void GuildPanel::reset() {
     scroll_ = {};
     thumbDrag() = {};
@@ -371,6 +386,7 @@ void GuildPanel::reset() {
     form() = {};
 }
 
+// Time O(n^2 + T), space O(n + S) (amortized).
 bool GuildPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Rect panel = ctx.bounds;
@@ -591,6 +607,7 @@ bool GuildPanel::render(MenuContext& ctx) {
         // raw byte compare would file every capitalised name ahead of every
         // lower-case one.
         std::stable_sort(sorted.begin(), sorted.end(),
+                         // Callback time O(bytes), space O(bytes).
                          [&](const GuildState::Member* a, const GuildState::Member* b) {
                              const bool aLead = sameName(a->name, guild.leader);
                              const bool bLead = sameName(b->name, guild.leader);
@@ -684,6 +701,7 @@ bool GuildPanel::render(MenuContext& ctx) {
     // --- footer -------------------------------------------------------------------
 
     const double buttonY = inner - kFooterHeight * 0.5 - kButtonHeight * 0.5;
+    // Callback time O(bytes + pixels), space O(bytes + pixels) (amortized).
     const auto footerButton = [&](double x, const std::string& label, std::uint32_t face,
                                   std::uint32_t rim, GuildAction action) {
         const Rect r{x, buttonY, buttonWidth(label), kButtonHeight};
@@ -694,6 +712,7 @@ bool GuildPanel::render(MenuContext& ctx) {
     // Lays buttons out leftwards from the card's right margin, the first named
     // outermost and in its own colours, the rest neutral. Returns the left
     // edge of the last one.
+    // Callback time O(items * bytes + T), space O(bytes + S).
     const auto rightButtons = [&](std::initializer_list<std::pair<const char*, GuildAction>> row,
                                   std::uint32_t outerFace, std::uint32_t outerRim) {
         double x = panel.right() - kButtonMargin;
@@ -707,6 +726,7 @@ bool GuildPanel::render(MenuContext& ctx) {
         }
         return x + kButtonGap;
     };
+    // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto footerQuestion = [&](const std::string& question) {
         text(canvas, question, panel.x + kButtonMargin + 4.0,
              buttonY + kButtonHeight * 0.5 + kMiddleNudge, cardText(kCardButtonTextSize));
@@ -762,6 +782,7 @@ bool GuildPanel::render(MenuContext& ctx) {
 
     // --- actions ------------------------------------------------------------------
 
+    // Callback time O(bytes + frames), space O(bytes).
     const auto submitCreate = [&] {
         const std::string name = trimmed(f.createName.value);
         const std::string tag = trimmed(f.createTag.value);
@@ -781,6 +802,7 @@ bool GuildPanel::render(MenuContext& ctx) {
         f.createName.state.blur();
         f.createTag.state.blur();
     };
+    // Callback time O(bytes + frames), space O(bytes).
     const auto saveEdit = [&] {
         const std::string name = trimmed(f.editName.value);
         if (name.empty()) {
@@ -791,11 +813,13 @@ bool GuildPanel::render(MenuContext& ctx) {
         ctx.net.requestGuildEdit(name, trimmed(f.editAbout.value));
         f.view();
     };
+    // Callback time O(bytes + frames), space O(bytes).
     const auto sendInvite = [&] {
         const std::string name = trimmed(f.invitee.value);
         if (!name.empty()) ctx.net.requestGuildInvite(name);
         f.view();
     };
+    // Callback time O(bytes + frames), space O(bytes).
     const auto confirm = [&] {
         if (f.mode == Mode::ConfirmLeave) ctx.net.requestGuildLeave();
         if (f.mode == Mode::ConfirmKick) ctx.net.requestGuildKick(f.member);

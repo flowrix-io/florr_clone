@@ -22,6 +22,7 @@ namespace flix::web {
 /// -- a half-finished deploy, a proxy serving yesterday's wasm -- and a client
 /// that reloads on every refusal would spin on it forever. The caller shows
 /// its refusal message in that case, which is the only useful thing left.
+/// Time O(1), space O(1).
 bool reloadForStaleBuild();
 
 /// Forgets that a reload was tried, so the NEXT stale build gets one too.
@@ -29,6 +30,7 @@ bool reloadForStaleBuild();
 /// Called whenever a handshake succeeds. Without it the guard above is a
 /// one-per-tab budget rather than a one-per-mismatch one: a page that reloaded
 /// through this morning's deploy would sit stale through this afternoon's.
+/// Time O(1), space O(1).
 void clearStaleBuildGuard();
 
 } // namespace flix::web

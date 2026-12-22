@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/cluster/placement.h"
 
 #include <algorithm>
@@ -13,6 +15,7 @@ struct Tally {
     std::vector<int> count;
 };
 
+// Time O(biomes + servers), space O(servers).
 Tally tally(const std::vector<BiomeLoad>& biomes, const std::vector<ServerLoad>& servers) {
     Tally t;
     t.cost.assign(servers.size(), 0.0);
@@ -26,6 +29,7 @@ Tally tally(const std::vector<BiomeLoad>& biomes, const std::vector<ServerLoad>&
     return t;
 }
 
+// Time O(1), space O(1).
 bool isUp(const std::vector<ServerLoad>& servers, int server) {
     return server >= 0 && server < static_cast<int>(servers.size()) &&
            servers[static_cast<std::size_t>(server)].up;
@@ -33,6 +37,7 @@ bool isUp(const std::vector<ServerLoad>& servers, int server) {
 
 } // namespace
 
+// Time O(n^2), space O(biomes + items + servers) (amortized).
 std::vector<Move> placeOrphans(const std::vector<BiomeLoad>& biomes,
                                const std::vector<ServerLoad>& servers) {
     std::vector<int> orphans;
@@ -41,18 +46,21 @@ std::vector<Move> placeOrphans(const std::vector<BiomeLoad>& biomes,
     }
     // Heaviest first is what makes a greedy deal come out even; the order
     // given settles ties, so two gateways would deal the same hand.
+    // Callback time O(1), space O(1).
     std::stable_sort(orphans.begin(), orphans.end(), [&](int a, int b) {
         return biomes[static_cast<std::size_t>(a)].cost > biomes[static_cast<std::size_t>(b)].cost;
     });
 
     Tally t = tally(biomes, servers);
     std::vector<Move> moves;
+    // Callback time O(1), space O(1).
     const auto full = [&](std::size_t s) {
         // Never all of them, but where nowhere else will do.
         return !servers[s].takesAll && t.count[s] + 1 >= static_cast<int>(biomes.size());
     };
     // Those with a home first, so that what is dealt to the quietest server is
     // dealt around them.
+    // Callback time O(1), space O(1).
     std::stable_partition(orphans.begin(), orphans.end(), [&](int orphan) {
         return isUp(servers, biomes[static_cast<std::size_t>(orphan)].home);
     });
@@ -78,6 +86,7 @@ std::vector<Move> placeOrphans(const std::vector<BiomeLoad>& biomes,
     return moves;
 }
 
+// Time O(biomes + servers), space O(biomes + servers) (amortized).
 std::vector<Move> homecomings(const std::vector<BiomeLoad>& biomes,
                               const std::vector<ServerLoad>& servers) {
     Tally t = tally(biomes, servers);
@@ -95,6 +104,7 @@ std::vector<Move> homecomings(const std::vector<BiomeLoad>& biomes,
     return moves;
 }
 
+// Time O(servers + biomes), space O(servers).
 Move rebalance(const std::vector<BiomeLoad>& biomes, const std::vector<ServerLoad>& servers) {
     const Tally t = tally(biomes, servers);
     int busiest = -1;

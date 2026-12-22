@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "canvas.h"
@@ -24,11 +26,13 @@ constexpr int kSize = 600;
 constexpr Vec2 kAt{1000, 1000};
 constexpr double kRadius = 220;
 
+// Time O(bytes), space O(bytes).
 void saveVisual(Canvas& canvas, const std::string& name) {
     if (const char* dir = std::getenv("FLIX_UNIVERSAL_VISUAL_DIR"))
         canvas.savePPM(std::string(dir) + "/" + name + ".ppm");
 }
 
+// Time O(items + bytes + T), space O(bytes + S) (amortized).
 std::vector<std::uint8_t> echoFrame(double age, bool realmChanged = false,
                                    bool fillCombatPool = false) {
     WorldView view;
@@ -70,6 +74,7 @@ std::vector<std::uint8_t> echoFrame(double age, bool realmChanged = false,
     return canvas.getImageData(0, 0, kSize, kSize);
 }
 
+// Time O(1), space O(1).
 double farthestDifference(const std::vector<std::uint8_t>& a,
                           const std::vector<std::uint8_t>& b) {
     double farthest = 0;
@@ -82,7 +87,9 @@ double farthestDifference(const std::vector<std::uint8_t>& a,
     return farthest;
 }
 
+// Time O(T), space O(S).
 const ContentRegistry& spinContent() {
+    // Callback time O(bytes + T), space O(bytes + S) (including loadFixtureContent() and tempDir()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
         std::string error;
@@ -101,6 +108,7 @@ const ContentRegistry& spinContent() {
     return registry;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 std::vector<std::uint8_t> spinFrame(const char* type, std::uint8_t phase, double angle,
                                    net::EntityKind kind = net::EntityKind::Mob) {
     const auto& content = spinContent();
@@ -131,6 +139,7 @@ std::vector<std::uint8_t> spinFrame(const char* type, std::uint8_t phase, double
 }
 } // namespace
 
+// Time O(T), space O(S) (including echoFrame() and differingPixels()).
 TEST(universal_echo_expands_then_fades_and_survives_a_full_combat_effect_pool) {
     const auto bare = echoFrame(-1);
     const auto early = echoFrame(0.15);
@@ -143,6 +152,7 @@ TEST(universal_echo_expands_then_fades_and_survives_a_full_combat_effect_pool) {
     CHECK_EQ(testsupport::differingPixels(bare, echoFrame(0.3, true)), 0);
 }
 
+// Time O(T), space O(S) (including spinFrame() and differingPixels()).
 TEST(universal_phases_preserve_species_hidden_rotation) {
     const auto ordinary = spinFrame("shooter", 0, 0);
     CHECK_EQ(testsupport::differingPixels(ordinary, spinFrame("shooter", 0, 1.57)), 0);
@@ -155,6 +165,7 @@ TEST(universal_phases_preserve_species_hidden_rotation) {
                     spinFrame("shooter", 3, 1.57, net::EntityKind::Npc)), 0);
 }
 
+// Time O(T), space O(S) (including differingPixels() and spinFrame()).
 TEST(universal_late_phase_three_visibility_does_not_replay_a_wave) {
     // The same full-health, non-shooting body at phase 1 and at phase 3 draws
     // identically without an entry event, including after effects update.
@@ -162,6 +173,7 @@ TEST(universal_late_phase_three_visibility_does_not_replay_a_wave) {
                                          spinFrame("walker", 3, 0)), 0);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(universal_captions_use_exact_words_fade_and_draw_the_crossed_fingers_without_a_new_font) {
     CHECK(testsupport::fontsReady());
     CHECK_EQ(std::string(ui::universalCueText(4)), "");
@@ -188,8 +200,10 @@ TEST(universal_captions_use_exact_words_fade_and_draw_the_crossed_fingers_withou
     saveVisual(gesture, "universal-crossed-fingers");
 }
 
+// Time O(T), space O(S) (including shippedContent() and ingestEvents()).
 TEST(universal_echo_is_cleared_on_same_realm_rejoin_even_at_a_higher_server_tick) {
     WorldView view;
+    // Callback time O(T), space O(S) (including applySnapshot()).
     const auto snapshot = [&](std::uint32_t tick) {
         ByteWriter bytes;
         bytes.u32(tick);
@@ -232,6 +246,7 @@ TEST(universal_echo_is_cleared_on_same_realm_rejoin_even_at_a_higher_server_tick
 
 
 namespace {
+// Time O(bytes + T), space O(bytes + S).
 std::vector<std::uint8_t> laserFrame(std::uint8_t phase, double age, const char* species = "shooter") {
     const auto& content = spinContent();
     WorldView view;
@@ -258,14 +273,17 @@ std::vector<std::uint8_t> laserFrame(std::uint8_t phase, double age, const char*
 }
 }
 
+// Time O(T), space O(S) (including differingPixels() and laserFrame()).
 TEST(universal_encounters_never_render_rotating_lasers) {
     for(std::uint8_t phase:{1,2,3,4})
         CHECK_EQ(testsupport::differingPixels(laserFrame(1,7000),laserFrame(phase,7000)),0);
 }
 
+// Time O(T), space O(S) (including spinContent() and build()).
 TEST(universal_ring_petals_render_above_overlapping_giant_mob_art) {
     const auto& content=spinContent();
     SpriteCache sprites;CHECK(sprites.build(content,testsupport::dataDir()));
+    // Callback time O(T), space O(S) (including mobIndex() and petalIndex()).
     const auto frame=[&](bool ring,Rarity rarity){
         WorldView view;
         RemoteEntity boss;

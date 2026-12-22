@@ -19,6 +19,7 @@
 // live and the atlas stays empty.
 //
 // The native build has its own cache with the same key (text_cache.h).
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstddef>
 #include <string>
 
@@ -32,6 +33,7 @@ namespace flix::ui {
 /// Draws a run with the page's text engine: stroke then fill (or the reverse),
 /// with the pen already resolved. What a cache miss does, and what the atlas
 /// bakes with.
+/// Time O(bytes + pixels), space O(bytes) (including glyph rendering).
 void paintRunLive(Canvas& canvas, const std::string& s, double penX, double baseline,
                   const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
                   bool fillFirst);
@@ -45,16 +47,19 @@ void paintRunLive(Canvas& canvas, const std::string& s, double penX, double base
 /// size outside the range worth baking. globalAlpha is baked into the run, so
 /// a steady fade (the chat panel) is cached and a moving one (a damage number)
 /// never repeats a key and draws live.
+/// Time O(bytes + pixels), space O(bytes) (including glyph rendering).
 bool paintRunFromAtlas(Canvas& canvas, const std::string& s, double penX, double baseline,
                        const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
                        bool fillFirst);
 
 /// Bakes the runs that have been waiting. Call once a frame, before anything
 /// is drawn; it is also what advances the atlas's clock.
+/// Time O(entries + bytes + pixels), space O(bytes + pixels) (including cache resets).
 void prepareTextAtlas();
 
 /// Forgets every run and the surface they were on, for when the page has lost
 /// the surface's pixels (canvasCheckContexts). Runs bake again as they are drawn.
+/// Time O(entries), space O(1).
 void resetTextAtlas();
 
 /// What the debug panel's Profiling tab shows of the atlas.
@@ -62,6 +67,7 @@ struct TextAtlasStats {
     std::size_t runs = 0; // baked and held
     int bakedLastFrame = 0;
 };
+// Time O(1), space O(1).
 TextAtlasStats textAtlasStats();
 
 } // namespace flix::ui

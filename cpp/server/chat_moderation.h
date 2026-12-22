@@ -43,6 +43,9 @@
 // built-in list still reaches a server that edited others. The Chinese
 // phrases are built in only.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -64,11 +67,14 @@ enum class TermFit : std::uint8_t {
 
 /// "anywhere", "start" or "word": what the `chatTerms` table stores and what
 /// `/mod terms block` takes.
+/// Time O(1), space O(1).
 const char* termFitName(TermFit fit);
 /// "anywhere in a word", for a sentence.
+/// Time O(1), space O(1).
 const char* termFitLabel(TermFit fit);
 /// The fit `name` says -- termFitName's words, or "inside" and "whole" -- or
 /// false.
+/// Time O(bytes), space O(bytes).
 bool parseTermFit(const std::string& name, TermFit& out);
 
 struct ChatTerm {
@@ -85,6 +91,7 @@ struct ChatTerms {
     std::vector<ChatTerm> allowed;
 
     /// The built-in lists, unedited.
+    /// Time O(bytes), space O(bytes).
     static const ChatTerms& builtIn();
 };
 
@@ -108,30 +115,39 @@ struct ChatTermEdits {
 
     /// Whether `word` is something the lists can hold: 2 to 32 letters a-z.
     /// The reason is a sentence for whoever typed it.
+    /// Time O(items), space O(1).
     static bool validTerm(const std::string& word, std::string& reasonOut);
 
     /// Blocks `word` -- a new term, a built-in one switched back on, or either
     /// re-fitted. With no `fit`, a new term is a whole word and a known one
     /// keeps the fit it has.
+    /// Time O(items + bytes + T), space O(bytes + S) (amortized).
     bool block(const std::string& word, const TermFit* fit, std::string& said);
     /// Stops blocking `word`: a term added here is dropped, a built-in one is
     /// switched off.
+    /// Time O(bytes + items + T), space O(bytes + S) (amortized).
     bool unblock(const std::string& word, std::string& said);
+    // Time O(items * bytes + T), space O(bytes + S) (amortized).
     bool allow(const std::string& word, std::string& said);
+    // Time O(bytes + T), space O(bytes + S) (amortized).
     bool unallow(const std::string& word, std::string& said);
 
+    // Time O(1), space O(1).
     bool empty() const {
         return blocked.empty() && unblocked.empty() && allowed.empty() && unallowed.empty();
     }
 
     /// The built-in lists with these edits made.
+    /// Time O(n^3), space O(bytes) (amortized).
     ChatTerms applied() const;
 
     /// The table's shape: {"blocked": {word: fit name}, "unblocked": [word],
     /// "allowed": [word], "unallowed": [word]}. The read drops anything that
     /// is not a valid term, a fit, or -- for the switched-off lists -- a
     /// built-in word, so a hand edit of the table cannot break the filter.
+    /// Time O(n^2 + T), space O(bytes + items + S) (amortized).
     static ChatTermEdits fromJson(const Json& table);
+    // Time O(n^2), space O(bytes).
     Json toJson() const;
 };
 
@@ -139,6 +155,7 @@ struct ChatTermEdits {
 /// spells it, or an empty string when it draws none. The word is for the
 /// server's log; a speaker is never shown it. The server passes its own
 /// lists (Database::chatTerms); the built-in ones are for tests.
+/// Time O(bytes + T), space O(bytes + S).
 std::string blockedWordIn(const std::string& line, const ChatTerms& terms = ChatTerms::builtIn());
 
 /// The same check for a name a player chose -- a username, a nameplate, a
@@ -149,6 +166,7 @@ std::string blockedWordIn(const std::string& line, const ChatTerms& terms = Chat
 /// start a new word ("BigAss", "xXDickXx", "dick4u") and after a lead-in like
 /// "big" or "my" ("bigdick", "kissmyass"). Run together with anything else, a
 /// whole word still passes ("pussylover"): that is the price of "Hitchcock".
+/// Time O(letters * terms + T), space O(letters + S) (including pattern matching).
 std::string blockedWordInName(const std::string& name, const ChatTerms& terms = ChatTerms::builtIn());
 
 /// What a line draws, folded for "is this the same line again": lower-cased,
@@ -156,6 +174,7 @@ std::string blockedWordInName(const std::string& name, const ChatTerms& terms = 
 /// address. "Hi!!", "hi" and "<b>HI</b>" are one line; a line with nothing
 /// left once folded (":)", "?") keeps its own drawn text, so two different
 /// ones are not both the empty line.
+/// Time O(bytes + T), space O(bytes + S).
 std::string chatRepeatKey(const std::string& line);
 
 /// Whether `line` is mostly one short stretch over and over: a run of one to
@@ -163,17 +182,20 @@ std::string chatRepeatKey(const std::string& line);
 /// kChatFloodSpan of them -- "aaaaaaaaaaaaaaaaaaaa", "spam spam spam spam
 /// spam". Laughter and emphasis ("hahahaha", "nooooooo") stay under it.
 inline constexpr int kChatFloodSpan = 20;
+// Time O(items + T), space O(S).
 bool chatLineFloods(const std::string& line);
 
 /// Whether `line` draws nothing at all -- only spaces and invisible
 /// characters, or only markup a client drops, like "<x>hidden</x>" -- which
 /// would reach everyone as an empty line under the speaker's name.
+/// Time O(T), space O(S) (including eachDrawn()).
 bool chatLineDrawsNothing(const std::string& line);
 
 /// Whether `line` would start a row of its own anywhere -- a <br>, or a <pre>
 /// opened mid-line -- as read by the same parser every client draws it with.
 /// A row a player's line starts has no "[Global] name:" in front of it, so it
 /// can be dressed as a System line or an admin's announcement.
+/// Time O(options + T), space O(S) (including parseMarkup()).
 bool chatLineBreaksRows(const std::string& line);
 
 /// Whether `line` draws a control that makes a browser put its letters in
@@ -181,6 +203,7 @@ bool chatLineBreaksRows(const std::string& line);
 /// U+202B, U+2067 and U+2068 do the same with a U+200F between the letters.
 /// Every other check here reads stored order, so such a line is not judged but
 /// refused. The native client ignores these controls; the web client does not.
+/// Time O(options * bytes + T), space O(S).
 bool chatLineReversesText(const std::string& line);
 
 } // namespace flix

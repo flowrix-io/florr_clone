@@ -13,6 +13,9 @@
 // before every save. A crash loses at most that long of discoveries, and the
 // areas are found again the next time somebody explores them.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -31,6 +34,7 @@ namespace {
 constexpr const char* kDiscoveredAreasTable = "discoveredAreas";
 
 /// One key of the old list form.
+/// Time O(bytes), space O(1).
 bool parseKey(const std::string& text, std::uint64_t& out) {
     if (text.empty() || text.size() > 16) return false;
     char* end = nullptr;
@@ -42,6 +46,7 @@ bool parseKey(const std::string& text, std::uint64_t& out) {
 
 } // namespace
 
+// Time O(n^3 + T), space O(n + S) (expected).
 void GameServer::restoreDiscoveredAreas() {
     discoveredAreasRestored_ = true;
     const Json& table = database_.storedTable(kDiscoveredAreasTable);
@@ -69,6 +74,7 @@ void GameServer::restoreDiscoveredAreas() {
     }
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 void GameServer::persistDiscoveredAreas() {
     if (!discoveredAreasRestored_) return;
     for (auto& entry : discoveredAreas_) {
@@ -83,6 +89,7 @@ void GameServer::persistDiscoveredAreas() {
     }
 }
 
+// Time O(sessions * bytes + T), space O(S) (expected).
 void GameServer::serviceDiscoveredAreas(double nowMillis) {
     if (!discoveredAreasRestored_) restoreDiscoveredAreas();
     if (nowMillis >= nextDiscoveryCheckMillis_) {
@@ -116,6 +123,7 @@ void GameServer::serviceDiscoveredAreas(double nowMillis) {
     }
 }
 
+// Time O(keys + bytes + T), space O(keys + S) (including restoreDiscoveredAreas() and send()).
 void GameServer::handleRequestDiscoveredAreas(Session& session, net::Connection& connection,
                                               ByteReader& reader) {
     std::int32_t x0 = reader.i32();
@@ -133,6 +141,7 @@ void GameServer::handleRequestDiscoveredAreas(Session& session, net::Connection&
     } else {
         // At most kDiscoveryQueryMaxZones a side, kept round the middle of
         // what was asked for. In 64 bits: the corners are the client's.
+        // Callback time O(1), space O(1).
         const auto clampSpan = [](std::int32_t& lo, std::int32_t& hi) {
             const std::int64_t span = static_cast<std::int64_t>(hi) - lo + 1;
             if (span <= kDiscoveryQueryMaxZones) return;

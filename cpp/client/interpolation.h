@@ -62,6 +62,7 @@ namespace flix {
 /// NetClient times its redial backoff, the oracle and trader cooldowns and the
 /// ping round trip on it too. Each of those is only ever compared with another
 /// reading of this same clock, so its arbitrary epoch never shows.
+/// Time O(1), space O(1).
 inline double renderClockMillis() {
     using clock = std::chrono::steady_clock;
     static const clock::time_point start = clock::now();
@@ -73,6 +74,7 @@ inline double renderClockMillis() {
 /// a timestamp the server set, a notification's "3 days ago", the time of day
 /// a chat line arrived. Never for an interval: the wall clock can be stepped
 /// under a running client, and the app's uptime cannot answer any of these.
+/// Time O(1), space O(1).
 inline std::int64_t wallClockMillis() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::system_clock::now().time_since_epoch())
@@ -159,6 +161,7 @@ inline constexpr double kMaxFlowerDelayMillis = 120.0;
 
 /// `playbackDelayMillis` is the delay mobs are on this frame, so that flowers
 /// and mobs are drawn from the same moment of the server's.
+/// Time O(1), space O(1).
 inline FlowerChase flowerChase(double easeTauSeconds, double playbackDelayMillis) {
     if (!(easeTauSeconds > 0.0)) return {};
     const double delay = std::min(playbackDelayMillis, kMaxFlowerDelayMillis);

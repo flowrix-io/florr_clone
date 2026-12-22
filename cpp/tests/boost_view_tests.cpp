@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 
 #include "client/boost_view.h"
@@ -5,6 +8,7 @@
 
 using namespace flix;
 
+// Time O(n log n + T), space O(bytes + S) (including consume() and appendLootAdjustment()).
 TEST(farming_boost_notices_only_update_the_receiving_client) {
     BoostView alice, bob;
     CHECK(!alice.consume("Found a petal!"));
@@ -22,6 +26,7 @@ TEST(farming_boost_notices_only_update_the_receiving_client) {
     CHECK(bob.pendingLoot.empty());
 }
 
+// Time O(bytes + T + entries * log items), space O(bytes + S) (including consume()).
 TEST(malformed_farming_notices_stay_out_of_chat_and_leave_the_hud_alone) {
     BoostView view;
     view.multiplier = 2.0;

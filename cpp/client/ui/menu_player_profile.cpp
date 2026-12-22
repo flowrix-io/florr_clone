@@ -15,6 +15,9 @@
 // It draws what NetClient::playerProfileView() holds and asks for nothing, so
 // closing and reopening it, or switching pages, costs no request.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -105,6 +108,7 @@ constexpr double kTallyInset = 8.5;
 /// The Mob Gallery's columns: the ladder's tiers, then Universal, which the
 /// controlled Universal encounters put in the world.
 constexpr int kTierColumns = kLadderRarityCount + 1;
+// Time O(1), space O(1).
 constexpr Rarity indexRarity(int column) {
     return column < kLadderRarityCount ? static_cast<Rarity>(column) : Rarity::Universal;
 }
@@ -112,6 +116,7 @@ constexpr Rarity indexRarity(int column) {
 constexpr std::uint32_t kOnline = 0x6EFF6Eu;
 constexpr std::uint32_t kSubtle = 0xDDDDDDu;
 
+// Time O(1), space O(1).
 TextStyle style(double size, std::uint32_t fill, Align align = Align::Left) {
     TextStyle s = labelStyle(size, fill);
     s.align = align;
@@ -119,6 +124,7 @@ TextStyle style(double size, std::uint32_t fill, Align align = Align::Left) {
 }
 
 /// "1d 7h ago", "5m ago", "just now": the two largest units that are not zero.
+/// Time O(bytes), space O(bytes).
 std::string agoText(double millis) {
     const long minutes = static_cast<long>(millis / 60000.0);
     if (minutes < 1) return "just now";
@@ -141,6 +147,7 @@ struct Stat {
 
 /// The counters, in the order the card lists them. One the account has no
 /// value for (never in the maze, no guild, no join date) is left out.
+/// Time O(digits * bytes), space O(bytes) (amortized).
 std::vector<Stat> statsOf(const PlayerProfileView& v) {
     std::vector<Stat> stats;
     stats.push_back({"Level", std::to_string(v.level)});
@@ -167,6 +174,7 @@ struct Section {
 };
 
 /// The bag split into a run per tier. The server sends it rarest first.
+/// Time O(stacks), space O(stacks) (amortized).
 std::vector<Section> sectionsOf(const PlayerProfileView& v) {
     std::vector<Section> sections;
     for (std::size_t i = 0; i < v.inventory.size(); ++i) {
@@ -185,6 +193,7 @@ std::vector<Section> sectionsOf(const PlayerProfileView& v) {
 
 /// A tier's heading in the Inventory menu's way: its name centred between two
 /// rules out to the edges of the column.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void ruledHeading(Canvas& canvas, const std::string& caption, double left, double width, double midY,
                   std::uint32_t colour, std::uint32_t rule) {
     const double centre = left + width * 0.5;
@@ -217,10 +226,12 @@ struct Page {
     bool pointer = false; ///< the pointer is over the page and may hover it
     double y = 0;
 
+    // Time O(1), space O(1).
     bool visible(double at, double h) const {
         const double s = top + at;
         return s + h > clip.y && s < clip.bottom();
     }
+    // Time O(1), space O(1).
     double screen(double at) const { return top + at; }
 };
 
@@ -229,6 +240,7 @@ struct Page {
 // ---------------------------------------------------------------------------
 
 /// The level bar, the in-game one: how far into the level, and the numbers.
+/// Time O(bytes + items + pixels), space O(bytes + pixels).
 void levelBar(Canvas& canvas, Rect bar, const PlayerProfileView& view) {
     const LevelProgress progress = levelFromTotalXp(view.totalXp);
     const double ratio =
@@ -253,6 +265,7 @@ void levelBar(Canvas& canvas, Rect bar, const PlayerProfileView& view) {
 /// the number on the right. The two that open a page answer the pointer as the
 /// game's buttons do, a little brighter under it, and the one whose page is
 /// showing stays lit, outlined in white. Returns the page a click asked for.
+/// Time O(items + T), space O(S).
 Opens counters(Canvas& canvas, MenuContext& ctx, Rect column, const PlayerProfileView& view,
                Opens showing, bool pointer) {
     const std::vector<Stat> stats = statsOf(view);
@@ -294,6 +307,7 @@ Opens counters(Canvas& canvas, MenuContext& ctx, Rect column, const PlayerProfil
 // Overview
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including text()).
 void loadout(Page& p) {
     Canvas& canvas = p.canvas;
     const PlayerProfileView& view = p.view;
@@ -310,6 +324,7 @@ void loadout(Page& p) {
              style(kCaptionSize, kPaper, Align::Centre));
     }
     p.y += kCaptionHeight;
+    // Callback time O(items * bytes + T), space O(bytes + S) (including drawItemTile() and text()).
     const auto drawRow = [&](std::size_t first, double side, bool keys) {
         const std::size_t count =
             std::min(static_cast<std::size_t>(kSlotsPerRow), view.loadout.size() - first);
@@ -352,6 +367,7 @@ void loadout(Page& p) {
     p.y += kSectionGap;
 }
 
+// Time O(n^3 + T), space O(bytes + S).
 void bag(Page& p) {
     Canvas& canvas = p.canvas;
     const PlayerProfileView& view = p.view;
@@ -432,6 +448,7 @@ struct IndexHover {
     std::uint32_t kills = 0;
 };
 
+// Time O(1), space O(1).
 TextStyle tallyStyle(double size) {
     TextStyle s;
     s.size = size;
@@ -445,6 +462,7 @@ TextStyle tallyStyle(double size) {
 
 /// The Mob Gallery's card and grid, for this account: a row per mob, a column
 /// per tier, a cell filled in only where it has killed one.
+/// Time O(n^3 + T), space O(items + bytes + S) (amortized).
 void killIndex(Page& p, IndexHover& hover) {
     Canvas& canvas = p.canvas;
     const PlayerProfileView& view = p.view;
@@ -540,21 +558,25 @@ void killIndex(Page& p, IndexHover& hover) {
 
 } // namespace
 
+// Time O(1), space O(1).
 void PlayerProfilePanel::reset() {
     scroll_ = {};
     shownName_.clear();
     tab_ = Tab::Overview;
 }
 
+// Time O(1), space O(1).
 double PlayerProfilePanel::preferredWidth() {
     return 960.0;
 }
 
+// Time O(1), space O(1).
 Rect PlayerProfilePanel::bounds(int viewWidth, int viewHeight) {
     return {0.0, 0.0, std::max(0.0, static_cast<double>(viewWidth)),
             std::max(0.0, static_cast<double>(viewHeight))};
 }
 
+// Time O(bytes + T), space O(bytes + S).
 bool PlayerProfilePanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Rect panel = ctx.bounds;

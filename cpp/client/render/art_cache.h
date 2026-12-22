@@ -22,6 +22,8 @@
 // compiles to `return false` off the web, and every caller keeps its direct
 // `renderFitted` fallback.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstdint>
 #include <functional>
 
@@ -42,6 +44,7 @@ namespace flix {
 /// animates, the box is degenerate, or the bitmap it would need is out of
 /// range -- in which case NOTHING has been drawn and the caller must render the
 /// document itself. Always false on a non-web build.
+/// Time O(pixels + evictions * entries + T), space O(pixels + S) (including painting on cache misses).
 bool drawCachedArt(Canvas& canvas, const SvgDocument& art, double x, double y, double w, double h);
 
 /// drawCachedArt for one cell of a tile grid whose cells are not all the same
@@ -56,6 +59,7 @@ bool drawCachedArt(Canvas& canvas, const SvgDocument& art, double x, double y, d
 /// copy of texels either way, never a resample. `w` and `h` must not exceed
 /// `side`. The same quarter turns and mirrors drawCachedArt accepts are
 /// accepted here, the crop being taken in the box's own (turned) space.
+/// Time O(pixels + evictions * entries + T), space O(pixels + S) (including painting on cache misses).
 bool drawCachedArtCell(Canvas& canvas, const SvgDocument& art, double x, double y, double w, double h,
                        double side);
 
@@ -77,6 +81,7 @@ bool drawCachedArtCell(Canvas& canvas, const SvgDocument& art, double x, double 
 /// through one of those resamples the bake and softens it, and while the
 /// canvas has a colour tint on (Canvas::setColorTint), which a blit would skip. Nothing has been
 /// drawn in that case and the caller must draw it the long way.
+/// Time O(pixels + evictions * entries + T), space O(pixels + S) (including painting on cache misses).
 bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y,
                        double w, double h, const std::function<void(Canvas&)>& paint);
 
@@ -90,6 +95,7 @@ bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant,
 /// For drops and for mobs drawn in a crowd, where hundreds of path-heavy
 /// pictures a frame were being rebuilt from scratch. Refused (false, nothing
 /// drawn) while a colour tint is on, and always off the web.
+/// Time O(pixels + evictions * entries + T), space O(pixels + S) (including painting on cache misses).
 bool drawCachedSprite(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y,
                       double w, double h, const std::function<void(Canvas&)>& paint);
 
@@ -98,17 +104,20 @@ bool drawCachedSprite(Canvas& canvas, const void* owner, std::uint64_t variant, 
 /// A display-scale change does not need the cache emptied: entries are keyed by
 /// the pixel size they were baked at, so the old sizes simply stop being asked
 /// for and age out through the byte budget.
+/// Time O(1), space O(1).
 void artCacheStats(std::size_t& entries, std::size_t& bytes);
 
 /// Pictures rasterised into the cache since the program started (each one a
 /// cache miss: an SVG drawn into a new bitmap). The stats overlay reads the
 /// difference frame to frame -- a zoom that re-rasterises the ground every
 /// frame shows up here as hundreds a frame.
+/// Time O(1), space O(1).
 std::size_t artCacheBakeCount();
 
 /// Forgets every bitmap, for when the page has lost their pixels
 /// (canvasCheckContexts). The one thing that does need the cache emptied: what
 /// is lost looks the same as what is there, under the same key.
+/// Time O(entries), space O(1).
 void resetArtCache();
 
 /// While the camera's zoom is easing (antennae going on or off), a picture --
@@ -117,6 +126,7 @@ void resetArtCache();
 /// instead of at the exact scale: every frame of the ease is a new scale, and
 /// an exact bake would be a new bitmap (and a GPU flush) per picture per
 /// frame. Set only around the world's draw.
+/// Time O(1), space O(1).
 void setArtCacheZoomEasing(bool easing);
 
 } // namespace flix

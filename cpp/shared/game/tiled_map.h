@@ -112,6 +112,9 @@
 // The annotations come back out as a Json array of elements, which is the one
 // shape MapData parses.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -188,6 +191,7 @@ struct TileOrientation {
 /// it and the map reader turns that tile's COLLISION SHAPES by it (through
 /// orientInTile below), so the two cannot drift: a wrong row here would put a
 /// wall exactly where it is drawn, which is at least honest.
+/// Time O(1), space O(1).
 TileOrientation tileOrientation(std::uint8_t flags);
 
 /// Where a point inside an UNFLIPPED cell ends up once the cell's flip bits
@@ -201,6 +205,7 @@ TileOrientation tileOrientation(std::uint8_t flags);
 /// turn, so the sine and cosine are snapped to the integers they are within a
 /// rounding error of and the corners of a shape land exactly on the corners of
 /// the cell.
+/// Time O(1), space O(1).
 Vec2 orientInTile(Vec2 local, std::uint8_t flags, double side = kTileSize);
 
 /// One collision shape a tile carries: a closed ring of at least three points,
@@ -228,10 +233,12 @@ struct TiledShape {
 /// client cannot build it differently. Called once per (tile, orientation) the
 /// map actually paints -- 86 times for the shipped garden -- and never per
 /// query; see Terrain's shape store.
+/// Time O(shapes * points), space O(shapes + points) (amortized).
 std::vector<TiledShape> orientTileShapes(const std::vector<TiledShape>& shapes, std::uint8_t flags);
 
 /// The box a tile's shapes span once turned by `flags`, in cell-local world
 /// units. A zero-size box for a tile with no shapes.
+/// Time O(flags * points + shapes * points), space O(shapes + points).
 Rect orientedShapeBounds(const std::vector<TiledShape>& shapes, std::uint8_t flags);
 
 /// Does this tile, turned by `flags`, cover its WHOLE cell?
@@ -256,6 +263,7 @@ Rect orientedShapeBounds(const std::vector<TiledShape>& shapes, std::uint8_t fla
 /// the cell. Two half-cell rectangles that happen to tile the cell between
 /// them read as partial, which is the safe direction -- it warns rather than
 /// silently opening a cell.
+/// Time O(flags * points + shapes * points), space O(shapes + points).
 bool tileDecksWholeCell(const std::vector<TiledShape>& shapes, std::uint8_t flags);
 
 /// WHICH CELLS a shape box touches, as offsets from the cell that owns it.
@@ -278,8 +286,10 @@ struct ShapeReach {
     int dxMax = 0;
     int dyMax = 0;
     /// True when the shape stays in the cell that owns it.
+    /// Time O(1), space O(1).
     bool ownCellOnly() const { return dxMin == 0 && dyMin == 0 && dxMax == 0 && dyMax == 0; }
 };
+// Time O(1), space O(1).
 ShapeReach shapeReach(const Rect& bounds);
 
 /// One entry of the map's tile palette, as the tileset declares it.
@@ -378,21 +388,27 @@ class TiledMap {
   public:
     /// Reads a `.tmj`. External tilesets are resolved relative to the map file,
     /// as Tiled itself resolves them.
+    /// Time O(bytes + layers + cells + T), space O(bytes + cells + S) (including decoding and indexing).
     bool load(const std::string& path, std::string& errorOut);
     /// The same, from a `.tmj` document already in memory -- a map built at
     /// run time, such as the admin arena (shared/game/admin_arena.h). `path`
     /// is where the document would live: its external tilesets resolve
     /// relative to it, and it names the map in errors.
+    /// Time O(bytes + layers + cells + T), space O(bytes + cells + S) (including decoding and indexing).
     bool load(const Json& map, const std::string& path, std::string& errorOut);
 
+    // Time O(1), space O(1).
     int width() const { return width_; }
+    // Time O(1), space O(1).
     int height() const { return height_; }
 
     /// Every distinct artwork the map's tiles name, in palette order, by bare
     /// file name. A TiledCell's `art` indexes into this.
+    /// Time O(1), space O(1).
     const std::vector<std::string>& artFiles() const { return artFiles_; }
 
     /// The tile layers, bottom to top. Each holds width()*height() cells.
+    /// Time O(1), space O(1).
     const std::vector<TiledLayer>& layers() const { return layers_; }
 
     /// The COARSE collision grid: row-major Tile values, width()*height() of
@@ -404,11 +420,14 @@ class TiledMap {
     /// The exact answer is the shapes themselves (palette()[cell.type].shapes,
     /// turned by the cell's flags); this is the one-value-per-cell view of it
     /// that the minimap, the flow field and the wire use.
+    /// Time O(1), space O(1).
     const std::vector<std::uint8_t>& tiles() const { return tiles_; }
 
     /// How many cells the rule resolved to each Tile. Sums to width()*height();
     /// what the load report prints.
+    /// Time O(1), space O(1).
     int solidCells() const { return solidCells_; }
+    // Time O(1), space O(1).
     int openCells() const { return openCells_; }
 
     /// Cells where a COLLIDING layer paints a tile that carries no collision
@@ -418,7 +437,9 @@ class TiledMap {
     /// walkable footpath onto the dirt layer on purpose -- but it is the only
     /// way a map can look solid in the editor and be walkable in the game, so
     /// the count and the tiles it happened with are reported at load.
+    /// Time O(1), space O(1).
     int unshapedBlockingCells() const { return unshapedBlockingCells_; }
+    // Time O(tiles), space O(tiles) (amortized).
     std::vector<std::string> unshapedBlockingTiles() const;
 
     /// Cells a `negate_collision` layer cleared out of the COARSE grid: cells
@@ -430,21 +451,26 @@ class TiledMap {
     /// cannot express, so the coarse view keeps such a cell blocked. That is
     /// the coarse grid being conservative, which is what it is for; the exact
     /// shape store answers the partial case exactly.
+    /// Time O(1), space O(1).
     int negatedCells() const { return negatedCells_; }
 
     /// How many cells hold at least one collision shape. The coarse grid's
     /// Solid count, by another route, and what tells a reader whether a map
     /// has authored shapes at all.
+    /// Time O(1), space O(1).
     int shapedBlockingCells() const { return solidCells_; }
 
     /// The annotations, as an array of elements. See the header note.
+    /// Time O(1), space O(1).
     const Json& elements() const { return elements_; }
 
     /// The map's own custom properties, as an object. `displayName`, `biome`
     /// and `defaultMobGroup` are what the game reads out of it; anything else
     /// an author puts there travels through untouched.
+    /// Time O(1), space O(1).
     const Json& properties() const { return properties_; }
 
+    // Time O(1), space O(1).
     const std::vector<TiledTileType>& palette() const { return palette_; }
 
     /// Water-tagged tiles THIS MAP paints, but only on layers that do not
@@ -456,6 +482,7 @@ class TiledMap {
     /// editor and is walkable grass in the game. A water tile the map never
     /// paints is not reported: a tileset is shared between maps, and a map is
     /// not wrong for leaving part of it unused.
+    /// Time O(tiles), space O(tiles) (amortized).
     std::vector<std::string> strandedWaterTiles() const;
 
   private:
@@ -480,10 +507,12 @@ class TiledMap {
 /// One tile layer's cells as Tiled's raw gids (flip bits included), from a
 /// plain array or uncompressed base64 -- the reader TiledMap::load uses, for a
 /// caller that edits a map document before loading it (shared/game/admin_arena.h).
+/// Time O(items + bytes + log fields), space O(bytes + items).
 bool decodeTiledLayerData(const Json& layer, const std::string& path, std::vector<std::uint32_t>& out,
                           std::string& errorOut);
 
 /// A node's Tiled `properties` array as one object, name -> value.
+/// Time O(n^2), space O(bytes + nodes).
 Json tiledPropertiesOf(const Json& node);
 
 } // namespace flix

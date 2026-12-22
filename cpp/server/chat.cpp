@@ -2,6 +2,9 @@
 // goes through before anybody else sees it, and the backlog a sign-in is sent.
 // Slash commands are chat_commands.cpp's.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -27,6 +30,7 @@ namespace {
 /// both go out.
 constexpr double kChatRepeatWindowMillis = 30000.0;
 
+// Time O(1), space O(1) (amortized).
 void rememberChat(Session& session, std::uint64_t messageId) {
     if (messageId == 0) return;
     session.receivedChat.push_back(messageId);
@@ -43,8 +47,10 @@ constexpr const char* kBlockedWordNotice =
 /// whole point: "supercell" is not a raid call, and neither is a name that
 /// happens to contain the letters. Ultra is deliberately absent -- bots treat
 /// an ultra as a mob to fight, not as a rally point.
+/// Time O(bytes * items), space O(1).
 bool mentionsRaidTier(const std::string& text) {
     static const char* const kWords[] = {"super", "eternal", "unique"};
+    // Callback time O(1), space O(1).
     const auto wordChar = [](unsigned char c) { return std::isalnum(c) != 0 || c == '_'; };
     for (const char* word : kWords) {
         const std::size_t length = std::char_traits<char>::length(word);
@@ -66,6 +72,7 @@ bool mentionsRaidTier(const std::string& text) {
 
 } // namespace
 
+// Time O(bytes), space O(bytes).
 ByteWriter chatMessage(net::ChatChannel channel, const std::string& author, const std::string& text,
                        std::uint32_t speakerNetId, std::uint64_t messageId) {
     ByteWriter w;
@@ -78,6 +85,7 @@ ByteWriter chatMessage(net::ChatChannel channel, const std::string& author, cons
     return w;
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::deliverChat(net::Connection& connection, const ByteWriter& message,
                              std::uint64_t messageId) {
     Session* recipient = sessionFor(connection.id());
@@ -86,6 +94,7 @@ void GameServer::deliverChat(net::Connection& connection, const ByteWriter& mess
     connection.send(message);
 }
 
+// Time O(lines + bytes + T), space O(bytes + S) (amortized).
 void GameServer::broadcastChat(net::ChatChannel channel, const std::string& author,
                                const std::string& text, std::uint32_t speakerNetId) {
     if (shard_) {
@@ -95,6 +104,7 @@ void GameServer::broadcastChat(net::ChatChannel channel, const std::string& auth
     // The server's notices and the admin banner are never moderation targets.
     const std::uint64_t id = channel == net::ChatChannel::Global ? nextChatId_++ : 0;
     const ByteWriter message = chatMessage(channel, author, text, speakerNetId, id);
+    // Callback time O(bytes + frames), space O(bytes).
     listener_.each([&](net::Connection& peer) { deliverChat(peer, message, id); });
 
     chatHistory_.push_back({channel, author, text, database_.nowMillis(), id});
@@ -102,6 +112,7 @@ void GameServer::broadcastChat(net::ChatChannel channel, const std::string& auth
         chatHistory_.pop_front();
 }
 
+// Time O(recipients + T), space O(S).
 void GameServer::sendGroupChat(net::ChatChannel channel, const std::string& author,
                                const std::string& text, std::uint32_t speakerNetId,
                                const std::vector<net::ConnectionId>& recipients) {
@@ -118,6 +129,7 @@ void GameServer::sendGroupChat(net::ChatChannel channel, const std::string& auth
     }
 }
 
+// Time O(entries * bytes + frames), space O(bytes).
 void GameServer::sendChatHistory(Session& session, net::Connection& connection) {
     // Reauthenticating the same account on the same socket keeps its transcript.
     if (!session.receivedChat.empty()) return;
@@ -136,12 +148,14 @@ void GameServer::sendChatHistory(Session& session, net::Connection& connection) 
     connection.send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendChatTo(net::Connection& connection, net::ChatChannel channel,
                             const std::string& author, const std::string& text) {
     // Server notices have neither a bubble nor a delete action.
     connection.send(chatMessage(channel, author, text, 0));
 }
 
+// Time O(n^2 + T), space O(S).
 void GameServer::handleDeleteChat(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint64_t id = reader.u64();
     if (!reader.ok() || reader.remaining() != 0 || id == 0 || !session.authenticated() ||
@@ -156,6 +170,7 @@ void GameServer::handleDeleteChat(Session& session, net::Connection& connection,
         return;
     }
     const auto entry = std::find_if(chatHistory_.begin(), chatHistory_.end(),
+                                    // Callback time O(1), space O(1).
                                     [id](const ChatHistoryLine& line) { return line.messageId == id; });
     if (entry != chatHistory_.end()) chatHistory_.erase(entry);
 
@@ -173,6 +188,7 @@ void GameServer::handleDeleteChat(Session& session, net::Connection& connection,
                 static_cast<unsigned long long>(id));
 }
 
+// Time O(T), space O(S) (including sanitizeChat() and sendNotice()).
 void GameServer::handleChat(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string raw = reader.str();
     if (!reader.ok() || !session.authenticated()) return;
@@ -202,6 +218,7 @@ void GameServer::handleChat(Session& session, net::Connection& connection, ByteR
     sayInPublic(session, connection, net::ChatChannel::Global, text);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::sayInPublic(Session& session, net::Connection& connection, net::ChatChannel channel,
                              const std::string& text) {
     // The body the line is said FROM, so every client can float it over that
@@ -252,6 +269,7 @@ void GameServer::sayInPublic(Session& session, net::Connection& connection, net:
     }
 }
 
+// Time O(iterations + sessions * bytes + T), space O(bytes + S) (amortized).
 bool GameServer::screenChatLine(Session& session, net::Connection& speaker, net::ChatChannel channel,
                                 const std::string& to, std::string& text) {
     // Everyone, admins included, for all of it: the client refuses any other
@@ -330,6 +348,7 @@ bool GameServer::screenChatLine(Session& session, net::Connection& speaker, net:
     return true;
 }
 
+// Time O(sessions + T), space O(sessions + S) (including sendGroupChat()).
 void GameServer::sendLocalChat(const Session& speaker, const std::string& text,
                                std::uint32_t speakerNetId) {
     const Transform* from = world_.tryGet<Transform>(speaker.entity);

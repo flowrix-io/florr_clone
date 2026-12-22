@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "server/admin_db_key.h"
 
 #include <cerrno>
@@ -26,6 +27,7 @@ namespace {
 // orders them. The offline page has no `process` and no `os`: it answers
 // empty rather than throwing on the first `require` it reaches.
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(void, flix_admin_db_address, (char* out, int capacity), {
   let found = '';
   if (typeof process !== 'undefined' && process.versions && process.versions.node) {
@@ -59,12 +61,14 @@ EM_JS(void, flix_admin_db_address, (char* out, int capacity), {
 
 } // namespace
 
+// Time O(bytes), space O(bytes).
 std::string keyFileFor(const std::string& databasePath) {
     const std::size_t slash = databasePath.find_last_of('/');
     if (slash == std::string::npos) return kKeyFileName;
     return databasePath.substr(0, slash + 1) + kKeyFileName;
 }
 
+// Time O(bytes), space O(bytes) (the read is capped).
 bool readKeyFile(const std::string& path, std::string& keyOut, std::string& errorOut) {
     keyOut.clear();
     std::FILE* file = std::fopen(path.c_str(), "rb");
@@ -112,11 +116,13 @@ bool readKeyFile(const std::string& path, std::string& keyOut, std::string& erro
     return true;
 }
 
+// Time O(1), space O(1).
 bool keyFileExists(const std::string& path) {
     struct stat info{};
     return ::stat(path.c_str(), &info) == 0;
 }
 
+// Time O(bytes), space O(bytes).
 bool createKeyFile(const std::string& path, const std::string& key, std::string& errorOut) {
     // O_EXCL: an operator's own key is never overwritten, even by a second
     // server starting on the same directory at the same moment.
@@ -137,6 +143,7 @@ bool createKeyFile(const std::string& path, const std::string& key, std::string&
     return true;
 }
 
+// Time O(1), space O(1).
 bool isPrivateIPv4(const std::string& address) {
     unsigned a = 0, b = 0, c = 0, d = 0;
     char tail = 0;
@@ -145,6 +152,7 @@ bool isPrivateIPv4(const std::string& address) {
     return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
 }
 
+// Time O(bytes), space O(bytes).
 std::string privateAddress() {
 #ifdef __EMSCRIPTEN__
     char answer[64] = {0};
@@ -173,12 +181,14 @@ std::string privateAddress() {
 #endif
 }
 
+// Time O(bytes), space O(bytes).
 std::string deriveKey(const std::string& secret, const std::string& address) {
     // Its own prefix, so the same secret salting the per-address registration
     // hashes (Database::accountAddressHash) can never produce this value.
     return crypto::sha256Hex("admin-db-key|" + secret + "|" + address).substr(0, 16);
 }
 
+// Time O(bytes), space O(1).
 bool keyMatches(const std::string& typed, const std::string& key) {
     if (key.empty()) return false;
     return crypto::constantTimeEquals(typed, key);

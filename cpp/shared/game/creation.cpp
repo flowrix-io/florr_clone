@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "shared/game/creation.h"
 
 #include <algorithm>
@@ -24,6 +27,7 @@ constexpr double kXpLadder[] = {1, 3, 30, 270, 1400, 32000, 150000, 1200000, 680
 
 /// A number as an SVG or JSON-ready token: at most four decimals, none when
 /// it is whole, never "-0".
+/// Time O(iterations + bytes), space O(bytes).
 std::string num(double v) {
     if (!std::isfinite(v)) v = 0;
     double r = std::round(v * 10000.0) / 10000.0;
@@ -39,12 +43,14 @@ std::string num(double v) {
 
 /// Rounded as a designer would write the figure, so an export does not carry
 /// a stepper's 0.30000000000000004.
+/// Time O(1), space O(1).
 double tidy(double v) {
     return std::round(v * 1000.0) / 1000.0;
 }
 
 /// The design's own extra keys (CreationStats::entry, already sanitised) over
 /// what the studio derived: the JSON editor's word is the last.
+/// Time O(n log n), space O(bytes + depth).
 void layEntryOver(Json& out, const std::string& entry) {
     if (entry.empty()) return;
     Json extra;
@@ -56,6 +62,7 @@ void layEntryOver(Json& out, const std::string& entry) {
 
 /// One drop row as data/mob_drops.json writes it: the six fields every row
 /// has, and the bonus options only where they are set.
+/// Time O(log fields + bytes), space O(bytes).
 Json dropRow(const CreationDrop& drop) {
     Json row = Json::object();
     row["type"] = "petal";
@@ -75,10 +82,12 @@ Json dropRow(const CreationDrop& drop) {
 }
 
 /// The renderer's fallback for a zero radius.
+/// Time O(1), space O(1).
 double orOne(double v) {
     return v != 0 ? v : 1.0;
 }
 
+// Time O(points * bytes + T), space O(bytes + S) (including skinGradientMid() and num()).
 void appendShape(std::string& out, const SkinShape& s) {
     const bool line = s.t == SkinShapeType::Line;
     std::string paint;
@@ -136,12 +145,14 @@ void appendShape(std::string& out, const SkinShape& s) {
 
 /// What a petal costs in the shop at common: a figure that grows with what it
 /// does, never under the cheapest petal's ten stars.
+/// Time O(1), space O(1).
 double petalPrice(const CreationStats& s) {
     return std::max(10.0, std::round(10.0 + (s.damage + s.health) * 0.25 * s.count));
 }
 
 } // namespace
 
+// Time O(bytes), space O(bytes).
 std::string creationId(const std::string& name) {
     std::string out;
     bool gap = false;
@@ -158,6 +169,7 @@ std::string creationId(const std::string& name) {
     return out;
 }
 
+// Time O(shapes + bytes + T), space O(bytes + S) (including num() and appendShape()).
 std::string creationSvg(const std::vector<SkinShape>& shapes) {
     const std::string side = num(kBodyRadius * 2);
     const std::string origin = num(-kBodyRadius);
@@ -170,6 +182,7 @@ std::string creationSvg(const std::vector<SkinShape>& shapes) {
     return out;
 }
 
+// Time O(shapes * bytes), space O(bytes).
 std::string creationColor(const std::vector<SkinShape>& shapes) {
     for (const SkinShape& s : shapes) {
         if (s.t != SkinShapeType::Line && isSkinHexColor(s.fill)) return lowerCase(s.fill);
@@ -178,6 +191,7 @@ std::string creationColor(const std::vector<SkinShape>& shapes) {
     return "#ffffff";
 }
 
+// Time O(log fields + bytes + T), space O(bytes + S).
 Json creationEntry(SkinKind kind, const std::string& name, const std::vector<SkinShape>& shapes,
                    const CreationStats& raw) {
     const CreationStats s = sanitizeCreationStats(kind, raw);
@@ -220,6 +234,7 @@ Json creationEntry(SkinKind kind, const std::string& name, const std::vector<Ski
     return out;
 }
 
+// Time O(drops + log fields + T), space O(S).
 Json creationDropEntry(const CreationStats& raw) {
     const CreationStats s = sanitizeCreationStats(SkinKind::Mob, raw);
     if (s.drops.empty()) return Json();
@@ -231,6 +246,7 @@ Json creationDropEntry(const CreationStats& raw) {
     return out;
 }
 
+// Time O(log fields + bytes^2 + T), space O(bytes + S).
 std::string creationExportText(SkinKind kind, const std::string& name,
                                const std::vector<SkinShape>& shapes, const CreationStats& stats) {
     Json doc = Json::object();
@@ -250,13 +266,16 @@ std::string creationExportText(SkinKind kind, const std::string& name,
     return text;
 }
 
+// Time O(bytes), space O(bytes).
 std::string creationIdRefusal(SkinKind kind, const std::string& id) {
     const char* noun = kind == SkinKind::Mob ? "mob" : "petal";
     if (id.empty()) return std::string("Give the ") + noun + " a name with letters or digits in it.";
+    // Callback time O(bytes), space O(bytes).
     const auto ends = [&](const char* suffix) {
         const std::string tail = suffix;
         return id.size() >= tail.size() && id.compare(id.size() - tail.size(), tail.size(), tail) == 0;
     };
+    // Callback time O(bytes), space O(1).
     const auto starts = [&](const char* prefix) { return id.rfind(prefix, 0) == 0; };
     if (ends("_egg") || ends("_pet") || ends("_body")) {
         return std::string("A ") + noun +
@@ -278,6 +297,7 @@ namespace {
 /// What the JSON editor leaves out of the entry it shows: the picture (the
 /// board is the picture), the name (the footer's box) and a petal's price
 /// (worked out from its numbers).
+/// Time O(T), space O(S) (including creationEntry() and erase()).
 Json editorEntry(SkinKind kind, const std::string& name, const std::vector<SkinShape>& shapes,
                  const CreationStats& stats) {
     Json entry = creationEntry(kind, name, shapes, stats);
@@ -287,6 +307,7 @@ Json editorEntry(SkinKind kind, const std::string& name, const std::vector<SkinS
     return entry;
 }
 
+// Time O(bytes), space O(bytes) (amortized).
 bool readNumber(const Json& value, const std::string& key, double& out,
                 std::vector<std::string>& notes) {
     if (value.isNumber() && std::isfinite(value.asDouble())) {
@@ -297,13 +318,16 @@ bool readNumber(const Json& value, const std::string& key, double& out,
     return false;
 }
 
+// Time O(iterations + bytes), space O(bytes).
 std::string figure(double v) {
     return num(v);
 }
 
 /// Notes for every studio number the sanitiser moved.
+/// Time O(bytes + iterations), space O(bytes).
 void noteClamps(const CreationStats& asked, const CreationStats& kept, SkinKind kind,
                 std::vector<std::string>& notes) {
+    // Callback time O(bytes + iterations), space O(bytes) (amortized).
     const auto check = [&](const char* key, double a, double k) {
         if (a != k) {
             notes.push_back(std::string("\"") + key + "\" " + figure(a) +
@@ -324,11 +348,13 @@ void noteClamps(const CreationStats& asked, const CreationStats& kept, SkinKind 
 
 } // namespace
 
+// Time O(T), space O(S) (including dump() and editorEntry()).
 std::string creationEditorText(SkinKind kind, const std::string& name,
                                const std::vector<SkinShape>& shapes, const CreationStats& stats) {
     return editorEntry(kind, name, shapes, stats).dump(2);
 }
 
+// Time O(n^2 + T), space O(bytes + S) (amortized).
 bool applyCreationEditorText(SkinKind kind, const std::string& name,
                              const std::vector<SkinShape>& shapes, const std::string& text,
                              const CreationStats& shownFrom, CreationStats& stats,
@@ -418,6 +444,7 @@ bool applyCreationEditorText(SkinKind kind, const std::string& name,
     if (shownFrom.entry.empty() || !Json::parse(shownFrom.entry, shownOwn, ignored)) {
         shownOwn = Json::object();
     }
+    // Callback time O(bytes + nodes * log fields), space O(depth + bytes).
     const auto same = [](const Json& a, const Json& b) { return a.dump() == b.dump(); };
     Json own = Json::object();
     for (const std::string& key : extra.keys()) {
@@ -434,6 +461,7 @@ bool applyCreationEditorText(SkinKind kind, const std::string& name,
     return true;
 }
 
+// Time O(drops + log fields + T), space O(S) (including dropRow() and dump()).
 std::string creationDropsEditorText(const CreationStats& stats) {
     Json rows = Json::array();
     for (const CreationDrop& drop : stats.drops)
@@ -443,6 +471,7 @@ std::string creationDropsEditorText(const CreationStats& stats) {
     return doc.dump(2);
 }
 
+// Time O(n^3 + T), space O(bytes + items + S) (amortized).
 bool applyCreationDropsEditorText(const std::string& text, CreationStats& stats,
                                   std::vector<std::string>& notes, std::string& error) {
     notes.clear();
@@ -507,6 +536,7 @@ bool applyCreationDropsEditorText(const std::string& text, CreationStats& stats,
         CreationDrop drop;
         drop.petal = row["itemType"].asString();
         drop.chance = row["probability"].asDouble();
+        // Callback time O(log fields + bytes), space O(bytes) (amortized).
         const auto tier = [&](const char* key, Rarity& out) {
             if (!row.contains(key)) return;
             Rarity parsed = out;
@@ -556,6 +586,7 @@ bool applyCreationDropsEditorText(const std::string& text, CreationStats& stats,
     return true;
 }
 
+// Time O(bytes * log fields), space O(bytes + depth).
 CreationStore CreationStore::parse(const std::string& text) {
     CreationStore store;
     Json doc;
@@ -567,6 +598,7 @@ CreationStore CreationStore::parse(const std::string& text) {
     return store;
 }
 
+// Time O(bytes + nodes * log fields), space O(depth + bytes).
 std::string CreationStore::text() const {
     Json doc = Json::object();
     doc["petals"] = petals;
@@ -574,6 +606,7 @@ std::string CreationStore::text() const {
     return doc.dump();
 }
 
+// Time O(n^2 + T), space O(nodes + bytes + S).
 bool mergeCreations(const std::string& dataDir, const CreationStore& store, std::string& errorOut) {
     if (store.empty()) return true;
     struct File {

@@ -9,12 +9,14 @@
 // and a swing (ringPullPerTick) keeps its frequency. Everything is constexpr,
 // so a constant written with them stays a constant.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "shared/net/protocol.h"
 
 namespace flix::tickrate {
 
 namespace detail {
 
+// Time O(exponent), space O(1).
 constexpr double ipow(double x, int n) {
     double r = 1.0;
     for (int i = 0; i < n; ++i)
@@ -24,6 +26,7 @@ constexpr double ipow(double x, int n) {
 
 /// The positive n-th root of a positive x, by Newton from above, which
 /// converges monotonically for a convex x^n.
+/// Time O(exponent), space O(1).
 constexpr double iroot(double x, int n) {
     if (!(x > 0.0)) return 0.0;
     if (n == 1) return x;
@@ -37,11 +40,13 @@ constexpr double iroot(double x, int n) {
     return y;
 }
 
+// Time O(log bound), space O(log bound) (Euclidean recursion).
 constexpr int gcd(int a, int b) {
     return b == 0 ? a : gcd(b, a % b);
 }
 
 /// x^(num/den) for a positive x.
+/// Time O(numerator + denominator), space O(log minTerm) (before fraction reduction).
 constexpr double rationalPow(double x, int num, int den) {
     const int g = gcd(num, den);
     return iroot(ipow(x, num / g), den / g);
@@ -50,6 +55,7 @@ constexpr double rationalPow(double x, int num, int den) {
 constexpr double kPi = 3.14159265358979323846;
 
 /// Taylor series after reducing to [-pi, pi]; exact enough for a constant.
+/// Time O(turns), space O(1) (one subtraction per full turn).
 constexpr double cos(double x) {
     while (x > kPi)
         x -= 2.0 * kPi;
@@ -64,6 +70,7 @@ constexpr double cos(double x) {
 }
 
 /// acos on [-1, 1], by bisection on the decreasing cos over [0, pi].
+/// Time O(1), space O(1).
 constexpr double acos(double c) {
     double lo = 0.0, hi = kPi;
     for (int i = 0; i < 100; ++i) {
@@ -76,6 +83,7 @@ constexpr double acos(double c) {
     return 0.5 * (lo + hi);
 }
 
+// Time O(1), space O(1).
 constexpr double sqrt(double x) {
     return iroot(x, 2);
 }
@@ -84,11 +92,13 @@ constexpr double sqrt(double x) {
 
 /// The share of a quantity kept per tick, given the share kept per tick at
 /// `referenceRate` ticks a second: the same share is kept over a second.
+/// Time O(referenceRate), space O(1) (fixed target tick rate).
 constexpr double retainedPerTick(double retainedAtReference, int referenceRate) {
     return detail::rationalPow(retainedAtReference, referenceRate, net::kTicksPerSecond);
 }
 
 /// A friction -- the share LOST per tick -- restated from `referenceRate`.
+/// Time O(referenceRate), space O(1) (fixed target tick rate).
 constexpr double frictionPerTick(double frictionAtReference, int referenceRate) {
     return 1.0 - retainedPerTick(1.0 - frictionAtReference, referenceRate);
 }
@@ -96,12 +106,14 @@ constexpr double frictionPerTick(double frictionAtReference, int referenceRate) 
 /// A push added every tick against a friction, restated from `referenceRate`
 /// so it settles at the same speed against frictionPerTick() of the same
 /// friction: what it settles at is push / friction.
+/// Time O(referenceRate), space O(1) (fixed target tick rate).
 constexpr double pushPerTick(double pushAtReference, double frictionAtReference, int referenceRate) {
     return pushAtReference / frictionAtReference * frictionPerTick(frictionAtReference, referenceRate);
 }
 
 /// A kick applied on every tick a condition holds -- velocity added per tick,
 /// with nothing taking it back out -- restated so it adds as much a second.
+/// Time O(1), space O(1).
 constexpr double everyTickPerTick(double perTickAtReference, int referenceRate) {
     return perTickAtReference * referenceRate / net::kTicksPerSecond;
 }
@@ -112,6 +124,7 @@ constexpr double everyTickPerTick(double perTickAtReference, int referenceRate) 
 /// restating keeps the modulus over a second (retainedPerTick) and the angle
 /// turned through in a second, so the swing settles as fast and at the same
 /// frequency. The reference must be under-damped (a real swing).
+/// Time O(referenceRate), space O(1) (fixed target tick rate).
 constexpr double ringPullPerTick(double keepAtReference, double pullAtReference, int referenceRate) {
     const double theta = detail::acos((1.0 + keepAtReference - pullAtReference) /
                                       (2.0 * detail::sqrt(keepAtReference))) *

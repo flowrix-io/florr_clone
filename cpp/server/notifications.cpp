@@ -1,6 +1,9 @@
 // The global notification feed: rare crafts and star codes, kept in the
 // database and paged to whoever opens the panel.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -23,6 +26,7 @@ constexpr std::size_t kNotificationHistory = 1000;
 // Outside the file's own namespace, and declared in game_server.h, because the
 // console's `notification` command (server/chat_commands.cpp) asks it which
 // tags are real.
+// Time O(1), space O(1).
 net::NotificationKind notificationKind(const std::string& type) {
     if (type == "super_craft") return net::NotificationKind::SuperCraft;
     // The database tags an eternal craft unique_craft, eternal's old name, as
@@ -38,6 +42,7 @@ net::NotificationKind notificationKind(const std::string& type) {
 
 namespace {
 
+// Time O(1), space O(1).
 bool isCraft(net::NotificationKind kind) {
     return kind == net::NotificationKind::SuperCraft || kind == net::NotificationKind::EternalCraft ||
            kind == net::NotificationKind::ApexCraft || kind == net::NotificationKind::UniversalCraft;
@@ -46,6 +51,7 @@ bool isCraft(net::NotificationKind kind) {
 /// The petal a craft row written before rows carried a `subject` names, read
 /// back out of its sentence: "<A|An|The> <Tier> <Petal>[ xN] has been
 /// crafted|forged by ...". kNoPetal when the sentence is not that shape.
+/// Time O(items * bytes), space O(bytes).
 std::uint16_t craftedPetalOf(const ContentRegistry& content, const std::string& message) {
     std::size_t end = message.find(" has been crafted by ");
     if (end == std::string::npos) end = message.find(" has been forged by ");
@@ -70,6 +76,7 @@ std::uint16_t craftedPetalOf(const ContentRegistry& content, const std::string& 
 }
 
 /// The same, for a universal spawn: "A Universal <Mob> has spawned in ...".
+/// Time O(items * bytes), space O(bytes).
 std::uint16_t spawnedMobOf(const ContentRegistry& content, const std::string& message) {
     const std::string lead = "A Universal ";
     const std::size_t end = message.find(" has spawned in ");
@@ -87,6 +94,7 @@ std::uint16_t spawnedMobOf(const ContentRegistry& content, const std::string& me
 /// What the panel draws a row's icon from: the index of the petal a craft
 /// made, or of the mob a universal spawn placed, and kInvalidIndex for
 /// anything else -- or for a subject this build's content no longer has.
+/// Time O(log fields + items * bytes), space O(bytes).
 std::uint16_t subjectIndex(const ContentRegistry& content, const Json& entry,
                            net::NotificationKind kind) {
     const bool craft = isCraft(kind);
@@ -101,6 +109,7 @@ std::uint16_t subjectIndex(const ContentRegistry& content, const Json& entry,
 
 } // namespace
 
+// Time O(n + T), space O(bytes + S) (including shNotify() and rawArrayTable()).
 void GameServer::addNotification(const std::string& type, const std::string& message,
                                  const std::string& subject) {
     if (shard_) {
@@ -130,6 +139,7 @@ void GameServer::addNotification(const std::string& type, const std::string& mes
     database_.markDirty();
 }
 
+// Time O(n^2 + T), space O(n + S) (amortized).
 void GameServer::handleNotifications(net::Connection& connection, ByteReader& reader) {
     const std::uint16_t limit = reader.u16();
     const double before = reader.f64();
@@ -156,6 +166,7 @@ void GameServer::handleNotifications(net::Connection& connection, ByteReader& re
             rows.push_back({&entry, stamp});
         }
     }
+    // Callback time O(1), space O(1).
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.stamp > b.stamp; });
 
     const std::size_t want = std::min<std::size_t>(limit == 0 ? 50 : limit, 200);

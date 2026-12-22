@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/systems/dungeons.h"
 
 #include <algorithm>
@@ -11,6 +14,7 @@
 
 namespace flix {
 
+// Time O(n^3), space O(items + bytes + maps) (amortized).
 void DungeonSystem::index(const ContentRegistry& content) {
     indexed_ = true;
     instances_.clear();
@@ -40,10 +44,12 @@ void DungeonSystem::index(const ContentRegistry& content) {
     }
 }
 
+// Time O(1), space O(1).
 bool DungeonSystem::isInstance(Realm realm) const {
     return indexed_ && byRealm_[realmIndex(realm)] >= 0;
 }
 
+// Time O(1), space O(1).
 bool DungeonSystem::rarityOf(Realm realm, Rarity& out) const {
     if (!isInstance(realm)) return false;
     const Instance& instance = instances_[static_cast<std::size_t>(byRealm_[realmIndex(realm)])];
@@ -52,6 +58,7 @@ bool DungeonSystem::rarityOf(Realm realm, Rarity& out) const {
     return true;
 }
 
+// Time O(items * bytes), space O(1).
 DungeonSystem::Instance* DungeonSystem::claim(const std::string& mapId) {
     for (Instance& instance : instances_) {
         if (!instance.live && instance.mapId == mapId) return &instance;
@@ -59,6 +66,7 @@ DungeonSystem::Instance* DungeonSystem::claim(const std::string& mapId) {
     return nullptr;
 }
 
+// Time O(T), space O(S) (including defaultSpawn()).
 Vec2 DungeonSystem::arrivalPoint(const Instance& instance, Rng& rng, const Terrain& terrain) const {
     const MapData* map = worldMaps != nullptr ? worldMaps->forRealm(instance.realm) : nullptr;
     if (map == nullptr) return {};
@@ -66,11 +74,13 @@ Vec2 DungeonSystem::arrivalPoint(const Instance& instance, Rng& rng, const Terra
     return map->defaultSpawn(rng, terrain);
 }
 
+// Time O(1), space O(1).
 Vec2 DungeonSystem::exitPoint(const Instance& instance, Rng& rng, double bodyRadius) const {
     return instance.returnAt +
            Vec2::fromAngle(rng.angle(), instance.returnRadius + bodyRadius + kDungeonExitGap);
 }
 
+// Time O(1), space O(1).
 bool DungeonSystem::exitFor(Realm realm, Rng& rng, double bodyRadius, Realm& outRealm,
                             Vec2& out) const {
     if (!isInstance(realm)) return false;
@@ -81,6 +91,7 @@ bool DungeonSystem::exitFor(Realm realm, Rng& rng, double bodyRadius, Realm& out
     return true;
 }
 
+// Time O(n^3 + T), space O(entries^2 + S) (amortized).
 bool DungeonSystem::populate(World& world, const Terrain& terrain, const ContentRegistry& content,
                              SpawnSystem& spawning, Rng& rng, double nowMillis, Instance& instance,
                              Entity entrance) {
@@ -117,6 +128,7 @@ bool DungeonSystem::populate(World& world, const Terrain& terrain, const Content
     for (const DungeonSpec::Entry& entry : spec.brood) {
         if (entry.door.empty()) continue;
         const auto known = std::find_if(spots.begin(), spots.end(),
+                                        // Callback time O(1), space O(1).
                                         [&](const auto& s) { return s.first == entry.door; });
         if (known != spots.end()) continue;
         int count = 0;
@@ -178,9 +190,11 @@ bool DungeonSystem::populate(World& world, const Terrain& terrain, const Content
     return true;
 }
 
+// Time O(entities + players + T), space O(S).
 void DungeonSystem::evict(World& world, Instance& instance, Rng& rng) {
     std::vector<std::pair<Entity, double>> inside;
     Query<PlayerTag, Transform> players{world};
+    // Callback time O(1), space O(1) (amortized).
     players.each([&](Entity e, PlayerTag&, Transform& transform) {
         if (transform.realm != instance.realm) return;
         const Body* body = world.tryGet<Body>(e);
@@ -192,10 +206,12 @@ void DungeonSystem::evict(World& world, Instance& instance, Rng& rng) {
     }
 }
 
+// Time O(entities + contributors), space O(contributors).
 void DungeonSystem::release(World& world, Instance& instance, CommandBuffer& commands) {
     // Whatever is left in the copy -- the brood of a party that gave up, the
     // drops nobody collected, shots still in the air -- goes with it.
     Query<Transform> everything{world};
+    // Callback time O(1), space O(1).
     everything.each([&](Entity e, Transform& transform) {
         if (transform.realm != instance.realm || world.has<PlayerTag>(e)) return;
         if (world.has<MobTag>(e) || world.has<DropItem>(e) || world.has<ProjectileTag>(e)) {
@@ -224,6 +240,7 @@ void DungeonSystem::release(World& world, Instance& instance, CommandBuffer& com
     instance.players = 0;
 }
 
+// Time O(n^2 + T), space O(S).
 void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegistry& content,
                         SpawnSystem& spawning, CombatSystem& combat, Rng& rng, double nowMillis,
                         CommandBuffer& commands) {
@@ -239,6 +256,7 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
     };
     std::vector<Flower> flowers;
     Query<PlayerTag, Transform, Body> players{world};
+    // Callback time O(1), space O(1) (amortized).
     players.each([&](Entity e, PlayerTag&, Transform& transform, Body& body) {
         if (!isStanding(world, e)) return;
         flowers.push_back({e, transform.realm, transform.position, body.radius});
@@ -247,6 +265,7 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
     std::vector<Approach> stillApproaching;
     std::vector<std::pair<Entity, Entity>> entering; // (player, nest)
     Query<DungeonEntrance, Transform, Body> nests{world};
+    // Callback time O(flowers * items + T), space O(S) (amortized).
     nests.each([&](Entity nest, DungeonEntrance&, Transform& transform, Body& body) {
         if (!isStanding(world, nest)) return;
         for (const Flower& flower : flowers) {
@@ -290,6 +309,7 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
         // Copied out: a lambda may not capture a structured binding before C++20.
         const Entity entered = player;
         approaches_.erase(std::remove_if(approaches_.begin(), approaches_.end(),
+                                         // Callback time O(1), space O(1).
                                          [&](const Approach& a) { return a.player == entered; }),
                           approaches_.end());
     }
@@ -301,6 +321,7 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
     }
     std::vector<std::pair<Entity, Instance*>> adopted;
     Query<MobTag, Transform> mobs{world};
+    // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, Transform& transform) {
         const int slot = byRealm_[realmIndex(transform.realm)];
         if (slot < 0) return;
@@ -324,6 +345,7 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
     }
     // Dead flowers count as inside too: one waiting on the death screen has
     // not left, and its party should not be cleaned out from under it.
+    // Callback time O(1), space O(1).
     players.each([&](Entity e, PlayerTag&, Transform& transform, Body&) {
         if (isStanding(world, e)) return;
         const int slot = byRealm_[realmIndex(transform.realm)];

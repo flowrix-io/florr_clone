@@ -1,6 +1,9 @@
 // The connection layer: sessions coming and going, the handshake, and the one
 // switch that bills every client message and hands it to its handler.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -18,11 +21,13 @@
 
 namespace flix {
 
+// Time O(1), space O(1) (expected).
 Session* GameServer::sessionFor(net::ConnectionId id) {
     auto it = sessions_.find(id);
     return it == sessions_.end() ? nullptr : &it->second;
 }
 
+// Time O(sessions), space O(1).
 Session* GameServer::sessionForEntity(Entity e) {
     for (auto& entry : sessions_) {
         // EITHER half. A splitter's parked body is still this person's -- a
@@ -34,6 +39,7 @@ Session* GameServer::sessionForEntity(Entity e) {
     return nullptr;
 }
 
+// Time O(sessions * bytes), space O(1).
 Session* GameServer::creditedSession(Entity body) {
     if (Session* session = sessionForEntity(body)) return session;
     if (body == NULL_ENTITY) return nullptr;
@@ -48,6 +54,7 @@ Session* GameServer::creditedSession(Entity body) {
     return nullptr;
 }
 
+// Time O(sessions * bytes), space O(bytes).
 Session* GameServer::sessionForUser(const std::string& username) {
     const std::string key = lowerCase(username);
     if (key.empty()) return nullptr;
@@ -57,11 +64,13 @@ Session* GameServer::sessionForUser(const std::string& username) {
     return nullptr;
 }
 
+// Time O(sessions * bytes + connections), space O(bytes).
 net::Connection* GameServer::connectionForUser(const std::string& username) {
     const Session* session = sessionForUser(username);
     return session ? listener_.find(session->connection) : nullptr;
 }
 
+// Time O(bytes + T), space O(bytes + S) (including doorTakes() and clientAddress()).
 void GameServer::onConnect(net::Connection& connection) {
     // Another server, at this port for the link between them: only a server
     // on its own, with a key, waiting to be joined, has anything to say to
@@ -91,6 +100,7 @@ namespace {
 
 /// "8.3s", "4m 12s", "2h 03m": short enough for a log line, exact enough to
 /// tell a socket that never got going from one that ran for an hour.
+/// Time O(bytes), space O(bytes).
 std::string spanText(double millis) {
     const double seconds = std::max(0.0, millis / 1000.0);
     char text[32];
@@ -106,6 +116,7 @@ std::string spanText(double millis) {
     return text;
 }
 
+// Time O(1), space O(1).
 const char* stageText(const Session& session) {
     if (session.playing()) return "playing";
     if (session.authenticated()) return "signed in";
@@ -114,6 +125,7 @@ const char* stageText(const Session& session) {
 
 } // namespace
 
+// Time O(bytes + items), space O(bytes) (expected).
 void GameServer::logDisconnect(const net::Connection& connection, const std::string& reason) const {
     const auto found = sessions_.find(connection.id());
     // The links between servers (/link, /reach) have no session and are
@@ -137,6 +149,7 @@ void GameServer::logDisconnect(const net::Connection& connection, const std::str
     std::fflush(stdout);
 }
 
+// Time O(log items + T), space O(S).
 void GameServer::onDisconnect(net::Connection& connection, const std::string& reason) {
     if (door_ && door_->diallers.erase(connection.id()) != 0) return;
     logDisconnect(connection, reason);
@@ -149,6 +162,7 @@ void GameServer::onDisconnect(net::Connection& connection, const std::string& re
     endSession(connection.id());
 }
 
+// Time O(bytes + T), space O(S) (expected).
 bool GameServer::parkSession(net::ConnectionId id) {
     Session* session = sessionFor(id);
     if (session == nullptr || session->parkedUntilMillis > 0) return false;
@@ -185,6 +199,7 @@ bool GameServer::parkSession(net::ConnectionId id) {
     return true;
 }
 
+// Time O(sessions + items + T), space O(sessions + S) (including endSession()).
 void GameServer::reapParkedSessions() {
     const double now = clockMillis_;
     std::vector<net::ConnectionId> done;
@@ -200,6 +215,7 @@ void GameServer::reapParkedSessions() {
         endSession(id);
 }
 
+// Time O(sessions * bytes + drops + T), space O(bytes + S) (expected).
 void GameServer::adoptParkedSession(Session& session, net::Connection& connection) {
     if (session.userId.empty() || session.playing()) return;
     auto held = sessions_.end();
@@ -275,6 +291,7 @@ void GameServer::adoptParkedSession(Session& session, net::Connection& connectio
         account->connection = newId;
     }
     Query<DropItem> drops{world_};
+    // Callback time O(loot), space O(1).
     drops.each([&](Entity, DropItem& drop) {
         for (LootClaim& claim : drop.eligible) {
             if (claim.owner == oldId) claim.owner = newId;
@@ -293,6 +310,7 @@ void GameServer::adoptParkedSession(Session& session, net::Connection& connectio
     welcomeIntoWorld(session, connection);
 }
 
+// Time O(T), space O(S) (including departSquad() and squadDisplayName()).
 void GameServer::endSession(net::ConnectionId id) {
     if (Session* session = sessionFor(id)) {
         // Before the body is destroyed, so the line the squad is told still
@@ -311,6 +329,7 @@ void GameServer::endSession(net::ConnectionId id) {
     heldPickupCues_.erase(id);
 }
 
+// Time O(sessions + items * bytes + T), space O(sessions + S) (expected, amortized).
 void GameServer::reapSessionsWithoutSockets() {
     // Collected first: endSession erases from sessions_, and it tells the
     // squad, which reads other sessions, so nothing may be ended mid-walk.
@@ -334,6 +353,7 @@ void GameServer::reapSessionsWithoutSockets() {
     }
 }
 
+// Time O(sessions * connections), space O(1).
 void GameServer::reapUngreeted() {
     // Generous: the shipping client's Hello is its first frame, sent from the
     // transport's own connect callback, so only a socket that means to say
@@ -347,6 +367,7 @@ void GameServer::reapUngreeted() {
     }
 }
 
+// Time O(log items + bytes + T), space O(bytes + S).
 void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
     // A server dialling to join this one: not a session.
     if (door_ && door_->diallers.count(connection.id()) != 0) {
@@ -701,6 +722,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
     }
 }
 
+// Time O(T), space O(S) (including writeWelcome() and send()).
 void GameServer::handleHello(Session& session, net::Connection& connection, ByteReader& reader) {
     // Once per socket. The shipping client sends its Hello from
     // NetClient::onConnect, which the transport calls once per dial, so a
@@ -741,6 +763,7 @@ void GameServer::handleHello(Session& session, net::Connection& connection, Byte
     sendCreationDesigns(connection);
 }
 
+// Time O(bytes), space O(bytes).
 bool GameServer::writeWelcome(ByteWriter& w, std::uint16_t version, std::uint32_t clientContent) const {
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::Welcome));
     w.u16(net::kProtocolVersion);
@@ -763,6 +786,7 @@ bool GameServer::writeWelcome(ByteWriter& w, std::uint16_t version, std::uint32_
     return true;
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::handlePing(net::Connection& connection, ByteReader& reader) {
     const std::uint64_t clientTime = reader.u64();
     if (!reader.ok()) return;
@@ -773,6 +797,7 @@ void GameServer::handlePing(net::Connection& connection, ByteReader& reader) {
     connection.send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendNotice(net::Connection& connection, net::NoticeSeverity severity,
                             const std::string& text) {
     ByteWriter w;
@@ -782,11 +807,13 @@ void GameServer::sendNotice(net::Connection& connection, net::NoticeSeverity sev
     connection.send(w);
 }
 
+// Time O(n^2 + T), space O(items + S) (amortized).
 void GameServer::sendMobDamageBoard(Session& session, net::Connection& connection, double nowMillis,
                                     BoardResults& boards) {
     if (nowMillis < session.boardNextSendMillis) return;
     session.boardNextSendMillis = nowMillis + 250.0;
 
+    // Callback time O(bytes + frames), space O(bytes).
     const auto clear = [&] {
         if (!session.boardShown) return;
         session.boardShown = false;
@@ -807,6 +834,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
     if (PlayerLocation* location = world_.tryGet<PlayerLocation>(session.entity)) {
         for (const Entity m : location->damagedBoardMobs) {
             const bool known = std::any_of(session.boardTracks.begin(), session.boardTracks.end(),
+                                           // Callback time O(1), space O(1).
                                            [&](const Session::BoardTrack& t) { return t.mob == m; });
             if (!known && session.boardTracks.size() < kMaxTracks) {
                 session.boardTracks.push_back({m, 0.0, nowMillis});
@@ -819,6 +847,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
     // it two minutes ago. The client hangs each share on that mob's boss bar,
     // so a mob off screen simply shows nothing.
     const Transform* here = world_.tryGet<Transform>(session.entity);
+    // Callback time O(1), space O(1) (expected).
     const auto groupOf = [&](Entity body) -> long {
         const auto it = squadIndex_.group.find(body);
         return it == squadIndex_.group.end() ? -1 : static_cast<long>(it->second);
@@ -827,6 +856,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
     // "You" on the bar is this flower and its squad: the squad is one
     // contender for the loot, so it is one figure. A splitter's second body is
     // its owner's, whichever session that is.
+    // Callback time O(sessions * bytes), space O(1).
     const auto onMySide = [&](Entity body) {
         if (session.owns(body)) return true;
         if (myGroup < 0) return false;
@@ -887,6 +917,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
             out.permille = static_cast<std::uint16_t>(
                 std::lround(std::clamp(ours / eventLedger->initialMaxHealth, 0.0, 1.0) * 1000.0));
             out.eligible = std::any_of(recipients.begin(), recipients.end(),
+                                       // Callback time O(1), space O(1).
                                        [&](Entity body) { return session.owns(body); });
             shares.push_back(out);
             continue;
@@ -920,6 +951,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
         // inside a squad, and a squadmate being paid is not this flower being
         // paid.
         out.eligible = std::any_of(recipients.begin(), recipients.end(),
+                                   // Callback time O(1), space O(1).
                                    [&](Entity body) { return session.owns(body); });
         shares.push_back(out);
     }
@@ -940,6 +972,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
     connection.send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendShopResult(net::Connection& connection, net::ShopResultKind kind, bool ok,
                                 double stars, const std::string& message, std::uint16_t petalIndex,
                                 Rarity rarity) {
@@ -954,7 +987,9 @@ void GameServer::sendShopResult(net::Connection& connection, net::ShopResultKind
     connection.send(w);
 }
 
+// Time O(T), space O(S) (including each()).
 void GameServer::broadcastToAuthenticated(const ByteWriter& message) {
+    // Callback time O(bytes + frames), space O(bytes).
     listener_.each([&](net::Connection& connection) {
         const Session* session = sessionFor(connection.id());
         if (session && hearsHere(*session)) connection.send(message);

@@ -6,6 +6,9 @@
 // rendering. A flat record per entity is the honest shape for that, and it
 // keeps the draw loop free of component lookups.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <cstdint>
 #include <string>
@@ -37,10 +40,12 @@ struct HealthBarEase {
 
     /// Takes the values as they stand, with nothing to ease from: a fresh
     /// spawn, or the viewer's own flower joining or respawning.
+    /// Time O(1), space O(1).
     void snap(double targetHealth, double targetShield);
     /// One frame toward the wire's `targetHealth` and `targetShield`.
     /// `nowMillis` is the render clock, which the quarter-second hold after a
     /// hit is timed on.
+    /// Time O(1), space O(1).
     void step(double targetHealth, double targetShield, double nowMillis, double dtSeconds);
 
   private:
@@ -71,9 +76,11 @@ struct MobPlateEase {
     /// Settles every value where step() is heading, for scenes assembled
     /// without a stream (seedForTest), which should show the plate as it
     /// looks once it has faded in.
+    /// Time O(1), space O(1).
     void snap(double targetHealth, double targetShield, bool visible);
     /// One frame toward the wire's values. `visible` is florr's rule for
     /// whether the plate shows at all; see WorldView::plateShows.
+    /// Time O(1), space O(1).
     void step(double targetHealth, double targetShield, bool visible, double dtSeconds);
 };
 
@@ -156,6 +163,7 @@ struct RemoteEntity {
     /// drawn as, and its tier. 0xFFFF for an ordinary flower.
     std::uint16_t disguiseMob = 0xFFFF;
     Rarity disguiseRarity = Rarity::Common;
+    // Time O(1), space O(1).
     bool disguised() const { return disguiseMob != 0xFFFF; }
 
     /// Player-only: the live shield as a fraction of this flower's MAX health,
@@ -222,17 +230,22 @@ struct RemoteEntity {
     /// the reference's did.
     double padSpin = 0;
 
+    // Time O(1), space O(1).
     bool isSelf() const { return (spawnFlags & net::SpawnIsSelf) != 0; }
     /// A Petal record that is a seat on a MOB's ring rather than one of a
     /// flower's own: drawn turned outward and sized from `radius`.
+    /// Time O(1), space O(1).
     bool isRingPetal() const { return (spawnFlags & net::SpawnRingPetal) != 0; }
+    // Time O(1), space O(1).
     bool isInvisibleMobPart() const {
         return (kind == net::EntityKind::Mob || isRingPetal()) && (state & net::StateMobInvisible) != 0;
     }
     /// A Petal record that is a loose body on the ground (wax): smoothed in
     /// the world rather than in its owner's frame, sized from `radius`, and
     /// drawn on the ground layer.
+    /// Time O(1), space O(1).
     bool isLoosePetal() const { return (spawnFlags & net::SpawnLoosePetal) != 0; }
+    // Time O(1), space O(1).
     bool dead() const { return (state & net::StateDead) != 0; }
 };
 
@@ -252,6 +265,7 @@ struct ViewEvent {
 /// Every slot untouched, which is what a bar with no snapshot behind it yet
 /// has to draw as: a zeroed array would open the game on ten dead-looking
 /// tiles.
+/// Time O(1), space O(1).
 inline std::array<double, kLoadoutActiveSlots> fullSlotHealth() {
     std::array<double, kLoadoutActiveSlots> full{};
     full.fill(1.0);
@@ -261,6 +275,7 @@ inline std::array<double, kLoadoutActiveSlots> fullSlotHealth() {
 /// No slot printing a number, which is what a bar with no snapshot behind it
 /// yet must draw as. A zeroed array would open the game on ten tiles each
 /// claiming a gauge that reads empty.
+/// Time O(1), space O(1).
 inline std::array<int, kLoadoutActiveSlots> noSlotCounters() {
     std::array<int, kLoadoutActiveSlots> none{};
     none.fill(-1);
@@ -318,8 +333,10 @@ class WorldView {
     /// Consumes a Snapshot payload. The message id must already be read.
     /// Returns false when the frame was truncated, in which case nothing is
     /// applied -- a half-read snapshot is worse than a skipped one.
+    /// Time O(records + bytes + T), space O(records + bytes + S) (including entity updates).
     bool applySnapshot(ByteReader& reader) { return applySnapshot(reader, renderClockMillis()); }
     /// `arrivedMillis` is when its bytes landed, on renderClockMillis().
+    /// Time O(records + bytes + T), space O(records + bytes + S) (including entity updates).
     bool applySnapshot(ByteReader& reader, double arrivedMillis);
 
     /// Advances every drawn position and facing by one frame. Call once per
@@ -330,12 +347,14 @@ class WorldView {
     /// playback runs behind. `dtSeconds` is the step the eases take -- the
     /// App passes easeStepSeconds(), the smoothed frame period, not the raw
     /// measured delta; see client/ease.h.
+    /// Time O(n^2), space O(1) (expected).
     void interpolate(double nowMillis, double dtSeconds);
 
     /// Cuts every entity onto its authoritative position on the next
     /// interpolate(). For joining and respawning, where there is no continuity
     /// to preserve. Ordinary teleports need no call: an ease over
     /// kTeleportSnapDistance cuts on its own.
+    /// Time O(entities * samples), space O(1).
     void snapAll();
 
     /// Where the viewer's own flower is being DRAWN this frame.
@@ -343,19 +362,23 @@ class WorldView {
     /// The camera pins to this, the cursor control law measures from it, and
     /// the petal ring is anchored to it. Before the first spawn record it is
     /// the raw authoritative position, which is the only thing there is.
+    /// Time O(1), space O(1).
     Vec2 selfDrawnPosition() const;
 
     /// The HUD's health bar for the viewer's own flower: SelfState's exact
     /// health over its max, and the shield off its body, eased as every
     /// other bar is.
+    /// Time O(1), space O(1).
     const HealthBarEase& selfHealthBar() const { return selfHealthBar_; }
 
+    // Time O(n), space O(1).
     void clear();
 
     /// Inserts an entity outright, for tests and for tools that assemble a
     /// scene with no socket behind it. Nothing on the wire path uses it.
     /// The health bar starts settled on the record's own health and shield,
     /// as a spawn's does, and so does a mob's plate, which a spawn's does not.
+    /// Time O(1), space O(1) (expected).
     void seedForTest(const RemoteEntity& entity) {
         RemoteEntity& seeded = entities_[entity.netId] = entity;
         seeded.healthBar.snap(entity.healthFraction, entity.shieldFraction);
@@ -367,23 +390,28 @@ class WorldView {
     /// the SpawnIsSelf flag on its spawn record. For tests and tools that
     /// assemble a scene with no socket behind it, where the difference
     /// between the viewer and everyone else is the thing under test.
+    /// Time O(1), space O(1).
     void setSelfNetIdForTest(std::uint32_t netId) { self_.netId = netId; }
 
     /// Moves an existing entity's authoritative position, leaving the
     /// interpolation state alone -- what a snapshot does, without needing one.
     /// seedForTest() cannot serve: it replaces the record, ease state included.
+    /// Time O(1), space O(1) (expected).
     void setTargetForTest(std::uint32_t netId, Vec2 position) {
         const auto it = entities_.find(netId);
         if (it != entities_.end()) it->second.targetPosition = position;
     }
 
+    // Time O(1), space O(1).
     const std::unordered_map<std::uint32_t, RemoteEntity>& entities() const { return entities_; }
+    // Time O(1), space O(1).
     const SelfState& self() const { return self_; }
 
     /// The petal configs, for the one thing smoothing has to know about a
     /// petal: whether its owner's ring orbits it (the moon), and whether it is
     /// worn on the flower rather than carried on that ring. Left null -- a
     /// test, a tool -- every ring is smoothed around its flower.
+    /// Time O(1), space O(1).
     void setContent(const ContentRegistry* content) { content_ = content; }
 
     /// Which coordinate space this client's body is in (realm.h). Everything
@@ -391,26 +419,34 @@ class WorldView {
     /// own realm and nothing else -- so this is also what decides whether the
     /// ground under them is the tile map, the maze or the arena floor.
     // Match animated hazards to the same server timeline as interpolated mobs.
+    // Time O(1), space O(1).
     double serverRenderMillis() const { return serverRenderMillis_; }
+    // Time O(1), space O(1).
     Realm realm() const { return realm_; }
+    // Time O(entities + events), space O(1).
     void setRealm(Realm realm);
     struct UniversalCue {
         std::uint32_t sequence = 0;
         std::uint8_t phase = 255; // no cue; 0 means timeout
     };
+    // Time O(1), space O(1).
     const UniversalCue& universalCue() const { return universalCue_; }
     /// Changes even when a reconnect returns to the same realm at a higher
     /// tick, so one-shot world effects cannot survive a cleared session.
+    /// Time O(1), space O(1).
     std::uint32_t epoch() const { return epoch_; }
     /// The last snapshot tick applied: what the replay guard in
     /// applySnapshot() compares the next one against.
+    /// Time O(1), space O(1).
     std::uint32_t tick() const { return tick_; }
 
     /// Events from the most recent snapshot. Drained by the effects layer.
+    /// Time O(1), space O(1).
     std::vector<ViewEvent>& events() { return events_; }
     /// The petals and shots those same snapshots erased, as they were last
     /// drawn. A Killed event names one only after it is gone, and its death
     /// animation replays this record. Drained with events().
+    /// Time O(1), space O(1).
     std::vector<RemoteEntity>& removedPetals() { return removedPetals_; }
 
     /// Client-only overrides for the local flower's flag families.
@@ -448,6 +484,7 @@ class WorldView {
     /// Lateness is measured against the clock offset's running average, so it
     /// is jitter, not latency -- a steady 200 ms ping costs nothing here, a
     /// connection that alternates 20 and 120 ms costs 100.
+    /// Time O(1), space O(1).
     void noteLateness(double latenessMillis);
     /// Maps a server timestamp onto the local render clock.
     ///
@@ -458,6 +495,7 @@ class WorldView {
     /// offset is a slow EWMA because the two clocks drift; a large divergence
     /// (a reconnect, a suspended laptop) re-anchors outright rather than
     /// crawling back over a minute.
+    /// Time O(1), space O(1).
     double toRenderClock(double serverMillis, double localMillis);
     double serverRenderMillis_ = 0;
 
@@ -466,9 +504,11 @@ class WorldView {
     /// carries no name and shows its bar only while it is hurt or shielded.
     /// That is the registry's label flag (+0xa4), clear in florr for exactly
     /// the centipede and leech bodies. Without content every mob is labelled.
+    /// Time O(1), space O(1).
     bool plateShows(const RemoteEntity&) const;
     /// Whether the viewer's own flower has a bar under it: while it is short
     /// of full health, or carries a shield.
+    /// Time O(1), space O(1).
     bool selfBarShows(const RemoteEntity& self) const;
 
     std::unordered_map<std::uint32_t, RemoteEntity> entities_;

@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/ui/mobile_controls.h"
 
 #include <algorithm>
@@ -77,12 +78,14 @@ constexpr std::uint32_t kRetractRing = 0x78AAFFu;
 constexpr std::uint32_t kRowSwapFill = 0xFFD21Eu;
 constexpr std::uint32_t kRowSwapRing = 0xFFE678u;
 
+// Time O(1), space O(1).
 bool within(Vec2 centre, double x, double y, double radius) {
     const double dx = x - centre.x;
     const double dy = y - centre.y;
     return dx * dx + dy * dy <= radius * radius;
 }
 
+// Time O(1), space O(1).
 void circle(Canvas& canvas, Vec2 centre, double radius) {
     canvas.beginPath();
     canvas.arc(static_cast<float>(centre.x), static_cast<float>(centre.y), static_cast<float>(radius),
@@ -91,6 +94,7 @@ void circle(Canvas& canvas, Vec2 centre, double radius) {
 
 } // namespace
 
+// Time O(1), space O(1).
 void MobileControls::layout(int viewWidth, int viewHeight, double loadoutBarHeight,
                             double unitsPerPoint) {
     placed_ = true;
@@ -148,6 +152,7 @@ void MobileControls::layout(int viewWidth, int viewHeight, double loadoutBarHeig
     stickCentre_.x = std::min(stickCentre_.x, std::max(floorX, roomFor));
 }
 
+// Time O(1), space O(1).
 bool MobileControls::hits(double x, double y) const {
     if (!placed_) return false;
     return within(stickCentre_, x, y, kStickHitRadius * scale_) ||
@@ -156,10 +161,12 @@ bool MobileControls::hits(double x, double y) const {
            within(rowSwapCentre_, x, y, kRowSwapRadius * kButtonHitSlack * scale_);
 }
 
+// Time O(1), space O(1).
 bool MobileControls::reaches(const Rect& area) const {
     if (!placed_) return false;
     // A circle reaches a rectangle when the rectangle's nearest point to its
     // centre is inside it.
+    // Callback time O(1), space O(1).
     const auto touches = [&area](Vec2 centre, double radius) {
         return within(centre, clamp(centre.x, area.x, area.right()),
                       clamp(centre.y, area.y, area.bottom()), radius);
@@ -170,6 +177,7 @@ bool MobileControls::reaches(const Rect& area) const {
            touches(rowSwapCentre_, kRowSwapRadius * kButtonHitSlack * scale_);
 }
 
+// Time O(events), space O(1).
 void MobileControls::update(const std::vector<TouchEvent>& events) {
     if (!placed_) return;
     for (const TouchEvent& event : events) {
@@ -219,7 +227,9 @@ void MobileControls::update(const std::vector<TouchEvent>& events) {
     }
 }
 
+// Time O(entities), space O(1).
 void MobileControls::releaseLost(const std::vector<TouchPoint>& live) {
+    // Callback time O(entities), space O(1).
     const auto down = [&](const Contact& contact) {
         if (!contact.held) return true;
         for (const TouchPoint& point : live) {
@@ -236,10 +246,12 @@ void MobileControls::releaseLost(const std::vector<TouchPoint>& live) {
     if (!down(rowSwap_)) rowSwap_.held = false;
 }
 
+// Time O(1), space O(1).
 void MobileControls::advance(double dt) {
     if (rowSwap_.held) rowSwapHeldSeconds_ += dt;
 }
 
+// Time O(1), space O(1).
 void MobileControls::reset() {
     stick_.held = false;
     attack_.held = false;
@@ -249,12 +261,14 @@ void MobileControls::reset() {
     knob_ = {0, 0};
 }
 
+// Time O(1), space O(1).
 bool MobileControls::takeRowSwap() {
     const bool queued = rowSwapQueued_;
     rowSwapQueued_ = false;
     return queued;
 }
 
+// Time O(1), space O(1).
 void MobileControls::moveKnob(double x, double y) {
     const Vec2 offset{x - stickCentre_.x, y - stickCentre_.y};
     const double distance = offset.length();
@@ -264,6 +278,7 @@ void MobileControls::moveKnob(double x, double y) {
     knob_ = distance <= base ? offset : offset * (base / distance);
 }
 
+// Time O(1), space O(1).
 bool MobileControls::stick(Stick& out) const {
     if (!stick_.held) return false;
     const double distance = knob_.length();
@@ -274,6 +289,7 @@ bool MobileControls::stick(Stick& out) const {
     return true;
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 void MobileControls::draw(Canvas& canvas) const {
     canvas.save();
     canvas.setLineCap("round");
@@ -292,6 +308,7 @@ void MobileControls::draw(Canvas& canvas) const {
     canvas.fill();
 
     // --- the buttons -------------------------------------------------------
+    // Callback time O(1), space O(1).
     const auto button = [&](Vec2 centre, double radius, std::uint32_t fill, std::uint32_t ring,
                             bool pressed) {
         circle(canvas, centre, radius);

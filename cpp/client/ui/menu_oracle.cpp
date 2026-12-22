@@ -24,6 +24,8 @@
 // turning. florr spins for as long as its server takes to answer; this one
 // answers at once, so the slot spins for kCraftSpinMs at the least.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -59,10 +61,12 @@ constexpr double kRefusalSeconds = 3.0;
 
 } // namespace
 
+// Time O(stacks * items), space O(items).
 Vec2 OraclePanel::size(const Profile& profile) {
     return {slotCardWidth(false), slotCardHeight(SlotGrid::rows(profile, false))};
 }
 
+// Time O(items), space O(1).
 void OraclePanel::reset() {
     grid_.reset();
     motion_.clear();
@@ -73,6 +77,7 @@ void OraclePanel::reset() {
     refusal_.clear();
 }
 
+// Time O(1), space O(1).
 void OraclePanel::stage(const Profile& profile, std::uint16_t petalIndex, Rarity rarity) {
     const int cost = oracleCraftCost(rarity);
     if (cost <= 0) return;
@@ -86,6 +91,7 @@ void OraclePanel::stage(const Profile& profile, std::uint16_t petalIndex, Rarity
     refusal_.clear();
 }
 
+// Time O(bytes + T), space O(bytes + S).
 bool OraclePanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Profile& profile = ctx.net.profile();
@@ -93,6 +99,7 @@ bool OraclePanel::render(MenuContext& ctx) {
     const double now = ctx.timeSeconds;
     const double dtMs = std::max(0.0, ctx.dt) * 1000.0;
 
+    // Callback time O(1), space O(1).
     const auto removeCraft = [this]() {
         crafts_ = 0;
         stagedPetal_ = kNoPetal;
@@ -101,6 +108,7 @@ bool OraclePanel::render(MenuContext& ctx) {
     // clock from what the last profile said.
     const double cooldown = ctx.net.oracleCooldownRemainingMillis();
     const bool waiting = cooldown > 0.0;
+    // Callback time O(1), space O(1).
     const auto land = [this]() {
         phase_ = Phase::Result;
         resultPending_ = false;
@@ -187,6 +195,7 @@ bool OraclePanel::render(MenuContext& ctx) {
     upgradeTile.rarity = resultRarity_;
     if (resultCount_ > 1) upgradeTile.badge = "x" + std::to_string(resultCount_);
     upgradeTile.timeSeconds = now;
+    // Callback time O(1), space O(1).
     const auto key = [](std::uint16_t petal, Rarity rarity) {
         return (static_cast<std::uint32_t>(petal) << 8) |
                static_cast<std::uint32_t>(rarityIndex(rarity));
@@ -236,6 +245,7 @@ bool OraclePanel::render(MenuContext& ctx) {
                                    : 0u;
     const std::optional<SlotGrid::Pick> hovered =
         grid_.render(ctx, card, kOracleSkin, false,
+                     // Callback time O(bytes), space O(bytes).
                      [&](std::uint16_t petalIndex, Rarity rarity, std::uint32_t owned) {
                          SlotCell cell;
                          cell.count = owned;

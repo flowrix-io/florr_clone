@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/commands/admin_command.h"
 
 #include "server/game_server_internal.h"
@@ -7,6 +10,7 @@
 namespace flix {
 using namespace command;
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 void GameServer::AdminCommand::generateCode() {
     if (lacks(AdminPower::GivePetals)) return;
     if (words.size() < 2) {
@@ -71,6 +75,7 @@ void GameServer::AdminCommand::generateCode() {
           (maxUses > 0 ? std::to_string(maxUses) + " use(s)" : std::string("unlimited uses")));
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 void GameServer::AdminCommand::listCodes() {
     if (lacks(AdminPower::GivePetals)) return;
     const Json& codes = server.database_.storedTable("codes");
@@ -92,6 +97,7 @@ void GameServer::AdminCommand::listCodes() {
     }
 }
 
+// Time O(n^2), space O(bytes).
 void GameServer::AdminCommand::deleteCode() {
     if (lacks(AdminPower::GivePetals)) return;
     if (words.size() != 2) {
@@ -111,6 +117,7 @@ void GameServer::AdminCommand::deleteCode() {
     out("Code " + code + " has been deleted.");
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::notification() {
     const std::string type = words.size() >= 2 ? lowerCase(words[1]) : std::string();
     const std::string text = words.size() >= 3 ? joined(words, 2) : std::string();
@@ -137,6 +144,7 @@ void GameServer::AdminCommand::notification() {
     out("Notification created: " + text);
 }
 
+// Time O(n), space O(bytes).
 void GameServer::AdminCommand::clearNotifications() {
     Json& feed = server.database_.rawArrayTable("notifications");
     const std::size_t count = feed.size();

@@ -1,4 +1,7 @@
 #pragma once
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/db.h"
 #include "server/systems/loot.h"
 #include "shared/game/collection.h"
@@ -9,6 +12,7 @@ namespace flix {
 // the easiest source, with minimum mob tier, spawn/replacement weight, drop
 // chance, and quantity all contributing. Special/conversion-only forms are
 // handled separately instead of pretending they have ordinary mob drops.
+// Time O(n^3), space O(1).
 inline std::vector<int> collectionBaseRanks(const ContentRegistry& content, const DropTables& drops) {
     std::vector<double> availability(content.petalCount(), 0);
     for (std::uint16_t mob = 0; mob < content.mobCount(); ++mob) {
@@ -49,6 +53,7 @@ inline std::vector<int> collectionBaseRanks(const ContentRegistry& content, cons
     }
     return result;
 }
+// Time O(1), space O(1).
 inline double collectionUnitScore(const ContentRegistry& content, const std::vector<int>& ranks,
                                   std::uint16_t index, Rarity rarity) {
     if (index >= ranks.size() || rarityIndex(rarity) >= kRarityCount ||
@@ -56,6 +61,7 @@ inline double collectionUnitScore(const ContentRegistry& content, const std::vec
         return 0;
     return ranks[index] * kCollectionMultipliers[rarityIndex(rarity)];
 }
+// Time O(n^3 + T), space O(bytes + S) (including tryParseRarity() and petalIndex()).
 inline double collectionRecordScore(const ContentRegistry& content, const std::vector<int>& ranks,
                                     const PlayerRecord& record) {
     double score = 0;
@@ -82,6 +88,7 @@ inline double collectionRecordScore(const ContentRegistry& content, const std::v
 /// what a `random` drop row may give -- no admin petal, magic form, cutter or
 /// petal with a rule of its own -- that is also no harder to come by than
 /// kDailyRewardMaxRank on the scale above.
+/// Time O(n^3), space O(1).
 inline DailyRewardPool dailyRewardPool(const ContentRegistry& content, const DropTables& drops) {
     const std::vector<int> ranks = collectionBaseRanks(content, drops);
     DailyRewardPool pool(content.petalCount(), false);

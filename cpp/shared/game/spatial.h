@@ -4,6 +4,7 @@
 // the space from the last tick. Queries return each candidate once, even
 // when a large body straddles several cells.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -28,33 +29,43 @@ class SpatialGrid {
     // Only combat and spawn placement need to look up the original circles.
     // Movement and attraction already have the positions they need.
     enum class Storage { Circles, CandidatesOnly };
+    // Time O(realms + rows), space O(rows).
     explicit SpatialGrid(double cellSize = kDefaultCellSize, Storage storage = Storage::Circles);
 
     /// Fit the grid to the loaded maps and discard any previous entries.
+    /// Time O(realms + rows), space O(rows).
     void sizeToRealms(const Terrain& terrain);
 
     /// Start a fresh tick in constant time, keeping the pool for reuse.
+    /// Time O(1), space O(1) (amortized over epoch rollover).
     void clear();
 
     /// Include every cell the body touches so a hit on its edge still counts.
+    /// Time O(cells + newSlots), space O(cells + newSlots) (amortized over buffer growth).
     void insert(Entity e, Realm realm, Vec2 position, double radius = 0.0);
 
     /// Candidates within `radius` of `center`, in one realm. `out` is cleared
     /// and refilled; hand back the same vector every tick and the query never
     /// allocates.
+    /// Time O(cells + entries), space O(hits) (amortized, counting the output).
     void query(Realm realm, Vec2 center, double radius, std::vector<Entity>& out) const;
 
+    // Time O(cells + entries), space O(hits) (amortized, counting the output).
     void queryRect(Realm realm, Vec2 min, Vec2 max, std::vector<Entity>& out) const;
+    // Time O(cells + entries), space O(hits) (amortized, counting the output).
     void queryRect(Realm realm, const Rect& area, std::vector<Entity>& out) const;
 
     /// Check the circles as they were when inserted. Split busy cells into
     /// smaller ones on demand so a projectile can skip most of the crowd.
     /// Without a unique circle per entity, fall back to query().
+    /// Time O(cells + entries + splitWork), space O(hits + newRefs) (including lazy splits).
     void queryOverlapping(Realm realm, Vec2 center, double radius, std::vector<Entity>& out) const;
 
     /// Entities inserted since the last clear, across every realm. An entity
     /// spanning several cells counts once.
+    /// Time O(1), space O(1).
     std::size_t size() const { return inserted_; }
+    // Time O(1), space O(1).
     bool empty() const { return inserted_ == 0; }
 
     struct FiledCircle {
@@ -64,6 +75,7 @@ class SpatialGrid {
 
     /// The original circle is unavailable after a duplicate insert or when
     /// this grid only stores candidates.
+    /// Time O(1), space O(1).
     const FiledCircle* filedCircle(Entity e) const {
         if (storage_ == Storage::CandidatesOnly || refiled_ || e == NULL_ENTITY) return nullptr;
         const std::uint32_t idx = entityIndex(e);
@@ -71,18 +83,24 @@ class SpatialGrid {
         return &filedCircles_[idx];
     }
 
+    // Time O(1), space O(1).
     int cols(Realm realm) const { return layer(realm).cols; }
+    // Time O(1), space O(1).
     int rows(Realm realm) const { return layer(realm).rows; }
+    // Time O(1), space O(1).
     double cellSize() const { return cellSize_; }
 
     /// Count reserved entity slots so tests can check reuse across ticks.
+    /// Time O(pooledBuckets), space O(1).
     std::size_t reservedEntries() const;
 
     /// Endless maps wrap when we look up a cell. Other maps clamp at the edge.
+    /// Time O(1), space O(1).
     int cellX(Realm realm, double x) const {
         const Layer& l = layer(realm);
         return l.wrap ? wrappedCell(x, invCellSize_) : cellIndex(x, invCellSize_, l.cols);
     }
+    // Time O(1), space O(1).
     int cellY(Realm realm, double y) const {
         const Layer& l = layer(realm);
         return l.wrap ? wrappedCell(y, invCellSize_) : cellIndex(y, invCellSize_, l.rows);
@@ -93,7 +111,9 @@ class SpatialGrid {
     /// world would otherwise ask for 3.6 billion buckets.
     static constexpr int kMaxAxisCells = 512;
 
+    // Time O(1), space O(1).
     static int cellIndex(double offset, double invCellSize, int axisCells);
+    // Time O(1), space O(1).
     static int wrappedCell(double offset, double invCellSize);
 
     // A cell keeps only the index of its bucket. Allocate a row of indices
@@ -105,32 +125,39 @@ class SpatialGrid {
         std::uint32_t base = 0;
         std::vector<std::vector<std::uint32_t>> slots;
 
+        // Time O(rows + oldRows), space O(rows) (row indices only).
         void resize(double span, double invCellSize);
 
+        // Time O(1), space O(1).
         int coordinate(int value, int limit) const {
             if (!wrap) return value;
             const int remainder = value % limit;
             return remainder < 0 ? remainder + limit : remainder;
         }
 
+        // Time O(1), space O(1).
         std::uint32_t key(int x, int y) const {
             return base + static_cast<std::uint32_t>(y * cols + x);
         }
 
         /// The last cell a walk from `from` to `to` should visit: on a wrapped
         /// layer never a whole lap, which would visit a bucket twice.
+        /// Time O(1), space O(1).
         int walkEnd(int from, int to, int axis) const {
             return wrap && to - from >= axis ? from + axis - 1 : to;
         }
         /// An offset from a cell's corner, folded onto the lap the corner is
         /// on: on a wrapped layer a body filed a lap away sits in the same
         /// bucket at the same place in it.
+        /// Time O(1), space O(1).
         double sameLap(double offset, double lapSpan) const {
             return wrap ? offset - lapSpan * std::round(offset / lapSpan) : offset;
         }
     };
 
+    // Time O(1), space O(1).
     Layer& layer(Realm realm) { return layers_[realmIndex(realm)]; }
+    // Time O(1), space O(1).
     const Layer& layer(Realm realm) const { return layers_[realmIndex(realm)]; }
 
     struct Bucket {
@@ -143,7 +170,9 @@ class SpatialGrid {
     // point into that range, so also check the realm and cell in the key.
     std::vector<Bucket> buckets_;
     std::size_t used_ = 0;
+    // Time O(1), space O(1).
     const Bucket* findBucket(const Layer& layer, int cx, int cy) const;
+    // Time O(1), space O(1) (amortized after row allocation).
     Bucket& getBucket(Layer& layer, int cx, int cy);
 
     Storage storage_;
@@ -193,7 +222,9 @@ class SpatialGrid {
     /// capacity: fine_[0, fineUsed_) are live.
     mutable std::vector<FineBucket> fine_;
     mutable std::size_t fineUsed_ = 0;
+    // Time O(entries + subcellRefs), space O(subcellRefs) (constant for a cached split).
     const FineBucket& fineBucket(const Layer& source, const Bucket& bucket, int cx, int cy) const;
+    // Time O(1), space O(1).
     int fineIndex(double offset) const;
 };
 

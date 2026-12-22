@@ -1,6 +1,8 @@
 // What the world hands out, banked into accounts once a tick -- pickups, kills
 // and their star bounties -- and the chat lines bosses and rare finds get.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/farming_boost.h"
 #include <unordered_set>
 #include <unordered_map>
@@ -31,6 +33,7 @@ namespace {
 
 // Leaving stashes the Custom record immediately, but the old body can still
 // collect a drop or earn a kill until the end-of-tick destroy runs.
+// Time O(1), space O(1).
 bool canBankReward(const Session& session, Realm source) {
     if (source != kCustomRealm) return !session.customRun;
     return session.customRun && session.arena && !session.eventKit;
@@ -40,6 +43,7 @@ bool canBankReward(const Session& session, Realm source) {
 /// handle in green, then the flower's name -- not the account's -- in yellow
 /// brackets. One rendering, so a boss kill and an apex pickup name the same
 /// player the same way.
+/// Time O(bytes), space O(bytes).
 std::string creditedPlayerMarkup(const Session& session) {
     // Escaped: a nameplate is whatever printable text its player typed, and
     // these lines go to everyone. "<!--" cut the rest of the announcement off.
@@ -50,6 +54,7 @@ std::string creditedPlayerMarkup(const Session& session) {
 
 } // namespace
 
+// Time O(spawns * bytes + T), space O(bytes + S).
 void GameServer::announceBossSpawns() {
     for (const SpawnSystem::BossSpawn& boss : spawning_->bossSpawns) {
         // Trial Grounds are private challenges. Their Super+ mobs still
@@ -92,6 +97,7 @@ void GameServer::announceBossSpawns() {
 
         // Everyone signed in, flower or not: the title screen draws the same
         // chat box the game does, and a boss's defeat already reaches it.
+        // Callback time O(1), space O(1).
         const auto isHere = [&](const Session& session) {
             // Personalised: a player standing in the boss's own section is told
             // it spawned, everyone else that it spawned "somewhere". A band on
@@ -129,6 +135,7 @@ void GameServer::announceBossSpawns() {
     spawning_->bossSpawns.clear();
 }
 
+// Time O(loot * items + loot * bytes + T), space O(S) (expected).
 void GameServer::bankPickups() {
     for (const LootSystem::Pickup& pickup : loot_->pickups()) {
         // creditedSession, not sessionForEntity: a share paid to a looter
@@ -204,6 +211,7 @@ void GameServer::bankPickups() {
     }
 }
 
+// Time O(1), space O(1).
 void GameServer::payKillCoins(Session& session, Rarity mobRarity) {
     const int coins = killCoinsForKill(mobRarity);
     if (coins <= 0) return;
@@ -216,6 +224,7 @@ void GameServer::payKillCoins(Session& session, Rarity mobRarity) {
     record.killCoins += coins;
 }
 
+// Time O(kills + T), space O(S) (including account updates).
 void GameServer::bankKills() {
     std::vector<Bounty::Share> ranked;
     std::vector<Entity> recipients;
@@ -360,6 +369,7 @@ namespace {
 /// 950, 12.3k, 450k, 55m, 1.2b: whole units from ten up, one decimal below
 /// that, in thousands, millions, billions or trillions. Rounded down, so a
 /// figure never reads as more than was dealt.
+/// Time O(bytes), space O(bytes).
 std::string compactDamage(double value) {
     static constexpr struct {
         double scale;
@@ -385,6 +395,7 @@ std::string compactDamage(double value) {
 
 } // namespace
 
+// Time O(1), space O(1).
 bool GameServer::diedAsBoss(Entity mob, const MobType& type) const {
     if (const UniversalEvent* event = world_.tryGet<UniversalEvent>(mob)) {
         if (event->root != mob) return false;
@@ -416,6 +427,7 @@ bool GameServer::diedAsBoss(Entity mob, const MobType& type) const {
     return true;
 }
 
+// Time O(contributors + items * bytes + T), space O(contributors + bytes + S) (expected, amortized).
 void GameServer::reportBossDamage(Entity mob, const MobType& type) {
     if (type.rarity != Rarity::Super && type.rarity != Rarity::Apex) return;
     // Only a mob that died as a BOSS: the same test the defeat line makes, so
@@ -455,6 +467,7 @@ void GameServer::reportBossDamage(Entity mob, const MobType& type) {
     }
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::announceBossDefeat(Entity mob, const MobType& type,
                                     const std::vector<Bounty::Share>& ranked) {
     if (!diedAsBoss(mob, type)) return;
@@ -466,6 +479,7 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
     const std::string& name = content().mob(type.configIndex).name;
     const std::string opening = rarityBoldTag(type.rarity) + "A " + rarityLabel(type.rarity) + " " +
                                 name + " has been defeated";
+    // Callback time O(T), space O(S) (including broadcastChat()).
     const auto announce = [&](const std::string& line) {
         broadcastChat(net::ChatChannel::System, "", line);
     };
@@ -485,6 +499,7 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
     announce(opening + " by " + creditedPlayerMarkup(*session) + "</b>");
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::announceRarePickup(const Session& session, std::uint16_t petalIndex, Rarity rarity) {
     if (petalIndex >= content().petalCount()) return;
     // Whatever a flower picks up in the Custom mode, nobody is told.

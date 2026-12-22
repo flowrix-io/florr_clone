@@ -31,30 +31,36 @@
 // what `npm start` runs. A native binary is not in it, so a native server has
 // nothing to install and says so rather than pretending.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <string>
 #include <vector>
 
 namespace flix::autoupdate {
 
 /// Whether this build can install anything at all.
+/// Time O(1), space O(1).
 bool supported();
 
 /// True while a download or install is in flight. Nothing may be scheduled on
 /// top of one: it takes seconds, and two overlays into one directory is how a
 /// half of each build ends up installed.
+/// Time O(1), space O(1).
 bool inProgress();
 
 /// What the last update did, for `update status`.
+/// Time O(bytes), space O(bytes).
 std::string lastStatus();
 
 /// The build the zipball is fetched from. FLORR_UPDATE_REPO and
 /// FLORR_UPDATE_BRANCH override it, or FLORR_UPDATE_URL replaces it outright --
 /// the variables the TypeScript server read -- so a fork updates from its own
 /// repo without a rebuild. A native build honours FLORR_UPDATE_URL only.
+/// Time O(bytes), space O(bytes).
 std::string defaultUrl();
 
 /// Starts an install. False when one is already running, or when this build
 /// cannot install.
+/// Time O(urlBytes), space O(urlBytes) (scheduling only).
 bool start(const std::string& url);
 
 /// Moves a client held back by an earlier install into the web root, if it
@@ -62,15 +68,18 @@ bool start(const std::string& url);
 /// the listener opens. Returns the number of files moved, 0 when there was
 /// nothing to do and -1 when a pending client belonged to another build and
 /// was discarded.
+/// Time O(files + bytes), space O(bytes) (when an update is pending).
 int installPendingClient();
 
 /// Progress lines produced since the last call, oldest first. Drained by the
 /// server once a tick and forwarded to whoever asked for the update.
+/// Time O(bytes), space O(bytes).
 std::vector<std::string> drainLog();
 
 /// How a finished install ended. `None` until it does; the finished states are
 /// reported exactly once, on the first call after the fact.
 enum class Outcome { None, Installed, Failed };
+// Time O(1), space O(1).
 Outcome takeOutcome();
 
 } // namespace flix::autoupdate

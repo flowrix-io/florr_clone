@@ -106,6 +106,7 @@ inline constexpr double kRandomDifficulty = -1.0;
 
 /// True when this difficulty is the sentinel above rather than a point on the
 /// curve.
+/// Time O(1), space O(1).
 constexpr bool isRandomDifficulty(double difficulty) {
     return difficulty < 0.0;
 }
@@ -134,6 +135,7 @@ inline constexpr std::array<double, kLadderRarityCount> kNaturalRaritySpread = {
 /// The hardest tier the natural spread can actually produce -- mythic on these
 /// numbers. What "random ground" means said as a range, for anything reporting
 /// a band to a person.
+/// Time O(1), space O(1).
 constexpr Rarity hardestNaturalRarity() {
     int top = 0;
     for (std::size_t i = 0; i < kNaturalRaritySpread.size(); ++i) {
@@ -149,6 +151,7 @@ constexpr Rarity hardestNaturalRarity() {
 /// it -- the minimap's colour, a bot deciding whether a band suits its gear,
 /// the map's summary line -- reads this. It is an average and nothing rolls it:
 /// the SPAWN goes through rollNaturalRarity() and can still come out mythic.
+/// Time O(1), space O(1).
 constexpr double randomSpreadTierValue() {
     double total = 0.0, weight = 0.0;
     for (std::size_t i = 0; i < kNaturalRaritySpread.size(); ++i) {
@@ -164,6 +167,7 @@ inline constexpr double kRandomDifficultyTierValue = randomSpreadTierValue();
 /// Random ground (kRandomDifficulty) answers with the spread's MEAN, because
 /// one number is all this can return and the average is the honest one. It is
 /// not what a spawn there rolls -- see rollSpawnRarity().
+/// Time O(1), space O(1).
 constexpr double tierValueForDifficulty(double difficulty) {
     if (isRandomDifficulty(difficulty)) return kRandomDifficultyTierValue;
     // `!(x > y)` rather than `<=` so a NaN difficulty reads as the floor
@@ -195,6 +199,7 @@ constexpr double tierValueForDifficulty(double difficulty) {
 /// Used to state a threshold in the language designers use ("no door stands on
 /// ground that rolls rare") without hard-coding a difficulty that the anchor
 /// table above is free to move.
+/// Time O(1), space O(1).
 constexpr double difficultyForTierValue(double tier) {
     if (!(tier > kDifficultyAnchors.front().tier)) return kDifficultyAnchors.front().difficulty;
     for (std::size_t i = 1; i < kDifficultyAnchors.size(); ++i) {
@@ -247,6 +252,7 @@ inline constexpr double kDangerousGroundDifficulty =
 /// fallback a door-less map uses. A door the author drew inside a random band
 /// is not this question -- that rectangle in that band is deliberate, and it
 /// stands. See `onDangerousGradedGround` in cpp/tests/spawn_tests.cpp.
+/// Time O(1), space O(1).
 constexpr bool isDangerousGround(double difficulty) {
     return isRandomDifficulty(difficulty) || difficulty >= kDangerousGroundDifficulty;
 }
@@ -262,6 +268,7 @@ struct TierMix {
 /// How much more often a tier spawns than the curve's plain blend says: mythic
 /// twice as often and ultra four times, against whichever tier they share a
 /// band with. A weight, not a chance -- a band that is ALL ultra stays all ultra.
+/// Time O(1), space O(1).
 inline constexpr double spawnTierWeight(Rarity r) {
     if (r == Rarity::Ultra) return 4.0;
     return r == Rarity::Mythic ? 2.0 : 1.0;
@@ -272,6 +279,7 @@ inline constexpr double spawnTierWeight(Rarity r) {
 ///
 /// The fractional part of the tier value is the upper tier's share, and then
 /// spawnTierWeight leans the blend toward mythic and ultra.
+/// Time O(1), space O(1).
 inline TierMix tierMixForTierValue(double tier) {
     const double clamped = clamp(tier, 0.0, kMaxTierValue);
     const int lower = static_cast<int>(std::floor(clamped));
@@ -286,17 +294,20 @@ inline TierMix tierMixForTierValue(double tier) {
 }
 
 /// The blend a difficulty spawns, at neutral luck.
+/// Time O(1), space O(1).
 inline TierMix tierMixForDifficulty(double difficulty) {
     return tierMixForTierValue(tierValueForDifficulty(difficulty));
 }
 
 /// How much luck adds to a tier value. Never negative. See
 /// kTierValuePerLuckPoint.
+/// Time O(1), space O(1).
 inline double luckTierDrift(double luck) {
     return std::max(0.0, luck - kNeutralSpawnLuck) * kTierValuePerLuckPoint;
 }
 
 /// One roll of a blend.
+/// Time O(1), space O(1).
 inline Rarity rollTierMix(const TierMix& mix, Rng& rng) {
     if (!(mix.upperChance > 0.0)) return mix.lower;
     return rng.chance(mix.upperChance) ? mix.upper : mix.lower;
@@ -308,6 +319,7 @@ inline Rarity rollTierMix(const TierMix& mix, Rng& rng) {
 /// Luck buys the same thing here as it does on the curve -- kTierValuePerLuckPoint
 /// of a tier, which off a discrete table is that much CHANCE of one tier up --
 /// so a clover is worth the same wherever its owner is standing.
+/// Time O(1), space O(1).
 inline Rarity rollNaturalRarity(double luck, Rng& rng) {
     double roll = rng.unit();
     int index = 0;
@@ -331,6 +343,7 @@ inline Rarity rollNaturalRarity(double luck, Rng& rng) {
 /// only from a biome's boss clock upgrading a super (kEternalSpawnCooldownMillis
 /// in server/systems/spawning.h), so the curve past difficulty 200 describes
 /// the ground, not what grows on it.
+/// Time O(1), space O(1).
 inline Rarity rollSpawnRarity(double difficulty, double luck, Rng& rng) {
     // Random ground is not a point on the curve: it rolls the whole spread, so
     // a common and a mythic can stand next to each other in one band.
@@ -342,6 +355,7 @@ inline Rarity rollSpawnRarity(double difficulty, double luck, Rng& rng) {
 /// The chance that one spawn on difficulty-`difficulty` ground comes out at
 /// `tier` or above, at neutral luck: the ground's own odds, not any one
 /// player's. Pure, the exact probability rollSpawnRarity() draws from.
+/// Time O(1), space O(1).
 inline double spawnChanceAtLeast(double difficulty, Rarity tier) {
     const int floor = rarityIndex(tier);
     if (isRandomDifficulty(difficulty)) {
@@ -361,6 +375,7 @@ inline double spawnChanceAtLeast(double difficulty, Rarity tier) {
 /// The tier a difficulty mostly produces -- the more likely half of its blend.
 /// What the minimap paints a band in, so a band reads as the tier a player will
 /// actually meet in it.
+/// Time O(1), space O(1).
 inline Rarity dominantTierForDifficulty(double difficulty) {
     const TierMix mix = tierMixForDifficulty(difficulty);
     return mix.upperChance > 0.5 ? mix.upper : mix.lower;

@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "shared/game/chat_images.h"
 
 #include "shared/core/text.h"
@@ -32,6 +34,7 @@ constexpr const char* kImageHosts[] = {
     "pixabay.com",  // ://pixabay.com
 };
 
+// Time O(bytes), space O(bytes).
 bool hostListed(const std::string& host) {
     for (const char* entry : kImageHosts) {
         const std::string listed = entry;
@@ -45,12 +48,14 @@ bool hostListed(const std::string& host) {
     return false;
 }
 
+// Time O(1), space O(1).
 bool nameChar(char c) {
     return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '-' || c == '_' || c == ':';
 }
 
 /// The src of the tag spanning [open, close), read the way the client's
 /// readTag reads attributes. Empty when there is none.
+/// Time O(bytes^2 + bytes * iterations + T), space O(bytes + S) (amortized).
 std::string tagSource(const std::string& s, std::size_t open, std::size_t close) {
     std::size_t i = open + 4; // past "<img"
     std::string src;
@@ -90,6 +95,7 @@ std::string tagSource(const std::string& s, std::size_t open, std::size_t close)
 
 } // namespace
 
+// Time O(bytes + items), space O(bytes).
 bool chatImageUrlAllowed(const std::string& url) {
     for (const char c : url) {
         const unsigned char u = static_cast<unsigned char>(c);
@@ -131,10 +137,12 @@ bool chatImageUrlAllowed(const std::string& url) {
     return hostListed(host);
 }
 
+// Time O(1), space O(1).
 std::string chatImageHostSummary() {
     return "tenor.com, giphy.com, klipy.com, ...";
 }
 
+// Time O(bytes^2 + T), space O(bytes + S) (amortized).
 ChatImageFilter filterChatImages(const std::string& text) {
     ChatImageFilter out;
     out.text.reserve(text.size());

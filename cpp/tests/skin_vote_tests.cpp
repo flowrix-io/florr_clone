@@ -5,6 +5,9 @@
 // of those rows, so these cases read both ends: the tally a client is sent,
 // and the row the save will write.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "client/net_client.h"
@@ -28,6 +31,7 @@ namespace {
 
 /// A skin that looks like nothing else in the catalog: a plain disc, told
 /// apart by its colour, so the start-up fold leaves every one of them alone.
+/// Time O(bytes), space O(bytes).
 CustomSkin disc(const char* id, const char* author, const char* fill, double createdAt) {
     SkinShape body;
     body.t = SkinShapeType::Circle;
@@ -43,6 +47,7 @@ CustomSkin disc(const char* id, const char* author, const char* fill, double cre
 }
 
 /// Seeds `artist` (password hunter2!) and two skins of theirs.
+/// Time O(log fields + T), space O(S).
 void seedCatalog(Database& db) {
     db.setPasswordCost(4);
     db.createUser("artist", "hunter2!");
@@ -54,6 +59,7 @@ void seedCatalog(Database& db) {
 /// An account that may vote (GameServer::skinVoteRefusal): well past the
 /// level, and older than the field that dates it. `hash` is the network it
 /// was made from, as registration records it.
+/// Time O(bytes + T), space O(bytes + S) (including createUser()).
 std::string seedVoter(Database& db, const char* name, const std::string& hash = {}) {
     CreateResult created = db.createUser(name, "hunter2!", hash);
     if (!created.ok()) return {};
@@ -63,10 +69,12 @@ std::string seedVoter(Database& db, const char* name, const std::string& hash = 
     return id;
 }
 
+// Time O(items * bytes), space O(bytes).
 const CustomSkin* skinIn(const NetClient& client, const char* id) {
     return client.findSkin(id);
 }
 
+// Time O(bytes), space O(bytes).
 const PlayerRecord* rowOf(const Harness& h, const char* username) {
     const Account* account = h.server.database().findUser(username);
     return account ? h.server.database().findProgress(account->id) : nullptr;
@@ -74,7 +82,9 @@ const PlayerRecord* rowOf(const Harness& h, const char* username) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_vote_moves_the_tally_for_everyone_and_is_kept_on_the_voters_row) {
+    // Callback time O(T), space O(S) (including load() and seedCatalog()).
     Harness h("skin-votes", [](const std::string& path) {
         Database db;
         std::string error;
@@ -94,6 +104,7 @@ TEST(a_vote_moves_the_tally_for_everyone_and_is_kept_on_the_voters_row) {
     CHECK(skinIn(watcher, "sk_red") != nullptr);
 
     fan.voteSkin("sk_red", SkinVote::Like);
+    // Callback time O(items * bytes), space O(bytes).
     CHECK(h.stepUntil({&fan, &watcher}, [&] {
         const CustomSkin* seen = skinIn(watcher, "sk_red");
         return fan.skinVote("sk_red") == SkinVote::Like && seen && seen->likes == 1;
@@ -105,6 +116,7 @@ TEST(a_vote_moves_the_tally_for_everyone_and_is_kept_on_the_voters_row) {
 
     // A vote is replaced, not added to.
     fan.voteSkin("sk_red", SkinVote::Dislike);
+    // Callback time O(items * bytes), space O(bytes).
     CHECK(h.stepUntil({&fan, &watcher}, [&] {
         const CustomSkin* seen = skinIn(watcher, "sk_red");
         return seen && seen->likes == 0 && seen->dislikes == 1;
@@ -112,6 +124,7 @@ TEST(a_vote_moves_the_tally_for_everyone_and_is_kept_on_the_voters_row) {
     CHECK(fan.skinVote("sk_red") == SkinVote::Dislike);
 
     fan.voteSkin("sk_red", SkinVote::None);
+    // Callback time O(items * bytes), space O(bytes).
     CHECK(h.stepUntil({&fan, &watcher}, [&] {
         const CustomSkin* seen = skinIn(watcher, "sk_red");
         return seen && seen->dislikes == 0 && fan.skinVote("sk_red") == SkinVote::None;
@@ -119,10 +132,12 @@ TEST(a_vote_moves_the_tally_for_everyone_and_is_kept_on_the_voters_row) {
     CHECK(rowOf(h, "fan")->skinVotes.empty());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_vote_never_touches_the_skin_catalogs_save_text) {
     // The reason votes sit on the voter's row: the catalogue is one cached
     // blob in the file, and a vote that edited it would have every save after
     // it re-dump every skin.
+    // Callback time O(T), space O(S) (including load() and seedCatalog()).
     Harness h("skin-votes-cache", [](const std::string& path) {
         Database db;
         std::string error;
@@ -140,13 +155,16 @@ TEST(a_vote_never_touches_the_skin_catalogs_save_text) {
     CHECK(loginAs(h, fan, "fan", "hunter2!"));
     fan.voteSkin("sk_red", SkinVote::Like);
     fan.favoriteSkin("sk_blue", true);
+    // Callback time O(bytes), space O(1).
     CHECK(h.stepUntil({&fan}, [&] {
         return fan.skinVote("sk_red") == SkinVote::Like && fan.isFavoriteSkin("sk_blue");
     }));
     CHECK(h.server.database().tableTextCached("customSkins"));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_author_and_a_guest_cannot_vote_but_may_star) {
+    // Callback time O(T), space O(S) (including load() and seedCatalog()).
     Harness h("skin-votes-refused", [](const std::string& path) {
         Database db;
         std::string error;
@@ -161,19 +179,24 @@ TEST(an_author_and_a_guest_cannot_vote_but_may_star) {
     CHECK(loginAs(h, artist, "artist", "hunter2!"));
     CHECK(browseAll(h, artist));
     artist.voteSkin("sk_red", SkinVote::Like);
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&artist}, [&] { return sawText(artist, "can't vote on your own skin"); }));
     CHECK(rowOf(h, "artist")->skinVotes.empty());
     // Starring your own is only a bookmark.
     artist.favoriteSkin("sk_red", true);
+    // Callback time O(bytes), space O(1).
     CHECK(h.stepUntil({&artist}, [&] { return artist.isFavoriteSkin("sk_red"); }));
 
     NetClient guest;
     CHECK(connectClient(h, guest));
     guest.requestGuest();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&guest}, [&] { return guest.status() == NetClient::Status::LoggedIn; }));
     guest.voteSkin("sk_red", SkinVote::Dislike);
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&guest}, [&] { return sawText(guest, "non-guest"); }));
     guest.favoriteSkin("sk_blue", true);
+    // Callback time O(bytes), space O(1).
     CHECK(h.stepUntil({&guest}, [&] { return guest.isFavoriteSkin("sk_blue"); }));
 
     h.step(5, {&artist, &guest});
@@ -182,9 +205,11 @@ TEST(an_author_and_a_guest_cannot_vote_but_may_star) {
     CHECK(guest.skinVote("sk_red") == SkinVote::None);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(votes_and_stars_come_back_with_the_next_sign_in) {
     // The tally is counted from the rows at start, so seeded rows are a
     // restart: three likes and a dislike that no running server ever saw.
+    // Callback time O(bytes + log strings + T), space O(bytes + S).
     Harness h("skin-votes-restart", [](const std::string& path) {
         Database db;
         std::string error;
@@ -215,6 +240,7 @@ TEST(votes_and_stars_come_back_with_the_next_sign_in) {
 
     // Unstarred, it stays unstarred on the next sign-in too.
     fan.favoriteSkin("sk_red", false);
+    // Callback time O(bytes), space O(1).
     CHECK(h.stepUntil({&fan}, [&] { return !fan.isFavoriteSkin("sk_red"); }));
     fan.disconnect();
     NetClient again;
@@ -224,7 +250,9 @@ TEST(votes_and_stars_come_back_with_the_next_sign_in) {
     CHECK(again.skinVote("sk_blue") == SkinVote::Like);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(taking_a_skin_down_forgets_every_vote_and_star_on_it) {
+    // Callback time O(T), space O(S) (including load() and seedCatalog()).
     Harness h("skin-votes-delete", [](const std::string& path) {
         Database db;
         std::string error;
@@ -244,12 +272,14 @@ TEST(taking_a_skin_down_forgets_every_vote_and_star_on_it) {
     CHECK(browseAll(h, artist, {&fan}));
     fan.voteSkin("sk_red", SkinVote::Like);
     fan.favoriteSkin("sk_red", true);
+    // Callback time O(items * bytes), space O(bytes).
     CHECK(h.stepUntil({&fan, &artist}, [&] {
         return fan.isFavoriteSkin("sk_red") && skinIn(artist, "sk_red") &&
                skinIn(artist, "sk_red")->likes == 1;
     }));
 
     artist.deleteSkin("sk_red");
+    // Callback time O(items * bytes), space O(bytes).
     CHECK(h.stepUntil({&fan, &artist}, [&] { return skinIn(fan, "sk_red") == nullptr; }));
     CHECK(!fan.isFavoriteSkin("sk_red"));
     CHECK(fan.skinVote("sk_red") == SkinVote::None);
@@ -257,9 +287,11 @@ TEST(taking_a_skin_down_forgets_every_vote_and_star_on_it) {
     CHECK(row && row->skinVotes.empty() && row->favoriteSkins.empty());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_new_or_low_level_account_cannot_vote_but_may_take_a_vote_back) {
     // What makes a dislike-bomb cost something: every throwaway account would
     // have to be played to the level and then kept for a day.
+    // Callback time O(bytes + log strings + T), space O(bytes + S).
     Harness h("skin-votes-earned", [](const std::string& path) {
         Database db;
         std::string error;
@@ -279,6 +311,7 @@ TEST(a_new_or_low_level_account_cannot_vote_but_may_take_a_vote_back) {
     CHECK(loginNew(h, fresh, "fresh", "hunter2!"));
     CHECK(browseAll(h, fresh));
     fresh.voteSkin("sk_red", SkinVote::Dislike);
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&fresh}, [&] { return sawText(fresh, "Reach level 15"); }));
     CHECK(rowOf(h, "fresh")->skinVotes.empty());
 
@@ -286,12 +319,14 @@ TEST(a_new_or_low_level_account_cannot_vote_but_may_take_a_vote_back) {
     CHECK(loginAs(h, young, "young", "hunter2!"));
     CHECK(browseAll(h, young, {&fresh}));
     young.voteSkin("sk_red", SkinVote::Dislike);
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&young}, [&] { return sawText(young, "a day old"); }));
     CHECK(rowOf(h, "young")->skinVotes.count("sk_red") == 0);
     CHECK_EQ(skinIn(fresh, "sk_red")->dislikes, 0u);
 
     CHECK_EQ(skinIn(fresh, "sk_blue")->dislikes, 1u);
     young.voteSkin("sk_blue", SkinVote::None);
+    // Callback time O(items * bytes), space O(bytes).
     CHECK(h.stepUntil({&young, &fresh}, [&] {
         const CustomSkin* blue = skinIn(fresh, "sk_blue");
         return blue && blue->dislikes == 0;
@@ -299,9 +334,11 @@ TEST(a_new_or_low_level_account_cannot_vote_but_may_take_a_vote_back) {
     CHECK(rowOf(h, "young")->skinVotes.empty());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(accounts_sharing_a_network_each_count) {
     // One school, one address: every player there still has a vote.
     const std::string school(24, 'a');
+    // Callback time O(log strings + T), space O(S).
     Harness h("skin-votes-network", [&](const std::string& path) {
         Database db;
         std::string error;
@@ -323,13 +360,16 @@ TEST(accounts_sharing_a_network_each_count) {
     NetClient kid;
     CHECK(loginAs(h, kid, "kid3", "hunter2!"));
     kid.voteSkin("sk_red", SkinVote::Like);
+    // Callback time O(items * bytes), space O(bytes).
     CHECK(h.stepUntil({&kid, &watcher}, [&] {
         const CustomSkin* red = skinIn(watcher, "sk_red");
         return red && red->likes == 3;
     }));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_admin_sees_who_voted_on_a_skin_and_clears_a_bombers_votes) {
+    // Callback time O(bytes + log strings + T), space O(bytes + S).
     Harness h("skin-votes-clear", [&](const std::string& path) {
         Database db;
         std::string error;
@@ -361,18 +401,21 @@ TEST(an_admin_sees_who_voted_on_a_skin_and_clears_a_bombers_votes) {
 
     // By name, as the Browse tab shows it.
     CHECK(say(h, boss, "/admin skin_votes SK_RED"));
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "critic - level"); }));
     CHECK(sawText(boss, "4 dislike(s); 3 of the dislikes are from accounts under a week old."));
     CHECK(sawText(boss, "alt1 - level 16, made 0h ago, 2 of 2 vote(s) are dislikes"));
     CHECK(sawText(boss, "an old account, 1 of 2 vote(s) are dislikes"));
 
     CHECK(say(h, boss, "/admin clear_skin_votes alt1 alt2 nobody"));
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss}, [&] {
         return sawText(boss, "No account named \"nobody\" exists. Nothing was changed.");
     }));
     CHECK(rowOf(h, "alt1")->skinVotes.size() == 2);
 
     CHECK(say(h, boss, "/admin clear_skin_votes alt1 alt2 alt3"));
+    // Callback time O(items * bytes), space O(bytes).
     CHECK(h.stepUntil({&boss}, [&] {
         const CustomSkin* red = skinIn(boss, "sk_red");
         const CustomSkin* blue = skinIn(boss, "sk_blue");
@@ -383,7 +426,9 @@ TEST(an_admin_sees_who_voted_on_a_skin_and_clears_a_bombers_votes) {
     CHECK(rowOf(h, "critic")->skinVotes.size() == 2);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(clear_skin_votes_takes_a_search_and_shows_who_it_finds_before_it_clears) {
+    // Callback time O(bytes + log strings + T), space O(bytes + S).
     Harness h("skin-votes-clear-search", [&](const std::string& path) {
         Database db;
         std::string error;
@@ -412,6 +457,7 @@ TEST(clear_skin_votes_takes_a_search_and_shows_who_it_finds_before_it_clears) {
     // The database editor's grammar: made today and levelled, which is the
     // alts and not the old critic, nor the level-1 artist and boss.
     CHECK(say(h, boss, "/admin clear_skin_votes created<1d level>=10"));
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "--confirm"); }));
     // The console escapes its output, so the search's brackets arrive as entities.
     CHECK(sawText(boss, "\"created&lt;1d level&gt;=10\" finds 3 accounts: alt1, alt2, alt3."));
@@ -420,20 +466,24 @@ TEST(clear_skin_votes_takes_a_search_and_shows_who_it_finds_before_it_clears) {
     CHECK(rowOf(h, "alt1")->skinVotes.size() == 2);
 
     CHECK(say(h, boss, "/admin clear_skin_votes created<1d level>=10 --confirm"));
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "Took 6 skin vote(s) off 3 account(s)."); }));
     CHECK(rowOf(h, "alt1")->skinVotes.empty() && rowOf(h, "alt3")->skinVotes.empty());
     CHECK(rowOf(h, "critic")->skinVotes.size() == 1);
 
     // A search that does not read, or finds nobody, says so and clears nothing.
     CHECK(say(h, boss, "/admin clear_skin_votes level>=ten --confirm"));
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "needs a number"); }));
     CHECK(say(h, boss, "/admin clear_skin_votes username:zzz --confirm"));
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&boss}, [&] {
         return sawText(boss, "No account matches \"username:zzz\". Nothing was changed.");
     }));
     CHECK(rowOf(h, "critic")->skinVotes.size() == 1);
 }
 
+// Time O(log fields + log strings + T), space O(S).
 TEST(a_stored_vote_is_a_like_or_a_dislike_and_nothing_else) {
     Json row = Json::object();
     Json votes = Json::object();

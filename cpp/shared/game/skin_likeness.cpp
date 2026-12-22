@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "shared/game/skin_likeness.h"
 
 #include <algorithm>
@@ -31,14 +34,17 @@ constexpr int kRimCells = 2;
 /// and everything with a body at 32% or more.
 constexpr double kBodyShare = 0.25;
 
+// Time O(1), space O(1).
 double cellCentre(int i) {
     return kGridOrigin + (i + 0.5) * kSkinLookCell;
 }
 
+// Time O(1), space O(1).
 bool sameColour(std::uint32_t a, std::uint32_t b, int slack);
 
 /// True when a cell is within kRimCells of the unpainted outside: the band the
 /// rim starts from.
+/// Time O(1), space O(1).
 bool inBand(const SkinLook& look, int x, int y) {
     for (int dy = -kRimCells; dy <= kRimCells; ++dy) {
         for (int dx = -kRimCells; dx <= kRimCells; ++dx) {
@@ -49,12 +55,14 @@ bool inBand(const SkinLook& look, int x, int y) {
 }
 
 /// True when a painted cell is in `look`'s rim (SkinLook::rim).
+/// Time O(1), space O(1).
 bool inRim(const SkinLook& look, int x, int y) {
     return look.rimAt(x, y);
 }
 
 /// True when a cell is something drawn on `look`: painted, not the body's
 /// colour and not rim.
+/// Time O(1), space O(1).
 bool isDetail(const SkinLook& look, int x, int y) {
     const std::uint32_t colour = look.at(x, y);
     return colour != 0 && !look.rimAt(x, y) && !sameColour(colour, look.body, kSkinLookColourSlack);
@@ -62,10 +70,12 @@ bool isDetail(const SkinLook& look, int x, int y) {
 
 /// The first and last cells whose centres lie in [lo, hi], clamped to the
 /// grid. first > last when none do.
+/// Time O(1), space O(1).
 int firstCellAtOrAfter(double lo) {
     const double i = std::ceil((lo - kGridOrigin) / kSkinLookCell - 0.5);
     return static_cast<int>(clamp(i, 0.0, static_cast<double>(kSkinLookGrid)));
 }
+// Time O(1), space O(1).
 int lastCellAtOrBefore(double hi) {
     const double i = std::floor((hi - kGridOrigin) / kSkinLookCell - 0.5);
     return static_cast<int>(clamp(i, -1.0, static_cast<double>(kSkinLookGrid - 1)));
@@ -73,6 +83,7 @@ int lastCellAtOrBefore(double hi) {
 
 /// "#rrggbb" as a painted cell. The colours here are sanitized ones, so the
 /// fallback is only ever reached by a catalog an older build wrote.
+/// Time O(bytes), space O(1).
 std::uint32_t paintOf(const std::string& colour) {
     if (!isSkinHexColor(colour)) return 0x01111111u;
     return 0x01000000u | static_cast<std::uint32_t>(std::strtoul(colour.c_str() + 1, nullptr, 16));
@@ -82,6 +93,7 @@ struct Point {
     double x, y;
 };
 
+// Time O(1), space O(1).
 double segmentDistanceSq(Point p, Point a, Point b) {
     const double dx = b.x - a.x, dy = b.y - a.y;
     const double lengthSq = dx * dx + dy * dy;
@@ -94,10 +106,12 @@ double segmentDistanceSq(Point p, Point a, Point b) {
 /// The full grid while a skin is being painted; cropped once it is done.
 class Raster {
   public:
+    // Time O(1), space O(1).
     Raster() : cells_(static_cast<std::size_t>(kSkinLookGrid) * kSkinLookGrid, 0u) {}
 
     /// Calls `fn(x, y, worldPoint)` for every cell inside the clip disc whose
     /// centre lies in the box.
+    /// Time O(cells + T), space O(S) (including visits inside the clip disc).
     template <class Fn>
     void eachCell(double minX, double minY, double maxX, double maxY, Fn&& fn) {
         const int y1 = lastCellAtOrBefore(maxY);
@@ -107,6 +121,7 @@ class Raster {
 
     /// The same along one row, named by index: a row's own centre handed back
     /// through firstCellAtOrAfter can round onto the row after it.
+    /// Time O(columns + T), space O(S).
     template <class Fn>
     void eachCellInRow(int y, double minX, double maxX, Fn&& fn) {
         const double py = cellCentre(y);
@@ -118,12 +133,14 @@ class Raster {
         }
     }
 
+    // Time O(1), space O(1).
     void paint(int x, int y, std::uint32_t colour) {
         cells_[static_cast<std::size_t>(y) * kSkinLookGrid + static_cast<std::size_t>(x)] = colour;
     }
 
     /// Nonzero-winding fill of a closed polygon in grid space, as canvas
     /// fill() does it: a row at a time, between its edge crossings.
+    /// Time O(n^2 log n + T), space O(rows * items + log items + S) (including eachCellInRow()).
     void fillPolygon(const std::vector<Point>& poly, std::uint32_t colour) {
         if (poly.size() < 3) return;
         double minY = poly[0].y, maxY = poly[0].y;
@@ -149,6 +166,7 @@ class Raster {
                 winding += crossings[i].second;
                 if (winding == 0) continue;
                 eachCellInRow(y, crossings[i].first, crossings[i + 1].first,
+                              // Callback time O(1), space O(1).
                               [&](int x, int yy, Point) { paint(x, yy, colour); });
             }
         }
@@ -156,6 +174,7 @@ class Raster {
 
     /// A round-capped stroke along a polyline in grid space: every cell within
     /// half the line width of a segment, so joins come out round as well.
+    /// Time O(segments + cells), space O(1) (counting all tested cells).
     void strokePolyline(const std::vector<Point>& line, bool closed, double halfWidth,
                         std::uint32_t colour) {
         const std::size_t n = line.size();
@@ -165,6 +184,7 @@ class Raster {
             const Point a = line[i], b = line[(i + 1) % n];
             eachCell(std::min(a.x, b.x) - halfWidth, std::min(a.y, b.y) - halfWidth,
                      std::max(a.x, b.x) + halfWidth, std::max(a.y, b.y) + halfWidth,
+                     // Callback time O(1), space O(1).
                      [&](int x, int y, Point p) {
                          if (segmentDistanceSq(p, a, b) <= halfWidth * halfWidth) {
                              paint(x, y, colour);
@@ -173,6 +193,7 @@ class Raster {
         }
     }
 
+    // Time O(cells), space O(cells) (expected, with a fixed neighbourhood).
     SkinLook crop() const {
         SkinLook look;
         int minX = kSkinLookGrid, minY = kSkinLookGrid, maxX = -1, maxY = -1;
@@ -201,6 +222,7 @@ class Raster {
 
   private:
     /// Fills in what skinsLookSimilar reads, so a cached look need not recount.
+    /// Time O(cells), space O(cells) (expected, with a fixed neighbourhood).
     static void measure(SkinLook& look) {
         std::unordered_map<std::uint32_t, int> counts;
         double sumX = 0, sumY = 0;
@@ -232,6 +254,7 @@ class Raster {
 
     /// The colour with the most cells, the lowest on a tie, so the answer never
     /// depends on the map's iteration order.
+    /// Time O(counts), space O(1).
     static std::uint32_t commonest(const std::unordered_map<std::uint32_t, int>& counts) {
         std::uint32_t best = 0;
         int most = 0;
@@ -248,7 +271,9 @@ class Raster {
     /// outline it is the edge of, followed in as deep as a stroke can reach.
     /// Only an outline that is most of the band: a feature that merely touches
     /// the edge -- an antenna, a mouth drawn past the body -- is not one.
+    /// Time O(cells), space O(cells) (expected, with a fixed neighbourhood).
     static void findRim(SkinLook& look) {
+        // Callback time O(1), space O(1).
         const auto index = [&](int x, int y) {
             return static_cast<std::size_t>(y - look.y0) * static_cast<std::size_t>(look.w) +
                    static_cast<std::size_t>(x - look.x0);
@@ -298,6 +323,7 @@ class Raster {
         }
         if (ofOutline * 2 < band) return;
 
+        // Callback time O(1), space O(1).
         const auto isOutline = [&](std::uint32_t colour) {
             return sameColour(colour, outline, kSkinLookColourSlack) &&
                    !sameColour(colour, look.body, kSkinLookColourSlack);
@@ -332,6 +358,7 @@ class Raster {
 /// nudge (kStarterEyesKept), and standing on the body: a busy picture that
 /// is only dark where the eyes go draws over the ring just past them too
 /// (kStarterEyesClutter), and those are its own eyes.
+/// Time O(cells), space O(1) (fixed search radius).
 int starterEyesIn(const SkinLook& look, const SkinLook& starter) {
     int eyes = 0, kept = 0, clutter = 0, ring = 0;
     for (int y = starter.y0; y < starter.y0 + starter.h; ++y) {
@@ -375,11 +402,14 @@ int starterEyesIn(const SkinLook& look, const SkinLook& starter) {
 struct Placement {
     double x, y, c, s;
 
+    // Time O(1), space O(1).
     explicit Placement(const SkinShape& shape)
         : x(shape.x), y(shape.y), c(std::cos(shape.rot * kPi / 180.0)),
           s(std::sin(shape.rot * kPi / 180.0)) {}
 
+    // Time O(1), space O(1).
     Point toWorld(double lx, double ly) const { return {x + lx * c - ly * s, y + lx * s + ly * c}; }
+    // Time O(1), space O(1).
     Point toLocal(Point p) const {
         const double dx = p.x - x, dy = p.y - y;
         return {dx * c + dy * s, -dx * s + dy * c};
@@ -388,6 +418,7 @@ struct Placement {
 
 /// The outline as a list of points in grid space, for the shapes whose
 /// outline is made of segments.
+/// Time O(points), space O(points) (amortized).
 std::vector<Point> outlineOf(const SkinShape& shape, const Placement& at) {
     std::vector<Point> out;
     switch (shape.t) {
@@ -420,6 +451,7 @@ std::vector<Point> outlineOf(const SkinShape& shape, const Placement& at) {
     return out;
 }
 
+// Time O(T), space O(S) (including paintOf() and skinGradientMid()).
 void sampleShape(Raster& raster, const SkinShape& shape) {
     const Placement at(shape);
     const bool filled = !shape.fill.empty() && shape.t != SkinShapeType::Line;
@@ -431,8 +463,10 @@ void sampleShape(Raster& raster, const SkinShape& shape) {
 
     // The closed shapes, tested a cell at a time in their own local space.
     // `edge` is the distance from the outline, for the stroke.
+    // Callback time O(1), space O(1).
     auto perCell = [&](double reach, auto&& inside, auto&& edge) {
         const double r = reach + half;
+        // Callback time O(1), space O(1).
         raster.eachCell(shape.x - r, shape.y - r, shape.x + r, shape.y + r, [&](int x, int y, Point p) {
             const Point l = at.toLocal(p);
             if (stroked && edge(l) <= half) {
@@ -447,7 +481,9 @@ void sampleShape(Raster& raster, const SkinShape& shape) {
         case SkinShapeType::Circle: {
             const double r = shape.r != 0 ? shape.r : 1.0;
             perCell(
+                // Callback time O(1), space O(1).
                 r, [&](Point l) { return l.x * l.x + l.y * l.y <= r * r; },
+                // Callback time O(1), space O(1).
                 [&](Point l) { return std::abs(std::sqrt(l.x * l.x + l.y * l.y) - r); });
             return;
         }
@@ -456,7 +492,9 @@ void sampleShape(Raster& raster, const SkinShape& shape) {
             const double ry = shape.ry != 0 ? shape.ry : 1.0;
             perCell(
                 std::max(rx, ry),
+                // Callback time O(1), space O(1).
                 [&](Point l) { return (l.x / rx) * (l.x / rx) + (l.y / ry) * (l.y / ry) <= 1.0; },
+                // Callback time O(1), space O(1).
                 [&](Point l) {
                     // First-order distance to the ellipse, |g| / |grad g|
                     // for g = |(x/rx, y/ry)| - 1: exact on a circle and
@@ -472,7 +510,9 @@ void sampleShape(Raster& raster, const SkinShape& shape) {
             const double rx = shape.rx != 0 ? shape.rx : 1.0;
             const double ry = shape.ry != 0 ? shape.ry : 1.0;
             perCell(
+                // Callback time O(1), space O(1).
                 std::hypot(rx, ry), [&](Point l) { return std::abs(l.x) <= rx && std::abs(l.y) <= ry; },
+                // Callback time O(1), space O(1).
                 [&](Point l) {
                     const double ax = std::abs(l.x) - rx, ay = std::abs(l.y) - ry;
                     if (ax <= 0 && ay <= 0) return std::min(-ax, -ay);
@@ -495,6 +535,7 @@ void sampleShape(Raster& raster, const SkinShape& shape) {
     }
 }
 
+// Time O(1), space O(1).
 bool sameColour(std::uint32_t a, std::uint32_t b, int slack) {
     if (a == b) return true;
     if (a == 0 || b == 0) return false;
@@ -508,6 +549,7 @@ bool sameColour(std::uint32_t a, std::uint32_t b, int slack) {
 
 /// True when `look` has `colour` -- or nothing, for an unpainted cell --
 /// within kSkinLookNudgeCells of (x, y).
+/// Time O(1), space O(1).
 bool foundNear(const SkinLook& look, std::uint32_t colour, int x, int y, int slack) {
     if (sameColour(colour, look.at(x, y), slack)) return true;
     for (int dy = -kSkinLookNudgeCells; dy <= kSkinLookNudgeCells; ++dy) {
@@ -519,6 +561,7 @@ bool foundNear(const SkinLook& look, std::uint32_t colour, int x, int y, int sla
 }
 
 /// True when `look` paints anything within kSkinLookNudgeCells of (x, y).
+/// Time O(1), space O(1).
 bool paintedNear(const SkinLook& look, int x, int y) {
     for (int dy = -kSkinLookNudgeCells; dy <= kSkinLookNudgeCells; ++dy) {
         for (int dx = -kSkinLookNudgeCells; dx <= kSkinLookNudgeCells; ++dx) {
@@ -532,12 +575,14 @@ bool paintedNear(const SkinLook& look, int x, int y) {
 /// both paint the cell and it is rim on both, or one paints it right beside what
 /// the other paints. Rim on one only does not count: an ear drawn over the other
 /// skin's rim is the middle of something new.
+/// Time O(1), space O(1).
 bool onlyRimsDiffer(const SkinLook& a, const SkinLook& b, int x, int y) {
     const bool paintedA = a.at(x, y) != 0, paintedB = b.at(x, y) != 0;
     if (paintedA && paintedB) return inRim(a, x, y) && inRim(b, x, y);
     return paintedNear(paintedA ? b : a, x, y);
 }
 
+// Time O(rows * columns), space O(1).
 int countDifferences(const SkinLook& a, const SkinLook& b, int stopAfter, int colourSlack,
                      bool forgiveRims) {
     if (a.w == 0 && b.w == 0) return 0;
@@ -573,6 +618,7 @@ int countDifferences(const SkinLook& a, const SkinLook& b, int stopAfter, int co
 /// catalog. Its shape is not, past the nudge: ears or a crown are all rim, and they
 /// are a new skin. Line art with no body is nothing but rim, so it is compared in
 /// full.
+/// Time O(rows * columns), space O(1).
 int innerDifference(const SkinLook& a, const SkinLook& b, int stopAfter) {
     return countDifferences(a, b, stopAfter, kSkinSimilarColourSlack, a.hasBody && b.hasBody);
 }
@@ -580,7 +626,9 @@ int innerDifference(const SkinLook& a, const SkinLook& b, int stopAfter) {
 /// `look` resized by `scale` about its middle and moved so that middle lands on
 /// `like`'s. Nearest-cell, which is fine here: the comparison it is for forgives
 /// a cell of movement anyway.
+/// Time O(rows * columns + height + cells), space O(height + cells + rows * columns) (amortized).
 SkinLook fittedOnto(const SkinLook& look, const SkinLook& like, double scale) {
+    // Callback time O(1), space O(1).
     const auto toGrid = [&](int at, double from, double to) {
         return static_cast<int>(std::lround((at - from) * scale + to));
     };
@@ -624,6 +672,7 @@ SkinLook fittedOnto(const SkinLook& look, const SkinLook& like, double scale) {
 /// True when no more than `allowed` cells differ, as drawn or with the pictures
 /// lined up. The smaller is fitted onto the larger whichever way round they were
 /// passed, and their areas give the ratio, which a stray speck barely moves.
+/// Time O(T), space O(S) (including innerDifference() and fittedOnto()).
 bool differsByAtMostLinedUp(const SkinLook& a, const SkinLook& b, int allowed) {
     if (innerDifference(a, b, allowed) <= allowed) return true;
     if (a.painted == 0 || b.painted == 0) return false;
@@ -634,18 +683,21 @@ bool differsByAtMostLinedUp(const SkinLook& a, const SkinLook& b, int allowed) {
     return innerDifference(large, fittedOnto(small, large, scale), allowed) <= allowed;
 }
 
+// Time O(height), space O(1).
 void hashBytes(std::uint64_t& h, const void* data, std::size_t size) {
     const auto* bytes = static_cast<const unsigned char*>(data);
     for (std::size_t i = 0; i < size; ++i)
         h = (h ^ bytes[i]) * 1099511628211ull;
 }
 
+// Time O(height), space O(1).
 void hashNumber(std::uint64_t& h, double v) {
     std::uint64_t bits = 0;
     std::memcpy(&bits, &v, sizeof bits);
     hashBytes(h, &bits, sizeof bits);
 }
 
+// Time O(height), space O(1).
 void hashText(std::uint64_t& h, const std::string& s) {
     hashNumber(h, static_cast<double>(s.size()));
     hashBytes(h, s.data(), s.size());
@@ -653,9 +705,11 @@ void hashText(std::uint64_t& h, const std::string& s) {
 
 } // namespace
 
+// Time O(shapes + T), space O(S).
 SkinLook sampleSkinLook(const std::vector<SkinShape>& shapes) {
     // The starter's own, sampled once: its eyes are what every other look's
     // ownDetail leaves out, and it has nothing of its own.
+    // Callback time O(shapes + T), space O(S) (including sampleShape() and crop()).
     static const SkinLook starter = [] {
         Raster raster;
         for (const SkinShape& shape : starterSkinShapes())
@@ -670,20 +724,24 @@ SkinLook sampleSkinLook(const std::vector<SkinShape>& shapes) {
     return look;
 }
 
+// Time O(rows * columns), space O(1).
 int skinLookDifference(const SkinLook& a, const SkinLook& b, int stopAfter) {
     return countDifferences(a, b, stopAfter, kSkinLookColourSlack, false);
 }
 
+// Time O(T), space O(S) (including differsByAtMostLinedUp()).
 bool skinsLookAlikeLinedUp(const SkinLook& a, const SkinLook& b) {
     return differsByAtMostLinedUp(a, b, kSkinLookAlikeCells);
 }
 
+// Time O(T), space O(S) (including differsByAtMostLinedUp()).
 bool skinsLookSimilar(const SkinLook& a, const SkinLook& b) {
     const int detailShare =
         static_cast<int>(kSkinSimilarDetailShare * std::min(a.ownDetail, b.ownDetail));
     return differsByAtMostLinedUp(a, b, std::max(kSkinLookAlikeCells, detailShare));
 }
 
+// Time O(shapes * points + T), space O(1) (including hashNumber() and hashText()).
 std::uint64_t skinShapesHash(const std::vector<SkinShape>& shapes) {
     std::uint64_t h = 1469598103934665603ull;
     for (const SkinShape& s : shapes) {
@@ -701,6 +759,7 @@ std::uint64_t skinShapesHash(const std::vector<SkinShape>& shapes) {
     return h;
 }
 
+// Time O(1), space O(1) (amortized).
 std::vector<SkinShape> starterSkinShapes() {
     std::vector<SkinShape> out;
     SkinShape body;

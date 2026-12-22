@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/ui/text_cache.h"
 
 // Native only. The whole file is about caching what the SOFTWARE rasterizer
@@ -52,11 +54,13 @@ struct Cache {
     std::uint64_t clock = 0;
 };
 
+// Time O(1), space O(1).
 Cache& cache() {
     static Cache instance;
     return instance;
 }
 
+// Time O(entries^2), space O(1) (expected).
 void evictIfNeeded() {
     Cache& c = cache();
     if (c.bytes <= kMaxBytes) return;
@@ -85,6 +89,7 @@ void evictIfNeeded() {
 
 } // namespace
 
+// Time O(bytes + points), space O(points + bytes).
 void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double baseline,
                     const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
                     bool fillFirst) {
@@ -92,6 +97,7 @@ void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double ba
     appendGlyphs(glyphs, s, penX, baseline, style.size);
     if (glyphs.empty()) return;
 
+    // Callback time O(bytes), space O(bytes).
     const auto strokePass = [&] {
         if (strokeWidth <= 0) return;
         canvas.save();
@@ -102,6 +108,7 @@ void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double ba
         canvas.stroke(glyphs);
         canvas.restore();
     };
+    // Callback time O(1), space O(1).
     const auto fillPass = [&] {
         setFill(canvas, style.fill, fillAlpha);
         canvas.fill(glyphs, "nonzero");
@@ -117,6 +124,7 @@ void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double ba
     }
 }
 
+// Time O(n^2), space O(bytes + points) (expected).
 bool paintRunCached(Canvas& canvas, const std::string& s, double penX, double baseline,
                     const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
                     bool fillFirst) {
@@ -221,11 +229,13 @@ bool paintRunCached(Canvas& canvas, const std::string& s, double penX, double ba
     return true;
 }
 
+// Time O(entries), space O(1).
 void clearTextCache() {
     cache().entries.clear();
     cache().bytes = 0;
 }
 
+// Time O(1), space O(1).
 void textCacheStats(std::size_t& entries, std::size_t& bytes) {
     entries = cache().entries.size();
     bytes = cache().bytes;

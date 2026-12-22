@@ -16,6 +16,7 @@
 // Nothing here holds state. Layout, hover and press are the caller's business,
 // so hit-testing stays with the panel that owns the geometry.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
 #include <string>
 
@@ -34,14 +35,18 @@ namespace flix::ui {
 
 /// Begins a rounded-rect path. Everything below is built from this; call it
 /// directly when you need a clip or a stroke this file has no name for.
+/// Time O(1), space O(1).
 void roundPath(Canvas&, Rect, double radius);
 
+// Time O(1), space O(1).
 void fillRound(Canvas&, Rect, double radius, std::uint32_t rgb, double alpha = 1.0);
+// Time O(1), space O(1).
 void strokeRound(Canvas&, Rect, double radius, std::uint32_t rgb, double width);
 
 /// A filled five-point star about `centre`: its points `radius` out, its
 /// notches at 0.45 of that, the first point straight up. What the shop and the
 /// notifications draw where the shipped face has no star glyph to type.
+/// Time O(1), space O(1).
 void fillStar(Canvas&, Vec2 centre, double radius, std::uint32_t rgb);
 
 // ---------------------------------------------------------------------------
@@ -58,6 +63,7 @@ void fillStar(Canvas&, Vec2 centre, double radius, std::uint32_t rgb);
 /// gives its controls one filled round_rect and a stroke, so nothing about
 /// them has a square shoulder to match.
 /// The frame is borderOf(fill).
+/// Time O(1), space O(1).
 void cardFrame(Canvas&, Rect, std::uint32_t fill, double borderWidth, double radius);
 
 /// The two-fill treatment at an arbitrary size, for slots and buttons. Unlike
@@ -67,6 +73,7 @@ void cardFrame(Canvas&, Rect, std::uint32_t fill, double borderWidth, double rad
 ///
 /// The rim is borderOf(fill). `face`, when given, paints the inside instead of
 /// `fill` -- a hovered control lights its face while its rim holds still.
+/// Time O(1), space O(1).
 void inlaid(Canvas&, Rect, std::uint32_t fill, double borderWidth, double radius, double alpha = 1.0,
             std::uint32_t face = 0xFFFFFFFFu);
 
@@ -77,16 +84,19 @@ void inlaid(Canvas&, Rect, std::uint32_t fill, double borderWidth, double radius
 /// craft key's windows, the talents and the shop are florr's and draw florr's
 /// rim instead (drawFlorrPanel, menus.h). Use it for the panel itself;
 /// `inlaid` above is the button treatment, for the controls on it.
+/// Time O(1), space O(1).
 void panelCard(Canvas&, Rect, const PanelSkin&, double borderWidth = kMenuBorder,
                double radius = kMenuRadius);
 
 /// The panel's centred title, and the instruction line under it. The tall list
 /// panels use this one.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void panelTitle(Canvas&, Rect panel, const std::string& title, const std::string& subtitle = {});
 
 /// The overlay panels put their heading in the top-left corner instead, at
 /// 20px with a thin outline. Both live here so the two families of panel
 /// cannot drift into three.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void panelHeading(Canvas&, Rect panel, const std::string& title);
 
 // ---------------------------------------------------------------------------
@@ -96,6 +106,7 @@ void panelHeading(Canvas&, Rect panel, const std::string& title);
 /// Where the close button sits in a panel of these bounds. Every panel that
 /// hangs one off its own top-right corner uses this; the shop, whose header is
 /// a plate inside the card, positions its own inside that plate.
+/// Time O(1), space O(1).
 Rect closeButtonRect(Rect panel);
 
 /// Where a press CLOSES a panel of these bounds: closeButtonRect, and for a
@@ -111,6 +122,7 @@ Rect closeButtonRect(Rect panel);
 /// ("Refresh", "Mark All Read"). Never below it, where the scrolling cards'
 /// lists begin. A mouse gets the button exactly, as before -- it can hit 29
 /// units, and the hover it shows is drawn to them.
+/// Time O(1), space O(1).
 Rect closeButtonHit(Rect panel, const Window& window);
 
 /// THE close button. One size, one pair of radii, one colour, one hover.
@@ -121,12 +133,14 @@ Rect closeButtonHit(Rect panel, const Window& window);
 /// player reaches for without looking ended up different on every card. Draw it
 /// at `closeButtonRect` unless the panel's header genuinely is not the card's
 /// corner, and size that rect kCloseSize either way.
+/// Time O(bytes), space O(bytes).
 void panelClose(Canvas&, Rect, bool hovered);
 
 /// A flat rounded header button with a centred, unstroked label -- the pill
 /// the overlay panels put in their top-right corner ("Refresh", "Mark All
 /// Read"). No border and no outline on the text: it sits on a known panel
 /// colour and an outline there reads as a second, heavier control.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void pillButton(Canvas&, Rect, const std::string& label, std::uint32_t fill, double textSize = 14.0);
 
 /// The cross inside a close control, drawn rather than typed: the reference's
@@ -138,6 +152,7 @@ void pillButton(Canvas&, Rect, const std::string& label, std::uint32_t fill, dou
 /// weight is set by INK rather than by the glyph's apparent stroke: over a
 /// 16x16 box the browser's cross covers 50.1px of white, so two round-capped
 /// arms of 15.6px overlapping once solve to 1.6.
+/// Time O(bytes), space O(bytes).
 void closeCross(Canvas&, Rect, double arm, double width, bool roundCap);
 
 /// A small labelled button: the panel chrome's Switch, Craft, Reset, Refresh.
@@ -149,6 +164,7 @@ struct ChipStyle {
     double textSize = 13.0;
     bool enabled = true;
 };
+// Time O(bytes + pixels), space O(bytes + pixels).
 void chip(Canvas&, Rect, const std::string& label, bool hovered, const ChipStyle& = {});
 
 // ---------------------------------------------------------------------------
@@ -157,15 +173,18 @@ void chip(Canvas&, Rect, const std::string& label, bool hovered, const ChipStyle
 
 /// Body text on a panel: white, outlined hard enough to read over a saturated
 /// fill or a mob sprite, and never over-stroked at small sizes.
+/// Time O(1), space O(1).
 TextStyle labelStyle(double size, std::uint32_t fill);
 
 /// Stroke-then-fill text whose OUTLINE carries an alpha -- the forge's and the
 /// oracle's labels, which are stroked at 60% where every other panel strokes
 /// solid black. Always round-joined; see the definition.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void outlinedText(Canvas&, const std::string& s, double x, double y, const TextStyle& style,
                   double strokeAlpha);
 
 /// The bold, round-joined label style those two panels set every line in.
+/// Time O(1), space O(1).
 TextStyle panelLabel(double size, Align align, Baseline baseline);
 
 } // namespace flix::ui

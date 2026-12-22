@@ -4,6 +4,9 @@
 // Kept apart from the chat itself so the ranking can be tested without a
 // window: the list Enter completes from is exactly the list this returns.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #pragma once
 
 #include <algorithm>
@@ -18,6 +21,7 @@ namespace flix::ui {
 
 /// Lower case, with every run of spaces made one: "/Admin  Give" and
 /// "/admin give" are the same request.
+/// Time O(bytes), space O(bytes).
 inline std::string normalizedCommandText(std::string_view typed) {
     std::string out;
     out.reserve(typed.size());
@@ -29,6 +33,7 @@ inline std::string normalizedCommandText(std::string_view typed) {
 }
 
 /// Edits (insert, delete, change, or swap two neighbours) from `a` to `b`.
+/// Time O(items^2), space O(1).
 inline int commandEditDistance(std::string_view a, std::string_view b) {
     const std::size_t n = a.size();
     const std::size_t m = b.size();
@@ -64,6 +69,7 @@ inline int commandEditDistance(std::string_view a, std::string_view b) {
 /// 3 and 4 look only at the word still being typed, and only among commands
 /// that share everything before it, so a line that has moved on to its
 /// arguments ("/admin give bob") offers nothing and Enter sends it.
+/// Time O(commands * bytes + items + T), space O(n + S) (amortized).
 inline std::vector<std::size_t> rankCommandMatches(std::string_view typed,
                                                    const std::vector<std::string>& commands) {
     const std::string needle = normalizedCommandText(typed);

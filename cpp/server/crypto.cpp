@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "server/crypto.h"
 
 #include <algorithm>
@@ -26,6 +27,7 @@ constexpr std::uint32_t kSha256K[64] = {
     0xc67178f2u,
 };
 
+// Time O(1), space O(1).
 inline std::uint32_t rotr32(std::uint32_t x, int n) {
     return (x >> n) | (x << (32 - n));
 }
@@ -203,11 +205,13 @@ struct Blowfish {
     std::uint32_t s[1024];
 };
 
+// Time O(1), space O(1).
 inline std::uint32_t feistel(const std::uint32_t* s, std::uint32_t x) {
     return ((s[(x >> 24) & 0xFF] + s[0x100 + ((x >> 16) & 0xFF)]) ^ s[0x200 + ((x >> 8) & 0xFF)]) +
            s[0x300 + (x & 0xFF)];
 }
 
+// Time O(1), space O(1).
 void encipher(const Blowfish& c, std::uint32_t& xl, std::uint32_t& xr) {
     std::uint32_t l = xl ^ c.p[0];
     std::uint32_t r = xr;
@@ -223,6 +227,7 @@ void encipher(const Blowfish& c, std::uint32_t& xl, std::uint32_t& xr) {
 
 /// Reads the next big-endian word out of `data`, wrapping at its end. The
 /// wrap is what makes a short password fill all 18 subkeys.
+/// Time O(1), space O(1).
 std::uint32_t streamToWord(const std::uint8_t* data, std::size_t length, std::size_t& cursor) {
     std::uint32_t word = 0;
     for (int i = 0; i < 4; ++i) {
@@ -232,6 +237,7 @@ std::uint32_t streamToWord(const std::uint8_t* data, std::size_t length, std::si
     return word;
 }
 
+// Time O(1), space O(1).
 void expandState(Blowfish& c, const std::uint8_t* salt, std::size_t saltLength, const std::uint8_t* key,
                  std::size_t keyLength) {
     std::size_t cursor = 0;
@@ -258,6 +264,7 @@ void expandState(Blowfish& c, const std::uint8_t* salt, std::size_t saltLength, 
 
 /// The same expansion with an all-zero salt. This is the half that runs 2^cost
 /// times, so it is where every millisecond of the work factor lives.
+/// Time O(1), space O(1).
 void expandZeroSalt(Blowfish& c, const std::uint8_t* key, std::size_t keyLength) {
     std::size_t cursor = 0;
     for (int i = 0; i < 18; ++i)
@@ -282,6 +289,7 @@ void expandZeroSalt(Blowfish& c, const std::uint8_t* key, std::size_t keyLength)
 
 const char kB64[] = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
+// Time O(1), space O(1).
 int b64Value(char c) {
     for (int i = 0; i < 64; ++i) {
         if (kB64[i] == c) return i;
@@ -289,6 +297,7 @@ int b64Value(char c) {
     return -1;
 }
 
+// Time O(bytes), space O(bytes) (including output).
 std::string b64Encode(const std::uint8_t* data, std::size_t length) {
     std::string out;
     out.reserve((length * 8 + 5) / 6);
@@ -320,6 +329,7 @@ std::string b64Encode(const std::uint8_t* data, std::size_t length) {
 /// Decodes exactly `length` bytes. Returns false on any character outside the
 /// alphabet or on a truncated group, so a hand-edited salt is rejected rather
 /// than quietly hashed against garbage.
+/// Time O(bytes), space O(bytes) (including output).
 bool b64Decode(const std::string& text, std::size_t offset, std::size_t length, std::uint8_t* out) {
     std::size_t produced = 0;
     std::size_t i = offset;
@@ -356,6 +366,7 @@ struct Setting {
 };
 
 /// Parses `$2<flavor>$NN$` plus 22 salt characters from the front of `text`.
+/// Time O(1), space O(1).
 bool parseSetting(const std::string& text, Setting& out) {
     if (text.size() < 29) return false;
     if (text[0] != '$' || text[1] != '2' || text[3] != '$') return false;
@@ -381,6 +392,7 @@ bool parseSetting(const std::string& text, Setting& out) {
 /// NUL-terminated string, so a password containing an embedded NUL was hashed
 /// against its prefix; matching that is the difference between a legacy
 /// account logging in and not.
+/// Time O(1), space O(1).
 std::string keyMaterial(const std::string& password) {
     std::size_t length = password.find('\0');
     if (length == std::string::npos) length = password.size();
@@ -390,6 +402,7 @@ std::string keyMaterial(const std::string& password) {
     return key;
 }
 
+// Time O(rounds + passwordBytes), space O(1) (for the configured round count).
 std::string bcryptRaw(const std::string& password, const Setting& setting, const std::string& prefix) {
     const std::string key = keyMaterial(password);
     const auto* keyBytes = reinterpret_cast<const std::uint8_t*>(key.data());
@@ -432,15 +445,18 @@ std::string bcryptRaw(const std::string& password, const Setting& setting, const
 // ChaCha20
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 inline std::uint32_t rotl32(std::uint32_t x, int n) {
     return (x << n) | (x >> (32 - n));
 }
 
+// Time O(1), space O(1).
 inline std::uint32_t littleWord(const std::uint8_t* p) {
     return std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) | (std::uint32_t(p[2]) << 16) |
            (std::uint32_t(p[3]) << 24);
 }
 
+// Time O(1), space O(1).
 inline void putLittleWord(std::uint8_t* p, std::uint32_t v) {
     p[0] = static_cast<std::uint8_t>(v);
     p[1] = static_cast<std::uint8_t>(v >> 8);
@@ -449,6 +465,7 @@ inline void putLittleWord(std::uint8_t* p, std::uint32_t v) {
 }
 
 /// `tail` is the block's last four words: the counter, and the nonce.
+/// Time O(1), space O(1).
 void chachaBlock(const std::uint8_t key[32], const std::uint32_t tail[4], std::uint8_t out[64]) {
     const auto word = littleWord;
     std::uint32_t v[16] = {
@@ -458,6 +475,7 @@ void chachaBlock(const std::uint8_t key[32], const std::uint32_t tail[4], std::u
     };
     std::uint32_t x[16];
     std::memcpy(x, v, sizeof(x));
+    // Callback time O(1), space O(1).
     auto quarter = [&x](int a, int b, int c, int d) {
         x[a] += x[b];
         x[d] = rotl32(x[d] ^ x[a], 16);
@@ -488,6 +506,7 @@ void chachaBlock(const std::uint8_t key[32], const std::uint32_t tail[4], std::u
 
 class Poly1305 {
   public:
+    // Time O(1), space O(1).
     explicit Poly1305(const std::uint8_t key[32]) {
         r_[0] = littleWord(key) & 0x3ffffff;
         r_[1] = (littleWord(key + 3) >> 2) & 0x3ffff03;
@@ -500,6 +519,7 @@ class Poly1305 {
 
     /// Whole message pieces, each zero-padded to sixteen bytes, as RFC 8439's
     /// construction pads everything it is given.
+    /// Time O(bytes), space O(1).
     void updatePadded(const std::uint8_t* data, std::size_t size) {
         for (; size >= 16; data += 16, size -= 16)
             block(data);
@@ -509,6 +529,7 @@ class Poly1305 {
         block(last);
     }
 
+    // Time O(1), space O(1).
     void finish(std::uint8_t tag[16]) {
         std::uint32_t c = h_[1] >> 26;
         h_[1] &= 0x3ffffff;
@@ -545,12 +566,14 @@ class Poly1305 {
     }
 
   private:
+    // Time O(1), space O(1).
     void block(const std::uint8_t* m) {
         h_[0] += littleWord(m) & 0x3ffffff;
         h_[1] += (littleWord(m + 3) >> 2) & 0x3ffffff;
         h_[2] += (littleWord(m + 6) >> 4) & 0x3ffffff;
         h_[3] += (littleWord(m + 9) >> 6) & 0x3ffffff;
         h_[4] += (littleWord(m + 12) >> 8) | (1u << 24);
+        // Callback time O(1), space O(1).
         const auto wide = [](std::uint32_t a, std::uint32_t b) {
             return static_cast<std::uint64_t>(a) * b;
         };
@@ -581,6 +604,7 @@ class Poly1305 {
     std::uint32_t pad_[4];
 };
 
+// Time O(1), space O(1).
 void aeadTail(const std::uint8_t nonce[12], std::uint32_t counter, std::uint32_t tail[4]) {
     tail[0] = counter;
     for (int i = 0; i < 3; ++i)
@@ -588,6 +612,7 @@ void aeadTail(const std::uint8_t nonce[12], std::uint32_t counter, std::uint32_t
 }
 
 /// Blocks from counter 1 over `in`; block 0 keys the tag.
+/// Time O(bytes), space O(1).
 void aeadStream(const std::uint8_t key[32], const std::uint8_t nonce[12], const std::uint8_t* in,
                 std::size_t size, std::uint8_t* out) {
     std::uint32_t tail[4];
@@ -601,6 +626,7 @@ void aeadStream(const std::uint8_t key[32], const std::uint8_t nonce[12], const 
     }
 }
 
+// Time O(bytes), space O(1).
 void aeadTag(const std::uint8_t key[32], const std::uint8_t nonce[12], const void* aad,
              std::size_t aadSize, const std::uint8_t* sealed, std::size_t size, std::uint8_t tag[16]) {
     std::uint32_t tail[4];
@@ -619,6 +645,7 @@ void aeadTag(const std::uint8_t key[32], const std::uint8_t nonce[12], const voi
     mac.finish(tag);
 }
 
+// Time O(bytes), space O(1).
 bool readUrandom(std::uint8_t* out, std::size_t length) {
     std::FILE* f = std::fopen("/dev/urandom", "rb");
     if (!f) return false;
@@ -633,6 +660,7 @@ bool readUrandom(std::uint8_t* out, std::size_t length) {
 // SHA-256
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 void Sha256::reset() {
     state_[0] = 0x6a09e667u;
     state_[1] = 0xbb67ae85u;
@@ -646,6 +674,7 @@ void Sha256::reset() {
     totalBits_ = 0;
 }
 
+// Time O(1), space O(1).
 void Sha256::compress(const std::uint8_t block[64]) {
     std::uint32_t w[64];
     for (int i = 0; i < 16; ++i) {
@@ -685,6 +714,7 @@ void Sha256::compress(const std::uint8_t block[64]) {
     state_[7] += h;
 }
 
+// Time O(bytes), space O(1).
 void Sha256::update(const void* data, std::size_t length) {
     const auto* p = static_cast<const std::uint8_t*>(data);
     totalBits_ += std::uint64_t(length) * 8;
@@ -701,6 +731,7 @@ void Sha256::update(const void* data, std::size_t length) {
     }
 }
 
+// Time O(1), space O(1).
 void Sha256::finish(std::uint8_t out[32]) {
     const std::uint64_t bits = totalBits_;
     std::uint8_t pad = 0x80;
@@ -721,12 +752,14 @@ void Sha256::finish(std::uint8_t out[32]) {
     }
 }
 
+// Time O(bytes), space O(1).
 void sha256(const void* data, std::size_t length, std::uint8_t out[32]) {
     Sha256 h;
     h.update(data, length);
     h.finish(out);
 }
 
+// Time O(bytes), space O(bytes) (including output).
 std::string toHex(const std::uint8_t* bytes, std::size_t length) {
     static const char* digits = "0123456789abcdef";
     std::string out;
@@ -738,6 +771,7 @@ std::string toHex(const std::uint8_t* bytes, std::size_t length) {
     return out;
 }
 
+// Time O(bytes), space O(1).
 std::string sha256Hex(const std::string& data) {
     std::uint8_t digest[32];
     sha256(data.data(), data.size(), digest);
@@ -748,17 +782,20 @@ std::string sha256Hex(const std::string& data) {
 // bcrypt
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 bool isBcryptHash(const std::string& stored) {
     Setting setting;
     return stored.size() == 60 && parseSetting(stored, setting);
 }
 
+// Time O(1), space O(1).
 int bcryptCost(const std::string& stored) {
     Setting setting;
     if (!parseSetting(stored, setting)) return -1;
     return setting.cost;
 }
 
+// Time O(rounds + passwordBytes), space O(1) (for the configured round count).
 std::string bcryptHash(const std::string& password, int cost) {
     if (cost < kBcryptMinCost || cost > kBcryptMaxCost) return {};
     Setting setting;
@@ -771,6 +808,7 @@ std::string bcryptHash(const std::string& password, int cost) {
     return bcryptRaw(password, setting, prefix);
 }
 
+// Time O(rounds + passwordBytes), space O(1) (for the configured round count).
 bool bcryptVerify(const std::string& password, const std::string& stored) {
     Setting setting;
     if (stored.size() != 60 || !parseSetting(stored, setting)) return false;
@@ -782,12 +820,14 @@ bool bcryptVerify(const std::string& password, const std::string& stored) {
 // ChaCha20-Poly1305
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes) (including output).
 void aeadSeal(const std::uint8_t key[32], const std::uint8_t nonce[12], const void* aad,
               std::size_t aadSize, const std::uint8_t* in, std::size_t size, std::uint8_t* out) {
     aeadStream(key, nonce, in, size, out);
     aeadTag(key, nonce, aad, aadSize, out, size, out + size);
 }
 
+// Time O(bytes), space O(bytes) (including output).
 bool aeadOpen(const std::uint8_t key[32], const std::uint8_t nonce[12], const void* aad,
               std::size_t aadSize, const std::uint8_t* in, std::size_t size, std::uint8_t* out) {
     if (size < kAeadTagBytes) return false;
@@ -806,6 +846,7 @@ bool aeadOpen(const std::uint8_t key[32], const std::uint8_t nonce[12], const vo
 // Randomness
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 SecureRandom::SecureRandom() {
     kernelSeeded_ = readUrandom(key_, sizeof(key_));
     if (!kernelSeeded_) {
@@ -819,6 +860,7 @@ SecureRandom::SecureRandom() {
     }
 }
 
+// Time O(1), space O(1).
 void SecureRandom::refill() {
     std::uint8_t block[256];
     for (int i = 0; i < 4; ++i, ++counter_) {
@@ -834,6 +876,7 @@ void SecureRandom::refill() {
     offset_ = 0;
 }
 
+// Time O(bytes), space O(1).
 void SecureRandom::bytes(void* out, std::size_t length) {
     auto* p = static_cast<std::uint8_t*>(out);
     while (length > 0) {
@@ -848,6 +891,7 @@ void SecureRandom::bytes(void* out, std::size_t length) {
     }
 }
 
+// Time O(bytes), space O(bytes) (including output).
 std::string SecureRandom::hex(std::size_t byteCount) {
     std::string raw;
     raw.resize(byteCount);
@@ -855,11 +899,13 @@ std::string SecureRandom::hex(std::size_t byteCount) {
     return toHex(reinterpret_cast<const std::uint8_t*>(raw.data()), byteCount);
 }
 
+// Time O(1), space O(1).
 SecureRandom& secureRandom() {
     static SecureRandom instance;
     return instance;
 }
 
+// Time O(bytes), space O(1).
 bool constantTimeEquals(const std::string& a, const std::string& b) {
     if (a.size() != b.size()) return false;
     unsigned int diff = 0;

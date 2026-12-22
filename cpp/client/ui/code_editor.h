@@ -13,6 +13,9 @@
 // It can also show bytes that are not text as a hex dump, read-only, so the
 // asset browser's binary files scroll the same way its text does.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -48,46 +51,72 @@ class CodeEditor {
 
     /// Starts over on `text`, as what was saved: no undo, nothing selected,
     /// scrolled to the top. `hex` shows it as a dump instead, and read-only.
+    /// Time O(n), space O(bytes).
     void load(std::string text, assets::Syntax syntax, bool hex = false);
     /// The same, but the view stays where it is and so does the caret, as far
     /// as the new text reaches: for a buffer replaced by what it was saved as.
+    /// Time O(n), space O(bytes).
     void reload(std::string text);
     /// What the buffer holds now is what was saved.
+    /// Time O(bytes), space O(bytes).
     void markSaved() { saved_ = text_; }
 
+    // Time O(1), space O(1).
     const std::string& text() const { return text_; }
+    // Time O(1), space O(1).
     bool hex() const { return hex_; }
+    // Time O(bytes), space O(1).
     bool dirty() const { return text_ != saved_; }
+    // Time O(1), space O(1).
     bool focused() const { return field_.focused; }
+    // Time O(1), space O(1).
     void focusAtEnd(double timeSeconds) { field_.focusAtEnd(text_, timeSeconds); }
+    // Time O(1), space O(1).
     void focusAtStart(double timeSeconds);
     /// Lets go of the caret and of a scrollbar drag -- what a panel closing does.
+    /// Time O(1), space O(1).
     void blur();
 
     /// The caret's line and column, both from 1, for a status line.
+    /// Time O(log items), space O(1).
     std::size_t caretLine() const;
+    // Time O(items + bytes), space O(1).
     std::size_t caretColumn() const;
 
+    // Time O(width * bytes), space O(bytes).
     Layout layout(Rect box) const;
 
     /// The pointer, the wheel and, while the editor has the caret, the keys.
     /// A press outside `keepFocus` takes the caret away. Run before draw(), so
     /// a press lands where the frame it was aimed at drew the text.
+    /// Time O(T), space O(S) (including trackTextMouseWith() and redo()).
     Input update(MenuContext&, const Layout&, Rect keepFocus);
 
+    // Time O(T), space O(S) (including draw calls).
     void draw(Canvas&, const Layout&, Vec2 mouse, double timeSeconds) const;
 
   private:
+    // Time O(1), space O(1).
     std::size_t rowCount() const;
+    // Time O(1), space O(1).
     std::size_t lineEnd(std::size_t line) const;
+    // Time O(bytes), space O(1).
     std::size_t visibleStart(std::size_t line) const;
+    // Time O(1), space O(1).
     double maxScrollY(const Layout&) const;
+    // Time O(1), space O(1).
     void clampScroll(const Layout&);
+    // Time O(iterations * bytes), space O(bytes).
     std::size_t offsetAt(const Layout&, Vec2 point) const;
+    // Time O(width * bytes), space O(bytes).
     double xOf(const Layout&, std::size_t line, std::size_t offset) const;
+    // Time O(iterations + T), space O(S).
     void followCaret(const Layout&);
+    // Time O(bytes), space O(bytes).
     void replaceSelection(const std::string& with);
+    // Time O(bytes), space O(bytes) (amortized).
     void carryIndent();
+    // Time O(lines + bytes), space O(bytes).
     void reindex();
 
     struct Thumb {
@@ -95,10 +124,14 @@ class CodeEditor {
         Rect rect;
         double travel = 0;
     };
+    // Time O(1), space O(1).
     Thumb thumbOf(const Layout&) const;
 
+    // Time O(n^2 + T), space O(bytes + S).
     void drawText(Canvas&, const Layout&, double timeSeconds) const;
+    // Time O(rows * bytes + T), space O(bytes + S).
     void drawGutter(Canvas&, const Layout&) const;
+    // Time O(rows * bytes + T), space O(bytes + S).
     void drawHex(Canvas&, const Layout&) const;
 
     /// The buffer, and what it held when it was loaded or last saved.

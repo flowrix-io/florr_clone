@@ -1,5 +1,7 @@
 // The leaderboard: every account ranked by XP.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -8,6 +10,7 @@
 
 namespace flix {
 
+// Time O(n^2), space O(rows + accounts + bytes) (amortized).
 void GameServer::handleLeaderboard(const Session& session, net::Connection& connection,
                                    ByteReader& reader) {
     const bool includeAdmins = reader.boolean();
@@ -42,6 +45,7 @@ void GameServer::handleLeaderboard(const Session& session, net::Connection& conn
     constexpr std::size_t kRows = 50;
     const std::size_t shown = std::min(kRows, rows.size());
     std::partial_sort(rows.begin(), rows.begin() + static_cast<long>(shown), rows.end(),
+                      // Callback time O(1), space O(1).
                       [](const Row& a, const Row& b) { return a.totalXp > b.totalXp; });
 
     // The count beside the title is over every account, not over the 50 rows

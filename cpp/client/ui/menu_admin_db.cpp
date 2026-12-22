@@ -23,6 +23,9 @@
 // applies what differs between them (AdminDbOp::Patch). The text is then
 // rebuilt from what the server says it stored.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
@@ -194,6 +197,7 @@ struct State {
     std::uint32_t seenGone = 0;
 };
 
+// Time O(1), space O(1).
 State& state() {
     static State s;
     return s;
@@ -201,6 +205,7 @@ State& state() {
 
 /// A path as one string, for the expansion set and the armed button. The
 /// separator is a control character no key in the file can hold.
+/// Time O(items * bytes), space O(bytes).
 std::string pathKey(const net::AdminDbPath& path) {
     std::string out;
     for (const std::string& step : path) {
@@ -212,10 +217,12 @@ std::string pathKey(const net::AdminDbPath& path) {
 
 /// The identity a document is remembered under: an account's name in any
 /// case, since the server answers with the stored spelling of a typed one.
+/// Time O(bytes), space O(bytes).
 std::string docIdentity(net::AdminDbScope scope, const std::string& key) {
     return scope == net::AdminDbScope::Account ? "a:" + lowerCase(key) : "t:" + key;
 }
 
+// Time O(1), space O(1).
 TextStyle label(double size, std::uint32_t fill = kPaper, Align align = Align::Left) {
     TextStyle style;
     style.size = size;
@@ -228,6 +235,7 @@ TextStyle label(double size, std::uint32_t fill = kPaper, Align align = Align::L
 
 /// A clickable rect, cut down to the part of it inside `view` -- a half
 /// scrolled row must not answer below the pane it is drawn in.
+/// Time O(1), space O(1).
 Rect clipTo(Rect r, Rect view) {
     const double x0 = std::max(r.x, view.x);
     const double y0 = std::max(r.y, view.y);
@@ -236,6 +244,7 @@ Rect clipTo(Rect r, Rect view) {
     return {x0, y0, std::max(0.0, x1 - x0), std::max(0.0, y1 - y0)};
 }
 
+// Time O(1), space O(1).
 void clipCanvas(Canvas& canvas, Rect r) {
     canvas.beginPath();
     canvas.rect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
@@ -243,6 +252,7 @@ void clipCanvas(Canvas& canvas, Rect r) {
     canvas.clip();
 }
 
+// Time O(1), space O(1).
 void dot(Canvas& canvas, double x, double y, double radius, std::uint32_t colour) {
     setFill(canvas, colour);
     canvas.beginPath();
@@ -252,6 +262,7 @@ void dot(Canvas& canvas, double x, double y, double radius, std::uint32_t colour
 }
 
 /// A small coloured word on a dark pill -- ADMIN, MUTED. Returns its width.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 double badge(Canvas& canvas, const std::string& word, double x, double cy, std::uint32_t ink) {
     const double width = measure(word, 10.0) + 10.0;
     fillRound(canvas, Rect{x, cy - 8.0, width, 16.0}, 4.0, kInk, 0.35);
@@ -260,6 +271,7 @@ double badge(Canvas& canvas, const std::string& word, double x, double cy, std::
 }
 
 /// The disclosure triangle in front of an object or array.
+/// Time O(1), space O(1).
 void disclosure(Canvas& canvas, double x, double cy, bool open) {
     setFill(canvas, kPaper, 0.85);
     canvas.beginPath();
@@ -276,6 +288,7 @@ void disclosure(Canvas& canvas, double x, double cy, bool open) {
     canvas.fill();
 }
 
+// Time O(1), space O(1).
 std::uint32_t valueInk(const net::AdminDbNode& node) {
     switch (node.type) {
         case Json::Type::String:
@@ -295,6 +308,7 @@ std::uint32_t valueInk(const net::AdminDbNode& node) {
 
 /// How a value reads in its row. Strings keep their quotes, so "12" and 12
 /// cannot be mistaken for one another.
+/// Time O(digits * bytes + nodes * log fields), space O(bytes + depth).
 std::string valueText(const net::AdminDbNode& node) {
     switch (node.type) {
         case Json::Type::String:
@@ -313,6 +327,7 @@ std::string valueText(const net::AdminDbNode& node) {
 }
 
 /// "1 entry", "3 items": a table's size the way its kind counts it.
+/// Time O(digits * bytes), space O(bytes).
 std::string entriesText(std::uint32_t count, bool isArray) {
     const char* noun =
         isArray ? (count == 1 ? " item" : " items") : (count == 1 ? " entry" : " entries");
@@ -322,6 +337,7 @@ std::string entriesText(std::uint32_t count, bool isArray) {
 /// A timestamp's date, for a number that is plainly one: a key that names a
 /// moment ("createdAt", "timestamp") holding Unix millis in this century.
 /// Empty for anything else -- a guess shown as fact would be worse than none.
+/// Time O(bytes), space O(bytes).
 std::string timestampHint(const std::string& key, const net::AdminDbNode& node) {
     if (node.type != Json::Type::Number) return {};
     const bool named =
@@ -335,6 +351,7 @@ std::string timestampHint(const std::string& key, const net::AdminDbNode& node) 
     return buffer;
 }
 
+// Time O(n^3 + T), space O(bytes + children + depth) (including pathKey()).
 void flatten(const net::AdminDbNode& node, net::AdminDbPath& path, int depth, const State& s,
              bool accountDoc, std::vector<TreeRow>& out) {
     for (std::size_t i = 0; i < node.children.size(); ++i) {
@@ -374,11 +391,13 @@ void flatten(const net::AdminDbNode& node, net::AdminDbPath& path, int depth, co
     }
 }
 
+// Time O(bytes), space O(bytes).
 void setStatus(State& s, const std::string& message, bool ok) {
     s.status = message;
     s.statusOk = ok;
 }
 
+// Time O(1), space O(1).
 void cancelEdits(State& s) {
     s.editing = false;
     s.editField.blur();
@@ -388,6 +407,7 @@ void cancelEdits(State& s) {
 }
 
 /// Arms `what`, or reports that it was already armed -- the second click.
+/// Time O(bytes), space O(bytes).
 bool confirmArmed(State& s, const std::string& what, double now) {
     if (s.armed == what && now - s.armedAt <= kArmSeconds) {
         s.armed.clear();
@@ -398,10 +418,12 @@ bool confirmArmed(State& s, const std::string& what, double now) {
     return false;
 }
 
+// Time O(bytes), space O(1).
 bool isArmed(const State& s, const std::string& what, double now) {
     return s.armed == what && now - s.armedAt <= kArmSeconds;
 }
 
+// Time O(bytes + nodes * log fields), space O(bytes + depth).
 void startEdit(State& s, const TreeRow& row, double now) {
     cancelEdits(s);
     s.editing = true;
@@ -411,6 +433,7 @@ void startEdit(State& s, const TreeRow& row, double now) {
     s.editField.focus(s.editText, now);
 }
 
+// Time O(bytes * log strings + items * bytes), space O(bytes).
 void startAdd(State& s, const net::AdminDbPath& parent, bool toArray, double now) {
     cancelEdits(s);
     s.adding = true;
@@ -425,6 +448,7 @@ void startAdd(State& s, const net::AdminDbPath& parent, bool toArray, double now
     s.expanded.insert(pathKey(parent));
 }
 
+// Time O(n^2), space O(bytes + depth).
 void commitEdit(State& s, NetClient& net) {
     std::string json;
     if (s.editString) {
@@ -448,6 +472,7 @@ void commitEdit(State& s, NetClient& net) {
     s.editField.blur();
 }
 
+// Time O(n^2), space O(bytes + depth).
 void commitAdd(State& s, NetClient& net) {
     const std::string key = trimmed(s.addKey);
     if (!s.addToArray && key.empty()) {
@@ -474,6 +499,7 @@ void commitAdd(State& s, NetClient& net) {
 
 /// The value at `path` as JSON, or false when the panel does not hold all of
 /// it -- see adminDbNodeJson.
+/// Time O(T), space O(S) (including find() and adminDbNodeJson()).
 bool valueAt(const AdminDbState& db, const net::AdminDbPath& path, Json& out) {
     const net::AdminDbNode* node = const_cast<net::AdminDbNode&>(db.root).find(path);
     return node != nullptr && net::adminDbNodeJson(*node, out);
@@ -481,6 +507,7 @@ bool valueAt(const AdminDbState& db, const net::AdminDbPath& path, Json& out) {
 
 /// Whether a row's value can be opened as text: a container, and every part
 /// of it sent.
+/// Time O(children + T), space O(depth).
 bool textable(const net::AdminDbNode& node) {
     if (node.unloaded) return false;
     for (const net::AdminDbNode& child : node.children) {
@@ -492,6 +519,7 @@ bool textable(const net::AdminDbNode& node) {
 /// Where the text view's value sits in the database FILE, as its keys read
 /// there: an account's progress record is filed under the account's id in
 /// `players`, its row under its name in `users`.
+/// Time O(n^3), space O(bytes).
 std::string fileLocation(const AdminDbState& db, const net::AdminDbPath& path) {
     std::string out;
     std::size_t from = 0;
@@ -512,6 +540,7 @@ std::string fileLocation(const AdminDbState& db, const net::AdminDbPath& path) {
     return out;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void openText(State& s, const AdminDbState& db, const net::AdminDbPath& path, double now) {
     Json value;
     if (!valueAt(db, path, value)) {
@@ -531,6 +560,7 @@ void openText(State& s, const AdminDbState& db, const net::AdminDbPath& path, do
 }
 
 /// Builds the text again from what the panel holds now, keeping the view.
+/// Time O(bytes + T), space O(bytes + S).
 void reloadText(State& s, const AdminDbState& db) {
     Json value;
     s.textNodeSeq = db.nodeSeq;
@@ -539,12 +569,14 @@ void reloadText(State& s, const AdminDbState& db) {
     s.textEditor.reload(value.dump(2));
 }
 
+// Time O(1), space O(1).
 void closeText(State& s) {
     s.texting = false;
     s.textSaving = false;
     s.textEditor.blur();
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void saveText(State& s, AdminDbState& db, NetClient& net) {
     if (s.textSaving) return;
     Json edited;
@@ -592,6 +624,7 @@ void saveText(State& s, AdminDbState& db, NetClient& net) {
 /// The right column while it shows text: where the value is filed in the
 /// database file, its buttons, and the editor. A press outside `keepFocus`
 /// takes the caret.
+/// Time O(bytes + T), space O(bytes + S).
 void textView(MenuContext& ctx, State& s, AdminDbState& db, NetClient& net, Rect area, Rect keepFocus,
               std::vector<Hit>& regions) {
     Canvas& canvas = ctx.canvas;
@@ -607,6 +640,7 @@ void textView(MenuContext& ctx, State& s, AdminDbState& db, NetClient& net, Rect
 
     const double cy = toolbar.y + toolbar.h * 0.5;
     double bx = toolbar.right();
+    // Callback time O(bytes + pixels), space O(bytes + pixels) (amortized).
     const auto action = [&](const std::string& caption, Act act, ChipStyle style, double w,
                             bool enabled = true) {
         const Rect r{bx - w, cy - 12.0, w, 24.0};
@@ -637,13 +671,16 @@ void textView(MenuContext& ctx, State& s, AdminDbState& db, NetClient& net, Rect
 
 } // namespace
 
+// Time O(1), space O(1).
 double AdminDbPanel::preferredWidth() {
     return kWidth;
 }
+// Time O(1), space O(1).
 double AdminDbPanel::preferredHeight() {
     return kHeight;
 }
 
+// Time O(1), space O(1).
 void AdminDbPanel::reset() {
     State& s = state();
     // The search and the open document survive a close and reopen: an admin
@@ -658,6 +695,7 @@ void AdminDbPanel::reset() {
     s.armed.clear();
 }
 
+// Time O(n^2 log n + T), space O(n + S) (amortized).
 bool AdminDbPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Rect panel = ctx.bounds;
@@ -742,6 +780,7 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                      left.h};
 
     std::vector<Hit> regions;
+    // Callback time O(1), space O(1) (amortized).
     const auto addRegion = [&](Rect r, Act act, int index = -1) {
         if (r.w > 0 && r.h > 0) regions.push_back({r, act, index});
     };
@@ -924,6 +963,7 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                  label(12.0, kPaper));
 
             double bx = right.right() - 10.0;
+            // Callback time O(bytes + pixels), space O(bytes + pixels).
             const auto action = [&](const std::string& caption, Act act, const ChipStyle& style,
                                     double w = 92.0) {
                 const Rect r{bx - w, hy - 13.0, w, 26.0};
@@ -1074,6 +1114,7 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                 double bx = rowRight - 4.0;
                 const bool showActions = (hovered || editingThis) && !row.locked;
                 std::vector<Hit> buttons;
+                // Callback time O(bytes + pixels), space O(bytes + pixels) (amortized).
                 const auto rowButton = [&](const std::string& caption, Act act, const ChipStyle& style,
                                            double w) {
                     const Rect r{bx - w, y + 3.0, w, kTreeRow - 6.0};

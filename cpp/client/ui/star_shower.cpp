@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/ui/star_shower.h"
 
 #include <cmath>
@@ -16,6 +17,7 @@ constexpr std::uint32_t kGold = 0xFFD700u;
 
 } // namespace
 
+// Time O(items), space O(1) (amortized).
 void StarShower::spawn(double viewWidth) {
     if (stars_.size() >= kStars) return;
     const std::size_t room = kStars - stars_.size();
@@ -35,6 +37,7 @@ void StarShower::spawn(double viewWidth) {
     }
 }
 
+// Time O(items), space O(items) (amortized).
 void StarShower::draw(Canvas& canvas, double dt, double viewHeight) {
     // The reference integrates per FRAME at 60fps -- `y += vy`, `lifetime -=
     // 16` -- so its speeds are converted here rather than reused raw, or the

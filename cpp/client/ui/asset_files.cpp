@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/ui/asset_files.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@ namespace flix::ui::assets {
 
 namespace {
 
+// Time O(bytes), space O(1).
 std::string lowered(std::string text) {
     for (char& c : text) {
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
@@ -23,18 +25,22 @@ std::string lowered(std::string text) {
     return text;
 }
 
+// Time O(1), space O(1).
 bool isDigit(char c) {
     return c >= '0' && c <= '9';
 }
+// Time O(1), space O(1).
 bool isAlpha(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
+// Time O(1), space O(1).
 bool isSpace(char c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\f';
 }
 
 /// Appends a run, folding it into the last one when that is the same colour
 /// and ends where this one starts.
+/// Time O(1), space O(1) (amortized).
 void push(std::vector<Span>& spans, std::size_t begin, std::size_t end, Token token) {
     if (end <= begin) return;
     if (!spans.empty() && spans.back().token == token && spans.back().end == begin) {
@@ -46,6 +52,7 @@ void push(std::vector<Span>& spans, std::size_t begin, std::size_t end, Token to
 
 /// The end of the quoted run opening at `at`: just past its closing quote, or
 /// the end of the line for one that does not close on it.
+/// Time O(bytes), space O(1).
 std::size_t scanString(const std::string& line, std::size_t at, char quote, bool escapes) {
     std::size_t i = at + 1;
     while (i < line.size()) {
@@ -61,6 +68,7 @@ std::size_t scanString(const std::string& line, std::size_t at, char quote, bool
 
 /// The end of a number starting at `at`: digits, a point, an exponent with its
 /// sign, and the letters a hex literal or a BigInt suffix needs.
+/// Time O(bytes), space O(1).
 std::size_t scanNumber(const std::string& line, std::size_t at) {
     std::size_t i = at;
     if (line[i] == '-') ++i;
@@ -78,6 +86,7 @@ std::size_t scanNumber(const std::string& line, std::size_t at) {
     return i;
 }
 
+// Time O(bytes), space O(1).
 std::size_t scanWord(const std::string& line, std::size_t at, const char* extra) {
     std::size_t i = at;
     while (i < line.size() &&
@@ -88,6 +97,7 @@ std::size_t scanWord(const std::string& line, std::size_t at, const char* extra)
     return i;
 }
 
+// Time O(bytes), space O(1).
 bool isScriptKeyword(const std::string& word) {
     static const char* const kKeywords[] = {
         "async",    "await",      "break",  "case", "catch",    "class",  "const",
@@ -103,6 +113,7 @@ bool isScriptKeyword(const std::string& word) {
     return false;
 }
 
+// Time O(bytes^2), space O(bytes).
 void highlightJson(const std::string& line, std::vector<Span>& spans) {
     std::size_t i = 0;
     while (i < line.size()) {
@@ -136,6 +147,7 @@ void highlightJson(const std::string& line, std::vector<Span>& spans) {
     }
 }
 
+// Time O(bytes^2), space O(bytes).
 void highlightScript(const std::string& line, std::vector<Span>& spans) {
     std::size_t i = 0;
     while (i < line.size()) {
@@ -173,6 +185,7 @@ void highlightScript(const std::string& line, std::vector<Span>& spans) {
     }
 }
 
+// Time O(bytes^2), space O(1).
 void highlightMarkup(const std::string& line, std::vector<Span>& spans) {
     // A line that opens on an attribute is inside a tag begun above it: the
     // attribute list an SVG writes one to a line.
@@ -242,6 +255,7 @@ void highlightMarkup(const std::string& line, std::vector<Span>& spans) {
 // Files
 // ---------------------------------------------------------------------------
 
+// Time O(bytes^2 + items log items * bytes), space O(bytes + log items) (amortized).
 bool listDirectory(const std::string& path, std::vector<Entry>& out, std::string& error) {
     out.clear();
     DIR* dir = ::opendir(path.empty() ? "." : path.c_str());
@@ -261,6 +275,7 @@ bool listDirectory(const std::string& path, std::vector<Entry>& out, std::string
         out.push_back(std::move(entry));
     }
     ::closedir(dir);
+    // Callback time O(bytes), space O(bytes).
     std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) {
         if (a.directory != b.directory) return a.directory;
         const std::string la = lowered(a.name);
@@ -271,22 +286,26 @@ bool listDirectory(const std::string& path, std::vector<Entry>& out, std::string
     return true;
 }
 
+// Time O(1), space O(1).
 bool isDirectory(const std::string& path) {
     struct stat info{};
     return ::stat(path.c_str(), &info) == 0 && S_ISDIR(info.st_mode);
 }
 
+// Time O(1), space O(1).
 bool exists(const std::string& path) {
     struct stat info{};
     return ::stat(path.c_str(), &info) == 0;
 }
 
+// Time O(bytes), space O(bytes).
 std::string joinPath(const std::string& dir, const std::string& name) {
     if (dir.empty() || dir == ".") return name;
     if (dir.back() == '/') return dir + name;
     return dir + "/" + name;
 }
 
+// Time O(iterations + bytes), space O(bytes).
 std::string parentPath(const std::string& path) {
     if (path.empty()) return ".";
     if (path == "." || path == "/") return path;
@@ -299,6 +318,7 @@ std::string parentPath(const std::string& path) {
     return trimmed.substr(0, slash);
 }
 
+// Time O(iterations + bytes), space O(bytes).
 std::string baseName(const std::string& path) {
     std::string trimmed = path;
     while (trimmed.size() > 1 && trimmed.back() == '/')
@@ -307,6 +327,7 @@ std::string baseName(const std::string& path) {
     return slash == std::string::npos || trimmed == "/" ? trimmed : trimmed.substr(slash + 1);
 }
 
+// Time O(bytes + iterations), space O(bytes).
 std::string extensionOf(const std::string& name) {
     const std::string base = baseName(name);
     const std::size_t dot = base.find_last_of('.');
@@ -314,6 +335,7 @@ std::string extensionOf(const std::string& name) {
     return lowered(base.substr(dot + 1));
 }
 
+// Time O(bytes), space O(1).
 bool validFileName(const std::string& name) {
     if (name.empty() || name == "." || name == ".." || name.size() > 255) return false;
     for (const char c : name) {
@@ -322,6 +344,7 @@ bool validFileName(const std::string& name) {
     return true;
 }
 
+// Time O(bytes), space O(bytes).
 bool readWhole(const std::string& path, std::string& out, std::size_t limit, std::string& error) {
     struct stat info{};
     if (::stat(path.c_str(), &info) != 0) {
@@ -347,6 +370,7 @@ bool readWhole(const std::string& path, std::string& out, std::size_t limit, std
     return true;
 }
 
+// Time O(bytes), space O(bytes).
 bool writeWhole(const std::string& path, const std::string& bytes, std::string& error) {
     // Truncated in place rather than written beside and renamed: a file in the
     // browser-storage mount is paired with its storage key by the file object
@@ -366,6 +390,7 @@ bool writeWhole(const std::string& path, const std::string& bytes, std::string& 
     return true;
 }
 
+// Time O(bytes), space O(bytes).
 bool createFile(const std::string& path, std::string& error) {
     const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
     if (fd < 0) {
@@ -376,6 +401,7 @@ bool createFile(const std::string& path, std::string& error) {
     return true;
 }
 
+// Time O(bytes), space O(bytes).
 bool removeFile(const std::string& path, std::string& error) {
     if (::unlink(path.c_str()) != 0) {
         error = std::strerror(errno);
@@ -384,6 +410,7 @@ bool removeFile(const std::string& path, std::string& error) {
     return true;
 }
 
+// Time O(bytes * items), space O(1).
 bool looksLikeText(const std::string& bytes) {
     std::size_t i = 0;
     while (i < bytes.size()) {
@@ -430,6 +457,7 @@ bool looksLikeText(const std::string& bytes) {
     return true;
 }
 
+// Time O(bytes), space O(bytes).
 std::string formatSize(std::uint64_t bytes) {
     char buffer[32];
     if (bytes < 1024) {
@@ -442,6 +470,7 @@ std::string formatSize(std::uint64_t bytes) {
     return buffer;
 }
 
+// Time O(bytes), space O(bytes).
 std::string hexRow(const std::string& bytes, std::size_t offset) {
     char buffer[16];
     std::snprintf(buffer, sizeof buffer, "%08zx", offset);
@@ -465,6 +494,7 @@ std::string hexRow(const std::string& bytes, std::size_t offset) {
     return row;
 }
 
+// Time O(bytes^2 + bytes * items), space O(bytes).
 std::string scriptSummary(const std::string& source) {
     std::size_t i = 0;
     if (source.compare(0, 3, "\xEF\xBB\xBF") == 0) i = 3;
@@ -472,10 +502,12 @@ std::string scriptSummary(const std::string& source) {
         i = source.find('\n', i);
         if (i == std::string::npos) return {};
     }
+    // Callback time O(items), space O(1).
     const auto skipBlank = [&] {
         while (i < source.size() && (isSpace(source[i]) || source[i] == '\n'))
             ++i;
     };
+    // Callback time O(bytes), space O(bytes).
     const auto trim = [](std::string text) {
         std::size_t a = 0;
         while (a < text.size() && (isSpace(text[a]) || text[a] == '*'))
@@ -516,6 +548,7 @@ std::string scriptSummary(const std::string& source) {
 // Lines
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes) (amortized).
 std::vector<std::size_t> lineStarts(const std::string& text) {
     std::vector<std::size_t> starts;
     starts.reserve(static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1);
@@ -526,6 +559,7 @@ std::vector<std::size_t> lineStarts(const std::string& text) {
     return starts;
 }
 
+// Time O(log items), space O(1).
 std::size_t lineOf(const std::vector<std::size_t>& starts, std::size_t offset) {
     if (starts.empty()) return 0;
     const auto after = std::upper_bound(starts.begin(), starts.end(), offset);
@@ -536,6 +570,7 @@ std::size_t lineOf(const std::vector<std::size_t>& starts, std::size_t offset) {
 // Colour
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + iterations), space O(bytes).
 Syntax syntaxFor(const std::string& name) {
     const std::string ext = extensionOf(name);
     if (ext == "json" || ext == "tmj" || ext == "tsj") return Syntax::Json;
@@ -544,6 +579,7 @@ Syntax syntaxFor(const std::string& name) {
     return Syntax::Plain;
 }
 
+// Time O(bytes^2), space O(bytes).
 std::vector<Span> highlightLine(const std::string& line, Syntax syntax) {
     std::vector<Span> spans;
     switch (syntax) {
@@ -567,6 +603,7 @@ std::vector<Span> highlightLine(const std::string& line, Syntax syntax) {
 // Undo
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + items), space O(bytes).
 void EditHistory::reset(const std::string& text) {
     shadow_ = text;
     undo_.clear();
@@ -574,6 +611,7 @@ void EditHistory::reset(const std::string& text) {
     bytes_ = 0;
 }
 
+// Time O(bytes * items), space O(bytes) (amortized).
 void EditHistory::record(const std::string& text, const TextSelection& before,
                          const TextSelection& after, double timeSeconds) {
     if (text == shadow_) return;
@@ -633,6 +671,7 @@ void EditHistory::record(const std::string& text, const TextSelection& before,
     trim();
 }
 
+// Time O(bytes * items), space O(1).
 void EditHistory::trim() {
     while (bytes_ > kMaxBytes && undo_.size() > 1) {
         bytes_ -= undo_.front().removed.size() + undo_.front().inserted.size();
@@ -640,6 +679,7 @@ void EditHistory::trim() {
     }
 }
 
+// Time O(bytes + items), space O(bytes) (amortized).
 bool EditHistory::undo(std::string& text, TextSelection& selection) {
     if (undo_.empty()) return false;
     Edit edit = std::move(undo_.back());
@@ -658,6 +698,7 @@ bool EditHistory::undo(std::string& text, TextSelection& selection) {
     return true;
 }
 
+// Time O(bytes + items), space O(bytes) (amortized).
 bool EditHistory::redo(std::string& text, TextSelection& selection) {
     if (redo_.empty()) return false;
     Edit edit = std::move(redo_.back());

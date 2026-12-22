@@ -6,6 +6,7 @@
 // state -- these are pure draw calls against a Canvas, and layout is the
 // caller's business.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -43,12 +44,16 @@ struct TextStyle {
 };
 
 /// Applies `rgb` at `alpha` to the canvas fill.
+/// Time O(1), space O(1).
 void setFill(Canvas&, std::uint32_t rgb, double alpha = 1.0);
+// Time O(1), space O(1).
 void setStroke(Canvas&, std::uint32_t rgb, double alpha = 1.0);
 
 /// Stroke-then-fill text, which is the whole reason this exists: doing it in
 /// the other order eats the glyph with its own outline.
+/// Time O(bytes + pixels), space O(bytes + pixels) (including rendered text).
 void text(Canvas&, const std::string& s, double x, double y, const TextStyle& style = {});
+// Time O(bytes), space O(bytes) (including measurement).
 double textWidth(Canvas&, const std::string& s, double size);
 
 /// Where text() puts the pen for `s` asked for at (x, y): the run's left edge
@@ -56,6 +61,7 @@ double textWidth(Canvas&, const std::string& s, double size);
 /// `style.baseline` is. For a painter that hands a run to paintRun itself --
 /// with an alpha of its own -- and must still land exactly where text() would
 /// have. Unlike text(), it records nothing for the page selection.
+/// Time O(bytes), space O(bytes) (including measurement).
 Vec2 textPen(const std::string& s, double x, double y, const TextStyle& style);
 
 /// text() under a global alpha: the outline and the fill fade together, which
@@ -63,6 +69,7 @@ Vec2 textPen(const std::string& s, double x, double y, const TextStyle& style);
 /// pre-mixed grey would get wrong over a saturated panel. The alpha is put back
 /// to 1 afterwards. For a fill that fades over an OPAQUE outline, call paintRun
 /// with a fill alpha instead.
+/// Time O(bytes + pixels), space O(bytes + pixels) (including rendered text).
 void textAtAlpha(Canvas&, const std::string& s, double x, double y, const TextStyle& style,
                  double alpha);
 
@@ -84,11 +91,13 @@ void textAtAlpha(Canvas&, const std::string& s, double x, double y, const TextSt
 ///
 /// `fillFirst` puts the fill under the outline instead of over it -- the
 /// changelog bullet is the one glyph in the build drawn that way.
+/// Time O(bytes + pixels), space O(bytes + pixels) (including rendered text).
 void paintRun(Canvas&, const std::string& s, double penX, double baseline, const TextStyle& style,
               double strokeAlpha = 1.0, double fillAlpha = 1.0, bool fillFirst = false);
 
 /// A filled, outlined, rounded rectangle, its outline inset so that the stroke
 /// stays inside `r`.
+/// Time O(1), space O(1).
 void plate(Canvas&, Rect r, std::uint32_t fill, double radius = kPanelRadius,
            std::uint32_t outline = kInk, double outlineWidth = -1, double alpha = 1.0);
 
@@ -113,11 +122,13 @@ struct ButtonStyle {
 
 /// Draws a button. Hover and press are passed in rather than tracked here so
 /// that hit-testing stays with the screen that owns the layout.
+/// Time O(bytes + pixels), space O(bytes + pixels) (including rendered text).
 void button(Canvas&, Rect r, const std::string& label, bool hovered, bool pressed,
             const ButtonStyle& style = {});
 
 /// A circle with the standard outline: what a petal or a mob whose artwork
 /// did not compile is drawn as, and the talent tree's nodes.
+/// Time O(1), space O(1).
 void disc(Canvas&, Vec2 centre, double radius, std::uint32_t fill, std::uint32_t outline = kInk,
           double outlineWidth = -1, double alpha = 1.0);
 
@@ -161,6 +172,7 @@ struct HealthBar {
 /// the lines are stacked as rysteria strokes them. Under a see-through layer
 /// (the HUD's kHudLayerAlpha) they are clipped apart instead, so each pixel
 /// is blended with what is under the bar once, as the rest of that layer is.
+/// Time O(items), space O(1).
 void healthBar(Canvas&, const HealthBar& bar);
 
 // ---------------------------------------------------------------------------
@@ -204,27 +216,32 @@ inline constexpr double kInputPadding = 8.0;
 inline constexpr double kInputTextSize = 13.0;
 
 /// The band inside the frame. It clips the text, the highlight and the caret.
+/// Time O(1), space O(1).
 Rect inputFieldBand(Rect r);
 
 /// The type size for a field this tall: the inventory search's 13px at its
 /// 33px, and 40% of the height above that, so a 40px login box is not left
 /// holding a 33px box's text.
+/// Time O(1), space O(1).
 double inputTextSize(Rect r);
 
 /// The run inputField paints `value` as, scrolled to keep the caret in the box
 /// while the field is focused (an unfocused one shows its start, as a blurred
 /// <input> does). Hit-test a field through this, with the look it is painted
 /// in, never by measuring the value from the box's edge.
+/// Time O(bytes), space O(bytes).
 TextRun inputFieldRun(Rect r, const std::string& value, const TextFieldState& state,
                       InputLook look = InputLook::Standard, const InputPrefix* prefix = nullptr);
 
 /// Where a field's prefix sits, as a press target: from the box's left edge
 /// to halfway into the gap after the tag, the box's full height. Empty for a
 /// look that lays no prefix out.
+/// Time O(bytes), space O(bytes).
 Rect inputPrefixBounds(Rect r, InputLook look, const InputPrefix* prefix);
 
 /// The frame and the band, nothing else, for a field that lays out its own
 /// contents (the skin studio's multiline editor). Returns the band.
+/// Time O(1), space O(1).
 Rect inputFieldPlate(Canvas&, Rect r);
 
 /// One single-line input, with its selection and a blinking caret when
@@ -233,6 +250,7 @@ Rect inputFieldPlate(Canvas&, Rect r);
 /// the caret at the end -- a selection over bullets is nothing worth showing.
 /// The placeholder shows while the value is empty, focused or not, as an
 /// <input>'s does.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void inputField(Canvas&, Rect r, const std::string& value, const std::string& placeholder, bool focused,
                 double timeSeconds, const TextFieldState* state = nullptr, bool masked = false,
                 InputLook look = InputLook::Standard, const InputPrefix* prefix = nullptr);
@@ -240,9 +258,11 @@ void inputField(Canvas&, Rect r, const std::string& value, const std::string& pl
 /// Paints a field's selection highlight, under the text and inside `band` --
 /// the field's content rect, which is what clips a scrolled selection to the
 /// box. Draws nothing when there is no selection.
+/// Time O(bytes), space O(bytes).
 void selectionHighlight(Canvas&, const TextRun&, const TextSelection&, Rect band);
 
 /// True when `point` is inside `r`. Here so every screen hit-tests the same way.
+/// Time O(1), space O(1).
 inline bool hit(Rect r, Vec2 point) {
     return r.contains(point);
 }
@@ -253,6 +273,7 @@ inline bool hit(Rect r, Vec2 point) {
 /// An empty rect is never hit, so a zeroed placeholder -- a strip button
 /// that is not shown, a loadout bar that is down -- cannot answer for the
 /// corner it sits in.
+/// Time O(1), space O(1).
 inline bool insideInclusive(Rect r, Vec2 point) {
     return r.w > 0 && r.h > 0 && point.x >= r.x && point.x <= r.right() && point.y >= r.y &&
            point.y <= r.bottom();
@@ -278,9 +299,11 @@ struct LayerBox {
 /// less a WHOLE-pixel offset, so every edge, glyph and cached sprite lands on
 /// the subpixel it would have landed on the frame, and the blit back is a
 /// one-to-one copy. False when the box is off the frame altogether.
+/// Time O(1), space O(1).
 bool beginLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect extent, LayerBox& box);
 
 /// Lays what beginLayer readied onto the frame at `alpha`, pixel for pixel.
+/// Time O(1), space O(1).
 void endLayer(Canvas& frame, Canvas& layer, const LayerBox& box, double alpha);
 
 /// beginLayer for a picture that is usually the same as last frame's.
@@ -295,10 +318,12 @@ void endLayer(Canvas& frame, Canvas& layer, const LayerBox& box, double alpha);
 /// Paint, then the caller paints and calls endLayer. Off when the box is off
 /// the frame. A layer the GPU-loss path dropped (null) is always repainted.
 enum class LayerStart { Off, Paint, Keep };
+// Time O(1), space O(1).
 LayerStart beginKeptLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect extent, LayerBox& box,
                           std::uint64_t contentKey, std::uint64_t& paintedKey);
 
 /// endLayer without the restore: lays a kept layer down as it stands.
+/// Time O(1), space O(1).
 void blitLayer(Canvas& frame, Canvas& layer, const LayerBox& box, double alpha);
 
 } // namespace flix::ui

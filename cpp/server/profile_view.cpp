@@ -15,6 +15,9 @@
 // Account::profileHidden): then only its owner and an admin are shown it, and
 // anyone else is told so in chat.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -45,6 +48,7 @@ constexpr std::size_t kMaxNameBytes = 64;
 /// "YYYY-MM-DD" in UTC, or empty for a time that is not known. Days from the
 /// epoch to a civil date by Howard Hinnant's algorithm, which needs no
 /// gmtime (and so no thread-unsafe global).
+/// Time O(bytes), space O(bytes).
 std::string utcDate(std::int64_t millis) {
     if (millis <= 0) return {};
     const std::int64_t z = millis / kDayMillis + 719468;
@@ -63,6 +67,7 @@ std::string utcDate(std::int64_t millis) {
 }
 
 /// Include legacy mobs the files no longer name, but exclude Custom runs.
+/// Time O(n^2 log n), space O(1).
 double totalKills(const PlayerRecord& record) {
     double total = 0;
     for (const std::string& mobId : record.mobKills.keys()) {
@@ -78,6 +83,7 @@ double totalKills(const PlayerRecord& record) {
 
 } // namespace
 
+// Time O(n^2 log n + T), space O(bytes + stacks + S) (amortized).
 void GameServer::sendPlayerProfileView(Session& session, net::Connection& connection,
                                        const std::string& requested) {
     const std::int64_t now = database_.nowMillis();
@@ -136,6 +142,7 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
     // first, then in the content's own petal order -- what the owner's
     // inventory does.
     std::map<std::uint32_t, std::uint64_t> merged;
+    // Callback time O(log items + bytes), space O(bytes).
     forEachBagStack(record.inventory, [&](Rarity rarity, const std::string& key, int stack) {
         if (stack <= 0) return;
         const std::uint16_t index = petalIndexFromInventoryKey(key);
@@ -154,6 +161,7 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
         bag.push_back({static_cast<std::uint16_t>(key >> 8), clampRarity(static_cast<int>(key & 0xFF)),
                        static_cast<std::uint32_t>(std::min<std::uint64_t>(count, 0xFFFFFFFFu))});
     }
+    // Callback time O(1), space O(1).
     std::stable_sort(bag.begin(), bag.end(), [](const Stack& a, const Stack& b) {
         return rarityIndex(a.rarity) > rarityIndex(b.rarity);
     });

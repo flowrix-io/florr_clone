@@ -1,5 +1,7 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -18,6 +20,7 @@ FLIX_COMPONENT(flix::UniversalDash);
 namespace flix {
 // Run after AI and before movement. A dash locks its heading for 650 ms;
 // normal steering resumes afterwards. Only encounter roots get this attack.
+// Time O(entities + T), space O(entities + S) (including target checks).
 inline void runUniversalDashes(World& world, const ContentRegistry& content,
                                double nowMillis, Rng& rng) {
     std::vector<Entity> roots;
@@ -41,6 +44,7 @@ inline void runUniversalDashes(World& world, const ContentRegistry& content,
         double nearest = std::numeric_limits<double>::infinity();
         Vec2 direction{};
         Query<PlayerTag, Transform> players{world};
+        // Callback time O(1), space O(1).
         players.each([&](Entity player, PlayerTag&, Transform& target) {
             if (target.realm != at.realm || !isStanding(world, player) ||
                 world.has<Intangible>(player) || world.has<ProjectileTag>(player)) return;

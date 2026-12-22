@@ -19,6 +19,8 @@
 //                                    clouds (one layer)
 // and world_renderer_internal.h holds what more than one of them uses.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "client/render/world_renderer_internal.h"
 #include "client/render/rainbow_shot.h"
 
@@ -40,11 +42,13 @@
 
 namespace flix {
 
+// Time O(1), space O(1) (registering the painter).
 void WorldRenderer::setSprites(const SpriteCache* sprites) {
     if (sprites_ && sprites_ != sprites) sprites_->clearRendererPainter(this);
     sprites_ = sprites;
     if (!sprites_) return;
     sprites_->setRendererPainter(
+        // Callback time O(T), space O(S) (including drawRendererMobPicture()).
         [this](Canvas& canvas, std::uint16_t mobIndex, Rarity rarity, double radius,
                double timeSeconds) {
             drawRendererMobPicture(canvas, mobIndex, rarity, radius, timeSeconds);
@@ -52,6 +56,7 @@ void WorldRenderer::setSprites(const SpriteCache* sprites) {
         this);
 }
 
+// Time O(1), space O(1).
 WorldRenderer::~WorldRenderer() {
     // The cache may outlive this renderer; it must not call back into it.
     if (sprites_) sprites_->clearRendererPainter(this);
@@ -82,6 +87,7 @@ constexpr double kProjectileArtPerRadius = 2.0;
 /// view, and is shared by the spawn, pickup and despawn animations.
 constexpr double kDropRestTiltDegrees = 10.0;
 
+// Time O(1), space O(1).
 double dropRestRotation(std::uint32_t netId) {
     // A cheap integer hash: consecutive net ids must not land on neighbouring
     // angles, or a burst of loot from one mob settles in a visible fan.
@@ -99,6 +105,7 @@ double dropRestRotation(std::uint32_t netId) {
 /// through the transform stack -- at this size a grain is four lineTo calls,
 /// and a save/rotate/restore per grain costs the rasterizer more than the
 /// square itself does.
+/// Time O(1), space O(1).
 void drawSparkleGrain(Canvas& canvas, const Camera& camera, const EffectParticle& p) {
     const double left = p.lifeSeconds / p.maxLifeSeconds;
     if (left <= 0) return;
@@ -141,6 +148,7 @@ void drawSparkleGrain(Canvas& canvas, const Camera& camera, const EffectParticle
 
 } // namespace
 
+// Time O(1), space O(1).
 bool WorldRenderer::hiddenInWorld(const RemoteEntity& entity) const {
     if (entity.isInvisibleMobPart()) return true;
     if ((entity.spawnFlags & net::SpawnForeign) == 0) return false;
@@ -150,6 +158,7 @@ bool WorldRenderer::hiddenInWorld(const RemoteEntity& entity) const {
     return options.hideOtherPetals;
 }
 
+// Time O(1), space O(1).
 const MapData* WorldRenderer::mapFor(Realm realm) const {
     if (realm == kAdminArenaRealm) {
         if (adminArenaMap_ == nullptr || adminArenaMap_->layers().empty()) return nullptr;
@@ -165,6 +174,7 @@ const MapData* WorldRenderer::mapFor(Realm realm) const {
     return worldMaps_ != nullptr ? worldMaps_->forRealm(realm) : nullptr;
 }
 
+// Time O(items + files * bytes), space O(files + bytes) (amortized).
 const std::vector<const SvgDocument*>& WorldRenderer::artFor(const MapData& map) const {
     if (artMap_ == &map) return art_;
     // Every file the map names, resolved in one go the first time the realm is
@@ -182,6 +192,7 @@ const std::vector<const SvgDocument*>& WorldRenderer::artFor(const MapData& map)
     return art_;
 }
 
+// Time O(items + T), space O(S) (expected, amortized).
 void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
                                Vec2 at, double timeSeconds) const {
     const double zoom = camera.zoom();
@@ -400,6 +411,7 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
     }
 }
 
+// Time O(entities + T), space O(entities + S) (including layers, effects and entity drawing).
 void WorldRenderer::draw(Canvas& canvas, const WorldView& view, const Camera& camera, Vec2 selfDrawn,
                          double timeSeconds) const {
     realm_ = view.realm();
@@ -417,6 +429,7 @@ void WorldRenderer::draw(Canvas& canvas, const WorldView& view, const Camera& ca
     canvas.restore();
 }
 
+// Time O(1), space O(1).
 Camera WorldRenderer::shakenCamera(const Camera& camera) const {
     // The push is a SCREEN distance, so it is divided back through the zoom:
     // a loadout zoomed out to half shakes as hard as one that is not.
@@ -426,6 +439,7 @@ Camera WorldRenderer::shakenCamera(const Camera& camera) const {
     return shaken;
 }
 
+// Time O(1), space O(1).
 int WorldRenderer::canvasOps() {
 #ifdef __EMSCRIPTEN__
     return canvasOpsEmitted();
@@ -434,12 +448,14 @@ int WorldRenderer::canvasOps() {
 #endif
 }
 
+// Time O(1), space O(1).
 void WorldRenderer::chargeOps(int& bucket) const {
     const int now = canvasOps();
     bucket += now - opMark_;
     opMark_ = now;
 }
 
+// Time O(entities + T), space O(entities + S) (including layers, effects and entity drawing).
 void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera& camera,
                          Vec2 selfDrawn, double timeSeconds, double serverMillis) const {
     // What lies under the entities is the realm's business. The arena and
@@ -524,6 +540,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     // with the body: a super-tier mob is wider than any fixed margin, and
     // popping one out while half of it is still visible is the failure a fixed
     // margin produces.
+    // Callback time O(1), space O(1).
     const auto onScreen = [&visible](Vec2 at, double radius) {
         const double margin = radius + std::max(radius * 2.0, 100.0);
         return at.x + margin >= visible.left() && at.x - margin <= visible.right() &&
@@ -552,6 +569,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     // Per-layer cost, reported through sectionTiming(). The clock is only read
     // at layer boundaries -- six reads a frame -- so measuring the frame does
     // not measurably change it.
+    // Callback time O(1), space O(1).
     const auto sectionClock = [] {
         return std::chrono::duration<double, std::milli>(
                    std::chrono::steady_clock::now().time_since_epoch())
@@ -576,6 +594,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     // pass the order stays the map's. A nest that sends waves -- a server --
     // goes down with them: its escorts come up out of its centre, and the
     // map's order would otherwise bury about half of them under its body.
+    // Callback time O(1), space O(1).
     const auto isHole = [this](std::uint16_t typeIndex) {
         if (content_ == nullptr) return false;
         const MobConfig& mob = content_->mob(typeIndex);
@@ -589,11 +608,13 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     // A seed on a mob's ammunition ring grows OUT of the mob, so it goes down
     // under it: in the mob layer, after the holes and before every body. In
     // the petal layer a dandelion's seeds were painted over its own head.
+    // Callback time O(1), space O(1).
     const auto layerOf = [](const RemoteEntity& entity) {
         if (entity.isLoosePetal()) return net::EntityKind::Npc;
         if (entity.isRingPetal()) return net::EntityKind::Mob;
         return entity.kind;
     };
+    // Callback time O(T), space O(S) (including drawEntity()).
     const auto drawLive = [&](const RemoteEntity& entity) {
         // Every entity draws at its own interpolated position, petals
         // included: WorldView has already anchored each ring to the
@@ -625,6 +646,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     // The mobs the server has already destroyed finish their animation in
     // the same layer the live ones were drawn in, and take no label: a bar
     // over a corpse is the browser build's one suppression here.
+    // Callback time O(T), space O(S) (including drawMobBody()).
     const auto drawDying = [&](const DyingMob& dying) {
         if (!onScreen(dying.position, dying.radius)) return;
         MobDraw mob;
@@ -641,6 +663,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     // A destroyed petal or shot fades where it was last drawn while it grows,
     // in the layer its live siblings are drawn in: gardn's filter, an alpha
     // and a scale about its centre over the ordinary drawing.
+    // Callback time O(T), space O(S) (including drawEntity()).
     const auto drawDyingPetal = [&](const DyingPetal& dying) {
         const RemoteEntity& entity = dying.entity;
         const double t = clamp(dying.ageSeconds / kPetalDeathSeconds, 0.0, 1.0);
@@ -659,6 +682,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     // Market hosts remain easy to find even in a crowded spawn. Keep their
     // bodies and plates above world combat, with chat and menus still above.
     std::vector<const RemoteEntity*> foregroundNpcs;
+    // Callback time O(1), space O(1).
     const auto foregroundNpc = [this](const RemoteEntity& entity) {
         return entity.kind == net::EntityKind::Npc && content_ &&
                content_->mob(entity.typeIndex).npc.service == NpcService::Market;
@@ -680,6 +704,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         // A sacrifice's own mob -- its body and its ring with it -- waits until
         // the ritual's star has greyed everything else, and is drawn over it
         // in colour (below).
+        // Callback time O(1), space O(1).
         const auto sacrificed = [](const RemoteEntity& entity) {
             return (entity.spawnFlags & net::SpawnSacrificed) != 0;
         };

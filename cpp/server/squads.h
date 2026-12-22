@@ -14,6 +14,8 @@
 // time somebody died would not be a party. A bot has no connection, so it is
 // named by the one thing it does have, its body.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -40,16 +42,22 @@ struct SquadMemberId {
     net::ConnectionId connection = 0;
     Entity entity = NULL_ENTITY;
 
+    // Time O(1), space O(1).
     static SquadMemberId ofSession(net::ConnectionId id) { return {id, NULL_ENTITY}; }
+    // Time O(1), space O(1).
     static SquadMemberId ofBot(Entity body) { return {0, body}; }
 
+    // Time O(1), space O(1).
     bool bot() const { return connection == 0; }
+    // Time O(1), space O(1).
     bool valid() const { return connection != 0 || entity != NULL_ENTITY; }
 };
 
+// Time O(1), space O(1).
 inline bool operator==(const SquadMemberId& a, const SquadMemberId& b) {
     return a.connection == b.connection && a.entity == b.entity;
 }
+// Time O(1), space O(1).
 inline bool operator!=(const SquadMemberId& a, const SquadMemberId& b) {
     return !(a == b);
 }
@@ -63,7 +71,9 @@ struct Squad {
     std::vector<SquadMemberId> members;
     bool isPublic = false;
 
+    // Time O(1), space O(1).
     bool full() const { return members.size() >= kMaxSquadSize; }
+    // Time O(members), space O(1).
     bool contains(SquadMemberId who) const;
 };
 
@@ -77,33 +87,43 @@ class SquadRoster {
   public:
     /// Creates a squad led by `leader`. Null when they are already in one,
     /// which is the reference's "You are already in a squad."
+    /// Time O(squads * bytes + squads * members), space O(bytes) (expected, amortized).
     Squad* create(SquadMemberId leader, bool isPublic, Rng& rng);
 
     /// Files a squad made on another server of a sharded game, under the id it
     /// already has. Null when that id, or a member, is taken here.
+    /// Time O(n^3), space O(bytes) (expected).
     Squad* adopt(Squad squad);
     /// Drops a squad and its invitations without a word to anybody in it.
+    /// Time O(invites * bytes), space O(1) (expected).
     void disband(const std::string& id);
 
+    // Time O(bytes), space O(1) (expected).
     Squad* find(const std::string& id);
+    // Time O(squads * members), space O(1).
     Squad* forMember(SquadMemberId who);
 
     /// Joins a public squad without an invite. Bot-led squads are always
     /// public, which is what makes them joinable at all.
+    /// Time O(bytes + squads * members), space O(1) (expected, amortized).
     std::string joinPublic(const std::string& squadId, SquadMemberId who);
 
     /// Adds a bot straight to `squadId`, bypassing the invite flow: a bot has
     /// nobody to answer an invitation.
+    /// Time O(bytes + squads * members), space O(1) (amortized).
     std::string addBot(const std::string& squadId, SquadMemberId bot);
 
     /// Leader-only visibility toggle. On success `out` is the squad.
+    /// Time O(squads * members), space O(1).
     std::string setVisibility(SquadMemberId leader, bool isPublic, Squad** out);
 
     /// Public squads with room left, in creation order.
+    /// Time O(squads + items log items * bytes), space O(squads + log items) (amortized).
     std::vector<const Squad*> publicSquads() const;
 
     /// Invites `to` into `from`'s squad. Returns the refusal, or "" once the
     /// invitation is pending.
+    /// Time O(bytes + squads * members), space O(bytes) (expected).
     std::string invite(SquadMemberId from, SquadMemberId to, std::int64_t nowMillis);
 
     /// The squad whose invitation is waiting on this member's answer, or
@@ -113,11 +133,14 @@ class SquadRoster {
     /// nothing about -- where the two of them are standing -- BEFORE
     /// accept() commits the join. An invitation lives thirty seconds, which
     /// is long enough for either end to have respawned somewhere else.
+    /// Time O(bytes), space O(1) (expected).
     const Squad* pendingInviteSquad(SquadMemberId target, std::int64_t nowMillis) const;
 
     /// Answers the one pending invitation. On success `squadIdOut` names the
     /// squad joined.
+    /// Time O(bytes + squads * members), space O(bytes) (expected, amortized).
     std::string accept(SquadMemberId target, std::int64_t nowMillis, std::string& squadIdOut);
+    // Time O(1), space O(1) (expected).
     bool decline(SquadMemberId target);
 
     /// What leaving did, so the caller can say it out loud. `wasMember` false
@@ -130,14 +153,18 @@ class SquadRoster {
         /// Set when the leader left and the next member was promoted.
         SquadMemberId promoted;
     };
+    // Time O(bytes + squads * members), space O(bytes) (expected).
     Departure leave(SquadMemberId who);
 
     /// Drops invitations that have lapsed. Called on the server's own clock
     /// rather than from a timer per invite, which is a timer that has to be
     /// cancelled when the target disconnects.
+    /// Time O(invites), space O(1) (expected).
     void expire(std::int64_t nowMillis);
 
+    // Time O(1), space O(1).
     const std::unordered_map<std::string, Squad>& all() const { return squads_; }
+    // Time O(1), space O(1).
     bool empty() const { return squads_.empty(); }
 
   private:
@@ -172,6 +199,7 @@ struct SquadBody {
     bool away = false;
 
     /// Whether a free share given to this member goes anywhere.
+    /// Time O(1), space O(1).
     bool banks() const { return owner != 0; }
 };
 
@@ -186,13 +214,16 @@ struct SquadEntityIndex {
     std::unordered_map<Entity, std::size_t> group;
     std::vector<std::vector<SquadBody>> groups;
 
+    // Time O(entities + groups), space O(1).
     void clear() {
         group.clear();
         groups.clear();
     }
+    // Time O(1), space O(1).
     bool empty() const { return groups.empty(); }
 
     /// The bodies sharing `player`'s squad, or null when they squad alone.
+    /// Time O(1), space O(1) (expected).
     const std::vector<SquadBody>* membersOf(Entity player) const {
         const auto it = group.find(player);
         return it == group.end() ? nullptr : &groups[it->second];

@@ -4,6 +4,9 @@
 // order. If an existing file fails to parse, disable writes so the operator
 // can recover it without losing the original data.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -47,7 +50,9 @@ struct StoredItem {
     /// damage/size overrides, the per-instance arrays for clumped petals.
     Json extra = Json::object();
 
+    // Time O(fields + bytes + T), space O(bytes + S) (including nested values).
     static StoredItem fromJson(const Json& value);
+    // Time O(bytes + keys * log fields), space O(bytes).
     Json toJson() const;
 };
 
@@ -84,6 +89,7 @@ struct LogoutSpot {
     double health = 1;
     /// When it was held (Database::nowMillis), stamped by setLogoutSpot.
     std::int64_t savedAtMillis = 0;
+    // Time O(1), space O(1).
     bool held() const { return !map.empty(); }
 };
 
@@ -164,25 +170,33 @@ struct PlayerRecord {
     /// the reference's separately-authored maze preset).
     Json extra = Json::object();
 
+    // Time O(log fields + bytes), space O(bytes).
     int itemCount(Rarity rarity, const std::string& itemType) const;
+    // Time O(log fields + fields * bytes), space O(bytes).
     void setItemCount(Rarity rarity, const std::string& itemType, int count);
     /// Adds `delta` (may be negative). Counts clamp at zero and an entry that
     /// reaches zero is erased, so the inventory does not accumulate rubble.
     /// They clamp at kMaxStackCount too: what lands on a full stack is lost.
+    /// Time O(log fields + fields * bytes), space O(bytes).
     void addItem(Rarity rarity, const std::string& itemType, int delta);
 
     /// A stored count as a stack, whatever the file holds: 0 for anything that
     /// is not a positive number, kMaxStackCount for anything past it. The one
     /// way a count is read out of `inventory` -- a hand-edited 1e12 cast
     /// straight to int is undefined, and in practice a negative stack.
+    /// Time O(1), space O(1).
     static int stackCount(const Json& stored);
 
+    // Time O(log fields + bytes), space O(bytes).
     int killCount(const std::string& mobType, Rarity rarity) const;
+    // Time O(bytes + log fields), space O(bytes).
     void recordKill(const std::string& mobType, Rarity rarity);
 
     /// Unspent talent points, from the level this record's XP buys.
+    /// Time O(tiers + items), space O(1).
     int talentPoints() const;
     /// The same, on the maze track.
+    /// Time O(tiers + items), space O(1).
     int mazeTalentPoints() const;
 
     /// The row's two big parts as its text writes them: the stored inventory
@@ -203,23 +217,30 @@ struct PlayerRecord {
         std::string mobKills;
         bool mobKillsValid = false;
         bool keep = false;
+        // Time O(1), space O(1).
         RenderedParts() = default;
+        // Time O(1), space O(1).
         RenderedParts(const RenderedParts&) {}
+        // Time O(bytes), space O(bytes).
         RenderedParts& operator=(const RenderedParts&) {
             forget();
             keep = false;
             return *this;
         }
         /// Whether anything is rendered at all.
+        /// Time O(1), space O(1).
         bool any() const { return mobKillsValid || !tiers.empty(); }
+        // Time O(bytes), space O(bytes).
         void forget() {
             tiers = {};
             forgetMobKills();
         }
+        // Time O(bytes), space O(bytes).
         void forgetMobKills() {
             mobKills = std::string();
             mobKillsValid = false;
         }
+        // Time O(items * bytes + items * strings), space O(1).
         void forgetTier(const std::string& saveKey) {
             for (auto it = tiers.begin(); it != tiers.end(); ++it) {
                 if (it->first == saveKey) {
@@ -229,6 +250,7 @@ struct PlayerRecord {
             }
         }
         /// The rendered tier, or null when it has to be rendered.
+        /// Time O(strings), space O(1).
         const std::string* tier(const std::string& saveKey) const {
             for (const auto& [key, text] : tiers) {
                 if (key == saveKey) return &text;
@@ -241,9 +263,11 @@ struct PlayerRecord {
 
 /// What Database::Table calls on a row handed out mutably: the cached parts of
 /// its text that such a change could make stale. Nothing for most rows.
+/// Time O(1), space O(1).
 template <class T>
 void forgetRenderedParts(T&) {
 }
+// Time O(bytes), space O(bytes).
 inline void forgetRenderedParts(PlayerRecord& record) {
     record.rendered.forget();
 }
@@ -273,6 +297,7 @@ struct Account {
     std::string adminBannedBy;
     /// Whether a session signed into this account holds admin powers: the
     /// flag, less a ban.
+    /// Time O(1), space O(1).
     bool adminActive() const { return admin && !adminBanned; }
     /// Wall-clock millis of the last successful authentication. Drives the
     /// daily-active count, so it must survive restarts: wall clock, not the
@@ -305,6 +330,7 @@ struct Account {
     /// it (server/admin_db.cpp), so it is a record nobody in game rewrites.
     std::vector<MuteEvent> muteHistory;
     static constexpr std::size_t kMuteHistoryKept = 50;
+    // Time O(entries), space O(1) (amortized).
     void noteMute(MuteEvent event) {
         muteHistory.push_back(std::move(event));
         if (muteHistory.size() > kMuteHistoryKept) {
@@ -391,6 +417,7 @@ struct CreateResult {
     /// Player-facing explanation for a rejection.
     std::string reason;
 
+    // Time O(1), space O(1).
     bool ok() const { return status == CreateStatus::Ok; }
 };
 
@@ -431,6 +458,7 @@ class Database {
     template <class T>
     class Table {
       public:
+        // Time O(1), space O(1).
         T* find(const std::string& key) {
             T* value = findKeepingParts(key);
             if (value != nullptr) forgetRenderedParts(*value);
@@ -439,6 +467,7 @@ class Database {
         /// find() for a change the caller knows leaves the parts of the text
         /// the value keeps rendered (forgetRenderedParts) as they were: the
         /// row is still rewritten, and still touched, but from those.
+        /// Time O(1), space O(1).
         T* findKeepingParts(const std::string& key) {
             auto it = byKey_.find(key);
             if (it == byKey_.end()) return nullptr;
@@ -449,6 +478,7 @@ class Database {
             touch(it->first, it->second);
             return &it->second.value;
         }
+        // Time O(1), space O(1).
         const T* find(const std::string& key) const {
             auto it = byKey_.find(key);
             if (it == byKey_.end()) return nullptr;
@@ -459,6 +489,7 @@ class Database {
         /// patch on the row rather than the whole row (Database::RowPatch):
         /// the text is dropped and the version moves, so a save and a copy
         /// both see it, but the row is not listed for takeTouched.
+        /// Time O(1), space O(1).
         T* findPatching(const std::string& key) {
             auto it = byKey_.find(key);
             if (it == byKey_.end()) return nullptr;
@@ -469,10 +500,12 @@ class Database {
             return &it->second.value;
         }
         /// Whether the row is listed for the next takeTouched.
+        /// Time O(1), space O(1).
         bool isTouched(const std::string& key) const {
             auto it = byKey_.find(key);
             return it != byKey_.end() && it->second.touched;
         }
+        // Time O(1), space O(1) (amortized).
         T& insert(const std::string& key) {
             auto it = byKey_.find(key);
             if (it == byKey_.end()) {
@@ -492,6 +525,7 @@ class Database {
         /// game's gateway is sent a playing flower's row many times between
         /// two reads of it, and only ever writes most of them to the journal.
         /// `touched` false leaves the journal unaware of it.
+        /// Time O(1), space O(1) (amortized).
         void insertText(const std::string& key, std::string text, bool touched = true) {
             auto it = byKey_.find(key);
             if (it == byKey_.end()) {
@@ -504,19 +538,23 @@ class Database {
             if (touched) touch(it->first, it->second);
         }
         /// How insertText's rows are read back. Set before the first one.
+        /// Time O(1), space O(1).
         void parseWith(std::function<T(const std::string& text, const std::string& key)> parse) {
             parse_ = std::move(parse);
         }
         /// Counts the times the row was handed out mutably: two equal readings
         /// are a row nobody here could have changed between them.
+        /// Time O(1), space O(1).
         std::uint64_t version(const std::string& key) const {
             auto it = byKey_.find(key);
             return it == byKey_.end() ? 0 : it->second.version;
         }
         /// Every row's version, summed: unchanged, no row's has moved.
+        /// Time O(1), space O(1).
         std::uint64_t edits() const { return edits_; }
         /// Every row changed since the last call, once each, as its text --
         /// takeTouched without the assembling, for the rows that still exist.
+        /// Time O(keys + T), space O(S).
         template <class ToText, class Fn>
         void drainTouched(const ToText& toText, const Fn& fn) {
             std::vector<std::string> keys;
@@ -528,10 +566,13 @@ class Database {
                 fn(key, text(key, toText));
             }
         }
+        // Time O(1), space O(1).
         bool contains(const std::string& key) const { return byKey_.count(key) != 0; }
         /// The keys takeTouched will write; one may repeat.
+        /// Time O(1), space O(1).
         const std::vector<std::string>& touchedKeys() const { return touched_; }
         /// Removes the row without the journal hearing of it.
+        /// Time O(items * bytes + items * strings), space O(bytes).
         void forget(const std::string& key) {
             if (byKey_.erase(key) == 0) return;
             for (std::size_t i = 0; i < order_.size(); ++i) {
@@ -543,6 +584,7 @@ class Database {
         }
         /// The row as compact JSON, re-serialised with `toText` only when it
         /// was handed out mutably since the last call. `key` must exist.
+        /// Time O(1), space O(1).
         template <class ToText>
         const std::string& text(const std::string& key, const ToText& toText) const {
             const Row& row = byKey_.find(key)->second;
@@ -554,6 +596,7 @@ class Database {
         }
         /// Files the row under `to` instead, in the same place in the order,
         /// keeping its value. False when `from` is absent or `to` is taken.
+        /// Time O(strings * bytes), space O(bytes) (amortized).
         bool rekey(const std::string& from, const std::string& to) {
             if (from == to) return byKey_.count(from) != 0;
             auto it = byKey_.find(from);
@@ -573,6 +616,7 @@ class Database {
             }
             return true;
         }
+        // Time O(items * bytes + items * strings), space O(bytes) (amortized).
         bool erase(const std::string& key) {
             if (byKey_.erase(key) == 0) return false;
             touched_.push_back(key);
@@ -590,9 +634,13 @@ class Database {
         /// Registers the index a save spread over several ticks is walking
         /// keys() with (null to stop), so an erase ahead of it moves it back.
         /// Inserts append and renames keep their place, so neither moves it.
+        /// Time O(1), space O(1).
         void watchCursor(std::size_t* cursor) { cursor_ = cursor; }
+        // Time O(1), space O(1).
         const std::vector<std::string>& keys() const { return order_; }
+        // Time O(1), space O(1).
         std::size_t size() const { return byKey_.size(); }
+        // Time O(strings), space O(1).
         void clear() {
             order_.clear();
             byKey_.clear();
@@ -603,12 +651,14 @@ class Database {
         /// Whether any row was handed out mutably, inserted, renamed or erased
         /// since the last takeTouched(). The journal's question, asked before
         /// every write to a client, so it must stay this cheap.
+        /// Time O(1), space O(1).
         bool anyTouched() const { return !touched_.empty(); }
         /// Appends `"key":<row text>` (or `"key":null` for a row that no longer
         /// exists) to `out` for every row touched since the last call, once
         /// each, comma-separated, and forgets them. The text is the same cached
         /// text a save uses, so a row the journal has written costs the next
         /// save nothing.
+        /// Time O(strings * bytes), space O(bytes) (expected).
         template <class ToText>
         void takeTouched(std::string& out, const ToText& toText) {
             bool first = true;
@@ -636,6 +686,7 @@ class Database {
         }
         /// Forgets what changed without writing it: what load() does once the
         /// tables hold exactly what is on disk.
+        /// Time O(strings), space O(1).
         void forgetTouched() {
             for (const std::string& key : touched_) {
                 auto it = byKey_.find(key);
@@ -655,11 +706,13 @@ class Database {
             /// Listed in touched_ and not yet written to the journal.
             bool touched = false;
         };
+        // Time O(1), space O(1).
         void thaw(const std::string& key, const Row& row) const {
             if (!row.frozen) return;
             row.value = parse_(row.text, key);
             row.frozen = false;
         }
+        // Time O(1), space O(1) (amortized).
         void touch(const std::string& key, Row& row) {
             if (row.touched) return;
             row.touched = true;
@@ -691,7 +744,9 @@ class Database {
     /// petal pickup.
     static constexpr std::int64_t kMinWriteIntervalMillis = 2000;
 
+    // Time O(1), space O(1).
     Database() = default;
+    // Time O(T), space O(S) (including save() and flushJournal()).
     ~Database();
 
     Database(const Database&) = delete;
@@ -701,6 +756,8 @@ class Database {
     /// the empty database that results is marked dirty so the file appears on
     /// the first save. A file that exists but cannot be read or parsed IS an
     /// error, and latches loadFailed() so no save can ever overwrite it.
+    /// Time O(bytes + users * log users + T), space O(bytes + records + S).
+    /// Including parsing and journal replay.
     bool load(const std::string& path, std::string& errorOut);
 
     /// Writes now, atomically: staged to `path + ".tmp"`, size-verified, then
@@ -709,6 +766,8 @@ class Database {
     /// anything went wrong, and leaves the database dirty so the change is
     /// retried rather than lost. A successful save starts a new journal (see
     /// below): everything the old one held is in the file now.
+    /// Time O(rows + bytes + T), space O(largestChunk + cacheGrowth + S).
+    /// Including row formatting and I/O.
     bool save();
 
     // -- saving without stopping the world -------------------------------------
@@ -733,15 +792,20 @@ class Database {
     /// Starts one, after flushing the journal. False when one is already
     /// running, or the database cannot be saved, or the new journal could
     /// not be created.
+    /// Time O(sections + keyBytes), space O(sections + keyBytes).
     bool beginBackgroundSave();
     /// Does at most about `budgetMillis` of it. Saved/Failed are reported by
     /// the call that finished it; Idle when none is running.
+    /// Time O(bytes + T), space O(bytes + S).
     SaveProgress serviceBackgroundSave(double budgetMillis);
+    // Time O(1), space O(1).
     bool backgroundSaveRunning() const { return save_ != nullptr; }
     /// Drops a running one, leaving the file and journal as they were. save()
     /// does this first: a whole save supersedes a partial one.
+    /// Time O(bytes), space O(bytes).
     void abandonBackgroundSave();
     /// Why the last background save failed.
+    /// Time O(1), space O(1).
     const std::string& backgroundSaveError() const { return saveError_; }
 
     // -- the journal ----------------------------------------------------------
@@ -772,39 +836,50 @@ class Database {
     /// client (net::Listener::beforeWrite), which is what makes "a player saw
     /// it" imply "it is on disk". False when the write failed; the changes
     /// are kept and retried, and wantsSaveNow() turns true.
+    /// Time O(changes + bytes + T), space O(bytes + S) (including serialization).
     bool flushJournal();
     /// Whether a flushJournal() would write anything. O(1).
+    /// Time O(1), space O(1).
     bool journalPending() const;
     /// fdatasync()s the journal when something was appended since the last
     /// sync and kJournalSyncMillis have passed. Real on Node too, where the
     /// filesystem layer's own fsync is a no-op.
+    /// Time O(bytes), space O(bytes).
     void syncJournal(std::int64_t nowMillis);
     /// True when a full save should happen now rather than at the next
     /// interval: the journal outgrew kJournalSaveBytes, or it cannot be
     /// written and a snapshot is the only durable place left.
+    /// Time O(1), space O(1).
     bool wantsSaveNow() const;
 
     static constexpr std::int64_t kJournalSyncMillis = 1000;
     static constexpr std::uint64_t kJournalSaveBytes = 24ull << 20;
 
+    // Time O(bytes), space O(bytes).
     std::string journalPath() const { return path_ + ".journal"; }
+    // Time O(1), space O(1).
     std::uint64_t journalBytes() const { return journalBytes_; }
     /// How many journal lines the last load() replayed onto the snapshot.
+    /// Time O(1), space O(1).
     int journalLinesReplayed() const { return journalLinesReplayed_; }
     /// Set by load() when the journal could not be used as it was (another
     /// snapshot's, damaged mid-file); says what was done with it.
+    /// Time O(1), space O(1).
     const std::string& journalNote() const { return journalNote_; }
 
     /// The per-tick pump. Writes only when something changed and the rate
     /// limit allows it; because dirty state is only cleared by a successful
     /// write, the last change in a burst is always written eventually.
     /// `nowMillis` must come from one monotonic clock across all calls.
+    /// Time O(T), space O(S) (including save()).
     bool maybeSave(std::int64_t nowMillis);
 
+    // Time O(1), space O(1).
     void markDirty() { dirty_ = true; }
 
     /// True when the file on disk could not be understood. Every save is
     /// refused while this holds.
+    /// Time O(1), space O(1).
     bool loadFailed() const { return loadFailed_; }
 
     // -- sharding (cpp/docs/ARCHITECTURE.md, "Sharding") ---------------------
@@ -814,24 +889,35 @@ class Database {
     // goes back over the link (openReplica) ahead of any byte that shows it.
 
     /// Opens an empty in-memory database that never touches a disk.
+    /// Time O(T), space O(S) (including reset()).
     void openReplica();
+    // Time O(1), space O(1).
     bool replica() const { return replica_; }
     /// Files a progress row as its text. `touched` is whether the journal --
     /// on a replica, the link -- is to hear of it.
+    /// Time O(1), space O(1).
     void putProgressText(const std::string& userId, std::string text, bool touched);
     /// The row's text, or empty when there is none.
+    /// Time O(bytes), space O(bytes).
     std::string progressText(const std::string& userId) const;
+    // Time O(1), space O(1).
     std::uint64_t progressVersion(const std::string& userId) const { return players_.version(userId); }
+    // Time O(1), space O(1).
     std::uint64_t progressEdits() const { return players_.edits(); }
+    // Time O(T), space O(S) (including forget()).
     void forgetProgress(const std::string& userId) { players_.forget(userId); }
     /// Files an account row, or replaces the one it has. Replicas only: the
     /// password hash is not sent to one.
+    /// Time O(bytes + T), space O(bytes + S) (including forgetAccount()).
     void putAccount(const Account& account);
+    // Time O(bytes + T), space O(bytes + S) (including forget()).
     void forgetAccount(const std::string& userId);
     /// A whole unmodelled table, from its text.
+    /// Time O(bytes + log fields + T), space O(S) (including touchTop() and reloadChatTerms()).
     void putTable(const std::string& key, Json value, bool touched);
     /// What changed since the last call, on a replica: every progress row,
     /// then every unmodelled table. Nothing else a replica holds is its own.
+    /// Time O(keys * log fields + T), space O(S).
     void
     drainReplica(const std::function<void(const std::string& userId, const std::string& text)>& row,
                  const std::function<void(const std::string& key, const std::string& text)>& table);
@@ -840,8 +926,10 @@ class Database {
     /// Called whenever a journal line is taken, for each row in it.
     std::function<void(Part part, const std::string& key)> onRowWritten;
     /// Every row there is, unmodelled tables included, in file order.
+    /// Time O(keys + sessions), space O(sessions + keys) (amortized).
     std::vector<std::pair<Part, std::string>> everyRow() const;
     /// A row's text as a save would write it. False when there is no such row.
+    /// Time O(bytes + nodes * log fields), space O(bytes + depth) (expected).
     bool rowText(Part part, const std::string& key, std::string& out) const;
 
     /// A COPY of another server's database, kept as text and never parsed:
@@ -849,9 +937,13 @@ class Database {
     /// saved to `path` and journalled exactly as any database is, so the file
     /// is one load() reads. Until then nothing at `path` is touched, and the
     /// last copy kept there stays good.
+    /// Time O(T), space O(S) (including reset()).
     void openCopy();
+    // Time O(log fields + bytes + items), space O(bytes) (expected, amortized).
     void putRow(Part part, const std::string& key, std::string text);
+    // Time O(bytes + T), space O(S) (expected).
     void eraseRow(Part part, const std::string& key);
+    // Time O(bytes + sections), space O(bytes + sections).
     void copyComplete(const std::string& path);
 
     /// Called whenever a journal line is taken, with each unmodelled table in
@@ -865,19 +957,25 @@ class Database {
     /// Case-insensitive: accounts keep the spelling they registered with, but
     /// nobody remembers their own capitalisation, and letting "Bob" and "bob"
     /// coexist is a free impersonation vector.
+    /// Time O(keyBytes), space O(1) (expected).
     Account* findUser(const std::string& username);
+    // Time O(keyBytes), space O(1) (expected).
     const Account* findUser(const std::string& username) const;
+    // Time O(keyBytes), space O(1) (expected).
     Account* findUserById(const std::string& userId);
+    // Time O(keyBytes), space O(1) (expected).
     const Account* findUserById(const std::string& userId) const;
 
     /// The stored spelling of `username`, or empty if there is no such
     /// account.
+    /// Time O(bytes), space O(bytes).
     std::string canonicalUsername(const std::string& username) const;
 
     /// `createdFromHash` stamps the account with accountAddressHash(...) of the
     /// address that asked for it, so creatorStanding can size that address's
     /// allowance across restarts. Empty means "creator unknown", which counts
     /// for and against nobody -- the in-memory and global limits still apply.
+    /// Time O(T), space O(S) (including createAccount()).
     CreateResult createUser(const std::string& username, const std::string& password,
                             const std::string& createdFromHash = {});
 
@@ -890,11 +988,13 @@ class Database {
     /// guess at a password a person chose, and nobody guesses 256 random bits
     /// however fast each try is -- while at the full cost every first visit
     /// would be tens of milliseconds of CPU anyone could ask for.
+    /// Time O(bytes + T), space O(bytes + S).
     CreateResult createGuest(const std::string& createdFromHash = {});
 
     /// Whether `username` has the shape guest accounts are given: `User` and
     /// eight digits. A name the guests own, which SetUsername will not hand a
     /// player; NOT a test of whether an account is a guest -- Account::guest is.
+    /// Time O(items), space O(1).
     static bool isGuestUsername(const std::string& username);
 
     /// Files the account `userId` under `username` instead, and ends its guest
@@ -906,6 +1006,7 @@ class Database {
     /// refuses, a guest-shaped name, or one another account holds in any case.
     /// `keepGuest` leaves a guest's standing as it was: an admin's rename
     /// (`/admin rename`) is not the guest's own once-only choice.
+    /// Time O(keys * bytes + T), space O(bytes + S) (expected).
     bool renameUser(const std::string& userId, const std::string& username, std::string& reasonOut,
                     bool keepGuest = false);
 
@@ -917,12 +1018,14 @@ class Database {
     /// every backup of it would otherwise be a de-anonymisable log of who
     /// played from where. The salt is generated once and persisted: a fresh one
     /// each boot would silently reset the cap it exists to enforce.
+    /// Time O(bytes + log fields + items), space O(bytes).
     std::string accountAddressHash(const std::string& addressKey);
 
     /// The secret salt stored in the database file (`ipSalt`), generated and
     /// persisted on first use. Never sent to a client: the editor does not list
     /// it. Besides the address hashes above, it keys the database editor's key
     /// (see server/admin_db_key.h).
+    /// Time O(bytes + log fields + items), space O(bytes) (expected, amortized).
     std::string serverSecret();
 
     /// What the accounts `addressHash` created have done since: how many made
@@ -936,6 +1039,7 @@ class Database {
         int idleToday = 0;
         int played = 0;
     };
+    // Time O(items * bytes + T), space O(1) (expected).
     CreatorStanding creatorStanding(const std::string& addressHash, std::int64_t idleWindowMillis,
                                     std::int64_t standingWindowMillis) const;
 
@@ -945,17 +1049,20 @@ class Database {
     /// Sessions go with it: a token that outlived its account would resolve to
     /// nothing on the next resume, and resolveSession would drop it anyway --
     /// but doing it here means the file never carries the orphans at all.
+    /// Time O(n^2 + T), space O(bytes + keys + S) (including findUser() and erase()).
     bool eraseUser(const std::string& username);
 
     /// True when this record is a brand-new account that has done nothing: no
     /// XP, no skin, and nothing in the inventory or loadout beyond the starter
     /// kit. The guest sweep keeps anything that fails this, because a guest
     /// who actually played is a player.
+    /// Time O(slots + log fields), space O(1).
     static bool isStarterProgress(const PlayerRecord& record);
 
     /// Checks a password and, on success, stamps lastActiveAt. An account
     /// still holding a plaintext password from the old import is upgraded to
     /// bcrypt here, on the one occasion the password is available.
+    /// Time O(bytes + rounds + passwordBytes), space O(bytes).
     bool verifyPassword(const std::string& username, const std::string& password);
 
     /// Replaces an account's password with a fresh bcrypt hash at the current
@@ -971,6 +1078,7 @@ class Database {
     ///
     /// Never an ADMIN's password (kAdminPasswordLocked), whoever asks and
     /// whatever either side's tier: see the body for why.
+    /// Time O(bytes + rounds + passwordBytes), space O(bytes).
     bool setPassword(const std::string& username, const std::string& password, std::string& reasonOut);
     /// What every road to an admin's password answers.
     static constexpr const char* kAdminPasswordLocked = "Admin passwords cannot be changed.";
@@ -985,15 +1093,20 @@ class Database {
     /// still be able to sign in. `reasonOut` is a sentence for the player.
     /// `terms` is the chat filter's lists the name is held to: the server's
     /// own (chatTerms) wherever there is a database to ask.
+    /// Time O(bytes + T), space O(S) (including blockedWordInName()).
     static bool validUsername(const std::string& username, std::string& reasonOut,
                               const ChatTerms& terms = ChatTerms::builtIn());
+    // Time O(bytes), space O(1).
     static bool validPassword(const std::string& password, std::string& reasonOut);
 
     /// bcrypt cost for new and upgraded passwords. Clamped to bcrypt's legal
     /// range. Tests lower it; a production server has no reason to.
+    /// Time O(1), space O(1).
     void setPasswordCost(int cost);
 
+    // Time O(1), space O(1).
     const std::vector<std::string>& usernames() const { return users_.keys(); }
+    // Time O(1), space O(1).
     std::size_t userCount() const { return users_.size(); }
 
     // -- sessions ----------------------------------------------------------
@@ -1001,6 +1114,7 @@ class Database {
     /// Mints a session and returns the RAW token. This is the only moment the
     /// raw token exists server-side; only its hash is kept, so it cannot be
     /// recovered from the database or from a backup.
+    /// Time O(bytes + T), space O(bytes + S).
     std::string createSession(const std::string& userId, const std::string& username);
 
     /// Resolves a raw token. Returns null for unknown, expired, or orphaned
@@ -1009,12 +1123,16 @@ class Database {
     /// resumed into. A token of an account with no chosen password is pushed
     /// out another kSessionTtlMillis each time it resolves: it is the only key
     /// to that account, and a guest who plays once a month must not lose it.
+    /// Time O(bytes + T), space O(S).
     const Session* resolveSession(const std::string& token);
 
+    // Time O(T), space O(S) (including erase() and sha256Hex()).
     void revokeSession(const std::string& token);
     /// Revokes every session of one account (password change, ban, logout
     /// everywhere). Returns how many were dropped.
+    /// Time O(strings + keys * bytes + T), space O(keys + S) (including erase()).
     int revokeSessionsForUser(const std::string& username);
+    // Time O(keys + strings + T), space O(keys + S) (including erase()).
     int pruneExpiredSessions();
 
     // -- progress ----------------------------------------------------------
@@ -1024,49 +1142,62 @@ class Database {
     /// anything and must call markDirty(). Taking it at all marks the row
     /// changed for the journal, which rewrites the whole row before the next
     /// send: a path that only READS uses findProgress().
+    /// Time O(1), space O(1).
     PlayerRecord& progress(const std::string& userId);
     /// Puts a playing flower's XP (onto the maze track when `maze`) and stars
     /// on its record: progress() for exactly that change, which keeps the
     /// rest of the row rendered (PlayerRecord::RenderedParts). It is made on
     /// every tick either moves, and the row goes into the journal each time.
+    /// Time O(log fields + bytes), space O(1).
     void setLiveProgress(const std::string& userId, bool maze, double totalXp, double stars);
     /// Holds where an account's flower was when its player dropped, stamped
     /// with the time.
+    /// Time O(1), space O(1).
     void setLogoutSpot(const std::string& userId, const LogoutSpot& spot);
     /// The held spot, cleared as it is handed out. Nothing held (and nothing
     /// written) when there is none; nothing held either, though it is cleared,
     /// once it is older than kLogoutSpotKeepMillis.
+    /// Time O(bytes), space O(1).
     LogoutSpot takeLogoutSpot(const std::string& userId);
     /// progress(userId).recordKill(...), keeping the rendered inventory: a
     /// farming flower's row goes into the journal on every kill, and only its
     /// kill counts changed. Returns the row, for a change to its head (stars,
     /// XP) only -- never to its inventory or kill counts.
+    /// Time O(kills + log fields + bytes), space O(bytes) (amortized).
     PlayerRecord& recordKill(const std::string& userId, const std::string& mobType, Rarity rarity);
     /// progress(userId).addItem(...), keeping every rendered tier but the one
     /// the item is in: a pickup changes one count in one tier.
+    /// Time O(n + T), space O(bytes + S) (amortized).
     void addItem(const std::string& userId, Rarity rarity, const std::string& itemType, int delta);
+    // Time O(keyBytes), space O(1) (expected).
     const PlayerRecord* findProgress(const std::string& userId) const;
 
     /// Claims today's daily-login reward for `userId`, if it is not claimed
     /// already, and reports the resulting streak. Called once per successful
     /// authentication; calling it twice on the same UTC day is a no-op that
     /// still reports the current state, which is what a reconnect needs.
+    /// Time O(bytes), space O(bytes).
     DailyStreakResult processDailyStreak(const std::string& userId);
     /// Every userId with a progress record, in stored order. Read with
     /// findProgress(); reach for progress() only for the rows actually being
     /// changed, so a sweep does not throw away every row's cached text.
+    /// Time O(1), space O(1).
     const std::vector<std::string>& playerIds() const { return players_.keys(); }
 
+    // Time O(1), space O(1).
     void setClock(ClockFn fn) { clock_ = fn; }
     /// Unix milliseconds from the active clock.
+    /// Time O(1), space O(1).
     std::int64_t nowMillis() const;
 
     /// The whole database as JSON, in the shape and key order it is stored in.
     /// Exposed because it is exactly what a backup wants.
+    /// Time O(rows * log rows + bytes + T), space O(bytes + S) (including row conversion).
     Json toJson() const;
 
     /// What save() writes: byte for byte toJson().dump(0), but assembled from
     /// each row's cached text (see Table) instead of rebuilt as a tree.
+    /// Time O(rows + bytes + T), space O(bytes + S) (including row formatting).
     std::string serialise() const;
 
     // -- backups -----------------------------------------------------------
@@ -1111,24 +1242,30 @@ class Database {
     /// landed somewhere a restart forgets, is not a backup, so the file is
     /// verified by length, and under Node on the host's own disk, before it
     /// counts.
+    /// Time O(rows + bytes + T), space O(largestChunk + backups + S).
+    /// Including pretty printing and pruning.
     bool backup(const std::string& label, BackupInfo& out, std::string& errorOut);
 
     /// Existing snapshots, newest first: every `inventory-*.json` in the
     /// directory, whoever wrote it.
+    /// Time O(files + backups * log backups), space O(backups).
     std::vector<BackupInfo> listBackups() const;
 
     /// Where those snapshots live, derived from the database's own path.
+    /// Time O(bytes), space O(bytes).
     std::string backupDirectory() const { return backupDirectoryFor(path_); }
 
     /// The same rule for a database path that is not open yet. The ONE copy:
     /// server/main.cpp mounts this directory from the host before start()
     /// opens anything, and a mount and a writer that worked the path out
     /// separately could disagree.
+    /// Time O(bytes), space O(bytes).
     static std::string backupDirectoryFor(const std::string& databasePath);
 
     /// Whether `name`, a bare file name, is one backup() writes:
     /// `inventory-<YYYY-MM-DDTHH-MM-SS-mmmZ>-<label>.snapshot.json`. The only
     /// files pruning may delete.
+    /// Time O(bytes), space O(bytes).
     static bool isOwnSnapshotName(const std::string& name);
 
     /// One unmodelled top-level table, read exactly as the file stores it.
@@ -1138,12 +1275,14 @@ class Database {
     /// for `notifications`, which is stored as an ARRAY, the shape the browser
     /// build gave it: one coercing read would replace the whole feed with
     /// `{}`. Returns a null Json when the table is absent.
+    /// Time O(log fields), space O(1).
     const Json& storedTable(const std::string& key) const { return otherTop_[key]; }
 
     /// Whether the next save writes table `key` from text it already holds
     /// rather than dumping it again: false once rawTable or rawArrayTable has
     /// handed it out since the last save. What keeps a read-only path honest
     /// about which of the three it calls.
+    /// Time O(bytes), space O(1) (expected).
     bool tableTextCached(const std::string& key) const { return otherTopText_.count(key) != 0; }
 
     /// The array-shaped counterpart of rawTable(), for `notifications`.
@@ -1152,6 +1291,7 @@ class Database {
     /// dictionaries it was written for and fatal here: one coercing read would
     /// replace the whole feed with `{}`. Creates the table -- and its place in
     /// the key order -- on first access; the caller marks the database dirty.
+    /// Time O(bytes + log fields + items), space O(1) (expected, amortized).
     Json& rawArrayTable(const std::string& key);
 
     /// One of the top-level tables this build does not model, as raw JSON.
@@ -1161,12 +1301,14 @@ class Database {
     /// lossy copy of the file's own shape. Creates the table -- and its place
     /// in the key order, or a save would drop it again -- on first access; the
     /// caller marks the database dirty.
+    /// Time O(bytes + log fields + items), space O(1) (expected, amortized).
     Json& rawTable(const std::string& key);
 
     /// The unmodelled top-level tables that hold an object or an array, in
     /// file order -- what the admin editor lists. `ipSalt` is left out: it is
     /// a secret, not a table, and the address hashes stay unlinkable only for
     /// as long as nobody can read it.
+    /// Time O(keys * log fields), space O(keys) (amortized).
     std::vector<std::string> storedTableNames() const;
 
     // -- the chat filter's terms --------------------------------------------
@@ -1177,13 +1319,17 @@ class Database {
     // than setChatTermEdits calls reloadChatTerms after.
 
     /// The lists every chat line, name and skin name is held to.
+    /// Time O(1), space O(1).
     const ChatTerms& chatTerms() const { return chatTerms_; }
     /// What this server changed of the built-in lists, as stored.
+    /// Time O(log fields + T), space O(S) (including fromJson()).
     ChatTermEdits chatTermEdits() const;
     /// Stores `edits` as the table, marks the database dirty, and reads them
     /// into chatTerms.
+    /// Time O(T), space O(S) (including rawTable() and toJson()).
     void setChatTermEdits(const ChatTermEdits& edits);
     /// Reads the table into chatTerms again.
+    /// Time O(T), space O(S) (including applied() and chatTermEdits()).
     void reloadChatTerms();
 
     // -- address blocks -------------------------------------------------------
@@ -1205,59 +1351,85 @@ class Database {
     };
     using GuestBlock = AddressBlock;
 
+    // Time O(log fields + bytes), space O(bytes).
     bool guestCreationBlocked(const std::string& addressHash) const;
     /// False when it was already blocked (the entry is left as it was).
+    /// Time O(log fields + bytes + items), space O(bytes).
     bool blockGuestCreation(const std::string& addressHash, const std::string& by);
     /// False when it was not blocked.
+    /// Time O(T), space O(S) (including removeAddressBlock()).
     bool unblockGuestCreation(const std::string& addressHash);
     /// Oldest first.
+    /// Time O(n^2), space O(bytes + keys + blocks).
     std::vector<AddressBlock> guestBlocks() const;
 
     /// Whether `addressHash` may make no account at all. Separate from the
     /// guest block: lifting one leaves the other as it was.
+    /// Time O(log fields + bytes), space O(bytes).
     bool signupsBlocked(const std::string& addressHash) const;
     /// False when it was already blocked (the entry is left as it was).
+    /// Time O(log fields + bytes + items), space O(bytes).
     bool blockSignups(const std::string& addressHash, const std::string& by);
     /// False when it was not blocked.
+    /// Time O(T), space O(S) (including removeAddressBlock()).
     bool unblockSignups(const std::string& addressHash);
     /// Oldest first.
+    /// Time O(n^2), space O(bytes + keys + blocks).
     std::vector<AddressBlock> signupBlocks() const;
 
   private:
     // The two address-block tables share these; `table` is the table's name.
+    // Time O(log fields + bytes), space O(bytes).
     bool addressBlocked(const char* table, const std::string& addressHash) const;
+    // Time O(log fields + bytes + items), space O(bytes).
     bool addAddressBlock(const char* table, const std::string& addressHash, const std::string& by);
+    // Time O(log fields + fields * bytes + items), space O(bytes).
     bool removeAddressBlock(const char* table, const std::string& addressHash);
+    // Time O(n^2), space O(bytes + keys + blocks) (amortized).
     std::vector<AddressBlock> addressBlocks(const char* table) const;
 
+    // Time O(n + T), space O(S).
     void reset();
     bool replica_ = false;
+    // Time O(rows * log rows + T), space O(records + S) (including row decoding).
     bool parseRoot(Json& root, std::string& errorOut);
     /// Applies the journal at journalPath() to `root` (the parsed snapshot),
     /// and leaves the journal open for appending -- truncated after its last
     /// good line, or moved aside and replaced when it is not this snapshot's.
+    /// Time O(n^2 + T), space O(bytes + S) (amortized).
     void replayJournal(Json& root);
     /// Replaces the journal with an empty one (just the header) for `id`,
     /// staged and renamed so a crash leaves either the old or the new one.
+    /// Time O(bytes), space O(bytes).
     bool startJournal(const std::string& id);
+    // Time O(1), space O(1).
     void closeJournal();
     /// Appends `text` whole, or leaves the file as it was.
+    /// Time O(bytes), space O(1).
     bool appendJournal(const std::string& text);
     enum class SnapshotFormat { Compact, Pretty };
+    // Time O(sections + keyBytes), space O(sections + keyBytes).
     std::vector<std::string> snapshotSections() const;
     // Returns the byte count, or zero if a write failed. An empty callback
     // warms the row cache and counts bytes without retaining the output.
+    // Time O(rows + bytes + T), space O(largestChunk + cacheGrowth + S).
+    // Including row formatting and writes.
     std::size_t writeSnapshot(const std::string& journalId, SnapshotFormat format,
                               const std::function<bool(const std::string&)>& consume) const;
     /// Records that the unmodelled table `key` changed.
+    /// Time O(bytes + items), space O(1) (amortized).
     void touchTop(const std::string& key);
     /// The background save's slice: assembles until the budget is spent or
     /// the file is complete. False on a write failure.
+    /// Time O(bytes + rows + T), space O(largestChunk + cacheGrowth + S) (per slice).
     bool assembleSlice(double budgetMillis);
     /// Appends the staged text to the staging file. False on failure.
+    /// Time O(bytes), space O(1).
     bool writeStaged();
     /// The background save's last step: the new file and journal in place.
+    /// Time O(bytes), space O(bytes).
     SaveProgress finishBackgroundSave();
+    // Time O(bytes), space O(bytes).
     SaveProgress failBackgroundSave(const std::string& why);
 
     struct BackgroundSave {
@@ -1284,8 +1456,11 @@ class Database {
     std::uint64_t journalNextBytes_ = 0;
     /// The journal's own async sync (Node), so a slow disk never waits on one.
     int journalSyncTicket_ = 0;
+    // Time O(bytes), space O(1) (expected, amortized).
     std::string newUserId();
+    // Time O(bytes), space O(bytes) (expected).
     void indexUser(const std::string& storedKey, const Account& account);
+    // Time O(bytes + T), space O(bytes + S).
     CreateResult createAccount(const std::string& username, const std::string& password,
                                const std::string& createdFromHash, int cost);
 
@@ -1357,10 +1532,12 @@ class Database {
     /// change in -- or null when the change must reach the journal as the
     /// whole row: on a replica, whose rows travel whole, or for a row already
     /// waiting to be written whole. Null with no row at all.
+    /// Time O(log fields + bytes), space O(1) (expected, amortized).
     PlayerRecord* patchRow(const std::string& userId, RowPatch*& patch);
     /// Appends the pending patches to `line` as a `"patch"` section and
     /// forgets them. Rows that are written whole in the same line, or that
     /// no longer exist, are skipped.
+    /// Time O(changes + bytes + T), space O(bytes + S) (including row conversion).
     void takePatches(std::string& line, bool& any);
 
     /// The id the snapshot on disk names its journal by; empty for a file no
@@ -1397,13 +1574,18 @@ class Database {
 // drop or clamp is dropped or clamped now, where the admin can see it, rather
 // than surviving in memory until the first restart quietly loses it.
 
+// Time O(T), space O(S) (including playerToJson()).
 Json playerRecordJson(const PlayerRecord&);
 /// playerRecordJson(record).dump(0), byte for byte, written without the tree.
+/// Time O(T), space O(S) (including playerToText()).
 std::string playerRecordText(const PlayerRecord&);
+// Time O(T), space O(S) (including playerFromJson()).
 PlayerRecord parsePlayerRecord(const Json&);
+// Time O(n^2), space O(bytes).
 Json accountRecordJson(const Account&);
 /// `storedKey` is the name the row is filed under, which the parse falls back
 /// to when the JSON carries no username of its own.
+/// Time O(fields + items + bytes + T), space O(bytes + S) (including account decoding).
 Account parseAccountRecord(const Json&, const std::string& storedKey);
 
 } // namespace flix

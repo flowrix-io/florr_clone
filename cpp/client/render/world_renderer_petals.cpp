@@ -1,6 +1,9 @@
 // Petals in the world -- a flower's ring, its shots, loose petals -- with the
 // ALT rarity glow, and the drops lying on the ground.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/render/world_renderer_internal.h"
 
 #include <cmath>
@@ -33,10 +36,12 @@ constexpr double kPetalGlowAlpha = 76.0 / 255.0;
 
 } // namespace
 
+// Time O(1), space O(1).
 void WorldRenderer::drawPetalGlow(Canvas& canvas, double radius, std::uint32_t rgb, int bands) const {
     if (radius <= 1.0) return;
     // The browser build bakes a three-stop radial gradient: 0.6 at the centre,
     // 0.25 at 40%, 0 at the rim.
+    // Callback time O(1), space O(1).
     fillRadialRamp(canvas, radius, rgb, bands, [radius](double r) {
         const double knee = radius * 0.4;
         if (r <= knee) return 0.6 + (0.25 - 0.6) * (r / knee);
@@ -44,6 +49,7 @@ void WorldRenderer::drawPetalGlow(Canvas& canvas, double radius, std::uint32_t r
     });
 }
 
+// Time O(n^2), space O(bytes).
 void WorldRenderer::drawPetalSprite(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
                                     Vec2 at, double timeSeconds) const {
     const PetalConfig* config = content_ ? &content_->petal(entity.typeIndex) : nullptr;
@@ -172,6 +178,7 @@ void WorldRenderer::drawPetalSprite(Canvas& canvas, const RemoteEntity& entity, 
     canvas.restore();
 }
 
+// Time O(T), space O(S) (including drawItemTile()).
 void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at, std::uint16_t typeIndex,
                              Rarity rarity, double rotation, double scale, double alpha,
                              double timeSeconds) const {
@@ -207,6 +214,7 @@ void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at, std:
             static_cast<std::uint64_t>(typeIndex) * 1000003u + static_cast<std::uint64_t>(rarity);
         if (alpha < 1.0) canvas.setGlobalAlpha(static_cast<float>(alpha));
         const bool baked = drawCachedSprite(
+            // Callback time O(T), space O(S) (including drawItemTile()).
             canvas, &kDropOwner, variant, -box * 0.5, -box * 0.5, box, box, [&](Canvas& bitmap) {
                 ui::ItemTile still;
                 still.petalIndex = typeIndex;

@@ -6,6 +6,9 @@
 // admin who lent a console, and the command, case ignored. Pages travel on
 // the AdminTools channel, kind "admin_history".
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -40,6 +43,7 @@ constexpr double kPendingSeconds = 3.0;
 
 /// "2026-12-20 14:03:09 UTC". UTC, as the database editor shows its dates:
 /// admins sit in many time zones, and one log should read the same to all.
+/// Time O(bytes), space O(bytes).
 std::string utcTime(double millis) {
     const std::time_t seconds = static_cast<std::time_t>(std::floor(millis / 1000.0));
     std::tm utc{};
@@ -50,6 +54,7 @@ std::string utcTime(double millis) {
 }
 
 /// "boss | tier 1", "aide | tier 3, lent by boss", "root | owner".
+/// Time O(log fields + bytes), space O(bytes).
 std::string standing(const Json& row) {
     const int tier = row["tier"].asInt();
     std::string text = row["user"].asString() + "  |  " +
@@ -62,6 +67,7 @@ std::string standing(const Json& row) {
 /// `value` broken into lines no wider than `width`, at a space where one
 /// falls in the line and mid-word where none does. Never splits a UTF-8
 /// sequence.
+/// Time O(items * bytes), space O(bytes + items) (amortized).
 std::vector<std::string> wrap(const std::string& value, double width, double size) {
     std::vector<std::string> lines;
     std::string line;
@@ -93,6 +99,7 @@ std::vector<std::string> wrap(const std::string& value, double width, double siz
 
 } // namespace
 
+// Time O(1), space O(1).
 void AdminHistoryPanel::reset() {
     scroll_ = ui::Scroller{};
     filter_.clear();
@@ -104,12 +111,14 @@ void AdminHistoryPanel::reset() {
     seeded_ = false;
 }
 
+// Time O(1), space O(1).
 Rect AdminHistoryPanel::bounds(int w, int h) {
     const double width = std::max(320.0, std::min(780.0, double(w) - 24.0));
     const double height = std::max(300.0, std::min(600.0, double(h) - 16.0));
     return {(w - width) / 2.0, (h - height) / 2.0, width, height};
 }
 
+// Time O(n^2 + T), space O(bytes + items + S) (amortized).
 bool AdminHistoryPanel::render(MenuContext& ctx) {
     if (!ctx.net.isSkinAdmin()) return false;
     Canvas& canvas = ctx.canvas;
@@ -131,6 +140,7 @@ bool AdminHistoryPanel::render(MenuContext& ctx) {
         }
     }
     if (pending_ && ctx.timeSeconds - pendingAt_ > kPendingSeconds) pending_ = false;
+    // Callback time O(log fields + bytes + T), space O(bytes + S) (including requestAdminTools()).
     const auto request = [&](int offset) {
         Json q = Json::object();
         q["kind"] = "admin_history";
@@ -285,6 +295,7 @@ bool AdminHistoryPanel::render(MenuContext& ctx) {
     const Rect newer{older.x - 8.0 - kButtonWidth, footerY, kButtonWidth, kControlHeight};
     const bool hasNewer = offset_ > 0;
     const bool hasOlder = offset_ + pageSize < total;
+    // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto pageButton = [&](Rect r, const char* label, bool enabled) {
         ButtonStyle style;
         style.fill = enabled && !pending_ ? skin.border : kControlMid;

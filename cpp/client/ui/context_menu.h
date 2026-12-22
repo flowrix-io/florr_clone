@@ -8,6 +8,8 @@
 // grown a limb. Its edge is gardn's panel frame (cardFrame), the same edge
 // every other card in the game wears.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -33,19 +35,25 @@ class ContextMenu {
         bool enabled = true;
     };
 
+    // Time O(items * bytes), space O(bytes).
     void open(Vec2 at, std::vector<Item> items, int viewWidth, int viewHeight);
+    // Time O(items), space O(1).
     void close();
+    // Time O(1), space O(1).
     bool isOpen() const { return open_; }
     /// Whether `point` is inside the card, so the frame can keep a click that
     /// lands on the menu from also reaching what is under it.
+    /// Time O(items * bytes), space O(bytes).
     bool contains(Vec2) const;
 
     /// Answers the pointer and the keyboard, then draws. Returns the action a
     /// click chose, and closes the menu when it did. Escape and a press
     /// outside close it without choosing anything.
+    /// Time O(items + T), space O(S).
     ContextAction update(Canvas&, Window&);
 
   private:
+    // Time O(items * bytes), space O(bytes).
     Rect bounds() const;
 
     bool open_ = false;

@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/commands/admin_command.h"
 
 #include "server/game_server_internal.h"
@@ -16,6 +19,7 @@ struct SkinName {
 };
 constexpr std::array<SkinName, 1> kSkinNames = {{{"Glitch", PlayerRenderGlitch}}};
 
+// Time O(bytes), space O(bytes).
 std::string skinNameList(const char* separator) {
     std::string out;
     for (std::size_t i = 0; i < kSkinNames.size(); ++i) {
@@ -27,6 +31,7 @@ std::string skinNameList(const char* separator) {
 
 } // namespace
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::teleport() {
     if (words.size() != 4) {
         out("Usage: teleport <username> <x> <y>");
@@ -63,6 +68,7 @@ void GameServer::AdminCommand::teleport() {
         ") to (" + words[2] + ", " + words[3] + ")");
 }
 
+// Time O(n + T), space O(bytes + S).
 void GameServer::AdminCommand::teleportGroup() {
     const bool botsOnly = verb == "teleport_bots" || verb == "tpbots";
     const std::string name = botsOnly ? "teleport_bots" : "teleport_all";
@@ -100,6 +106,7 @@ void GameServer::AdminCommand::teleportGroup() {
         server.teleportEntity(bot.entity, {x, y});
         ++movedBots;
     }
+    // Callback time O(bytes), space O(bytes).
     const auto leftText = [&] {
         return left == 0 ? std::string()
                          : " (" + plural(left, "body", "bodies") + " left in place: (" + words[1] +
@@ -134,6 +141,7 @@ void GameServer::AdminCommand::teleportGroup() {
         plural(movedBots, "bot", "bots") + " to (" + words[1] + ", " + words[2] + ")" + leftText());
 }
 
+// Time O(bytes + T), space O(bytes + S) (including out() and resolveCommandTarget()).
 void GameServer::AdminCommand::corrupt() {
     if (words.size() < 2 || words.size() > 3) {
         out("Usage: corrupt <username> [on|off|toggle]  (default: toggle)");
@@ -169,6 +177,7 @@ void GameServer::AdminCommand::corrupt() {
         ")");
 }
 
+// Time O(bytes + T), space O(bytes + S) (including out() and setAdminPhase()).
 void GameServer::AdminCommand::phase() {
     const std::string mode = words.size() == 2 ? lowerCase(words[1]) : "toggle";
     if (words.size() > 2 || (mode != "on" && mode != "off" && mode != "toggle")) {
@@ -186,6 +195,7 @@ void GameServer::AdminCommand::phase() {
                 : "Phase disabled: normal wall collision restored.");
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::AdminCommand::invulnerability() {
     if (words.size() > 2) {
         out("Usage: god [on|off|toggle]  (default: toggle)");
@@ -223,11 +233,13 @@ void GameServer::AdminCommand::invulnerability() {
     out(on ? "You are now invulnerable. Use god off to undo it." : "You are no longer invulnerable.");
 }
 
+// Time O(sessions + bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::revive() {
     if (words.size() != 2) {
         out("Usage: revive <username|all>");
         return;
     }
+    // Callback time O(n), space O(bytes).
     const auto revive = [&](Session& target) {
         if (!target.playing() || !server.world_.has<Dead>(target.entity)) return false;
         server.standUpWaveFlower(target, server.clockMillis_);
@@ -264,6 +276,7 @@ void GameServer::AdminCommand::revive() {
     out("Revived " + target->username + ".");
 }
 
+// Time O(sessions + bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::killOrKick() {
     const bool kicking = verb == "kick";
     if (words.size() != 2) {
@@ -271,6 +284,7 @@ void GameServer::AdminCommand::killOrKick() {
                     : "Usage: kill <username|all>  (kills their flower; they respawn as usual)");
         return;
     }
+    // Callback time O(connections + bytes + frames), space O(bytes).
     const auto dropBodies = [&](const std::array<Entity, 2>& bodies, Session* player) {
         bool felled = false;
         for (const Entity body : bodies) {
@@ -368,6 +382,7 @@ void GameServer::AdminCommand::killOrKick() {
     out("Killed " + target.name + ".");
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::setSkin() {
     if (words.size() != 3) {
         out("Usage: set_skin <username> <" + skinNameList("|") + "|none|bitmask>");

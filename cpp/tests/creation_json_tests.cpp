@@ -10,6 +10,9 @@
 // full rows; and nothing a design does can fill the Custom realm past its
 // ceiling.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 #include "test_data.h"
 
@@ -31,6 +34,7 @@ using namespace flix;
 
 namespace {
 
+// Time O(1), space O(1).
 std::vector<SkinShape> blob() {
     SkinShape body;
     body.t = SkinShapeType::Circle;
@@ -41,12 +45,15 @@ std::vector<SkinShape> blob() {
     return {body};
 }
 
+// Time O(n^3), space O(1).
 bool hasNote(const std::vector<std::string>& notes, const std::string& needle) {
+    // Callback time O(bytes * pattern), space O(1).
     return std::any_of(notes.begin(), notes.end(), [&](const std::string& n) {
         return n.find(needle) != std::string::npos;
     });
 }
 
+// Time O(bytes * log fields), space O(bytes + depth).
 Json parsed(const std::string& text) {
     Json out;
     std::string error;
@@ -54,6 +61,7 @@ Json parsed(const std::string& text) {
     return out;
 }
 
+// Time O(T), space O(S) (including load() and dataDir()).
 bool loadRegistry(ContentRegistry& registry) {
     std::string error;
     return registry.load(flix::testsupport::dataDir(), error);
@@ -61,6 +69,7 @@ bool loadRegistry(ContentRegistry& registry) {
 
 } // namespace
 
+// Time O(log fields + bytes + T), space O(bytes + S).
 TEST(a_petal_designs_json_keeps_game_keys_and_drops_and_caps_the_rest) {
     std::vector<std::string> notes;
     const std::string kept = sanitizeCreationEntry(SkinKind::Petal, R"({
@@ -110,6 +119,7 @@ TEST(a_petal_designs_json_keeps_game_keys_and_drops_and_caps_the_rest) {
     CHECK(hasNote(notes, "not a mob design"));
 }
 
+// Time O(log fields + bytes + T), space O(bytes + S).
 TEST(a_mob_designs_json_names_only_designs_and_caps_its_broods) {
     std::vector<std::string> notes;
     const Json entry = parsed(sanitizeCreationEntry(SkinKind::Mob, R"({
@@ -154,6 +164,7 @@ TEST(a_mob_designs_json_names_only_designs_and_caps_its_broods) {
     CHECK(sanitizeCreationEntry(SkinKind::Mob, R"({"petCount": 2})").empty());
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 TEST(the_stats_json_reads_back_into_the_design_it_was_written_from) {
     for (const SkinKind kind : {SkinKind::Petal, SkinKind::Mob}) {
         CreationStats stats = defaultCreationStats(kind);
@@ -237,6 +248,7 @@ TEST(the_stats_json_reads_back_into_the_design_it_was_written_from) {
     CHECK(untouched == back);
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 TEST(the_drops_json_takes_full_rows_and_they_cross_the_wire_and_the_database) {
     CreationStats stats = defaultCreationStats(SkinKind::Mob);
     std::vector<std::string> notes;
@@ -306,6 +318,7 @@ TEST(the_drops_json_takes_full_rows_and_they_cross_the_wire_and_the_database) {
     CHECK(table["drops"][std::size_t(1)]["bonus"].asBool());
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 TEST(designs_naming_each_other_link_in_any_order_and_never_to_a_file_mob) {
     ContentRegistry registry;
     CHECK(loadRegistry(registry));
@@ -360,6 +373,7 @@ TEST(designs_naming_each_other_link_in_any_order_and_never_to_a_file_mob) {
     CHECK(!registry.mob(sneak).deathSpawn.present);
 }
 
+// Time O(bytes + items + T), space O(bytes + items + S).
 TEST(a_designs_full_drop_rows_reach_the_loot_tables) {
     ContentRegistry registry;
     CHECK(loadRegistry(registry));
@@ -400,6 +414,7 @@ TEST(a_designs_full_drop_rows_reach_the_loot_tables) {
     CHECK(extra[0].minMobRarity == Rarity::Epic);
 }
 
+// Time O(T), space O(S) (including loadRegistry() and mobIndex()).
 TEST(nothing_fills_the_custom_realm_past_its_ceiling_and_a_deleted_design_never_spawns) {
     ContentRegistry registry;
     CHECK(loadRegistry(registry));

@@ -31,6 +31,8 @@
 // the close button turns the window over to Absorb (menu_absorb.cpp), as
 // florr's old client's did.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -93,6 +95,7 @@ constexpr double kRollLossStep = 0.25;
 constexpr double kCraftTimeoutMillis = 8000.0;
 
 /// florr's roll length for crafting `petal` out of `from`, before any loss.
+/// Time O(1), space O(1).
 double rollBaseMillis(const Profile& profile, std::uint16_t petal, Rarity from) {
     const int r = rarityIndex(from);
     const int top = rarityIndex(kTopLadderRarity);
@@ -109,12 +112,14 @@ double rollBaseMillis(const Profile& profile, std::uint16_t petal, Rarity from) 
 
 /// What a slot shows: petal and tier, or nothing.
 constexpr std::uint32_t kNothing = 0xFFFFFFFFu;
+// Time O(1), space O(1).
 std::uint32_t tileKey(std::uint16_t petal, Rarity rarity) {
     return (static_cast<std::uint32_t>(petal) << 8) | static_cast<std::uint32_t>(rarityIndex(rarity));
 }
 
 /// Uniform in [0, 1). Not reproducible and not meant to be: florr draws its
 /// own from a thread-local generator.
+/// Time O(1), space O(1).
 double unitRandom() {
     static std::uint32_t state = 0x2545F491u;
     state ^= state << 13;
@@ -131,6 +136,7 @@ constexpr std::size_t kPrimarySlots = 10;
 /// The shortest string that round-trips a percentage rounded to two decimals:
 /// "64%", "8%", "0.5%", "0.25%". The top tiers are fractions of a percent and
 /// rounding those to "0%" would say the craft is impossible, which it is not.
+/// Time O(iterations + bytes), space O(bytes).
 std::string percentText(double percent) {
     char buffer[32];
     std::snprintf(buffer, sizeof buffer, "%.2f", percent);
@@ -146,6 +152,7 @@ std::string percentText(double percent) {
 /// A stack as the staging math counts it. The wire carries a u32 but no stack
 /// is deeper than kMaxStackCount, and a count past it cast straight to int
 /// would stage a negative number of batches.
+/// Time O(1), space O(1).
 int ownedCount(const Profile& profile, std::uint16_t petalIndex, Rarity rarity) {
     return static_cast<int>(std::min<std::uint32_t>(profile.stackCount(petalIndex, rarity),
                                                     static_cast<std::uint32_t>(kMaxStackCount)));
@@ -153,6 +160,7 @@ int ownedCount(const Profile& profile, std::uint16_t petalIndex, Rarity rarity) 
 
 /// Clovers raise the roll, so they have to raise the number the panel prints
 /// or the two disagree in front of the player.
+/// Time O(slots + bytes), space O(bytes).
 double cloverBonus(const Profile& profile, Rarity rarity) {
     const std::uint16_t clover = content().petalIndex("clover");
     if (clover == kInvalidIndex) return 0.0;
@@ -169,12 +177,14 @@ double cloverBonus(const Profile& profile, Rarity rarity) {
 
 } // namespace
 
+// Time O(stacks * items), space O(items).
 Vec2 CraftingPanel::size(const Profile& profile) {
     // Common through eternal: nothing upgrades out of apex, so there is no
     // column for it -- the same reason stage() refuses one.
     return {slotCardWidth(false), slotCardHeight(SlotGrid::rows(profile, false))};
 }
 
+// Time O(items), space O(1).
 void CraftingPanel::reset() {
     // Deliberately not the grid's scroll: the window reopens where the player
     // left it, rather than back at the top of a long bag (user, 2026-12-07).
@@ -191,6 +201,7 @@ void CraftingPanel::reset() {
     resultKey_ = kNothing;
 }
 
+// Time O(1), space O(1).
 void CraftingPanel::stage(const Profile& profile, std::uint16_t petalIndex, Rarity rarity,
                           bool wholeStack) {
     const int owned = ownedCount(profile, petalIndex, rarity);
@@ -211,12 +222,15 @@ void CraftingPanel::stage(const Profile& profile, std::uint16_t petalIndex, Rari
 
 /// How many of the staged petals the ring's slot `i` shows: the count spread
 /// round the five, the first slots taking the remainder -- 14 reads 3 3 3 3 2.
+/// Time O(1), space O(1).
 int CraftingPanel::slotCount(int i) const {
     const int base = stagedCount_ / kBatch;
     return base + (i < stagedCount_ % kBatch ? 1 : 0);
 }
 
+// Time O(1), space O(1).
 void CraftingPanel::animate(double dtMs) {
+    // Callback time O(1), space O(1).
     const auto ease = [dtMs](double& value, double target, double rate) {
         value += (target - value) * (1.0 - std::exp(-rate * dtMs));
     };
@@ -227,6 +241,7 @@ void CraftingPanel::animate(double dtMs) {
     ease(show_, phase_ == Phase::Result && lastSuccess_ ? 1.0 : 0.0, kShowRate);
 }
 
+// Time O(items + bytes + T), space O(bytes + S).
 bool CraftingPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Profile& profile = ctx.net.profile();
@@ -235,6 +250,7 @@ bool CraftingPanel::render(MenuContext& ctx) {
 
     // One click of the ring hands back five, not the whole staging area, so
     // the slot badges count down instead of vanishing.
+    // Callback time O(1), space O(1).
     const auto removeBatch = [this]() {
         stagedCount_ -= kBatch;
         if (stagedCount_ <= 0) {
@@ -472,6 +488,7 @@ bool CraftingPanel::render(MenuContext& ctx) {
     const std::uint32_t held = static_cast<std::uint32_t>(std::max(0, stagedCount_));
     const std::optional<SlotGrid::Pick> hovered = grid_.render(
         ctx, card, kCraftingSkin, false,
+        // Callback time O(bytes), space O(bytes).
         [&](std::uint16_t petalIndex, Rarity rarity, std::uint32_t owned) {
             SlotCell cell;
             cell.count = owned;
@@ -518,6 +535,7 @@ bool CraftingPanel::render(MenuContext& ctx) {
     // Everything staged goes in ONE request, which the server crafts as a
     // pool -- five an attempt, a failure's survivors straight back in, until
     // fewer than five are left -- and answers with a single result.
+    // Callback time O(bytes + frames + stacks), space O(bytes).
     const auto startCraft = [&]() {
         if (!(phase_ == Phase::Idle && stagedPetal_ != kNoPetal && stagedCount_ >= kBatch)) {
             return;
@@ -545,6 +563,7 @@ bool CraftingPanel::render(MenuContext& ctx) {
     // A petal clicked with Alt (Option on a Mac) is staged and crafted in one
     // go: Alt alone stages five more and crafts, Alt with Shift the whole
     // stack.
+    // Callback time O(bytes + frames + stacks), space O(bytes).
     const auto pick = [&](const SlotGrid::Pick& at) {
         stage(profile, at.petalIndex, at.rarity, ctx.window.shiftHeld());
         if (ctx.window.altHeld()) startCraft();

@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "server/systems/movement.h"
@@ -25,6 +28,7 @@ struct Fixture {
     MovementSystem movement;
     double nowMillis = 0;
 
+    // Time O(1), space O(1).
     Entity spawnPlayer(Vec2 at) {
         const Entity e = world.create();
         world.add<PlayerTag>(e);
@@ -40,6 +44,7 @@ struct Fixture {
         return e;
     }
 
+    // Time O(1), space O(1).
     Entity spawnMob(Vec2 at, double radius = 20.0, double mass = 1.0) {
         const Entity e = world.create();
         world.add<MobTag>(e);
@@ -53,6 +58,7 @@ struct Fixture {
         return e;
     }
 
+    // Time O(1), space O(1).
     Entity spawnProjectile(Vec2 at, Vec2 velocity, double range,
                            double seekRange = 0, double seekCone = 0) {
         const Entity e = world.create();
@@ -70,6 +76,7 @@ struct Fixture {
     }
 
     /// The same shot with a weave on it -- what a wasp throws.
+    /// Time O(1), space O(1).
     Entity spawnWeavingProjectile(Vec2 at, Vec2 velocity, double range, double amplitude,
                                   double frequency) {
         const Entity e = spawnProjectile(at, velocity, range);
@@ -81,6 +88,7 @@ struct Fixture {
 
     /// A loose petal as the petal system puts one down: solid, on the ground,
     /// with the mass its radius buys and no Motion of its own.
+    /// Time O(1), space O(1).
     Entity spawnLoose(Vec2 at, double radius) {
         const Entity e = world.create();
         world.add<PetalTag>(e);
@@ -90,12 +98,14 @@ struct Fixture {
         return e;
     }
 
+    // Time O(1), space O(1).
     void drive(Entity e, double angle, double strength) {
         PlayerInput& input = world.get<PlayerInput>(e);
         input.current.moveAngle = angle;
         input.current.moveStrength = strength;
     }
 
+    // Time O(ticks + T), space O(S) (including run()).
     void step(int ticks = 1, double dt = net::kTickSeconds) {
         for (int i = 0; i < ticks; ++i) {
             movement.run(world, terrain, nowMillis, dt);
@@ -103,11 +113,14 @@ struct Fixture {
         }
     }
 
+    // Time O(1), space O(1).
     Vec2 positionOf(Entity e) { return world.get<Transform>(e).position; }
+    // Time O(1), space O(1).
     Vec2 velocityOf(Entity e) { return world.get<Motion>(e).velocity; }
 
     /// A full-height wall at tile column `tx`, i.e. x in
     /// [tx*kTileSize, (tx+1)*kTileSize).
+    /// Time O(rows), space O(1).
     void wallColumn(int tx) {
         for (int ty = 0; ty < terrain.tileRows(); ++ty) terrain.setTile(tx, ty, Tile::Solid);
     }
@@ -126,6 +139,7 @@ constexpr double kWallMid = (kWallWest + kWallEast) * 0.5;
 // Players
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(player_accelerates_to_terminal_velocity_and_coasts_to_rest) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});
@@ -148,6 +162,7 @@ TEST(player_accelerates_to_terminal_velocity_and_coasts_to_rest) {
     CHECK(fx.positionOf(player).x > released.x);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(partial_move_strength_walks_instead_of_sprinting) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});
@@ -156,6 +171,7 @@ TEST(partial_move_strength_walks_instead_of_sprinting) {
     CHECK_NEAR(fx.velocityOf(player).x, kPlayerMaxSpeed * 0.5, 0.5);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(movement_velocity_is_frame_rate_independent) {
     Fixture coarse, fine;
     const Entity a = coarse.spawnPlayer({3000, 3000});
@@ -179,6 +195,7 @@ TEST(movement_velocity_is_frame_rate_independent) {
     CHECK_NEAR(coarse.positionOf(a).x - coarseStart, fine.positionOf(b).x - fineStart, 0.5);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(speed_modifier_scales_the_target_not_the_momentum) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});
@@ -194,6 +211,7 @@ TEST(speed_modifier_scales_the_target_not_the_momentum) {
     CHECK(fx.velocityOf(player).length() <= kPlayerMaxSpeed * 8.0 + 1.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_unset_or_corrupt_speed_modifier_means_unmodified) {
     Fixture fx;
     const Entity zeroed = fx.spawnPlayer({3000, 3000});
@@ -214,6 +232,7 @@ TEST(an_unset_or_corrupt_speed_modifier_means_unmodified) {
     CHECK(std::isfinite(fx.positionOf(broken).x));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_slow_never_reaches_a_flowers_top_speed) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});
@@ -234,6 +253,7 @@ TEST(a_slow_never_reaches_a_flowers_top_speed) {
     CHECK_NEAR(fx.velocityOf(player).x, kPlayerMaxSpeed, 0.5);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mobs_web_holds_a_flower_to_its_slow_and_then_lets_go) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});
@@ -251,6 +271,7 @@ TEST(a_mobs_web_holds_a_flower_to_its_slow_and_then_lets_go) {
     CHECK_NEAR(fx.velocityOf(player).x, kPlayerMaxSpeed, 0.5);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_aim_angle_is_the_aim_and_the_walk_heading_is_the_facing) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});
@@ -274,6 +295,7 @@ TEST(the_aim_angle_is_the_aim_and_the_walk_heading_is_the_facing) {
     CHECK_NEAR(fx.world.get<Transform>(player).angle, kPi * 0.5, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_afk_clock_counts_untouched_movement_not_a_still_body) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});
@@ -317,6 +339,7 @@ TEST(the_afk_clock_counts_untouched_movement_not_a_still_body) {
 // Knockback
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flowers_knockback_is_spent_as_momentum_over_the_same_distance) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({5000, 5000});
@@ -339,6 +362,7 @@ TEST(a_flowers_knockback_is_spent_as_momentum_over_the_same_distance) {
     CHECK_NEAR(fx.velocityOf(player).x, 0.0, 0.01);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mobs_knockback_is_spent_as_a_recoil_and_leaves_its_velocity_alone) {
     Fixture fx;
     const Entity light = fx.spawnMob({5000, 5000}, 20.0, 1.0);
@@ -370,6 +394,7 @@ TEST(a_mobs_knockback_is_spent_as_a_recoil_and_leaves_its_velocity_alone) {
     CHECK_NEAR(fx.positionOf(light).x, settled, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_stationary_mob_is_not_moved_by_knockback) {
     Fixture fx;
     const Entity nest = fx.spawnMob({5000, 5000});
@@ -384,6 +409,7 @@ TEST(a_stationary_mob_is_not_moved_by_knockback) {
     CHECK_NEAR(fx.world.get<Knockback>(nest).impulse.x, 0.0, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(knockback_cannot_put_a_mob_through_a_wall) {
     Fixture fx;
     fx.wallColumn(10);                       // x in [kWallWest, kWallEast)
@@ -402,6 +428,7 @@ TEST(knockback_cannot_put_a_mob_through_a_wall) {
     CHECK(at.x > kWallWest - 1.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_nonsense_impulse_is_dropped_rather_than_propagated) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({5000, 5000});
@@ -416,6 +443,7 @@ TEST(a_nonsense_impulse_is_dropped_rather_than_propagated) {
 // Tile collision
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_player_driven_at_a_wall_stops_against_it) {
     Fixture fx;
     fx.wallColumn(10);                       // x in [kWallWest, kWallEast)
@@ -432,6 +460,7 @@ TEST(a_player_driven_at_a_wall_stops_against_it) {
     CHECK_NEAR(fx.velocityOf(player).x, kPlayerMaxSpeed, 1.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wall_removes_only_the_velocity_that_points_into_it) {
     Fixture fx;
     fx.wallColumn(10);
@@ -446,6 +475,7 @@ TEST(a_wall_removes_only_the_velocity_that_points_into_it) {
     CHECK(fx.velocityOf(player).y > kPlayerMaxSpeed * 0.5);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_body_spawned_inside_a_wall_is_ejected_without_gaining_speed) {
     Fixture fx;
     fx.wallColumn(10);
@@ -459,6 +489,7 @@ TEST(a_body_spawned_inside_a_wall_is_ejected_without_gaining_speed) {
     CHECK_NEAR(fx.velocityOf(mob).length(), 0.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_absurd_velocity_cannot_tunnel_through_a_wall) {
     Fixture fx;
     fx.wallColumn(10);
@@ -477,6 +508,7 @@ TEST(an_absurd_velocity_cannot_tunnel_through_a_wall) {
     CHECK(fx.positionOf(mob).x > 2000.0 + (kWallWest - 2000.0) * 0.5);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(one_tick_of_travel_is_bounded_by_the_substep_budget) {
     Fixture fx;
     const Entity mob = fx.spawnMob({30000, 30000}, 20.0);
@@ -491,6 +523,7 @@ TEST(one_tick_of_travel_is_bounded_by_the_substep_budget) {
     CHECK(fx.positionOf(mob).x > 30000.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_zero_or_nan_radius_terminates_and_stays_out_of_walls) {
     Fixture fx;
     fx.wallColumn(10);
@@ -514,6 +547,7 @@ TEST(a_zero_or_nan_radius_terminates_and_stays_out_of_walls) {
     CHECK_NEAR(fx.positionOf(nanBody).y, 6000.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_nan_position_is_replaced_rather_than_propagated) {
     Fixture fx;
     const Entity mob = fx.spawnMob({1000, 1000});
@@ -524,6 +558,7 @@ TEST(a_nan_position_is_replaced_rather_than_propagated) {
     CHECK(!fx.terrain.blocked(fx.positionOf(mob), Realm::Overworld));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(everything_is_clamped_inside_the_world) {
     Fixture fx;
     const Entity escapee = fx.spawnMob({100, 100});
@@ -542,6 +577,7 @@ TEST(everything_is_clamped_inside_the_world) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dead_body_stops_moving) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});
@@ -560,6 +596,7 @@ TEST(a_dead_body_stops_moving) {
 // Mobs
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_moves_at_the_velocity_the_ai_gave_it) {
     Fixture fx;
     const Entity mob = fx.spawnMob({5000, 5000});
@@ -571,6 +608,7 @@ TEST(a_mob_moves_at_the_velocity_the_ai_gave_it) {
     CHECK_NEAR(fx.positionOf(mob).x, 5000.0 + 200.0 * dt * 10.0, 1e-6);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_meets_a_wall_with_its_centre_not_its_body) {
     // The body is what fights and is shoved; against terrain only the centre
     // counts. A big mob walks until its middle touches the wall, half of it
@@ -591,6 +629,7 @@ TEST(a_mob_meets_a_wall_with_its_centre_not_its_body) {
     CHECK_NEAR(fx.velocityOf(mob).x, 0.0, 1e-6);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_fits_through_a_gap_narrower_than_its_body) {
     // One open cell in a wall column is a gap a quarter of this mob's width;
     // its centre fits, so it goes through.
@@ -607,6 +646,7 @@ TEST(a_mob_fits_through_a_gap_narrower_than_its_body) {
     CHECK(!fx.terrain.blocked(fx.positionOf(mob), Realm::Overworld));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(separation_cannot_shove_a_mob_into_a_wall) {
     // Two mobs piled up against a wall: the one pushed toward it stops with
     // its centre at the face, however much of its body that puts over the wall.
@@ -632,6 +672,7 @@ TEST(separation_cannot_shove_a_mob_into_a_wall) {
     CHECK(fx.positionOf(a).x - fx.positionOf(b).x > 20.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_no_flower_sees_neither_moves_nor_collides) {
     // The seen gate (observers.h): outside every flower's streamed box a mob
     // is not integrated, not shoved and not separated -- and one inside it is.
@@ -675,6 +716,7 @@ TEST(a_mob_no_flower_sees_neither_moves_nor_collides) {
     CHECK(boss.positionOf(super).y > farA.y + 20.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_centipede_collides_with_its_own_beads_everywhere_but_its_joints) {
     // gardn's segments are ordinary bodies: a centipede curled round on itself
     // is pushed back out of its own beads. The two a bead is joined to are the
@@ -725,6 +767,7 @@ TEST(a_centipede_collides_with_its_own_beads_everywhere_but_its_joints) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_child_climbs_out_of_its_parent_without_shoving_it) {
     // Escorts are spawned in the middle of whatever spawned them. A queen is
     // an ordinary colliding mob, so without the pass-through every soldier she
@@ -760,6 +803,7 @@ TEST(a_child_climbs_out_of_its_parent_without_shoving_it) {
     CHECK(fx.positionOf(soldier).x > home.x + 50.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(movement_does_not_apply_the_ai_owned_mob_slow_twice) {
     Fixture fx;
     const Entity mob = fx.spawnMob({5000, 5000});
@@ -782,6 +826,7 @@ TEST(movement_does_not_apply_the_ai_owned_mob_slow_twice) {
     CHECK_NEAR(fx.positionOf(mob).x - before, 400.0 * dt, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(mob_velocity_is_left_for_the_ai_phase_to_own) {
     Fixture fx;
     const Entity mob = fx.spawnMob({5000, 5000});
@@ -804,6 +849,7 @@ TEST(mob_velocity_is_left_for_the_ai_phase_to_own) {
     CHECK_NEAR(fx.positionOf(mob).x, before + 600.0 * net::kTickSeconds, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_spawn_speed_scales_each_step_without_compounding) {
     for (const double scale : {0.0, 0.5, 1.0, 2.0}) {
         Fixture fx;
@@ -821,6 +867,7 @@ TEST(admin_spawn_speed_scales_each_step_without_compounding) {
 // Projectiles
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_flies_straight_and_spends_its_range_exactly) {
     Fixture fx;
     const double dt = net::kTickSeconds;
@@ -841,6 +888,7 @@ TEST(a_projectile_flies_straight_and_spends_its_range_exactly) {
     CHECK_NEAR(fx.velocityOf(shot).length(), 0.0, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_at_the_end_of_its_range_dies_whatever_the_rounding) {
     // Real shots do not fly along an axis for a whole number of ticks. Sweep
     // odd headings, speeds and budgets: the last step is clamped to the
@@ -861,6 +909,7 @@ TEST(a_projectile_at_the_end_of_its_range_dies_whatever_the_rounding) {
     CHECK_EQ(stuck, 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_that_cannot_fly_still_dies_on_its_lifetime) {
     // A velocity the sanitiser zeroes spends no range at all. The flight-time
     // backstop is what retires it; without one it would lie on the ground
@@ -876,6 +925,7 @@ TEST(a_projectile_that_cannot_fly_still_dies_on_its_lifetime) {
     CHECK(fx.world.has<Dead>(shot));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_lifetime_backstop_never_cuts_an_ordinary_flight_short) {
     // Spawned exactly as the petal and mob systems do: lifetime = range/speed.
     // The distance rule must always be the one that ends the flight, at the
@@ -890,6 +940,7 @@ TEST(the_lifetime_backstop_never_cuts_an_ordinary_flight_short) {
     CHECK_NEAR(fx.positionOf(shot).x, 5000.0 + range, 1e-6);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_flies_through_walls) {
     // Walls do not stop a shot. It crosses a full-height wall column as if the
     // ground were open, spends its range at the ordinary rate while inside the
@@ -913,6 +964,7 @@ TEST(a_projectile_flies_through_walls) {
     CHECK_NEAR(fx.positionOf(shot).y, 5000.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_that_reaches_the_edge_of_the_world_is_spent_there) {
     // The one thing a shot cannot fly through: the realm's own boundary.
     Fixture fx;
@@ -925,6 +977,7 @@ TEST(a_projectile_that_reaches_the_edge_of_the_world_is_spent_there) {
     CHECK(fx.positionOf(shot).x < 100.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guided_shot_re_aims_once_at_launch_and_then_flies_straight) {
     Fixture fx;
     const double dt = net::kTickSeconds;
@@ -959,6 +1012,7 @@ TEST(a_guided_shot_re_aims_once_at_launch_and_then_flies_straight) {
     CHECK_NEAR(fx.velocityOf(dumb).y, 0.0, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(homing_ignores_targets_outside_the_cone_and_on_its_own_team) {
     Fixture behind, friendly;
     const double dt = net::kTickSeconds;
@@ -979,6 +1033,7 @@ TEST(homing_ignores_targets_outside_the_cone_and_on_its_own_team) {
     CHECK_NEAR(friendly.velocityOf(restrained).y, 0.0, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(homing_ignores_targets_out_of_range_and_dead_ones) {
     Fixture fx;
     const double dt = net::kTickSeconds;
@@ -995,6 +1050,7 @@ TEST(homing_ignores_targets_out_of_range_and_dead_ones) {
     CHECK_NEAR(fx.velocityOf(shot).x, 0.0, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(homing_picks_the_nearest_valid_target) {
     Fixture fx;
     const double dt = net::kTickSeconds;
@@ -1008,6 +1064,7 @@ TEST(homing_picks_the_nearest_valid_target) {
     CHECK(fx.positionOf(near).x < 5000.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_seek_range_without_a_cone_still_homes) {
     Fixture fx;
     const double dt = net::kTickSeconds;
@@ -1019,6 +1076,7 @@ TEST(a_seek_range_without_a_cone_still_homes) {
     CHECK(fx.velocityOf(shot).y > 0.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_weaving_shot_snakes_about_the_bearing_it_was_fired_on) {
     Fixture fx;
     const double dt = net::kTickSeconds;
@@ -1079,6 +1137,7 @@ TEST(a_weaving_shot_snakes_about_the_bearing_it_was_fired_on) {
     CHECK_NEAR(fx.positionOf(straight).y, 4000.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_weave_spends_range_along_the_path_it_actually_flies) {
     Fixture fx;
     const double dt = net::kTickSeconds;
@@ -1096,6 +1155,7 @@ TEST(a_weave_spends_range_along_the_path_it_actually_flies) {
     CHECK(fx.positionOf(weaver).x < 5395.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_weave_needs_both_of_its_numbers) {
     Fixture fx;
     const double dt = net::kTickSeconds;
@@ -1113,6 +1173,7 @@ TEST(a_weave_needs_both_of_its_numbers) {
 // System plumbing
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including World() and run()).
 TEST(the_system_rebinds_its_queries_when_handed_a_new_world) {
     Terrain terrain;
     MovementSystem movement;
@@ -1142,6 +1203,7 @@ TEST(the_system_rebinds_its_queries_when_handed_a_new_world) {
     CHECK(fresh.get<Transform>(e).position.x > 1000.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_zero_dt_tick_changes_nothing_but_still_resolves_geometry) {
     Fixture fx;
     fx.wallColumn(10);
@@ -1157,6 +1219,7 @@ TEST(a_zero_dt_tick_changes_nothing_but_still_resolves_geometry) {
     CHECK(!fx.terrain.blocked(fx.positionOf(stuck), Realm::Overworld));
 }
 
+// Time O(rows + T), space O(S) (including stepCollide()).
 TEST(step_collide_is_usable_without_a_world) {
     Terrain terrain;
     for (int ty = 0; ty < terrain.tileRows(); ++ty) terrain.setTile(10, ty, Tile::Solid);
@@ -1180,6 +1243,7 @@ TEST(step_collide_is_usable_without_a_world) {
     CHECK_NEAR(sanitizeMovementVelocity({3, 4}).length(), 5.0, 1e-12);
 }
 
+// Time O(T), space O(S) (including setTiles() and blocked()).
 TEST(the_containment_guard_holds_on_every_authored_map) {
     // The flower containment guard is a tile question, and every world realm
     // has a tile grid of its own: the same geometry loaded as the overworld
@@ -1190,6 +1254,7 @@ TEST(the_containment_guard_holds_on_every_authored_map) {
     Terrain terrain;
     std::vector<std::uint8_t> tiles(static_cast<std::size_t>(kTilesPerAxis) * kTilesPerAxis,
                                     static_cast<std::uint8_t>(Tile::Open));
+    // Callback time O(1), space O(1).
     const auto wall = [&](int tx, int ty) {
         tiles[static_cast<std::size_t>(ty) * kTilesPerAxis + tx] = static_cast<std::uint8_t>(Tile::Solid);
     };
@@ -1246,6 +1311,7 @@ constexpr double kPushSink =
     kPlayerMaxSpeed * net::kTickSeconds * (1.0 - kLoosePetalContactStiffness) /
     kLoosePetalContactStiffness;
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_leans_a_little_way_into_a_loose_petal_and_shoves_it) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});
@@ -1300,6 +1366,7 @@ TEST(a_flower_leans_a_little_way_into_a_loose_petal_and_shoves_it) {
     CHECK_NEAR(fx.positionOf(wax).y, left.y, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_loose_petal_shoved_into_a_wall_stops_there_and_so_does_the_flower) {
     Fixture fx;
     fx.wallColumn(10);
@@ -1321,6 +1388,7 @@ TEST(a_loose_petal_shoved_into_a_wall_stops_there_and_so_does_the_flower) {
     CHECK_NEAR(fx.positionOf(player).x, fx.positionOf(wax).x - (reach - kPushSink), 1.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_and_a_loose_petal_are_eased_apart_by_mass) {
     // The mob side of the pass rides on the separation set, which reads each
     // mob's config, so this one needs content.
@@ -1358,8 +1426,10 @@ TEST(a_mob_and_a_loose_petal_are_eased_apart_by_mass) {
     CHECK_NEAR(still.positionOf(slab).x, 4990.0, 1e-4);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_npc_never_gives_way_to_a_loose_petal_and_two_slabs_split_evenly) {
     Fixture fx;
+    // Callback time O(1), space O(1).
     const auto npcAt = [](Fixture& f, Vec2 at, double radius) {
         const Entity npc = f.world.create();
         f.world.add<NpcTag>(npc);
@@ -1399,6 +1469,7 @@ TEST(an_npc_never_gives_way_to_a_loose_petal_and_two_slabs_split_evenly) {
     CHECK_NEAR(pair.positionOf(big).x, 5080.0, 1e-4);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bouncing_shot_comes_back_off_a_wall_instead_of_crossing_it) {
     // A carrot's shot meets the wall a body would, and leaves it with the
     // part of its velocity into the face turned round.
@@ -1420,6 +1491,7 @@ TEST(a_bouncing_shot_comes_back_off_a_wall_instead_of_crossing_it) {
 // Teleporter pads
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flowers_first_tick_on_a_map_pulls_no_other_flower) {
     // A flower is given its TeleporterState on the first tick it spends on a
     // world map, and adding a component moves it to another archetype: the
@@ -1454,6 +1526,7 @@ TEST(a_flowers_first_tick_on_a_map_pulls_no_other_flower) {
         f.spawnPlayer(pad->centre() + Vec2{0.0, kTeleporterSuctionRadius * 2.0});
     const Entity refused =
         f.spawnPlayer(pad->centre() + Vec2{kTeleporterSuctionRadius * 0.5, 0.0});
+    // Callback time O(1), space O(1).
     f.movement.takesTeleporters = [&](Entity e) { return e != refused; };
     const Vec2 walkerAt = f.positionOf(walker);
     const Vec2 refusedAt = f.positionOf(refused);
@@ -1465,6 +1538,7 @@ TEST(a_flowers_first_tick_on_a_map_pulls_no_other_flower) {
     CHECK(distance(f.positionOf(walker), walkerAt) < 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_phase_walks_through_wall_geometry_but_keeps_map_bounds) {
     Fixture fx;
     fx.wallColumn(10);

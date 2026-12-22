@@ -25,6 +25,9 @@
 // goes back to being an ordinary unclaimed one -- the next flower to walk in
 // finds a fresh brood.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <functional>
 #include <string>
@@ -63,20 +66,24 @@ class DungeonSystem {
     /// controller only knows the overworld.
     std::function<bool(Entity)> admits;
 
+    // Time O(n^2 + T), space O(S).
     void run(World& world, const Terrain& terrain, const ContentRegistry& content,
              SpawnSystem& spawning, CombatSystem& combat, Rng& rng, double nowMillis,
              CommandBuffer& commands);
 
     /// True when `realm` is one of the dungeon copies.
+    /// Time O(1), space O(1).
     bool isInstance(Realm realm) const;
 
     /// Where a flower leaving the copy `realm` by its own pad comes out:
     /// beside its nest, rather than wherever the pad's `targetMap` says. False
     /// when `realm` is not a copy somebody's nest has claimed.
+    /// Time O(1), space O(1).
     bool exitFor(Realm realm, Rng& rng, double bodyRadius, Realm& outRealm, Vec2& out) const;
 
     /// The rarity of the nest whose copy `realm` is. False for a realm that is
     /// not a copy, or a copy nobody's nest has claimed.
+    /// Time O(1), space O(1).
     bool rarityOf(Realm realm, Rarity& out) const;
 
   private:
@@ -102,14 +109,21 @@ class DungeonSystem {
         double sinceMillis = 0;
     };
 
+    // Time O(n^3), space O(items + bytes + maps) (amortized).
     void index(const ContentRegistry& content);
+    // Time O(items * bytes), space O(1).
     Instance* claim(const std::string& mapId);
+    // Time O(n^3 + T), space O(entries^2 + S) (amortized).
     bool populate(World& world, const Terrain& terrain, const ContentRegistry& content,
                   SpawnSystem& spawning, Rng& rng, double nowMillis, Instance& instance,
                   Entity entrance);
+    // Time O(T), space O(S) (including defaultSpawn()).
     Vec2 arrivalPoint(const Instance& instance, Rng& rng, const Terrain& terrain) const;
+    // Time O(1), space O(1).
     Vec2 exitPoint(const Instance& instance, Rng& rng, double bodyRadius) const;
+    // Time O(entities + players + T), space O(S).
     void evict(World& world, Instance& instance, Rng& rng);
+    // Time O(entities + contributors), space O(contributors).
     void release(World& world, Instance& instance, CommandBuffer& commands);
 
     bool indexed_ = false;

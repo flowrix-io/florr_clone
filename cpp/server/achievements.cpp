@@ -8,6 +8,9 @@
 // never has its row rewritten. The only writes are a claim and a change of
 // worn style, each a click.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/achievements.h"
 
 #include <algorithm>
@@ -28,6 +31,7 @@ namespace {
 
 /// The rung a database tier key names, or -1. Takes the old "unique" key the
 /// file still files eternals under (kRaritySaveKeys).
+/// Time O(bytes), space O(1).
 int tierOfSaveKey(const std::string& key) {
     for (int i = 0; i < kRarityCount; ++i) {
         if (key == kRaritySaveKeys[static_cast<std::size_t>(i)]) return i;
@@ -37,6 +41,7 @@ int tierOfSaveKey(const std::string& key) {
 
 /// A kill or item count as the file holds it: anything that is not a positive
 /// number counts as nothing.
+/// Time O(1), space O(1).
 double positiveCount(const Json& value) {
     const double n = value.asDouble(0);
     return n > 0 ? n : 0;
@@ -44,6 +49,7 @@ double positiveCount(const Json& value) {
 
 /// Floors whose clear the Trial Grounds' save records. Its `cleared` field is
 /// a bitmask (writeProgress); a save from before that wrote an array of flags.
+/// Time O(items + log fields), space O(1).
 int trialFloorsCleared(const PlayerRecord& record) {
     const Json& cleared = record.extra["trialGrounds"]["cleared"];
     int floors = 0;
@@ -62,6 +68,7 @@ int trialFloorsCleared(const PlayerRecord& record) {
 
 } // namespace
 
+// Time O(n^3 + T), space O(members + bytes + slots) (expected).
 AchievementStats achievementStats(const PlayerRecord& record) {
     AchievementStats stats;
     stats.level = levelFromTotalXp(record.totalXp).level;
@@ -131,6 +138,7 @@ AchievementStats achievementStats(const PlayerRecord& record) {
     return stats;
 }
 
+// Time O(log fields + bytes), space O(bytes).
 void recordCraft(PlayerRecord& record, Rarity made) {
     const int tier = rarityIndex(made);
     if (tier < 0 || tier >= kRarityCount) return;
@@ -139,7 +147,9 @@ void recordCraft(PlayerRecord& record, Rarity made) {
     record.extra[kBestCraftKey] = std::string(kRaritySaveKeys[static_cast<std::size_t>(tier)]);
 }
 
+// Time O(bytes), space O(1) (expected).
 double achievementProgress(const AchievementDef& def, const AchievementStats& stats) {
+    // Callback time O(1), space O(1).
     const auto fromTier = [](const std::array<double, kRarityCount>& tiers, Rarity lowest) {
         double total = 0;
         for (int i = rarityIndex(lowest); i < kRarityCount; ++i) {
@@ -202,11 +212,13 @@ double achievementProgress(const AchievementDef& def, const AchievementStats& st
     return std::min(value, def.target);
 }
 
+// Time O(log fields + bytes), space O(bytes).
 bool achievementClaimed(const PlayerRecord& record, const AchievementDef& def) {
     const Json& claims = record.extra[kAchievementsKey];
     return claims.isObject() && claims.contains(def.id);
 }
 
+// Time O(log fields + bytes + iterations), space O(bytes).
 std::uint8_t wornNameStyle(const PlayerRecord& record) {
     const Json& worn = record.extra[kNameStyleKey];
     if (!worn.isString()) return kNoNameStyle;
@@ -220,6 +232,7 @@ std::uint8_t wornNameStyle(const PlayerRecord& record) {
 // GameServer
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including findProgress() and achievementStats()).
 void GameServer::sendAchievements(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;
     // Read only: a mutable accessor would mark the row for the journal on
@@ -244,6 +257,7 @@ void GameServer::sendAchievements(Session& session, net::Connection& connection)
     connection.send(w);
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 void GameServer::handleClaimAchievement(Session& session, net::Connection& connection,
                                         ByteReader& reader) {
     const std::uint16_t index = reader.u16();
@@ -288,6 +302,7 @@ void GameServer::handleClaimAchievement(Session& session, net::Connection& conne
     sendAchievements(session, connection);
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 void GameServer::handleSetNameStyle(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t index = reader.u16();
     if (!reader.ok() || !session.authenticated()) return;
@@ -318,6 +333,7 @@ void GameServer::handleSetNameStyle(Session& session, net::Connection& connectio
     sendAchievements(session, connection);
 }
 
+// Time O(1), space O(1).
 void GameServer::applyNameStyle(Session& session, std::uint8_t worn) {
     // Onto the live bodies too, or the change waits for the next respawn:
     // the snapshot reads the component, never the account row.

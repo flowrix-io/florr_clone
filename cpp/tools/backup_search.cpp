@@ -29,6 +29,9 @@
 // load leaves it dirty. A backup is the whole database and parses to several
 // times its size, and it holds every password hash: copy the backups off the
 // server, search the copy, and delete it after.
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/account_search.h"
 #include "server/db.h"
 #include "shared/core/json.h"
@@ -55,6 +58,7 @@ using namespace flix;
 
 namespace {
 
+// Time O(1), space O(1).
 int usage() {
     std::fprintf(stderr,
                  "usage: backup_search [--user NAME] [--limit N] [--data DIR] BACKUPS [SEARCH...]\n"
@@ -67,6 +71,7 @@ int usage() {
 /// Every inventory-*.json in `directory`, newest first. A name opens with the
 /// time it was taken, inventory-YYYY-MM-DDTHH-MM-SS-mmmZ-<label>, so it sorts
 /// as text.
+/// Time O(n^2), space O(bytes + log names) (amortized).
 std::vector<std::string> backupsIn(const std::string& directory) {
     std::vector<std::string> names;
     if (DIR* dir = ::opendir(directory.c_str())) {
@@ -84,6 +89,7 @@ std::vector<std::string> backupsIn(const std::string& directory) {
     return names;
 }
 
+// Time O(bytes), space O(bytes).
 std::string baseName(const std::string& path) {
     const std::size_t slash = path.find_last_of('/');
     return slash == std::string::npos ? path : path.substr(slash + 1);
@@ -103,6 +109,7 @@ struct Row {
 
 } // namespace
 
+// Time O(n^4 + T), space O(n^2 + S) (amortized).
 int main(int argc, char** argv) {
     // --user as typed, and lowercased for comparing.
     std::string userName;
@@ -216,6 +223,7 @@ int main(int argc, char** argv) {
             row.lastActiveAtMillis = account.lastActiveAtMillis;
             rows.push_back(std::move(row));
         }
+        // Callback time O(bytes), space O(1).
         std::sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
             if (a.exact != b.exact) return a.exact;
             if (!a.values.empty() && a.values[0] != b.values[0]) {

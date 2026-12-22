@@ -26,6 +26,7 @@ namespace {
 // positive number is 0 too, because a NaN reaching the cast below would be
 // undefined behaviour.
 // clang-format off
+// Time O(1), space O(1).
 EM_JS(double, flix_process_memory, (int heap), {
   if (typeof process === 'undefined' || !process.memoryUsage) return 0;
   try {
@@ -38,6 +39,7 @@ EM_JS(double, flix_process_memory, (int heap), {
 });
 // clang-format on
 
+// Time O(1), space O(1).
 std::uint64_t nodeMemory(bool heap) {
     const double bytes = flix_process_memory(heap ? 1 : 0);
     return bytes > 0.0 ? static_cast<std::uint64_t>(bytes) : 0;
@@ -46,6 +48,7 @@ std::uint64_t nodeMemory(bool heap) {
 } // namespace
 #endif
 
+// Time O(1), space O(1).
 std::uint64_t residentBytes() {
 #if defined(__EMSCRIPTEN__)
     return nodeMemory(false);
@@ -75,6 +78,7 @@ std::uint64_t residentBytes() {
 #endif
 }
 
+// Time O(1), space O(1).
 std::uint64_t heapBytes() {
 #if defined(__EMSCRIPTEN__)
     return nodeMemory(true);

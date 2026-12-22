@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "shared/core/component.h"
 #include "shared/core/entity.h"
 
@@ -19,6 +20,7 @@ struct UniversalDefenseCharges {
 struct UniversalDefenses {
     std::vector<UniversalDefenseCharges> encounters;
 
+    // Time O(entries), space O(1).
     const UniversalDefenseCharges* find(Entity root) const {
         for (const auto& entry : encounters)
             if (entry.root == root) return &entry;

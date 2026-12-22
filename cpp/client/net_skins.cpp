@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/net_client.h"
 #include "client/console_log.h"
 
@@ -9,6 +12,7 @@
 
 namespace flix {
 
+// Time O(bytes + T), space O(bytes + S).
 void NetClient::publishSkin(const std::string& name, const std::vector<SkinShape>& shapes,
                             SkinKind kind, const CreationStats& stats) {
     ByteWriter w;
@@ -23,6 +27,7 @@ void NetClient::publishSkin(const std::string& name, const std::vector<SkinShape
     send(w);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void NetClient::editSkin(const std::string& id, const std::string& name,
                          const std::vector<SkinShape>& shapes, const CreationStats& stats) {
     ByteWriter w;
@@ -39,6 +44,7 @@ void NetClient::editSkin(const std::string& id, const std::string& name,
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::equipSkin(const std::string& id) {
     // Show the check mark as soon as the player picks a skin.
     equippedSkinId_ = id;
@@ -48,6 +54,7 @@ void NetClient::equipSkin(const std::string& id) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::deleteSkin(const std::string& id) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::DeleteSkin);
@@ -55,6 +62,7 @@ void NetClient::deleteSkin(const std::string& id) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::voteSkin(const std::string& id, SkinVote vote) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::VoteSkin);
@@ -63,6 +71,7 @@ void NetClient::voteSkin(const std::string& id, SkinVote vote) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::favoriteSkin(const std::string& id, bool favorite) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::FavoriteSkin);
@@ -71,6 +80,7 @@ void NetClient::favoriteSkin(const std::string& id, bool favorite) {
     send(w);
 }
 
+// Time O(items * bytes), space O(1).
 const CustomSkin* NetClient::findSkin(const std::string& id) const {
     if (id.empty()) return nullptr;
     for (const CustomSkin& skin : skinCatalog_) {
@@ -79,15 +89,18 @@ const CustomSkin* NetClient::findSkin(const std::string& id) const {
     return nullptr;
 }
 
+// Time O(bytes), space O(1) (expected).
 SkinVote NetClient::skinVote(const std::string& id) const {
     const auto found = skinVotes_.find(id);
     return found == skinVotes_.end() ? SkinVote::None : found->second;
 }
 
+// Time O(bytes), space O(1) (expected).
 bool NetClient::isFavoriteSkin(const std::string& id) const {
     return favoriteSkins_.count(id) != 0;
 }
 
+// Time O(skins + items * bytes + T), space O(n + S) (including readCustomSkin() and rememberSkins()).
 void NetClient::handleSkinCatalog(ByteReader& reader) {
     const std::uint8_t standing = reader.u8();
     const std::string equipped = reader.str();
@@ -132,6 +145,7 @@ namespace {
 constexpr double kSkinRetryMillis = 5000.0;
 
 /// Reads `count` skins, stopping at the first that does not decode.
+/// Time O(items + skins + T), space O(skins + items + S) (including readCustomSkin()).
 std::vector<CustomSkin> readSkins(ByteReader& reader, std::uint16_t count) {
     std::vector<CustomSkin> skins;
     skins.reserve(count);
@@ -144,8 +158,10 @@ std::vector<CustomSkin> readSkins(ByteReader& reader, std::uint16_t count) {
 }
 
 /// Removes skin `id` from `skins`; whether it was there.
+/// Time O(skins * bytes), space O(1).
 bool eraseSkin(std::vector<CustomSkin>& skins, const std::string& id) {
     const auto gone =
+        // Callback time O(bytes), space O(1).
         std::remove_if(skins.begin(), skins.end(), [&](const CustomSkin& s) { return s.id == id; });
     const bool found = gone != skins.end();
     skins.erase(gone, skins.end());
@@ -154,6 +170,7 @@ bool eraseSkin(std::vector<CustomSkin>& skins, const std::string& id) {
 
 } // namespace
 
+// Time O(strings), space O(1).
 void NetClient::forgetSkinRequests() {
     skinBrowse_ = SkinBrowse{};
     browseStarted_ = false;
@@ -161,6 +178,7 @@ void NetClient::forgetSkinRequests() {
     skinAskedAt_.clear();
 }
 
+// Time O(n^2), space O(strings + items + skins) (expected, amortized).
 void NetClient::rememberSkins(std::vector<CustomSkin> skins) {
     if (skins.empty()) return;
     std::unordered_map<std::string, std::size_t> at;
@@ -179,6 +197,7 @@ void NetClient::rememberSkins(std::vector<CustomSkin> skins) {
     }
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::browseSkins(SkinSort sort, const std::string& search, bool more, SkinKind kind) {
     if (!haveSession()) return;
     const std::string needle = skinSearchNeedle(search);
@@ -209,6 +228,7 @@ void NetClient::browseSkins(SkinSort sort, const std::string& search, bool more,
     send(w);
 }
 
+// Time O(skins * bytes + T), space O(skins + S) (including readSkins() and rememberSkins()).
 void NetClient::handleSkinPage(ByteReader& reader) {
     const std::uint32_t token = reader.u32();
     const bool refused = reader.boolean();
@@ -242,6 +262,7 @@ void NetClient::handleSkinPage(ByteReader& reader) {
     rememberSkins(std::move(skins));
 }
 
+// Time O(items + strings * bytes + T), space O(items + S) (including readSkins() and rememberSkins()).
 void NetClient::handleSkinsFetched(ByteReader& reader) {
     const std::uint16_t count = reader.u16();
     std::vector<CustomSkin> skins = readSkins(reader, count);
@@ -256,6 +277,7 @@ void NetClient::handleSkinsFetched(ByteReader& reader) {
     }
 }
 
+// Time O(n^3), space O(entities + bytes) (amortized).
 void NetClient::requestMissingSkins() {
     if (!haveSession()) return;
     const double now = renderClockMillis();
@@ -270,12 +292,14 @@ void NetClient::requestMissingSkins() {
     if (!wanted.empty()) sendSkinFetch(wanted, now);
 }
 
+// Time O(bytes), space O(1) (expected).
 bool NetClient::skinFetchDue(const std::string& id, double now) const {
     const auto asked = skinAskedAt_.find(id);
     // Infinity, for a skin that is gone, never comes round again.
     return asked == skinAskedAt_.end() || now - asked->second >= kSkinRetryMillis;
 }
 
+// Time O(ids * bytes + frames), space O(bytes) (expected).
 void NetClient::sendSkinFetch(const std::vector<std::string>& ids, double now) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::FetchSkins);
@@ -287,6 +311,7 @@ void NetClient::sendSkinFetch(const std::vector<std::string>& ids, double now) {
     send(w);
 }
 
+// Time O(n^2), space O(bytes) (expected).
 NetClient::SkinPresence NetClient::requireSkin(const std::string& id) {
     if (id.empty()) return SkinPresence::Gone;
     if (findSkin(id) != nullptr) return SkinPresence::Held;
@@ -297,6 +322,7 @@ NetClient::SkinPresence NetClient::requireSkin(const std::string& id) {
     return SkinPresence::Unknown;
 }
 
+// Time O(skins * bytes + T), space O(S) (amortized).
 void NetClient::handleSkinPublished(ByteReader& reader) {
     CustomSkin skin;
     if (!readCustomSkin(reader, skin)) return;
@@ -324,6 +350,7 @@ void NetClient::handleSkinPublished(ByteReader& reader) {
     rememberSkins(std::move(one));
 }
 
+// Time O(items^2 + T), space O(items + S) (amortized).
 void NetClient::handleCreationDesigns(ByteReader& reader) {
     const std::uint16_t count = reader.u16();
     for (std::uint16_t i = 0; i < count && reader.ok(); ++i) {
@@ -372,6 +399,7 @@ void NetClient::handleCreationDesigns(ByteReader& reader) {
     }
 }
 
+// Time O(skins * bytes), space O(1) (expected).
 void NetClient::handleSkinDeleted(ByteReader& reader) {
     const std::string id = reader.str();
     if (!reader.ok() || id.empty()) return;
@@ -383,6 +411,7 @@ void NetClient::handleSkinDeleted(ByteReader& reader) {
     favoriteSkins_.erase(id);
 }
 
+// Time O(items * bytes), space O(1).
 void NetClient::handleSkinVotes(ByteReader& reader) {
     const std::string id = reader.str();
     const std::uint32_t likes = reader.u32();
@@ -400,6 +429,7 @@ void NetClient::handleSkinVotes(ByteReader& reader) {
     }
 }
 
+// Time O(skins * bytes), space O(1) (expected).
 void NetClient::handleSkinOpinion(ByteReader& reader) {
     const std::string id = reader.str();
     const std::uint8_t vote = reader.u8();

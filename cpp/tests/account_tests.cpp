@@ -5,6 +5,9 @@
 // guest -- sets a password, and signs in to another account. The database
 // rules come first, then the round trips over loopback.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include <cstdio>
@@ -24,12 +27,14 @@ using namespace flix::testsupport;
 namespace {
 
 std::int64_t gNowMillis = 0;
+// Time O(1), space O(1).
 std::int64_t testClock() { return gNowMillis; }
 
 /// Deletes the scratch file when it goes; declared above the Database so it
 /// goes after it (~Database saves a dirty database on the way out).
 struct ScratchFile {
     std::string path = tempUnique("florr-account", ".json");
+    // Time O(bytes), space O(bytes).
     ~ScratchFile() {
         std::remove(path.c_str());
         std::remove((path + ".tmp").c_str());
@@ -40,6 +45,7 @@ struct Fixture {
     ScratchFile file;   // must stay above `db`
     Database db;
 
+    // Time O(T), space O(S) (including load()).
     Fixture() {
         std::remove(file.path.c_str());
         std::string error;
@@ -48,14 +54,18 @@ struct Fixture {
     }
 };
 
+// Time O(T), space O(S) (including stepUntil()).
 bool waitForAuth(Harness& h, NetClient& client) {
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.authAnswered; });
 }
 
 /// Connects and plays as a new guest, as a first visit does.
+/// Time O(T), space O(S) (including connectClient() and requestGuest()).
 bool joinAsGuest(Harness& h, NetClient& client) {
     if (!connectClient(h, client)) return false;
     client.requestGuest();
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] {
         return client.status() == NetClient::Status::LoggedIn && !client.profile().username.empty();
     });
@@ -67,6 +77,7 @@ bool joinAsGuest(Harness& h, NetClient& client) {
 // The database
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_guest_account_is_named_by_the_server_and_has_no_password_anyone_knows) {
     Fixture f;
     const CreateResult made = f.db.createGuest();
@@ -88,6 +99,7 @@ TEST(a_guest_account_is_named_by_the_server_and_has_no_password_anyone_knows) {
     if (second.account) CHECK(second.account->username != name);
 }
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(the_guest_flags_survive_a_save_and_old_accounts_read_as_registered_ones) {
     std::string path;
     std::string guestName;
@@ -124,6 +136,7 @@ TEST(the_guest_flags_survive_a_save_and_old_accounts_read_as_registered_ones) {
     std::remove(path.c_str());
 }
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_rename_moves_the_account_its_sessions_and_its_place_in_the_file) {
     Fixture f;
     CHECK(f.db.createUser("first", "password7").ok());
@@ -155,6 +168,7 @@ TEST(a_rename_moves_the_account_its_sessions_and_its_place_in_the_file) {
     if (session) CHECK_EQ(session->username, std::string("Rosebud"));
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(a_rename_refuses_a_taken_a_malformed_and_a_guest_shaped_name) {
     Fixture f;
     CHECK(f.db.createUser("Taken", "password7").ok());
@@ -177,6 +191,7 @@ TEST(a_rename_refuses_a_taken_a_malformed_and_a_guest_shaped_name) {
     if (still) CHECK(still->guest);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(setting_a_password_marks_it_chosen) {
     Fixture f;
     const CreateResult guest = f.db.createGuest();
@@ -189,6 +204,7 @@ TEST(setting_a_password_marks_it_chosen) {
     CHECK(f.db.verifyPassword(name, "chosen-password"));
 }
 
+// Time O(T), space O(S) (including createGuest() and createUser()).
 TEST(a_token_is_kept_alive_by_use_only_while_it_is_the_accounts_only_key) {
     Fixture f;
     f.db.setClock(&testClock);
@@ -213,6 +229,7 @@ TEST(a_token_is_kept_alive_by_use_only_while_it_is_the_accounts_only_key) {
     CHECK(f.db.resolveSession(registeredToken) == nullptr);
 }
 
+// Time O(T), space O(S) (including createGuest() and createUser()).
 TEST(a_guest_is_hashed_at_the_cheapest_cost_and_a_registration_is_not) {
     // A first visit is something anyone can ask for, and at the full cost every
     // one is a quarter of a second of CPU. A random 256-bit password needs no
@@ -228,6 +245,7 @@ TEST(a_guest_is_hashed_at_the_cheapest_cost_and_a_registration_is_not) {
     CHECK(chosenHash.size() > 7 && chosenHash.compare(4, 3, "10$") == 0);
 }
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(an_addresses_standing_is_what_its_own_recent_accounts_did) {
     Fixture f;
     f.db.setClock(&testClock);
@@ -269,6 +287,7 @@ TEST(an_addresses_standing_is_what_its_own_recent_accounts_did) {
     CHECK_EQ(f.db.creatorStanding("", kDay, 30 * kDay).played, 0);
 }
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(an_addresses_standing_survives_a_reload_in_any_file_order) {
     std::string path;
     {
@@ -300,6 +319,7 @@ TEST(an_addresses_standing_survives_a_reload_in_any_file_order) {
 // Over the wire
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_first_visit_plays_on_a_guest_account_the_server_makes) {
     Harness h("guest-join", {}, dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -322,9 +342,11 @@ TEST(a_first_visit_plays_on_a_guest_account_the_server_makes) {
 
     // And it can play.
     again.joinGame(1280, 720);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&again}, [&] { return again.status() == NetClient::Status::Playing; }));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guest_sets_its_username_once_and_keeps_its_session) {
     Harness h("guest-rename", {}, dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -334,9 +356,11 @@ TEST(a_guest_sets_its_username_once_and_keeps_its_session) {
     const std::string token = client.sessionToken();
 
     client.requestSetUsername("Petalwise");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.usernameOutcome().pending; }));
     CHECK(client.usernameOutcome().ok);
     client.usernameOutcome().pending = false;
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) {
         return p.username == "Petalwise" && !p.guest;
     }));
@@ -345,6 +369,7 @@ TEST(a_guest_sets_its_username_once_and_keeps_its_session) {
 
     // Once only. The flag the first rename cleared is what refuses the second.
     client.requestSetUsername("Twicenamed");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.usernameOutcome().pending; }));
     CHECK(!client.usernameOutcome().ok);
     CHECK(!client.usernameOutcome().message.empty());
@@ -360,6 +385,7 @@ TEST(a_guest_sets_its_username_once_and_keeps_its_session) {
     CHECK_EQ(later.profile().username, std::string("Petalwise"));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_registered_account_cannot_set_its_username) {
     Harness h("rename-registered", {}, dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -370,13 +396,16 @@ TEST(a_registered_account_cannot_set_its_username) {
     CHECK(client.profile().hasPassword);
 
     client.requestSetUsername("Unsettled");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.usernameOutcome().pending; }));
     CHECK(!client.usernameOutcome().ok);
     CHECK(h.server.database().findUser("settled") != nullptr);
     CHECK(h.server.database().findUser("Unsettled") == nullptr);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guest_refused_a_taken_name_is_still_a_guest) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("rename-taken", [](const std::string& path) { seedUser(path, "Occupied", "password7"); },
               dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -384,16 +413,19 @@ TEST(a_guest_refused_a_taken_name_is_still_a_guest) {
     NetClient client;
     CHECK(joinAsGuest(h, client));
     client.requestSetUsername("occupied");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.usernameOutcome().pending; }));
     CHECK(!client.usernameOutcome().ok);
     client.usernameOutcome().pending = false;
 
     // The refusal spent nothing: a free name still goes through.
     client.requestSetUsername("Vacant");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.usernameOutcome().pending; }));
     CHECK(client.usernameOutcome().ok);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guest_refused_a_blocked_name_is_still_a_guest) {
     Harness h("rename-blocked", {}, dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -401,6 +433,7 @@ TEST(a_guest_refused_a_blocked_name_is_still_a_guest) {
     NetClient client;
     CHECK(joinAsGuest(h, client));
     client.requestSetUsername("Bigdick");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.usernameOutcome().pending; }));
     CHECK(!client.usernameOutcome().ok);
     CHECK_EQ(client.usernameOutcome().message,
@@ -409,13 +442,16 @@ TEST(a_guest_refused_a_blocked_name_is_still_a_guest) {
     client.usernameOutcome().pending = false;
 
     client.requestSetUsername("Vacant");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.usernameOutcome().pending; }));
     CHECK(client.usernameOutcome().ok);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_account_named_before_the_filter_still_signs_in) {
     // No way in through the door any more, so the file is what says this one
     // was made back when it was open.
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("legacy-name", [](const std::string& path) {
         seedUser(path, "oldtimer", "password7");
         std::ifstream in(path);
@@ -434,6 +470,7 @@ TEST(an_account_named_before_the_filter_still_signs_in) {
     CHECK_EQ(client.profile().username, std::string("bigdick"));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guest_sets_a_password_without_a_current_one_and_can_then_log_in) {
     Harness h("guest-password", {}, dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -441,13 +478,16 @@ TEST(a_guest_sets_a_password_without_a_current_one_and_can_then_log_in) {
     NetClient client;
     CHECK(joinAsGuest(h, client));
     client.requestSetUsername("Keyholder");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.usernameOutcome().pending; }));
 
     // No current password to give: the session is the proof.
     client.requestChangePassword("", "first-chosen");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.passwordOutcome().pending; }));
     CHECK(client.passwordOutcome().ok);
     client.passwordOutcome().pending = false;
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) { return p.hasPassword; }));
 
     NetClient elsewhere;
@@ -460,11 +500,14 @@ TEST(a_guest_sets_a_password_without_a_current_one_and_can_then_log_in) {
     // From here the account proves itself like any other: a change with no
     // current password is refused.
     elsewhere.requestChangePassword("", "second-chosen");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&elsewhere}, [&] { return elsewhere.passwordOutcome().pending; }));
     CHECK(!elsewhere.passwordOutcome().ok);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_refused_switch_keeps_the_session_and_a_good_one_replaces_the_account) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("switch-account", [](const std::string& path) { seedUser(path, "main", "password7"); },
               dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -475,6 +518,7 @@ TEST(a_refused_switch_keeps_the_session_and_a_good_one_replaces_the_account) {
 
     client.authAnswered = false;
     client.requestLogin("main", "wrong-password");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.switchOutcome().pending; }));
     CHECK(!client.switchOutcome().ok);
     CHECK(!client.switchOutcome().message.empty());
@@ -484,18 +528,23 @@ TEST(a_refused_switch_keeps_the_session_and_a_good_one_replaces_the_account) {
     CHECK_EQ(client.profile().username, guestName);
     CHECK(!client.authAnswered);
     client.joinGame(1280, 720);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     // From inside the world, the right password: the account and the world go.
     client.requestLogin("main", "password7");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.switchOutcome().pending; }));
     CHECK(client.switchOutcome().ok);
     CHECK(client.status() == NetClient::Status::LoggedIn);
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) { return p.username == "main"; }));
     CHECK(!client.profile().guest);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_guest_in_a_guild_takes_its_new_name_into_the_roster) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("rename-guild", [](const std::string& path) { seedUser(path, "boss", "password7"); },
               dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -507,24 +556,30 @@ TEST(a_guest_in_a_guild_takes_its_new_name_into_the_roster) {
     const std::string guestName = guest.profile().username;
 
     boss.requestGuildCreate("ALPHA");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &guest}, [&] { return boss.guild().joined; }, 200));
     boss.requestGuildInvite(guestName);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &guest}, [&] { return guest.guildInvite().waiting; }, 200));
     guest.requestGuildAccept();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &guest}, [&] { return guest.guild().joined; }, 200));
 
     guest.requestSetUsername("Recruit");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &guest}, [&] { return guest.usernameOutcome().pending; }));
     CHECK(guest.usernameOutcome().ok);
 
     // The leader's roster names the member by the new name, and the record
     // under it does too -- so the guild still counts the account as a member.
+    // Callback time O(members * bytes), space O(1).
     const auto rosterHas = [](const NetClient& client, const std::string& name) {
         for (const auto& member : client.guild().members) {
             if (member.name == name) return true;
         }
         return false;
     };
+    // Callback time O(members * bytes), space O(1).
     CHECK(h.stepUntil({&boss, &guest}, [&] { return rosterHas(boss, "Recruit"); }, 200));
     CHECK(!rosterHas(boss, guestName));
     const Json& guild = h.server.database().storedTable("guilds")["ALPHA"];
@@ -536,6 +591,7 @@ TEST(a_guest_in_a_guild_takes_its_new_name_into_the_roster) {
 // Guest blocks
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_guest_block_is_kept_in_the_file_and_lifted_by_unblock) {
     std::string path;
     {
@@ -559,7 +615,9 @@ TEST(a_guest_block_is_kept_in_the_file_and_lifted_by_unblock) {
     std::remove(path.c_str());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_admin_blocks_an_address_from_making_guests_by_one_of_its_accounts) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("guest-block", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
     }, dataDir(), 0);
@@ -599,6 +657,7 @@ TEST(an_admin_blocks_an_address_from_making_guests_by_one_of_its_accounts) {
     CHECK(joinAsGuest(h, third));
 }
 
+// Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_signup_block_is_kept_in_the_file_apart_from_guest_blocks) {
     std::string path;
     {
@@ -624,7 +683,9 @@ TEST(a_signup_block_is_kept_in_the_file_apart_from_guest_blocks) {
     std::remove(path.c_str());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_admin_blocks_an_address_from_making_any_account) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("signup-block", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
     }, dataDir(), 0);
@@ -674,7 +735,9 @@ TEST(an_admin_blocks_an_address_from_making_any_account) {
     CHECK_EQ(static_cast<int>(after.authStatus), static_cast<int>(net::AuthStatus::Ok));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(only_tier_1_admins_block_guests) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("guest-block-tier", [](const std::string& path) {
         seedUser(path, "second", "password7", true, 2);
     }, dataDir(), 0);

@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 #include "render_rig.h"
 
@@ -19,6 +22,7 @@ using namespace flix;
 namespace {
 constexpr Vec2 origin{30000, 30000};
 
+// Time O(T), space O(S) (including loadContent() and dataDir()).
 bool loadHelContent() {
     std::string error;
     return loadContent(testsupport::dataDir(), error);
@@ -35,10 +39,12 @@ struct HelSim {
     Rng rng{71};
     double now = 10000;
 
+    // Time O(bytes + T), space O(bytes + S) (including spawnMob() and mobIndex()).
     Entity mob(const char* id, Vec2 at = origin, Rarity rarity = Rarity::Common) {
         return spawner.spawnMob(world, terrain, content(), content().mobIndex(id), rarity,
                                 at, Realm::Overworld, now, rng, false, 0.0);
     }
+    // Time O(1), space O(1).
     Entity player(Vec2 at) {
         const Entity e = world.create();
         world.add<PlayerTag>(e);
@@ -50,13 +56,16 @@ struct HelSim {
         world.add<Faction>(e, Faction{Team::Players});
         return e;
     }
+    // Time O(bodies + T), space O(S).
     void gridNow() {
         grid.clear();
         Query<Transform, Body> bodies{world};
+        // Callback time O(cells + newSlots), space O(S) (including insert()).
         bodies.each([&](Entity e, Transform& at, Body& b) {
             if (!world.has<Dead>(e)) grid.insert(e, at.realm, at.position, b.radius);
         });
     }
+    // Time O(T), space O(S) (including gridNow() and run()).
     void intent() {
         gridNow();
         CommandBuffer commands{world};
@@ -65,11 +74,13 @@ struct HelSim {
         commands.flush();
         now += net::kTickMillis;
     }
+    // Time O(T), space O(S) (including tickPetalRings() and flush()).
     void ringAt(double time) {
         CommandBuffer commands{world};
         ai.tickPetalRings(world, commands, time);
         commands.flush();
     }
+    // Time O(T), space O(S) (including gridNow() and run()).
     void contact() {
         gridNow();
         CommandBuffer commands{world};
@@ -79,6 +90,7 @@ struct HelSim {
 };
 }
 
+// Time O(n log n + T), space O(sites + bytes + S).
 TEST(hel_new_mobs_are_reachable_through_the_shipped_hel_spawn_group) {
     CHECK(loadHelContent());
     HelSim sim;
@@ -99,6 +111,7 @@ TEST(hel_new_mobs_are_reachable_through_the_shipped_hel_spawn_group) {
     std::set<std::uint16_t> seen;
     for (const auto& site : sites) seen.insert(site.mobIndex);
     Query<MobTag, MobType, Transform> live{sim.world};
+    // Callback time O(log items), space O(1).
     live.each([&](Entity, MobTag&, MobType& type, Transform& at) {
         if (at.realm == realm) seen.insert(type.configIndex);
     });
@@ -121,6 +134,7 @@ TEST(hel_new_mobs_are_reachable_through_the_shipped_hel_spawn_group) {
         CHECK(seen.count(content().mobIndex(id)) != 0);
 }
 
+// Time O(mobs + T), space O(S).
 TEST(hel_centipede_spawns_a_linked_chain_with_independent_health_and_correct_stats) {
     CHECK(loadHelContent());
     HelSim sim;
@@ -131,6 +145,7 @@ TEST(hel_centipede_spawns_a_linked_chain_with_independent_health_and_correct_sta
     CHECK(sim.world.get<BodySegment>(head).head);
     int bodies = 0;
     Query<BodySegment, MobType, Health> chain{sim.world};
+    // Callback time O(bytes), space O(bytes).
     chain.each([&](Entity e, BodySegment& segment, MobType& type, Health& hp) {
         ++bodies;
         CHECK(!content().mob(type.configIndex).sharedSegmentHealth);
@@ -149,6 +164,7 @@ TEST(hel_centipede_spawns_a_linked_chain_with_independent_health_and_correct_sta
     CHECK_NEAR(spider.poisonDurationMillis, 2670, .001);
 }
 
+// Time O(archetypes + entities + T), space O(S).
 TEST(hel_wasp_fires_five_straight_half_strength_missiles_and_recoils) {
     CHECK(loadHelContent());
     HelSim sim;
@@ -164,6 +180,7 @@ TEST(hel_wasp_fires_five_straight_half_strength_missiles_and_recoils) {
     int shots = 0;
     std::set<double> directions;
     Query<Projectile, Health, Motion> flying{sim.world};
+    // Callback time O(log items + bytes), space O(bytes).
     flying.each([&](Entity, Projectile& shot, Health& hp, Motion& motion) {
         ++shots;
         CHECK_EQ(shot.owner, wasp);
@@ -178,6 +195,7 @@ TEST(hel_wasp_fires_five_straight_half_strength_missiles_and_recoils) {
     CHECK(sim.world.get<Transform>(wasp).position.x < origin.x);
 }
 
+// Time O(fields + archetypes + T), space O(S).
 TEST(hel_spider_web_fields_begin_at_super_and_keep_their_authored_cadence) {
     CHECK(loadHelContent());
     const auto& spec = content().mob(content().mobIndex("hel_spider")).web;
@@ -188,6 +206,7 @@ TEST(hel_spider_web_fields_begin_at_super_and_keep_their_authored_cadence) {
         sim.intent();
         int count = 0;
         Query<GroundEffect> fields{sim.world};
+        // Callback time O(1), space O(1).
         fields.each([&](Entity, GroundEffect& field) {
             ++count;
             CHECK_EQ(field.owner, spider);
@@ -202,6 +221,7 @@ TEST(hel_spider_web_fields_begin_at_super_and_keep_their_authored_cadence) {
     }
 }
 
+// Time O(n + T), space O(items + S).
 TEST(hel_gambler_petals_rotate_break_reload_and_do_not_hurt_their_owner) {
     CHECK(loadHelContent());
     HelSim sim;
@@ -235,6 +255,7 @@ TEST(hel_gambler_petals_rotate_break_reload_and_do_not_hurt_their_owner) {
     for (Entity petal : remaining) CHECK(!sim.world.isAlive(petal));
 }
 
+// Time O(T), space O(S) (including loadHelContent() and mob()).
 TEST(hel_gambler_acquires_other_mobs_and_exchanges_real_contact_damage) {
     CHECK(loadHelContent());
     HelSim sim;
@@ -260,6 +281,7 @@ TEST(hel_gambler_acquires_other_mobs_and_exchanges_real_contact_damage) {
     CHECK(sim.world.has<Dead>(petal) || sim.world.get<Health>(petal).current < sim.world.get<Health>(petal).max);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(hel_mob_art_and_gambler_gallery_loadout_render_for_visual_review) {
     CHECK(loadHelContent()); CHECK(testsupport::fontsReady());
     SpriteCache sprites;
@@ -286,6 +308,7 @@ TEST(hel_mob_art_and_gambler_gallery_loadout_render_for_visual_review) {
         sheet.savePPM(std::string(output) + "/hel-mobs.ppm");
 }
 
+// Time O(T), space O(S) (including loadHelContent() and mobIndex()).
 TEST(lurker_creeps_as_a_bush_until_a_hit_lands_then_runs_as_a_leafy_flower) {
     CHECK(loadHelContent());
     const std::uint16_t index = content().mobIndex("lurker");
@@ -335,18 +358,21 @@ TEST(lurker_creeps_as_a_bush_until_a_hit_lands_then_runs_as_a_leafy_flower) {
     CHECK(!sim.world.get<MobAi>(mob).disguised);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(lurker_picture_is_a_flower_covered_in_leaves) {
     CHECK(loadHelContent());
     SpriteCache sprites;
     CHECK(sprites.build(content(), testsupport::dataDir()));
     WorldRenderer renderer;
     renderer.setContent(&content()); renderer.setSprites(&sprites);
+    // Callback time O(items), space O(1).
     const auto green = [](const std::vector<std::uint8_t>& px) {
         int n = 0;
         for (std::size_t i = 0; i + 3 < px.size(); i += 4)
             if (px[i + 1] > 120 && px[i] < 90 && px[i + 2] < 110) ++n;
         return n;
     };
+    // Callback time O(items), space O(1).
     const auto yellow = [](const std::vector<std::uint8_t>& px) {
         int n = 0;
         for (std::size_t i = 0; i + 3 < px.size(); i += 4)
@@ -373,6 +399,7 @@ TEST(lurker_picture_is_a_flower_covered_in_leaves) {
         sheet.savePPM(std::string(output) + "/lurker.ppm");
 }
 
+// Time O(items + T), space O(S) (including loadHelContent()).
 TEST(a_disguise_is_refused_on_a_mob_that_shoots) {
     CHECK(loadHelContent());
     for (std::uint16_t i = 0; i < content().mobCount(); ++i) {

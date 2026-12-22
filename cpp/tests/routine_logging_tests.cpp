@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include <cstdio>
@@ -13,6 +16,7 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Time O(bytes^2 + T), space O(bytes + S).
 std::string capturedOutput(const std::function<void()>& action) {
     FILE* file = std::tmpfile();
     if (!file) { CHECK(false); return {}; }
@@ -38,6 +42,7 @@ std::string capturedOutput(const std::function<void()>& action) {
 
 } // namespace
 
+// Time O(items), space O(1).
 TEST(routine_logging_is_temporarily_enabled_for_all_accounts) {
     CHECK(!kRoutineLogExclusionsEnabled);
     CHECK(shouldLogRoutineActivity("a19kisme"));
@@ -47,7 +52,9 @@ TEST(routine_logging_is_temporarily_enabled_for_all_accounts) {
     CHECK(shouldLogRoutineActivity(""));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(routine_logging_exclusion_keeps_admin_and_database_audits) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("routine-logging-audits", [](const std::string& path) {
         seedUser(path, "a19kisme", "hunter2!", true);
     }, dataDir(), 0);
@@ -55,13 +62,16 @@ TEST(routine_logging_exclusion_keeps_admin_and_database_audits) {
     if (!h.ready) return;
     NetClient admin;
     CHECK(loginAs(h, admin, "a19kisme", "hunter2!"));
+    // Callback time O(bytes + T), space O(bytes + S).
     const auto output = capturedOutput([&] {
         CHECK(say(h, admin, "/admin give_xp 1"));
         CHECK(say(h, admin, "/admin db " + h.server.adminDbKey()));
         admin.adminDbOpen(net::AdminDbScope::Account, "a19kisme");
+        // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&admin}, [&] { return admin.adminDb().loaded; }));
         const auto before = admin.adminDb().resultSeq;
         admin.adminDbSet({"progress", "stars"}, "1");
+        // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&admin}, [&] { return admin.adminDb().resultSeq != before; }));
         CHECK(admin.adminDb().resultOk);
     });

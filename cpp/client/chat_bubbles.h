@@ -3,6 +3,7 @@
 // on this client and push older lines up. Each line expires on its own
 // timer, and the oldest drops off when we exceed kRows.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -36,18 +37,24 @@ class ChatBubbles {
 
     /// Records a line. Ignored when `speakerNetId` is zero: that is the server
     /// talking in its own voice, and it has no body to talk over.
+    /// Time O(items + bytes), space O(bytes) (amortized).
     void add(std::uint32_t speakerNetId, std::string text, std::uint64_t messageId = 0);
+    // Time O(items), space O(1).
     void remove(std::uint64_t messageId);
 
     /// Ages every bubble and retires the expired ones. Call once per frame.
+    /// Time O(items), space O(1).
     void update(double dtSeconds);
 
+    // Time O(items), space O(1).
     void clear() { bubbles_.clear(); }
 
+    // Time O(1), space O(1).
     const std::vector<ChatBubble>& all() const { return bubbles_; }
 
     /// 1 for a bubble in the body of its life, easing to 0 over the last
     /// kFadeSeconds. Both the alpha and the scale are driven by it.
+    /// Time O(1), space O(1).
     static double fade(const ChatBubble& bubble);
 
   private:

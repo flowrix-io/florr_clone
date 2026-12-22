@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "shared/net/admin_db.h"
 
 #include <algorithm>
@@ -6,6 +9,7 @@
 
 namespace flix::net {
 
+// Time O(n log n), space O(items + keys).
 bool orderAdminDbInventory(Json& value, const AdminDbPath& path) {
     if (path.size() > 2 || (!path.empty() && path[0] != "progress") ||
         (path.size() == 2 && path[1] != "inventory"))
@@ -22,11 +26,13 @@ bool orderAdminDbInventory(Json& value, const AdminDbPath& path) {
     if (!inventory->isObject()) return false;
 
     auto keys = inventory->keys();
+    // Callback time O(bytes), space O(1).
     const auto rank = [](const std::string& key) {
         Rarity rarity = Rarity::Common;
         return tryParseRarity(key, rarity) ? rarityIndex(rarity) : kRarityCount;
     };
     std::stable_sort(keys.begin(), keys.end(),
+                     // Callback time O(1), space O(1).
                      [&](const auto& a, const auto& b) { return rank(a) < rank(b); });
     if (keys == inventory->keys()) return false;
 
@@ -45,6 +51,7 @@ constexpr int kMaxDepth = 64;
 
 /// `loadDepth` is how many more container levels to send loaded: negative is
 /// all of them, zero sends this node unloaded.
+/// Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 void writeNode(ByteWriter& w, const Json& value, int loadDepth) {
     w.u8(static_cast<std::uint8_t>(value.type()));
     switch (value.type()) {
@@ -87,6 +94,7 @@ void writeNode(ByteWriter& w, const Json& value, int loadDepth) {
     }
 }
 
+// Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 bool readNode(ByteReader& r, AdminDbNode& out, int depth) {
     if (depth > kMaxDepth) return false;
     const std::uint8_t type = r.u8();
@@ -134,6 +142,7 @@ bool readNode(ByteReader& r, AdminDbNode& out, int depth) {
 
 } // namespace
 
+// Time O(steps * bytes), space O(bytes).
 void writeAdminDbPath(ByteWriter& w, const AdminDbPath& path) {
     const std::size_t steps = path.size() > 255 ? 255 : path.size();
     w.u8(static_cast<std::uint8_t>(steps));
@@ -141,6 +150,7 @@ void writeAdminDbPath(ByteWriter& w, const AdminDbPath& path) {
         w.str(path[i]);
 }
 
+// Time O(steps), space O(1).
 AdminDbPath readAdminDbPath(ByteReader& r) {
     AdminDbPath path;
     const std::uint8_t steps = r.u8();
@@ -150,11 +160,13 @@ AdminDbPath readAdminDbPath(ByteReader& r) {
     return path;
 }
 
+// Time O(bytes), space O(bytes).
 void writeAdminDbText(ByteWriter& w, const std::string& text) {
     w.u32(static_cast<std::uint32_t>(text.size()));
     w.raw(text.data(), text.size());
 }
 
+// Time O(items + bytes), space O(1).
 std::string readAdminDbText(ByteReader& r) {
     const std::uint32_t size = r.u32();
     if (size > kAdminDbMaxText || size > r.remaining()) {
@@ -170,6 +182,7 @@ std::string readAdminDbText(ByteReader& r) {
     return text;
 }
 
+// Time O(keys * bytes), space O(1).
 AdminDbNode* AdminDbNode::child(const std::string& key) {
     for (std::size_t i = 0; i < keys.size(); ++i) {
         if (keys[i] == key) return &children[i];
@@ -177,10 +190,12 @@ AdminDbNode* AdminDbNode::child(const std::string& key) {
     return nullptr;
 }
 
+// Time O(keys * bytes), space O(1).
 const AdminDbNode* AdminDbNode::child(const std::string& key) const {
     return const_cast<AdminDbNode*>(this)->child(key);
 }
 
+// Time O(n^3), space O(1).
 AdminDbNode* AdminDbNode::find(const AdminDbPath& path) {
     AdminDbNode* node = this;
     for (const std::string& step : path) {
@@ -190,6 +205,7 @@ AdminDbNode* AdminDbNode::find(const AdminDbPath& path) {
     return node;
 }
 
+// Time O(T), space O(S) (including writeNode() and raw()).
 void writeAdminDbNode(ByteWriter& w, const Json& value) {
     // Encoded into a scratch writer first, because the budget is a question
     // about the RESULT: a document's size is not known until it is written.
@@ -206,10 +222,12 @@ void writeAdminDbNode(ByteWriter& w, const Json& value) {
     writeNode(w, value, 0);
 }
 
+// Time O(T), space O(S) (including readNode()).
 bool readAdminDbNode(ByteReader& r, AdminDbNode& out) {
     return readNode(r, out, 0);
 }
 
+// Time O(bytes + nodes * log fields), space O(bytes + depth).
 std::string adminDbScalarText(const AdminDbNode& node) {
     switch (node.type) {
         case Json::Type::Null:
@@ -227,6 +245,7 @@ std::string adminDbScalarText(const AdminDbNode& node) {
     return {};
 }
 
+// Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 bool adminDbNodeJson(const AdminDbNode& node, Json& out) {
     if (node.unloaded) return false;
     switch (node.type) {

@@ -11,6 +11,8 @@
 // botManager took them: a name rolls the same level and loadout it always did,
 // so a bot players knew as "m28" is still that flower here.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
@@ -112,6 +114,7 @@ inline constexpr const char* const kBotPetalPool[] = {
 /// djb2-style hash, so a bot with a given name always seeds the same stream and
 /// therefore always has the same build. "A bot named X plays like X" is the
 /// whole point of seeding off the name rather than off the spawn.
+/// Time O(bytes), space O(1).
 inline std::uint32_t hashName(const std::string& s) {
     std::int32_t h = 5381;
     for (const char c : s) {
@@ -126,8 +129,10 @@ inline std::uint32_t hashName(const std::string& s) {
 /// have to be the numbers the browser build rolled for it.
 class BotRng {
   public:
+    // Time O(1), space O(1).
     explicit BotRng(std::uint32_t seed) : state_(seed) {}
 
+    // Time O(1), space O(1).
     double unit() {
         state_ += 0x6d2b79f5u;
         std::uint32_t t = state_;
@@ -141,6 +146,7 @@ class BotRng {
 };
 
 /// Uniform 1..225. Roughly a ninth of bots land at apex tier.
+/// Time O(1), space O(1).
 inline int rollBotLevel(BotRng& rng) {
     return static_cast<int>(rng.unit() * 225.0) + 1;
 }
@@ -152,6 +158,7 @@ inline int rollBotLevel(BotRng& rng) {
 /// `rng*2 + total - 2` lands in the last two units of the cumulative range, so
 /// a bot's petals come from the top of its band's table almost every time --
 /// which is why the rare entries are held down to a weight of one or two.
+/// Time O(entries), space O(1).
 inline Rarity rollBotPetalRarity(int level, BotRng& rng) {
     struct Entry {
         Rarity rarity;
@@ -276,6 +283,7 @@ struct BotIdentity {
     std::vector<Slot> slots;
 };
 
+// Time O(n^2), space O(slots + bytes) (amortized).
 inline BotIdentity botIdentityForName(const std::string& name, int slotCount) {
     BotIdentity identity;
     BotRng rng(hashName(name));

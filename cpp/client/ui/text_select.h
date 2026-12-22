@@ -14,6 +14,8 @@
 // the page. Everything that moves is outside both scopes to begin with: the
 // world, the HUD, damage numbers and the loadout bar are never recorded.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -38,8 +40,10 @@ struct CapturedRun {
     /// frame to the next even though the run list is rebuilt every frame.
     std::uint64_t key = 0;
 
+    // Time O(bytes), space O(bytes).
     double width() const;
     /// The band the glyphs occupy, ascender to descender.
+    /// Time O(bytes), space O(bytes).
     Rect band() const;
 };
 
@@ -48,6 +52,7 @@ struct TextPoint {
     std::uint64_t run = 0; ///< 0 is "nowhere"
     std::size_t offset = 0;
 
+    // Time O(1), space O(1).
     bool valid() const { return run != 0; }
 };
 
@@ -65,56 +70,75 @@ struct FocusedField {
     /// when the field did not report one.
     Rect box{};
 
+    // Time O(1), space O(1).
     bool valid() const { return value != nullptr && state != nullptr; }
 };
 
 class TextSelect {
   public:
+    // Time O(1), space O(1).
     static TextSelect& instance();
 
     /// Drops the previous frame's runs and the focused field. Called once, at
     /// the very top of the frame, before anything is updated or painted.
+    /// Time O(bands + items * bytes), space O(bands + bytes) (amortized).
     void beginFrame();
 
+    // Time O(items * bytes), space O(bytes) (expected, amortized).
     void record(const std::string& text, double penX, double baselineY, double size);
 
+    // Time O(1), space O(1).
     void setFocusedField(const FocusedField&);
+    // Time O(1), space O(1).
     const FocusedField& focusedField() const { return focused_; }
 
     /// Resolves this frame's drag against this frame's runs. Called at the end
     /// of the frame, once everything has been painted -- which is also when the
     /// runs exist. `blocked` suppresses it while something else owns the
     /// pointer, such as an open context menu.
+    /// Time O(items * bytes), space O(bytes).
     void trackMouse(Window&, bool blocked);
 
     /// Paints the highlight. Selected text is redrawn in the selection's own
     /// colours over a solid plate rather than washed: the runs are already on
     /// screen by the time the selection is known, and a translucent wash over
     /// white-on-blue reads as a smudge rather than as a selection.
+    /// Time O(items * bytes + T), space O(bytes + S).
     void paint(Canvas&) const;
 
+    // Time O(1), space O(1).
     bool hasSelection() const;
+    // Time O(items * bytes), space O(bytes).
     std::string selectedText() const;
+    // Time O(1), space O(1).
     void selectAll();
+    // Time O(1), space O(1).
     void clear();
     /// Selects a known span rather than one under the pointer.
+    /// Time O(1), space O(1).
     void select(TextPoint anchor, TextPoint caret);
     /// This frame's runs, in paint order.
+    /// Time O(1), space O(1).
     const std::vector<CapturedRun>& runs() const { return runs_; }
     /// True when a run was painted under `point` this frame.
+    /// Time O(items * bytes), space O(bytes).
     bool overText(Vec2) const;
     /// The same question against the PREVIOUS frame's runs. The input pass
     /// runs before anything is painted, so this frame's list is still empty
     /// when it has to decide whether a press landed on text.
+    /// Time O(bands), space O(1).
     bool overTextLastFrame(Vec2) const;
     /// Whether a selection drag is under way.
+    /// Time O(1), space O(1).
     bool dragging() const { return dragging_; }
 
   private:
     /// The run and offset nearest `point`, or an invalid point when nothing
     /// was captured at all.
+    /// Time O(items * bytes), space O(bytes).
     TextPoint resolve(Vec2 point) const;
     /// The two ends in paint order, or false when either has gone away.
+    /// Time O(1), space O(1) (expected).
     bool ordered(std::size_t& from, std::size_t& to) const;
 
     std::vector<CapturedRun> runs_;
@@ -133,11 +157,14 @@ class TextSelect {
 };
 
 /// Whether painted text is being recorded right now.
+/// Time O(1), space O(1).
 bool capturingText();
 
 /// Turns capture on or off for a scope, restoring whatever it was.
 struct TextCaptureScope {
+    // Time O(1), space O(1).
     explicit TextCaptureScope(bool on);
+    // Time O(1), space O(1).
     ~TextCaptureScope();
     TextCaptureScope(const TextCaptureScope&) = delete;
     TextCaptureScope& operator=(const TextCaptureScope&) = delete;

@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/ui/skin_draft.h"
 
 #include <algorithm>
@@ -11,12 +14,14 @@ namespace flix {
 namespace {
 
 /// The same spelling the database keeps a skin's shapes in.
+/// Time O(nodes + log fields + T), space O(nodes + S) (including skinToJson()).
 Json shapesToJson(const std::vector<SkinShape>& shapes) {
     CustomSkin skin;
     skin.shapes = shapes;
     return skinToJson(skin)["shapes"];
 }
 
+// Time O(n^2 + T), space O(n + S) (including skinFromJson()).
 std::vector<SkinShape> shapesFromJson(const Json& shapes) {
     std::vector<SkinShape> out;
     if (!shapes.isArray()) return out;
@@ -43,6 +48,7 @@ std::vector<SkinShape> shapesFromJson(const Json& shapes) {
 /// One board's keys, the open one's and each parked one's alike. The stats
 /// are written for a Petal or a Mob only, so a skin's board -- and so a skin
 /// draft as a whole -- is spelled exactly as it was before there were kinds.
+/// Time O(log fields + bytes + T), space O(bytes + S).
 void putBoard(Json& out, SkinKind kind, const std::vector<SkinShape>& shapes, const std::string& name,
               int selected, const CreationStats& stats, const std::string& editingId,
               const std::vector<SkinShape>& asideShapes, const std::string& asideName,
@@ -59,6 +65,7 @@ void putBoard(Json& out, SkinKind kind, const std::vector<SkinShape>& shapes, co
     }
 }
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 SkinBoard readBoard(SkinKind kind, const Json& in) {
     SkinBoard board;
     board.used = true;
@@ -78,6 +85,7 @@ SkinBoard readBoard(SkinKind kind, const Json& in) {
 
 } // namespace
 
+// Time O(log fields + bytes + T), space O(bytes + S).
 std::string skinDraftText(const SkinDraft& draft) {
     Json out = Json::object();
     putBoard(out, draft.kind, draft.shapes, draft.name, draft.selected, draft.stats, draft.editingId,
@@ -98,6 +106,7 @@ std::string skinDraftText(const SkinDraft& draft) {
     return out.dump();
 }
 
+// Time O(log fields + bytes + T), space O(bytes + S) (including parse() and readBoard()).
 bool parseSkinDraft(const std::string& text, SkinDraft& out) {
     Json json;
     std::string error;
@@ -129,6 +138,7 @@ bool parseSkinDraft(const std::string& text, SkinDraft& out) {
     return true;
 }
 
+// Time O(bytes), space O(1).
 bool writeSkinDraftFile(const std::string& path, const std::string& text) {
     std::FILE* file = std::fopen(path.c_str(), "wb");
     if (file == nullptr) return false;

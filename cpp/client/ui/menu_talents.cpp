@@ -24,6 +24,9 @@
 // that forks off another is laid out for our tree (see branches()); and the
 // icons, which are the ones this tree always had.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -209,6 +212,7 @@ constexpr std::array<GridPoint, 9> kSpiral = {{
 
 /// The zig-zag from column `left`, mirrored when asked, with our apex tier
 /// added on top at `apex` (a column of the shape and a row).
+/// Time O(1), space O(1) (amortized).
 std::vector<GridPoint> zigZag(double left, bool mirrored, GridPoint apex) {
     std::vector<GridPoint> points;
     for (const GridPoint& p : kZigZag)
@@ -217,6 +221,7 @@ std::vector<GridPoint> zigZag(double left, bool mirrored, GridPoint apex) {
     return points;
 }
 
+// Time O(1), space O(1) (amortized).
 std::vector<GridPoint> spiral(double left) {
     std::vector<GridPoint> points;
     for (const GridPoint& p : kSpiral)
@@ -247,6 +252,7 @@ struct Branch {
 /// Checked across every scroll: no two nodes come closer than 92 (florr's own
 /// tree comes to 81), Magnetism's none closer than 116, and no connector
 /// crosses another.
+/// Time O(1), space O(1).
 const std::vector<Branch>& branches() {
     static const std::vector<Branch> kBranches = {
         {SkillId::PetalHealth, zigZag(0.0, false, {2, 5.5})},
@@ -272,6 +278,7 @@ constexpr double kStartColumn = 11.0;
 
 /// The grid point `grid` under a scroll that has column `scroll` at the
 /// centre, relative to the tree's origin: florr's 0x100982860.
+/// Time O(1), space O(1).
 Vec2 project(Vec2 grid, double scroll, double topRow) {
     const double gx = grid.x - scroll;
     const double across = gx * kStep;
@@ -279,12 +286,15 @@ Vec2 project(Vec2 grid, double scroll, double topRow) {
             kStep * (topRow - grid.y) + across * std::tanh(kBend * across)};
 }
 
+// Time O(1), space O(1).
 double ease(double dtMs, double rate) {
     return 1.0 - std::exp(-rate * dtMs);
 }
 
 /// A colour's channels scaled by `k` and pulled toward `toward` by the rest.
+/// Time O(1), space O(1).
 std::uint32_t mixChannels(std::uint32_t c, double k, double toward) {
+    // Callback time O(1), space O(1).
     const auto channel = [&](int shift) {
         const double v = static_cast<double>((c >> shift) & 0xFFu) * k + toward * (1.0 - k);
         return static_cast<std::uint32_t>(std::clamp(v, 0.0, 255.0)) << shift;
@@ -293,12 +303,14 @@ std::uint32_t mixChannels(std::uint32_t c, double k, double toward) {
 }
 
 /// A tier's own colour: its rarity's, or Prestige's yellow.
+/// Time O(1), space O(1).
 std::uint32_t tierColor(SkillId skill, int tier) {
     return skill == SkillId::Prestige ? kPrestigeYellow : rarityColor(clampRarity(tier));
 }
 
 /// florr's labels: white unless told, black outline at 0.12 of the size, round
 /// joins, centred on `y`.
+/// Time O(1), space O(1).
 TextStyle florrLabel(double size, std::uint32_t fill = kPaper, Align align = Align::Left) {
     TextStyle style;
     style.size = size;
@@ -310,6 +322,7 @@ TextStyle florrLabel(double size, std::uint32_t fill = kPaper, Align align = Ali
 }
 
 /// The padding florr's text widget adds to a run for its outline.
+/// Time O(1), space O(1).
 double outlinePad(double size) {
     return 2.0 * std::floor(2.0 * size * kTextStrokeRatio);
 }
@@ -327,6 +340,7 @@ struct TipRow {
     double gapBefore = 0.0;
 };
 
+// Time O(items * bytes), space O(bytes).
 double rowWidth(const TipRow& row) {
     double width = 0.0;
     for (const Run& run : row.runs)
@@ -334,6 +348,7 @@ double rowWidth(const TipRow& row) {
     return width;
 }
 
+// Time O(n^3), space O(bytes).
 Vec2 tipSize(const std::vector<TipRow>& rows) {
     double width = 0.0;
     double height = kTipPadTop + kTipPadBottom;
@@ -346,6 +361,7 @@ Vec2 tipSize(const std::vector<TipRow>& rows) {
 
 /// The box with its top-left at `at`, at `alpha`: black at half of it, the
 /// text at all of it.
+/// Time O(rows * items + T), space O(S).
 void paintTip(Canvas& canvas, Vec2 at, const std::vector<TipRow>& rows, double alpha) {
     const Vec2 size = tipSize(rows);
     const double base = canvas.globalAlpha();
@@ -368,12 +384,14 @@ void paintTip(Canvas& canvas, Vec2 at, const std::vector<TipRow>& rows, double a
 }
 
 /// Where a box of `size` stands centred on `x`, kept inside the view.
+/// Time O(1), space O(1).
 double tipLeft(double x, double width, double viewWidth) {
     const double left = x - width * 0.5;
     return std::clamp(left, kTipViewMargin,
                       std::max(kTipViewMargin, viewWidth - kTipViewMargin - width));
 }
 
+// Time O(bytes), space O(bytes).
 std::string percent(double fraction) {
     char buffer[32];
     std::snprintf(buffer, sizeof buffer, "%.0f%%", fraction * 100.0);
@@ -382,6 +400,7 @@ std::string percent(double fraction) {
 
 /// "from X% to Y%" over one of the tree's tables: what the tier below gave,
 /// or 100% with nothing below, and what this one gives.
+/// Time O(bytes), space O(bytes).
 std::string fromTo(const std::array<double, kLadderRarityCount>& table, int tier) {
     const double before = tier > 0 ? scaleAt(table, tier - 1) : 1.0;
     return "from " + percent(before) + " to " + percent(scaleAt(table, tier)) + ".";
@@ -389,8 +408,10 @@ std::string fromTo(const std::array<double, kLadderRarityCount>& table, int tier
 
 /// A tier's description, in florr's words for the talent where florr has it
 /// and in its manner where it does not: stat names in their stat colours.
+/// Time O(bytes), space O(bytes).
 std::vector<TipRow> description(SkillId skill, int tier) {
     std::vector<TipRow> rows;
+    // Callback time O(1), space O(1) (amortized).
     const auto row = [&](std::vector<Run> runs) { rows.push_back({kTipBodySize, std::move(runs)}); };
     char buffer[96];
     switch (skill) {
@@ -493,6 +514,7 @@ std::vector<TipRow> description(SkillId skill, int tier) {
 
 /// Name, rarity, then the description 16 under them. Prestige has no tier to
 /// name, so its box goes straight from the name to the description.
+/// Time O(bytes + rows), space O(bytes + rows) (amortized).
 std::vector<TipRow> tooltipRows(SkillId skill, int tier) {
     std::vector<TipRow> rows;
     rows.push_back({kTipNameSize, {{skillTierLabel(skill, tier)}}});
@@ -515,6 +537,7 @@ constexpr double kIconExtent = 35.0 * 0.89;
 /// A rounded plus. Two overlapping capsules rather than one traced outline:
 /// the corners the reference rounds are the four outer ends, and every one of
 /// them is the end of a bar.
+/// Time O(1), space O(1).
 void roundedCross(Canvas& canvas, Vec2 at, double extent, double thickness) {
     const double half = extent * 0.5;
     const double bar = thickness * 0.5;
@@ -529,6 +552,7 @@ void roundedCross(Canvas& canvas, Vec2 at, double extent, double thickness) {
     canvas.fill();
 }
 
+// Time O(1), space O(1).
 void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
     // `size` is the glyph's FULL extent, not a radius and not a font size, so
     // every branch's mark occupies the same square of the node however it is
@@ -597,7 +621,9 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             constexpr double kKappa = 0.5523;
             const double crown = tall + belly;
             const double base = tall - belly;
+            // Callback time O(1), space O(1).
             const auto x = [&](double dx) { return static_cast<float>(at.x + dx); };
+            // Callback time O(1), space O(1).
             const auto y = [&](double dy) { return static_cast<float>(at.y + dy); };
 
             canvas.setLineWidth(static_cast<float>(weight));
@@ -785,7 +811,9 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             const double cut = at.y - half * 0.42;
             const double gap = half * 0.14;
             const double top = at.y - half * 0.94;
+            // Callback time O(1), space O(1).
             const auto x = [&](double dx) { return static_cast<float>(at.x + dx); };
+            // Callback time O(1), space O(1).
             const auto y = [&](double py) { return static_cast<float>(py); };
 
             canvas.beginPath();
@@ -881,6 +909,7 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
 
 /// The flower at the root of the tree, its pupils turned toward the cursor.
 /// Drawn in the 25-unit face space the world renderer uses.
+/// Time O(1), space O(1).
 void drawAvatar(Canvas& canvas, Vec2 at, double radius, Vec2 eye) {
     const auto eyeX = static_cast<float>(eye.x);
     const auto eyeY = static_cast<float>(eye.y);
@@ -935,11 +964,13 @@ void drawAvatar(Canvas& canvas, Vec2 at, double radius, Vec2 eye) {
 }
 
 /// Share the same magnitude suffixes as inventory and combat readouts.
+/// Time O(bytes), space O(bytes).
 std::string abbreviateStat(double value) {
     return abbreviate(value);
 }
 
 /// A connector from `from` to `to`, 10 clear of each end; dashed from `from`.
+/// Time O(items), space O(1).
 void drawLink(Canvas& canvas, Vec2 from, Vec2 to, bool dashed) {
     const double length = distance(from, to);
     if (length <= kLinkInset * 2.0) return;
@@ -964,11 +995,13 @@ void drawLink(Canvas& canvas, Vec2 from, Vec2 to, bool dashed) {
 
 } // namespace
 
+// Time O(1), space O(1).
 Rect TalentsPanel::bounds(int, int viewHeight) {
     return {kWindowX, static_cast<double>(viewHeight) - kWindowBottom - kWindowSide, kWindowSide,
             kWindowSide};
 }
 
+// Time O(nodes + branches * tiers + items), space O(1).
 void TalentsPanel::reset() {
     if (!laidOut_) layout();
     dragging_ = false;
@@ -993,6 +1026,7 @@ void TalentsPanel::reset() {
     }
 }
 
+// Time O(branches * tiers + nodes), space O(1) (amortized).
 void TalentsPanel::layout() {
     nodes_.clear();
     maxColumn_ = 0;
@@ -1014,6 +1048,7 @@ void TalentsPanel::layout() {
     laidOut_ = true;
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 bool TalentsPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Profile& profile = ctx.net.profile();
@@ -1073,12 +1108,15 @@ bool TalentsPanel::render(MenuContext& ctx) {
         node.at = origin + project(node.grid, scroll_, topRow);
 
     // -- what each node is ----------------------------------------------------
+    // Callback time O(1), space O(1).
     const auto owned = [&](const Node& node) {
         return skills.prerequisiteMet(node.skill) && node.tier <= skills.level(node.skill);
     };
+    // Callback time O(tiers + items), space O(items + tiers).
     const auto costOf = [&](const Node& node) {
         return skillPurchaseCost(skills, node.skill, node.tier);
     };
+    // Callback time O(tiers + items), space O(items + tiers).
     const auto affordable = [&](const Node& node) { return !owned(node) && costOf(node) <= points; };
 
     // Exactly one node answers the cursor: the last drawn, which is the one
@@ -1286,6 +1324,7 @@ bool TalentsPanel::render(MenuContext& ctx) {
             : maxHealthForLevel(profile.level) * skills.statScale(SkillId::PlayerHealth);
     const double bodyDamage = kDisplayBodyDamage * skills.statScale(SkillId::Damage);
     const double statX = flower.x + kStatX;
+    // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto statLine = [&](const char* name, std::uint32_t color, double value, double middle) {
         text(canvas, name, statX, middle, florrLabel(kStatSize, color));
         text(canvas, " " + abbreviateStat(value), statX + measure(name, kStatSize), middle,

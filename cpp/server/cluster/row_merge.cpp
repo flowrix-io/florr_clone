@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/cluster/row_merge.h"
 
 #include <algorithm>
@@ -18,19 +20,23 @@ namespace {
 /// The members of a row that are amounts: everything under them is added
 /// rather than set. The rest -- the ring, the talents, the streak date -- are
 /// values, and the last to set one wins.
+/// Time O(items * bytes), space O(1).
 bool isAmount(const std::string& member) {
     static constexpr std::array<const char*, 7> kAmounts = {
         {"totalXP", "mazeTotalXP", "stars", "casinoChips", "killCoins", "inventory", "mobKills"}};
     return std::any_of(kAmounts.begin(), kAmounts.end(),
+                       // Callback time O(bytes), space O(1).
                        [&](const char* name) { return member == name; });
 }
 
+// Time O(bytes), space O(bytes).
 Json edit(const char* kind) {
     Json e = Json::array();
     e.push(Json(kind));
     return e;
 }
 
+// Time O(bytes + nodes * log fields), space O(depth) (recursive comparison).
 bool same(const Json& a, const Json& b) {
     if (a.type() != b.type()) return false;
     switch (a.type()) {
@@ -60,8 +66,10 @@ bool same(const Json& a, const Json& b) {
     return false;
 }
 
+// Time O(keys * log fields + nodes + T), space O(nodes + S).
 Json difference(const Json& from, const Json& to, bool amounts, bool top) {
     Json out = Json::object();
+    // Callback time O(log fields + nodes + T), space O(nodes + S).
     const auto compare = [&](const std::string& key) {
         const Json& a = from[key];
         const Json& b = to[key];
@@ -105,10 +113,12 @@ Json difference(const Json& from, const Json& to, bool amounts, bool top) {
 
 } // namespace
 
+// Time O(T), space O(S) (including difference()).
 Json rowDifference(const Json& from, const Json& to) {
     return difference(from, to, false, true);
 }
 
+// Time O(bytes + nodes * log fields), space O(depth + bytes) (including copied values).
 void applyRowDifference(Json& row, const Json& change) {
     if (!change.isObject()) return;
     for (const std::string& key : change.keys()) {

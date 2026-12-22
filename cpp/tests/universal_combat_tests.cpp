@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 #include "fixture_content.h"
 #include "server/systems/combat.h"
@@ -22,6 +25,7 @@ struct UniversalArena {
     CombatSystem combat;
     ContentRegistry content;
 
+    // Time O(1), space O(1).
     Entity actor(Vec2 at, Team team, double hp = 100.0) {
         const Entity e = world.create();
         world.add<Transform>(e, Transform{at, 0.0});
@@ -32,6 +36,7 @@ struct UniversalArena {
         return e;
     }
 
+    // Time O(1), space O(1).
     Entity player(Vec2 at = {1000, 1000}) {
         const Entity e = actor(at, Team::Players);
         world.add<PlayerTag>(e);
@@ -39,6 +44,7 @@ struct UniversalArena {
         return e;
     }
 
+    // Time O(1), space O(1).
     Entity boss(std::uint8_t phase = 4, Vec2 at = {5000, 5000}) {
         const Entity e = actor(at, Team::Hostiles, 10000.0);
         world.add<MobTag>(e);
@@ -50,16 +56,19 @@ struct UniversalArena {
         return e;
     }
 
+    // Time O(1), space O(1).
     void bandage(Entity player) {
         auto& modifiers = world.ensure<PlayerModifiers>(player);
         modifiers.undeadMillis = 30000.0;
         modifiers.unrevivableMillis = 4000.0;
     }
 
+    // Time O(1), space O(1).
     void secondChance(Entity player) {
         world.ensure<PlayerSkillTree>(player).skills.set(SkillId::SecondChance, 1);
     }
 
+    // Time O(1), space O(1).
     Entity shot(Entity owner, Entity root, std::uint8_t phase, Vec2 at = {1000, 1000}) {
         const Entity e = world.create();
         Projectile projectile;
@@ -76,17 +85,21 @@ struct UniversalArena {
         return e;
     }
 
+    // Time O(bodies + T), space O(S).
     void step(double now) {
         grid.clear();
         Query<Transform, Body> bodies{world};
         bodies.without<ProjectileTag>();
+        // Callback time O(cells + newSlots), space O(S) (including insert()).
         bodies.each([&](Entity e, Transform& at, Body& body) {
             grid.insert(e, at.realm, at.position, body.radius);
         });
         combat.run(world, grid, content, now, net::kTickSeconds, commands, events);
     }
 
+    // Time O(1), space O(1).
     double hp(Entity e) { return world.get<Health>(e).current; }
+    // Time O(entries), space O(1).
     UniversalDefenseCharges defenses(Entity player, Entity root) {
         const auto* state = world.get<UniversalDefenses>(player).find(root);
         CHECK(state != nullptr);
@@ -95,6 +108,7 @@ struct UniversalArena {
 };
 
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(universal_contact_and_projectiles_never_become_automatic_executions) {
     UniversalArena a; Entity player=a.player();Entity boss=a.boss();
     a.combat.applyDamage(a.world,player,boss,10,1000);
@@ -103,6 +117,7 @@ TEST(universal_contact_and_projectiles_never_become_automatic_executions) {
     a.combat.applyDamage(a.world,player,shot,10,2000);
     CHECK_NEAR(a.hp(player),80,1e-9);
 }
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_bandage_and_second_chance_work_as_in_ordinary_combat) {
     UniversalArena a;Entity player=a.player();Entity boss=a.boss();
     a.bandage(player);a.secondChance(player);
@@ -116,6 +131,7 @@ TEST(universal_bandage_and_second_chance_work_as_in_ordinary_combat) {
     }
     a.step(40000);CHECK(a.world.has<Dead>(player));
 }
+// Time O(T), space O(S) (including applyDamage()).
 TEST(universal_shovel_blocks_body_projectiles_and_orbiting_petals) {
     UniversalArena a;Entity player=a.player();Entity boss=a.boss();
     a.world.ensure<Afflictions>(player).burrowed=true;
@@ -125,6 +141,7 @@ TEST(universal_shovel_blocks_body_projectiles_and_orbiting_petals) {
     for(Entity source:{boss,petal,shot}) CHECK(a.combat.applyDamage(a.world,player,source,1000,1000).refused);
     CHECK_NEAR(a.hp(player),100,1e-9);
 }
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_ring_contacts_use_the_petal_damage_without_body_multiplier) {
     UniversalArena a;Entity player=a.player();Entity boss=a.boss();
     Entity petal=a.actor({1000,1000},Team::Hostiles);

@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "server/systems/loot.h"
@@ -13,6 +15,7 @@ namespace {
 const char* const kComputerMobs[] = {"javascript", "c++",   "dust",   "glitch",
                                      "glitch_flower", "cube", "server", "c--"};
 
+// Time O(T), space O(S) (including load() and shippedContent()).
 DropTables shippedDrops() {
     DropTables tables;
     std::string error;
@@ -23,6 +26,7 @@ DropTables shippedDrops() {
 
 } // namespace
 
+// Time O(T), space O(S) (including shippedContent() and petalIndex()).
 TEST(fragments_split_the_slot_at_rare_and_eternal) {
     const auto& data = testsupport::shippedContent();
     const std::uint16_t fragment = data.petalIndex("fragment");
@@ -40,6 +44,7 @@ TEST(fragments_split_the_slot_at_rare_and_eternal) {
     }
 }
 
+// Time O(bytes + items + T), space O(bytes + S).
 TEST(the_universal_mjolnir_uses_current_dev_balance_and_remains_unique) {
     const auto& data = testsupport::shippedContent();
     const std::uint16_t mjolnir = data.petalIndex("mjolnir");
@@ -66,6 +71,7 @@ TEST(the_universal_mjolnir_uses_current_dev_balance_and_remains_unique) {
     CHECK(std::find(random.begin(), random.end(), mjolnir) == random.end());
 }
 
+// Time O(drops + bytes + T), space O(bytes + S).
 TEST(every_computer_mob_but_the_sun_rolls_a_bonus_fragment_beside_its_own_loot) {
     const auto& data = testsupport::shippedContent();
     const std::uint16_t fragment = data.petalIndex("fragment");
@@ -88,6 +94,7 @@ TEST(every_computer_mob_but_the_sun_rolls_a_bonus_fragment_beside_its_own_loot) 
     CHECK(drops.bonusForMob(sun).empty());
 }
 
+// Time O(T), space O(S) (including shippedContent() and shippedDrops()).
 TEST(an_ultra_computer_mob_drops_an_ultra_fragment_about_three_kills_in_ten) {
     const auto& data = testsupport::shippedContent();
     const DropTables drops = shippedDrops();

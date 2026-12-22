@@ -2,6 +2,7 @@
 // Universal captions reuse the normal HUD face and palette. The crossed
 // fingers are paths, so the cue never depends on an installed emoji font.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -12,6 +13,7 @@
 
 namespace flix::ui {
 
+// Time O(1), space O(1).
 inline const char* universalCueText(std::uint8_t phase) {
     switch (phase) {
         case 0:
@@ -23,12 +25,14 @@ inline const char* universalCueText(std::uint8_t phase) {
     }
 }
 
+// Time O(1), space O(1).
 inline void drawCrossedFingers(Canvas& canvas, double x, double y, double size) {
     canvas.save();
     canvas.translate(static_cast<float>(x), static_cast<float>(y));
     canvas.scale(static_cast<float>(size / 48.0), static_cast<float>(size / 48.0));
     canvas.setLineCap("round");
     canvas.setLineJoin("round");
+    // Callback time O(1), space O(1).
     const auto finger = [&](float x0, float y0, float x1, float y1, float width) {
         canvas.beginPath();
         canvas.moveTo(x0, y0);
@@ -57,6 +61,7 @@ inline void drawCrossedFingers(Canvas& canvas, double x, double y, double size) 
 }
 
 /// A single gentle pulse and fade, with no full-screen flash or new backdrop.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 inline void drawUniversalCue(Canvas& canvas, std::uint8_t phase, double age, double clearOf = 0.0) {
     const std::string line = universalCueText(phase);
     constexpr double duration = 4.8;

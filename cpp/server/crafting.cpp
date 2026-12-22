@@ -2,6 +2,9 @@
 // trade in them -- the oracle, the trader, the assemblers and the titan, with
 // its one-of-each universals.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/achievements.h"
 #include "server/game_server.h"
 
@@ -23,6 +26,7 @@
 
 namespace flix {
 
+// Time O(slots * bytes + log fields), space O(bytes).
 bool holdsUniversal(const PlayerRecord& record, std::uint16_t petalIndex) {
     if (petalIndex == kNoPetal) return false;
     if (record.itemCount(Rarity::Universal, inventoryKey(petalIndex)) > 0) return true;
@@ -35,6 +39,7 @@ bool holdsUniversal(const PlayerRecord& record, std::uint16_t petalIndex) {
     return false;
 }
 
+// Time O(n^2), space O(bytes).
 std::int64_t stripUniversal(PlayerRecord& record, std::uint16_t petalIndex) {
     if (petalIndex >= content().petalCount()) return 0;
     const std::string key = inventoryKey(petalIndex);
@@ -65,8 +70,11 @@ constexpr int kCraftBatch = 5;
 struct RngBits {
     Rng& rng;
     using result_type = std::uint64_t;
+    // Time O(1), space O(1).
     static constexpr result_type min() { return 0; }
+    // Time O(1), space O(1).
     static constexpr result_type max() { return ~result_type{0}; }
+    // Time O(1), space O(1).
     result_type operator()() { return rng.next(); }
 };
 
@@ -74,6 +82,7 @@ struct RngBits {
 /// one while that is cheap; past that, one draw from the binomial they add up
 /// to, which is the same number by a different road -- and a single draw
 /// whether the trials are a hundred or four hundred million.
+/// Time O(items), space O(1).
 std::int64_t countSuccesses(Rng& rng, std::int64_t trials, double chance) {
     if (trials <= 0 || chance <= 0.0) return 0;
     if (chance >= 1.0) return trials;
@@ -91,6 +100,7 @@ std::int64_t countSuccesses(Rng& rng, std::int64_t trials, double chance) {
 
 } // namespace
 
+// Time O(n + T), space O(bytes + S).
 void GameServer::handleCraft(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     const Rarity rarity = clampRarity(reader.u8());
@@ -186,11 +196,13 @@ void GameServer::handleCraft(Session& session, net::Connection& connection, Byte
     sendProfile(session, connection);
 }
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::handleOracleCraft(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     const Rarity rarity = clampRarity(reader.u8());
     if (!reader.ok() || !session.authenticated()) return;
 
+    // Callback time O(bytes + frames), space O(bytes).
     const auto refuse = [&](const std::string& reason) {
         ByteWriter w;
         w.u8(static_cast<std::uint8_t>(net::ServerMessage::OracleResult));
@@ -250,6 +262,7 @@ void GameServer::handleOracleCraft(Session& session, net::Connection& connection
     sendProfile(session, connection);
 }
 
+// Time O(bytes + T + entities), space O(bytes + S) (including findService()).
 Entity GameServer::serviceAtHand(const Session& session, NpcService service, const std::string& npc,
                                  const std::function<void(const std::string&)>& refuse,
                                  std::optional<Rarity> tier) {
@@ -273,15 +286,18 @@ Entity GameServer::serviceAtHand(const Session& session, NpcService service, con
     return found;
 }
 
+// Time O(bytes), space O(1).
 double GameServer::oracleWaitMillis(const std::string& userId) {
     return waitLeft(oracleReadyAt_, userId, clockMillis_);
 }
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::handleTrade(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     const Rarity rarity = clampRarity(reader.u8());
     if (!reader.ok() || !session.authenticated()) return;
 
+    // Callback time O(bytes + frames), space O(bytes).
     const auto refuse = [&](const std::string& reason) {
         ByteWriter w;
         w.u8(static_cast<std::uint8_t>(net::ServerMessage::TradeResult));
@@ -335,10 +351,12 @@ void GameServer::handleTrade(Session& session, net::Connection& connection, Byte
     sendProfile(session, connection);
 }
 
+// Time O(bytes), space O(1).
 double GameServer::traderWaitMillis(const std::string& userId) {
     return waitLeft(traderReadyAt_, userId, clockMillis_);
 }
 
+// Time O(n^2 + T), space O(bytes + inputs + S) (amortized).
 void GameServer::handleAssemble(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t rawRarity = reader.u8();
     const Rarity rarity = rawRarity < kRarityCount ? static_cast<Rarity>(rawRarity) : Rarity::Common;
@@ -346,6 +364,7 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection, B
     const int count = reader.u16();
     if (!reader.ok() || reader.remaining() != 0 || !session.authenticated()) return;
 
+    // Callback time O(bytes + frames), space O(bytes).
     const auto reply = [&](int made, const std::string& reason) {
         ByteWriter w;
         w.u8(static_cast<std::uint8_t>(net::ServerMessage::AssembleResult));
@@ -365,6 +384,7 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection, B
     // The tier only picks WHICH assembler, for a flower standing between two.
     const Entity assembler = serviceAtHand(
         session, NpcService::Assembler, "an assembler",
+        // Callback time O(bytes + frames), space O(bytes).
         [&](const std::string& reason) { reply(0, reason); }, rarity);
     if (assembler == NULL_ENTITY) return;
 
@@ -442,6 +462,7 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection, B
                       std::min<std::int64_t>(recipe.outputs.front().count * count, kMaxStackCount));
 }
 
+// Time O(items + stacks * bytes + T), space O(n + S) (expected, amortized).
 void GameServer::handleAbsorb(Session& session, net::Connection& connection, ByteReader& reader) {
     struct Stack {
         std::uint16_t petalIndex = kNoPetal;
@@ -482,6 +503,7 @@ void GameServer::handleAbsorb(Session& session, net::Connection& connection, Byt
     }
     if (!reader.ok() || !session.authenticated()) return;
 
+    // Callback time O(bytes + frames), space O(bytes).
     const auto reply = [&](bool ok, double xp, std::int64_t absorbed, const std::string& reason) {
         ByteWriter w;
         w.u8(static_cast<std::uint8_t>(net::ServerMessage::AbsorbResult));
@@ -557,10 +579,12 @@ void GameServer::handleAbsorb(Session& session, net::Connection& connection, Byt
     sendProfile(session, connection);
 }
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::handleTitanForge(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     if (!reader.ok() || !session.authenticated()) return;
 
+    // Callback time O(bytes + frames), space O(bytes).
     const auto reply = [&](bool ok, const std::string& reason) {
         ByteWriter w;
         w.u8(static_cast<std::uint8_t>(net::ServerMessage::TitanForgeResult));
@@ -571,6 +595,7 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
     };
 
     if (serviceAtHand(session, NpcService::Titan, "the titan",
+                      // Callback time O(bytes + frames), space O(bytes).
                       [&](const std::string& reason) { reply(false, reason); }) == NULL_ENTITY) {
         return;
     }
@@ -636,6 +661,7 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
     sendProfile(session, connection);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::handleTitanHolder(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     if (!reader.ok() || !session.authenticated()) return;
@@ -644,6 +670,7 @@ void GameServer::handleTitanHolder(Session& session, net::Connection& connection
     // every kTitanHolderQueryMillis; the client asks again for one dropped.
     if (clockMillis_ < session.nextTitanQueryMillis) return;
     // Asked of the titan, so only where it can be asked: standing at it.
+    // Callback time O(1), space O(1).
     if (serviceAtHand(session, NpcService::Titan, "the titan", [](const std::string&) {}) ==
         NULL_ENTITY) {
         return;
@@ -670,6 +697,7 @@ void GameServer::handleTitanHolder(Session& session, net::Connection& connection
     connection.send(w);
 }
 
+// Time O(bytes), space O(1).
 bool GameServer::tracksUniversals(const std::string& userId) const {
     // The account's flag, not the session's: the sweeps below reach offline
     // accounts, and a temporary admin grant is lent to a connection, not
@@ -678,6 +706,7 @@ bool GameServer::tracksUniversals(const std::string& userId) const {
     return account == nullptr || !account->admin;
 }
 
+// Time O(ids * bytes + T), space O(bytes + S) (expected).
 std::string GameServer::universalHolderName(std::uint16_t petalIndex) {
     const auto memo = universalHolders_.find(petalIndex);
     if (memo != universalHolders_.end() &&
@@ -699,6 +728,7 @@ std::string GameServer::universalHolderName(std::uint16_t petalIndex) {
     return holder;
 }
 
+// Time O(n^3 + T), space O(ids + bytes + S) (amortized).
 int GameServer::takeUniversals(std::uint16_t petalIndex, const std::string& keeperId,
                                UniversalTaken how) {
     if (petalIndex >= content().petalCount()) return 0;
@@ -756,6 +786,7 @@ int GameServer::takeUniversals(std::uint16_t petalIndex, const std::string& keep
     return static_cast<int>(std::min<std::int64_t>(taken, kMaxStackCount));
 }
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::claimFoundUniversal(const Session& session, std::uint16_t petalIndex) {
     if (shard_) {
         // Every other account's is the gateway's to take, as a forge's is.
@@ -766,6 +797,7 @@ void GameServer::claimFoundUniversal(const Session& session, std::uint16_t petal
     universalHolders_[petalIndex] = HolderMemo{session.username, clockMillis_};
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::announceRareCraft(const Session& session, std::uint16_t petalIndex, Rarity made,
                                    std::int64_t count) {
     // The top three tiers only, and ONE line however many the batch produced,

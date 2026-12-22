@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -11,6 +12,7 @@ namespace flix {
 // A stable byte pass only needs a histogram and a second buffer. Reuse the
 // buffer across ticks and skip bytes that are identical in every key.
 // A caller whose low bytes are already in order can start above them.
+// Time O(keys), space O(keys) (fixed-width radix passes).
 template <unsigned OrderedBytes = 0, class Key>
 void sortUnsigned(std::vector<Key>& keys, std::vector<Key>& scratch) {
     static_assert(std::is_unsigned_v<Key> && OrderedBytes < sizeof(Key));
@@ -28,6 +30,7 @@ void sortUnsigned(std::vector<Key>& keys, std::vector<Key>& scratch) {
 
     scratch.resize(keys.size());
     for (unsigned shift = OrderedBytes * 8; shift < sizeof(Key) * 8; shift += 8) {
+        // Callback time O(1), space O(1).
         const auto digit = [shift](Key key) { return (key >> shift) & 0xffu; };
         if (!digit(varying)) continue;
 

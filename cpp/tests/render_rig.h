@@ -6,6 +6,7 @@
 // draw through the real renderer onto a virtual canvas and look. What they
 // share is only the rig; each says for itself what it looks for.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -23,7 +24,9 @@ namespace flix::testsupport {
 /// without it every label, number and plate line paints nothing at all, and a
 /// check that one is absent passes for the wrong reason. A failure is printed
 /// once; ui::Fonts::init is a no-op once it has succeeded.
+/// Time O(bytes + items), space O(bytes).
 inline bool fontsReady() {
+    // Callback time O(bytes + items), space O(bytes).
     static const bool ok = [] {
         std::string error;
         const bool loaded = ui::Fonts::init(dataDir(), error);
@@ -35,6 +38,7 @@ inline bool fontsReady() {
 
 /// A camera on `at` over a `size`-pixel square frame, at the player's own
 /// zoom of one, already settled there rather than easing in.
+/// Time O(1), space O(1).
 inline Camera frameCamera(int size, Vec2 at) {
     Camera camera;
     camera.setViewport(size, size);
@@ -46,6 +50,7 @@ inline Camera frameCamera(int size, Vec2 at) {
 /// The pixels of two same-sized RGBA frames that differ by more than
 /// `tolerance` in any colour channel (alpha is not compared), or -1 when the
 /// frames are not the same size.
+/// Time O(items), space O(1).
 inline int differingPixels(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b,
                            int tolerance = 0) {
     if (a.size() != b.size()) return -1;

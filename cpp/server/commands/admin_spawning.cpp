@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/commands/admin_command.h"
 
 #include "server/game_server_internal.h"
@@ -10,10 +13,12 @@
 namespace flix {
 using namespace command;
 
+// Time O(mobs + bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::clearMobs() {
     int removed = 0;
     Query<MobTag> mobs{server.world_};
     mobs.without<Pet>();
+    // Callback time O(T), space O(S) (including announceBossDefeat()).
     mobs.each([&](Entity entity, MobTag&) {
         if (server.world_.has<TrialMob>(entity)) return;
         // Removed outright rather than killed, so there is no death for
@@ -28,6 +33,7 @@ void GameServer::AdminCommand::clearMobs() {
     out("Killed " + plural(removed, "mob", "mobs") + " (pets left intact)");
 }
 
+// Time O(items * bytes + words * bytes + T), space O(bytes + words + S) (amortized).
 void GameServer::AdminCommand::spawn() {
     if (lacks(AdminPower::SpawnMobs)) return;
     // Grammar, everything after <mob> <rarity> optional:
@@ -35,14 +41,17 @@ void GameServer::AdminCommand::spawn() {
     //   spawn <mob> <rarity> <amount> [stack|unstack] -> N on you
     //   spawn <mob> <rarity> <x> <y>                  -> 1 at (x,y)
     //   spawn <mob> <rarity> <x> <y> <amount> [stack] -> N at (x,y)
+    // Callback time O(bytes), space O(bytes).
     const auto isStackWord = [](const std::string& s) {
         const std::string k = lowerCase(s);
         return k == "stack" || k == "stacked";
     };
+    // Callback time O(bytes), space O(bytes).
     const auto isUnstackWord = [](const std::string& s) {
         const std::string k = lowerCase(s);
         return k == "unstack" || k == "unstacked" || k == "nostack";
     };
+    // Callback time O(bytes), space O(bytes).
     const auto isStackFlag = [&](const std::string& s) { return isStackWord(s) || isUnstackWord(s); };
 
     if (words.size() < 3) {
@@ -241,12 +250,14 @@ void GameServer::AdminCommand::spawn() {
         words[1] + where + (count > 1 ? (stack ? ", stacked" : ", unstacked") : ""));
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::universal() {
     if (lacks(AdminPower::SpawnMobs)) return;
     const std::string answer = server.adminUniversal(session, lowerCase(trimmed(rest)));
     if (!answer.empty()) out(answer);
 }
 
+// Time O(words * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::triggerSpawn() {
     if (lacks(AdminPower::SpawnMobs)) return;
     // A biome's own spawn, made to happen now: the mob its bands would
@@ -269,6 +280,7 @@ void GameServer::AdminCommand::triggerSpawn() {
         biomeName += words[i];
     }
     // Biome names: every staged map's, once each, in map order.
+    // Callback time O(n^2), space O(maps + bytes) (amortized).
     const auto biomeList = [&] {
         std::vector<std::string> names;
         for (int i = 0; i < server.worldMaps_.count(); ++i) {
@@ -336,6 +348,7 @@ void GameServer::AdminCommand::triggerSpawn() {
     }
 }
 
+// Time O(items * bytes + words * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::spawnNpc() {
     // A mob all the same, and `hostile` stands it on the mobs' side.
     if (lacks(AdminPower::SpawnMobs)) return;
@@ -409,12 +422,14 @@ void GameServer::AdminCommand::spawnNpc() {
         " side) at your location");
 }
 
+// Time O(n^2), space O(bytes).
 void GameServer::AdminCommand::clearNpcs() {
     // Every NPC, map-placed or not. The map's own are back on the next
     // tick -- they are part of the map -- so what this really clears is
     // whatever spawn_npc put down.
     int removed = 0;
     Query<NpcTag> npcs{server.world_};
+    // Callback time O(n), space O(1).
     npcs.each([&](Entity entity, NpcTag&) {
         // As a flower's body goes: a titan's ring and anything it summoned
         // go with it, rather than orbiting nothing.

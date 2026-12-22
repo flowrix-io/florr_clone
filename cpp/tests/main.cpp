@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 
 #include "shared/core/json.h"
@@ -28,6 +31,7 @@ FLIX_COMPONENT(TFrozen);
 // ECS
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 TEST(entity_handles_pack_index_and_generation) {
     const Entity e = makeEntity(12345, 7);
     CHECK_EQ(entityIndex(e), 12345u);
@@ -36,6 +40,7 @@ TEST(entity_handles_pack_index_and_generation) {
     CHECK_EQ(makeEntity(0, 0), NULL_ENTITY);
 }
 
+// Time O(components log components), space O(components).
 TEST(create_and_destroy_tracks_liveness) {
     World w;
     CHECK_EQ(w.size(), std::size_t(0));
@@ -55,6 +60,7 @@ TEST(create_and_destroy_tracks_liveness) {
     CHECK(!w.isAlive(NULL_ENTITY));
 }
 
+// Time O(components log components), space O(components).
 TEST(recycled_slot_invalidates_the_old_handle) {
     World w;
     const Entity first = w.create();
@@ -68,6 +74,7 @@ TEST(recycled_slot_invalidates_the_old_handle) {
     CHECK(first != second);
 }
 
+// Time O(components log components), space O(components).
 TEST(components_add_read_and_remove) {
     World w;
     const Entity e = w.create();
@@ -91,6 +98,7 @@ TEST(components_add_read_and_remove) {
     CHECK_NEAR(w.get<TVelocity>(e).value.y, 2, 1e-12);
 }
 
+// Time O(bytes + components log components), space O(bytes + components).
 TEST(non_trivial_components_survive_archetype_moves) {
     World w;
     const Entity e = w.create();
@@ -103,6 +111,7 @@ TEST(non_trivial_components_survive_archetype_moves) {
     CHECK_EQ(w.get<TLabel>(e).text, std::string("a string long enough to heap-allocate its buffer"));
 }
 
+// Time O(components log components), space O(components) (amortized).
 TEST(swap_remove_repairs_the_relocated_entity) {
     World w;
     std::vector<Entity> made;
@@ -121,6 +130,7 @@ TEST(swap_remove_repairs_the_relocated_entity) {
     }
 }
 
+// Time O(n log n), space O(components).
 TEST(query_matches_supersets_and_honours_exclusions) {
     World w;
     const Entity mover = w.create();
@@ -142,6 +152,7 @@ TEST(query_matches_supersets_and_honours_exclusions) {
     CHECK_EQ(positions.count(), std::size_t(3));
 }
 
+// Time O(n log n), space O(components).
 TEST(query_refreshes_when_new_archetypes_appear) {
     World w;
     Query<TPosition> q{w};
@@ -158,6 +169,7 @@ TEST(query_refreshes_when_new_archetypes_appear) {
     CHECK_EQ(q.count(), std::size_t(2));
 }
 
+// Time O(n log n), space O(components).
 TEST(query_each_writes_through_to_storage) {
     World w;
     for (int i = 0; i < 32; ++i) {
@@ -166,14 +178,17 @@ TEST(query_each_writes_through_to_storage) {
         w.add<TVelocity>(e, TVelocity{{2, 3}});
     }
     Query<TPosition, TVelocity> q{w};
+    // Callback time O(1), space O(1).
     q.each([](Entity, TPosition& p, TVelocity& v) { p.value += v.value; });
 
     double sumX = 0;
+    // Callback time O(1), space O(1).
     q.each([&](Entity, TPosition& p, TVelocity&) { sumX += p.value.x; });
     // 0..31 summed is 496, plus 2 added to each of 32 entities.
     CHECK_NEAR(sumX, 496 + 64, 1e-9);
 }
 
+// Time O(n^2), space O(components).
 TEST(chunks_expose_contiguous_columns) {
     World w;
     for (int i = 0; i < 10; ++i) {
@@ -182,6 +197,7 @@ TEST(chunks_expose_contiguous_columns) {
     }
     std::size_t seen = 0;
     Query<THealth> q{w};
+    // Callback time O(items), space O(1).
     q.chunks([&](std::size_t n, const Entity* ents, THealth* hp) {
         for (std::size_t i = 0; i < n; ++i) {
             CHECK(ents[i] != NULL_ENTITY);
@@ -190,9 +206,11 @@ TEST(chunks_expose_contiguous_columns) {
         seen += n;
     });
     CHECK_EQ(seen, std::size_t(10));
+    // Callback time O(1), space O(1).
     q.each([](Entity, THealth& h) { CHECK_NEAR(h.hp, 2.0, 1e-12); });
 }
 
+// Time O(entities + T), space O(S) (including World() and flush()).
 TEST(command_buffer_defers_structural_change) {
     World w;
     std::vector<Entity> made;
@@ -205,6 +223,7 @@ TEST(command_buffer_defers_structural_change) {
     CommandBuffer cmd{w};
     Query<THealth> q{w};
     // Destroying inside the loop would reallocate the column being walked.
+    // Callback time O(1), space O(1).
     q.each([&](Entity e, THealth& h) {
         if (h.hp < 2) cmd.destroy(e);
         else cmd.addComponent(e, TFrozen{});
@@ -216,14 +235,17 @@ TEST(command_buffer_defers_structural_change) {
     CHECK(w.has<TFrozen>(made[2]));
 }
 
+// Time O(archetypes + T), space O(S) (including World() and flush()).
 TEST(command_buffer_drains_cascading_work) {
     World w;
     CommandBuffer cmd{w};
     // A command that enqueues another command must still run in this flush,
     // so a "mob dies -> drops loot" chain never straddles a tick boundary.
+    // Callback time O(1), space O(1).
     cmd.defer([&cmd](World& world) {
         const Entity dropped = world.create();
         world.add<THealth>(dropped, THealth{99});
+        // Callback time O(1), space O(1).
         cmd.defer([dropped](World& w2) { w2.add<TFrozen>(dropped); });
     });
     cmd.flush();
@@ -232,6 +254,7 @@ TEST(command_buffer_drains_cascading_work) {
     CHECK_EQ(q.count(), std::size_t(1));
 }
 
+// Time O(components log components), space O(components).
 TEST(world_version_tracks_only_structural_change) {
     World w;
     const std::uint64_t start = w.version();
@@ -250,6 +273,7 @@ TEST(world_version_tracks_only_structural_change) {
 // Math
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 TEST(vec2_normalizes_without_nan_at_zero) {
     const Vec2 zero = Vec2{0, 0}.normalized();
     CHECK_NEAR(zero.x, 0, 1e-12);
@@ -258,6 +282,7 @@ TEST(vec2_normalizes_without_nan_at_zero) {
     CHECK_NEAR(unit.length(), 1.0, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(clamped_length_leaves_short_vectors_alone) {
     const Vec2 shortV = Vec2{1, 0}.clampedLength(5);
     CHECK_NEAR(shortV.x, 1, 1e-12);
@@ -266,6 +291,7 @@ TEST(clamped_length_leaves_short_vectors_alone) {
     CHECK_NEAR(longV.x, 3, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(angle_wrapping_takes_the_short_way_round) {
     CHECK_NEAR(wrapAngle(kPi * 3), kPi, 1e-9);
     // 179 -> -179 degrees is a 2 degree turn, not 358.
@@ -274,6 +300,7 @@ TEST(angle_wrapping_takes_the_short_way_round) {
     CHECK_NEAR(lerpAngle(0, kTau - 0.2, 0.5), -0.1, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(rng_is_deterministic_and_in_range) {
     Rng a{1234}, b{1234};
     for (int i = 0; i < 64; ++i) CHECK_EQ(a.next(), b.next());
@@ -294,6 +321,7 @@ TEST(rng_is_deterministic_and_in_range) {
 // JSON
 // ---------------------------------------------------------------------------
 
+// Time O(bytes * log fields), space O(bytes + depth).
 TEST(json_parses_scalars_and_nesting) {
     Json j;
     std::string err;
@@ -307,6 +335,7 @@ TEST(json_parses_scalars_and_nesting) {
     CHECK_NEAR(j["c"]["d"].asDouble(), -2.5, 1e-12);
 }
 
+// Time O(bytes * log fields), space O(bytes + depth).
 TEST(json_missing_keys_read_as_null_not_a_crash) {
     const Json j = Json::parseOrNull(R"({"users":{}})");
     // Chained reads on a partial document must degrade to defaults.
@@ -316,6 +345,7 @@ TEST(json_missing_keys_read_as_null_not_a_crash) {
     CHECK_EQ(j["missing"].asString("fallback"), std::string("fallback"));
 }
 
+// Time O(bytes + nodes * log fields), space O(bytes + depth).
 TEST(json_object_keys_keep_insertion_order) {
     Json j = Json::object();
     j["zebra"] = 1;
@@ -331,6 +361,7 @@ TEST(json_object_keys_keep_insertion_order) {
     CHECK_EQ(j.dump(), std::string(R"({"zebra":1,"apple":2,"mango":3})"));
 }
 
+// Time O(n log n), space O(bytes + depth).
 TEST(json_round_trips_through_dump_and_parse) {
     const std::string source =
         R"({"players":{"u1":{"totalXP":125000,"stars":3,"loadout":[{"type":"basic","rarity":"common"},null]}},)"
@@ -344,6 +375,7 @@ TEST(json_round_trips_through_dump_and_parse) {
              std::string("$2b$12$abcdefghijklmnopqrstuv"));
 }
 
+// Time O(bytes + nodes * log fields), space O(bytes + depth).
 TEST(json_writes_integers_without_a_decimal_tail) {
     Json j = Json::object();
     j["xp"] = 125000;
@@ -352,6 +384,7 @@ TEST(json_writes_integers_without_a_decimal_tail) {
     CHECK_EQ(j.dump(), std::string(R"({"xp":125000,"ratio":0.5,"big":1758000000000})"));
 }
 
+// Time O(n log n), space O(bytes + depth).
 TEST(json_escapes_and_unescapes_text) {
     Json j = Json::object();
     j["name"] = std::string("quote\" back\\slash\nnewline\ttab");
@@ -364,6 +397,7 @@ TEST(json_escapes_and_unescapes_text) {
     CHECK_EQ(uni["s"].asString(), std::string("\xC3\xA9\xF0\x9F\x98\x80"));
 }
 
+// Time O(bytes * log fields), space O(bytes + depth).
 TEST(json_rejects_malformed_input_without_clobbering_the_target) {
     Json target = Json::parseOrNull(R"({"keep":"me"})");
     std::string err;
@@ -378,6 +412,7 @@ TEST(json_rejects_malformed_input_without_clobbering_the_target) {
     CHECK(!Json::parse("", target, err));
 }
 
+// Time O(n log n), space O(bytes + depth).
 TEST(json_pretty_printing_is_reparseable) {
     const Json j = Json::parseOrNull(R"({"a":[1,2,{"b":null}],"c":{}})");
     const std::string pretty = j.dump(2);
@@ -392,6 +427,7 @@ TEST(json_pretty_printing_is_reparseable) {
 #include "shared/game/components.h"
 #include "shared/game/rarity.h"
 
+// Time O(bytes), space O(bytes).
 TEST(rarity_round_trips_through_its_name) {
     for (int i = 0; i < kRarityCount; ++i) {
         const Rarity r = static_cast<Rarity>(i);
@@ -402,6 +438,7 @@ TEST(rarity_round_trips_through_its_name) {
     CHECK_EQ(parseRarity(""), Rarity::Common);
 }
 
+// Time O(1), space O(1).
 TEST(rarity_steps_clamp_at_both_ends) {
     CHECK_EQ(downgradeRarity(Rarity::Common), Rarity::Common);
     CHECK_EQ(upgradeRarity(Rarity::Apex), Rarity::Apex);
@@ -414,6 +451,7 @@ TEST(rarity_steps_clamp_at_both_ends) {
     CHECK_EQ(clampLadderRarity(-5), Rarity::Common);
 }
 
+// Time O(1), space O(1).
 TEST(rarity_scaling_is_monotonic) {
     for (int i = 1; i < kLadderRarityCount; ++i) {
         CHECK(kMobHealthScale[i] > kMobHealthScale[i - 1]);
@@ -433,6 +471,7 @@ TEST(rarity_scaling_is_monotonic) {
     CHECK_NEAR(petalModifierScale(Rarity::Eternal), 4.0, 1e-9);
 }
 
+// Time O(bytes), space O(bytes).
 TEST(universal_sits_above_the_ladder_and_nothing_climbs_to_it) {
     CHECK_EQ(rarityIndex(Rarity::Universal), kLadderRarityCount);
     CHECK_EQ(kRarityCount, kLadderRarityCount + 2);
@@ -465,6 +504,7 @@ TEST(universal_sits_above_the_ladder_and_nothing_climbs_to_it) {
         const Rarity r = static_cast<Rarity>(i);
         CHECK_NEAR(petalStrengthScale(r), petalStatScale(r), 1e-9);
     }
+    // Callback time O(1), space O(1).
     const auto same = [](double universal, double apex) {
         return std::fabs(universal - apex) <= std::fabs(apex) * 1e-12;
     };
@@ -482,6 +522,7 @@ TEST(universal_sits_above_the_ladder_and_nothing_climbs_to_it) {
     CHECK_NEAR(reflectionScale(Rarity::Apex, Rarity::Universal), 1.0, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(craft_and_drop_odds_stay_in_range) {
     for (int i = 0; i < kRarityCount; ++i) {
         const Rarity r = static_cast<Rarity>(i);
@@ -504,6 +545,7 @@ TEST(craft_and_drop_odds_stay_in_range) {
     }
 }
 
+// Time O(1), space O(1).
 TEST(stall_power_never_exceeds_full) {
     CHECK_NEAR(stallPower(Rarity::Rare, Rarity::Rare), 1.0, 1e-12);
     // Out-rareing the target buys reliability, not a stronger slow.
@@ -512,6 +554,7 @@ TEST(stall_power_never_exceeds_full) {
     CHECK(stallPower(Rarity::Common, Rarity::Mythic) < 0.01);
 }
 
+// Time O(items), space O(1).
 TEST(level_curve_is_consistent_with_its_inverse) {
     double total = 0;
     for (int level = 1; level < 60; ++level) {
@@ -527,6 +570,7 @@ TEST(level_curve_is_consistent_with_its_inverse) {
     CHECK_EQ(levelFromTotalXp(-100).level, 1);
 }
 
+// Time O(items), space O(1).
 TEST(level_curve_has_no_cap) {
     // Past the old 500 the curve carries on: halfway into level 600 reads as
     // 600, however far the summed total has drifted from exact by then.
@@ -551,6 +595,7 @@ TEST(level_curve_has_no_cap) {
     CHECK_EQ(levelFromTotalXp(std::numeric_limits<double>::quiet_NaN()).level, 1);
 }
 
+// Time O(1), space O(1).
 TEST(derived_player_stats_follow_the_typescript_level_curve) {
     CHECK_NEAR(maxHealthForLevel(1), 110.0, 1e-9);
     CHECK_NEAR(bodyDamageForLevel(1), 6.0, 1e-9);
@@ -565,6 +610,7 @@ TEST(derived_player_stats_follow_the_typescript_level_curve) {
     CHECK_NEAR(playerRadiusForLevel(100), kPlayerBaseRadius, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(movement_converges_to_the_requested_velocity) {
     MoveState state;
     const Vec2 target{kPlayerMaxSpeed, 0};
@@ -577,6 +623,7 @@ TEST(movement_converges_to_the_requested_velocity) {
     CHECK_NEAR(state.velocity.length(), 0.0, 0.5);
 }
 
+// Time O(1), space O(1).
 TEST(movement_is_frame_rate_independent) {
     // One big step and many small ones covering the same time must agree,
     // or a high-refresh client would out-accelerate a low-refresh one.
@@ -587,6 +634,7 @@ TEST(movement_is_frame_rate_independent) {
     CHECK_NEAR(coarse.velocity.x, fine.velocity.x, 1.0);
 }
 
+// Time O(1), space O(1).
 TEST(cursor_distance_maps_to_speed_linearly_then_caps) {
     CHECK_NEAR(desiredVelocity(Vec2{0, 0}, kPlayerMaxSpeed).length(), 0.0, 1e-9);
     // Half the full-speed distance is half speed.
@@ -600,6 +648,7 @@ TEST(cursor_distance_maps_to_speed_linearly_then_caps) {
     CHECK_NEAR(desiredVelocity(0.0, 0.0, kPlayerMaxSpeed).length(), 0.0, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(sections_tile_the_world_and_reject_outside) {
     CHECK_EQ(sectionAt({1, 1}), 0);
     CHECK_EQ(sectionAt({kWorldSize - 1, kWorldSize - 1}), kSectionCount - 1);
@@ -608,6 +657,7 @@ TEST(sections_tile_the_world_and_reject_outside) {
     CHECK_EQ(sectionAt({10, kWorldSize + 1}), -1);
 }
 
+// Time O(entries), space O(entries).
 TEST(hit_cooldowns_gate_repeat_damage_and_prune) {
     HitCooldowns cd;
     const Entity victim = makeEntity(5, 0);
@@ -629,6 +679,7 @@ TEST(hit_cooldowns_gate_repeat_damage_and_prune) {
     CHECK_EQ(cd.entries.size(), std::size_t(1));
 }
 
+// Time O(entries), space O(1).
 TEST(hit_cooldowns_try_arm_gates_per_victim_and_reuses_spent_slots) {
     HitCooldowns cd;
     const Entity first = makeEntity(5, 0), second = makeEntity(6, 0), third = makeEntity(7, 0);
@@ -647,6 +698,7 @@ TEST(hit_cooldowns_try_arm_gates_per_victim_and_reuses_spent_slots) {
     CHECK(cd.ready(second, 1500));
 }
 
+// Time O(1), space O(1).
 TEST(bounty_credits_accumulate_per_player) {
     Bounty b;
     const Entity a = makeEntity(1, 0), c = makeEntity(2, 0);
@@ -658,6 +710,7 @@ TEST(bounty_credits_accumulate_per_player) {
     CHECK_NEAR(b.contributors()[1].damage, 5.0, 1e-9);
 }
 
+// Time O(bytes + components log components), space O(bytes + components).
 TEST(components_can_all_be_attached_to_one_world) {
     // Registering every component type and exercising an archetype move over
     // the non-trivial ones catches a missing FLIX_COMPONENT or a component that
@@ -731,6 +784,7 @@ struct Defaults {
 } // namespace
 FLIX_COMPONENT(Defaults);
 
+// Time O(components log components), space O(components).
 TEST(components_keep_their_in_class_initialisers) {
     // Zeroing a trivially-copyable component instead of constructing it looks
     // like a harmless optimisation and silently discards every default. A
@@ -755,6 +809,7 @@ TEST(components_keep_their_in_class_initialisers) {
     CHECK_EQ(w.get<Defaults>(recycled).count, 7);
 }
 
+// Time O(components log components), space O(components).
 TEST(the_games_own_components_arrive_with_their_defaults) {
     World w;
     const Entity e = w.create();
@@ -776,6 +831,7 @@ TEST(the_games_own_components_arrive_with_their_defaults) {
     CHECK(w.get<Loadout>(p).slots[3].empty());
 }
 
+// Time O(bytes), space O(bytes).
 TEST(admin_rarity_stays_outside_all_progression_ladders) {
     CHECK_EQ(rarityIndex(Rarity::Admin), rarityIndex(Rarity::Universal) + 1);
     CHECK_EQ(parseRarity("admin"), Rarity::Admin);
@@ -787,6 +843,7 @@ TEST(admin_rarity_stays_outside_all_progression_ladders) {
     CHECK_EQ(oracleCraftCost(Rarity::Admin), 0);
 }
 
+// Time O(1), space O(1).
 TEST(icosahedron_ricochet_limits_increase_with_rarity) {
     CHECK_EQ(icosahedronMaxHits(Rarity::Common), 4);
     CHECK_EQ(icosahedronMaxHits(Rarity::Apex), 20);

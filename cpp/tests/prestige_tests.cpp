@@ -1,6 +1,10 @@
 // Prestige: the talent, the prestige twin maps, what grows in them, and the
 // join that reaches them. See shared/game/prestige.h.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "server_harness.h"
@@ -22,6 +26,7 @@ namespace {
 
 /// Gives a seeded account the Prestige node, and optionally XP enough for
 /// `level`, which is what a purchase is paid from.
+/// Time O(items + T), space O(S).
 void seedProgress(const std::string& path, const std::string& username, bool prestige,
                   int level = 1) {
     Database db;
@@ -38,19 +43,24 @@ void seedProgress(const std::string& path, const std::string& username, bool pre
     db.save();
 }
 
+// Time O(bytes + T), space O(bytes + S).
 bool logIn(Harness& h, NetClient& client, const char* name) {
     if (!connectClient(h, client)) return false;
     client.requestLogin(name, "password7");
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; });
 }
 
+// Time O(bytes + T), space O(bytes + S) (including joinGame() and stepUntil()).
 bool join(Harness& h, NetClient& client, const char* name, bool prestige,
           const std::string& where = {}) {
     client.joinGame(1920, 1080, where, name, prestige);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                        200);
 }
 
+// Time O(1), space O(1).
 Realm realmOf(World& world, Entity e) {
     return e == NULL_ENTITY ? Realm::Overworld : world.get<Transform>(e).realm;
 }
@@ -61,6 +71,7 @@ Realm realmOf(World& world, Entity e) {
 // The rules
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 TEST(an_prestige_band_rolls_one_tier_up_and_stops_at_super) {
     CHECK(prestigeRarity(Rarity::Common) == Rarity::Uncommon);
     CHECK(prestigeRarity(Rarity::Mythic) == Rarity::Ultra);
@@ -72,6 +83,7 @@ TEST(an_prestige_band_rolls_one_tier_up_and_stops_at_super) {
     CHECK(barredFromPrestige(Rarity::Apex));
 }
 
+// Time O(bytes + tiers), space O(1).
 TEST(prestige_is_one_root_node_costing_195) {
     CHECK_EQ(skillTierCount(SkillId::Prestige), 1);
     CHECK_EQ(skillTierCost(SkillId::Prestige, 0), 195);
@@ -94,6 +106,7 @@ TEST(prestige_is_one_root_node_costing_195) {
 // The twin maps
 // ---------------------------------------------------------------------------
 
+// Time O(n^4 + T), space O(S).
 TEST(every_biome_a_stand_in_names_is_a_real_map_and_its_twin_stands_in_it_too) {
     // A name that matched nothing would simply never replace anything, in
     // silence. A twin keeps its plain map's biome, so it is the same place to
@@ -119,6 +132,7 @@ TEST(every_biome_a_stand_in_names_is_a_real_map_and_its_twin_stands_in_it_too) {
     CHECK(named > 0);
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 TEST(every_shipped_biome_has_an_prestige_twin_after_every_plain_realm) {
     WorldMaps maps;
     std::string error;
@@ -186,6 +200,7 @@ TEST(every_shipped_biome_has_an_prestige_twin_after_every_plain_realm) {
     for (const SpawnChoice& door : maps.doors()) CHECK(!maps.isPrestige(door.realm));
 }
 
+// Time O(n^3 + T), space O(S).
 TEST(a_pad_on_an_prestige_twin_leads_to_another_twin) {
     WorldMaps maps;
     std::string error;
@@ -219,6 +234,7 @@ TEST(a_pad_on_an_prestige_twin_leads_to_another_twin) {
     }
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(a_copies_entry_cannot_also_be_prestige) {
     const std::string dir = tempDir("flix-prestige-manifest-" + std::to_string(::getpid()));
     CHECK(writeText(dir + "/maps.json",
@@ -233,6 +249,7 @@ TEST(a_copies_entry_cannot_also_be_prestige) {
 // What grows there
 // ---------------------------------------------------------------------------
 
+// Time O(n^2 + T), space O(S).
 TEST(an_prestige_twin_grows_every_band_a_tier_up_and_no_boss_above_super) {
     World world;
     CommandBuffer commands{world};
@@ -255,6 +272,7 @@ TEST(an_prestige_twin_grows_every_band_a_tier_up_and_no_boss_above_super) {
     CHECK(spawner.prestigeRealm(prestigeGarden));
     CHECK(!spawner.prestigeRealm(garden));
 
+    // Callback time O(zones * mobs), space O(zones * mobs).
     const auto tiers = [&](Realm realm) {
         std::vector<SpawnSystem::LatentSite> sites;
         spawner.latentSites(realm, sites);
@@ -287,6 +305,7 @@ TEST(an_prestige_twin_grows_every_band_a_tier_up_and_no_boss_above_super) {
         for (const auto& site : tiers(map.realm())) CHECK(!barredFromPrestige(site.rarity));
     }
     Query<MobTag, Transform, MobType> mobs{world};
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity, MobTag&, Transform& transform, MobType& type) {
         if (maps.isPrestige(transform.realm)) CHECK(!barredFromPrestige(type.rarity));
     });
@@ -303,6 +322,7 @@ TEST(an_prestige_twin_grows_every_band_a_tier_up_and_no_boss_above_super) {
     }
 }
 
+// Time O(T), space O(S) (including load() and dataDir()).
 TEST(nothing_puts_an_eternal_or_apex_into_a_prestige_twin) {
     World world;
     Terrain terrain;
@@ -329,6 +349,7 @@ TEST(nothing_puts_an_eternal_or_apex_into_a_prestige_twin) {
                            rng) != NULL_ENTITY);
 }
 
+// Time O(T), space O(S) (including load() and dataDir()).
 TEST(a_prestige_mob_pays_the_xp_of_its_own_tier) {
     World world;
     Terrain terrain;
@@ -345,6 +366,7 @@ TEST(a_prestige_mob_pays_the_xp_of_its_own_tier) {
     const ContentRegistry& content = shippedContent();
     const std::uint16_t bee = content.mobIndex("bee");
     CHECK(bee != kInvalidIndex);
+    // Callback time O(T), space O(S) (including spawnMob()).
     const auto xpOf = [&](Rarity rarity, Realm realm) {
         const Entity e = spawner.spawnMob(world, terrain, content, bee, rarity,
                                           terrain.spawnPoint(realm), realm, 0.0, rng);
@@ -364,8 +386,10 @@ TEST(a_prestige_mob_pays_the_xp_of_its_own_tier) {
 // The join
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(only_a_tree_with_prestige_joins_the_prestige_biome) {
     Harness h("prestige-join",
+              // Callback time O(T), space O(S) (including seedUser() and seedProgress()).
               [](const std::string& path) {
                   seedUser(path, "climber", "password7");
                   seedUser(path, "walker", "password7");
@@ -413,8 +437,10 @@ TEST(only_a_tree_with_prestige_joins_the_prestige_biome) {
     CHECK(realmOf(world, bodyNamed(world, "climber")) == Realm::Maze);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prestige_is_bought_with_195_points_and_not_on_the_maze_tree) {
     Harness h("prestige-buy",
+              // Callback time O(T), space O(S) (including seedUser() and seedProgress()).
               [](const std::string& path) {
                   seedUser(path, "rich", "password7");
                   seedUser(path, "poor", "password7");
@@ -426,29 +452,36 @@ TEST(prestige_is_bought_with_195_points_and_not_on_the_maze_tree) {
 
     NetClient poor;
     CHECK(logIn(h, poor, "poor"));
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, poor, [](const Profile& p) { return p.level == 194; }));
     poor.requestUpgradeSkill(SkillId::Prestige, 0);
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&poor}, [&] { return sawText(poor, "need 195"); }, 60));
     CHECK(!poor.profile().skills.prestigeUnlocked());
 
     NetClient rich;
     CHECK(logIn(h, rich, "rich"));
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, rich, [](const Profile& p) { return p.level == 195; }));
     rich.requestUpgradeSkill(SkillId::Prestige, 0);
+    // Callback time O(tiers), space O(1).
     CHECK(awaitProfile(h, rich, [](const Profile& p) {
         return p.skills.prestigeUnlocked() && p.talentPoints() == 0;
     }));
 
     // A reset hands the points back and the next join is an ordinary one.
     rich.requestResetSkills();
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, rich, [](const Profile& p) { return !p.skills.prestigeUnlocked(); }));
     CHECK(join(h, rich, "rich", true));
     World& world = h.server.world();
     CHECK(realmOf(world, bodyNamed(world, "rich")) == Realm::Overworld);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_reset_in_a_prestige_biome_sends_the_flower_home) {
     Harness h("prestige-reset-kick",
+              // Callback time O(T), space O(S) (including seedUser() and seedProgress()).
               [](const std::string& path) {
                   seedUser(path, "climber", "password7");
                   seedUser(path, "walker", "password7");
@@ -461,6 +494,7 @@ TEST(a_reset_in_a_prestige_biome_sends_the_flower_home) {
 
     NetClient climber;
     CHECK(logIn(h, climber, "climber"));
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, climber, [](const Profile& p) { return p.skills.prestigeUnlocked(); }));
     CHECK(join(h, climber, "climber", true));
     CHECK(h.server.worldMaps().isPrestige(realmOf(world, bodyNamed(world, "climber"))));
@@ -468,9 +502,11 @@ TEST(a_reset_in_a_prestige_biome_sends_the_flower_home) {
     // Without the talent the flower may not stay: the body goes, and the
     // client is told so rather than left drawing a world it is not in.
     climber.requestResetSkills();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&climber}, [&] { return climber.leftWorld; }, 60));
     CHECK(climber.status() == NetClient::Status::LoggedIn);
     CHECK(bodyNamed(world, "climber") == NULL_ENTITY);
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, climber, [](const Profile& p) { return !p.skills.prestigeUnlocked(); }));
 
     // And the next join, asking for prestige all the same, is an ordinary one.
@@ -480,9 +516,11 @@ TEST(a_reset_in_a_prestige_biome_sends_the_flower_home) {
     // A reset in an ordinary biome leaves the flower where it is.
     NetClient walker;
     CHECK(logIn(h, walker, "walker"));
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, walker, [](const Profile& p) { return p.skills.prestigeUnlocked(); }));
     CHECK(join(h, walker, "walker", false));
     walker.requestResetSkills();
+    // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, walker, [](const Profile& p) { return !p.skills.prestigeUnlocked(); }));
     h.step(10, {&walker});
     CHECK(!walker.leftWorld);
@@ -490,10 +528,12 @@ TEST(a_reset_in_a_prestige_biome_sends_the_flower_home) {
     CHECK(bodyNamed(world, "walker") != NULL_ENTITY);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_prestige_super_is_neither_announced_nor_mourned) {
     // A super is a prestige biome's everyday stock, not a boss: no spawn line,
     // no "has been defeated" line, whether it dies or an operator clears it.
     Harness h("prestige-quiet-super",
+              // Callback time O(T), space O(S) (including seedUser() and seedProgress()).
               [](const std::string& path) {
                   seedUser(path, "warden", "password7", true);
                   seedProgress(path, "warden", true);
@@ -513,6 +553,7 @@ TEST(a_prestige_super_is_neither_announced_nor_mourned) {
     const std::uint16_t bee = shippedContent().mobIndex("bee");
     std::vector<Entity> supers;
     Query<MobTag, MobType, Transform> mobs{world};
+    // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& at) {
         if (type.configIndex == bee && type.rarity == Rarity::Super && at.realm == realm) {
             supers.push_back(e);
@@ -527,6 +568,7 @@ TEST(a_prestige_super_is_neither_announced_nor_mourned) {
         }
         afflictions->poisonStacks.push_back({NULL_ENTITY, 1e12, 1e18});
     }
+    // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         for (const Entity e : supers) {
             if (world.isAlive(e)) return false;

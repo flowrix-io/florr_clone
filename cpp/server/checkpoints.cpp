@@ -2,6 +2,9 @@
 // back to one, and forgetting one. The rules are in shared/game/checkpoints.h;
 // every one of them is checked here, whatever the client's dropdown showed.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -16,12 +19,14 @@ namespace flix {
 namespace {
 
 /// "29s", rounded up so the dropdown never says 0s while it still refuses.
+/// Time O(bytes), space O(bytes).
 std::string secondsText(double millis) {
     return std::to_string(static_cast<long long>(std::ceil(millis / 1000.0))) + "s";
 }
 
 } // namespace
 
+// Time O(1), space O(1).
 const MapData* GameServer::checkpointMap(const Session& session, Vec2* position) const {
     if (!session.playing() || !world_.isAlive(session.entity) || world_.has<Dead>(session.entity))
         return nullptr;
@@ -33,6 +38,7 @@ const MapData* GameServer::checkpointMap(const Session& session, Vec2* position)
     return map;
 }
 
+// Time O(items * bytes), space O(items) (amortized).
 std::vector<std::size_t> GameServer::checkpointSlots(const Session& session,
                                                      const std::string& map) const {
     std::vector<std::size_t> slots;
@@ -43,6 +49,7 @@ std::vector<std::size_t> GameServer::checkpointSlots(const Session& session,
     return slots;
 }
 
+// Time O(slots * bytes + T), space O(bytes + S).
 void GameServer::sendCheckpoints(Session& session, net::Connection& connection, bool ok,
                                  const std::string& reason) {
     const MapData* map = checkpointMap(session);
@@ -68,10 +75,12 @@ void GameServer::sendCheckpoints(Session& session, net::Connection& connection, 
     connection.send(w);
 }
 
+// Time O(n + T), space O(bytes + S) (expected, amortized).
 void GameServer::handleCheckpoint(Session& session, net::Connection& connection, ByteReader& reader) {
     const auto op = static_cast<CheckpointOp>(reader.u8());
     const std::uint8_t slot = reader.u8();
     if (!reader.ok() || !session.authenticated()) return;
+    // Callback time O(T), space O(S) (including sendCheckpoints()).
     const auto refuse = [&](const std::string& reason) {
         sendCheckpoints(session, connection, false, reason);
     };

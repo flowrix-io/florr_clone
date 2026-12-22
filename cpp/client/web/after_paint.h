@@ -5,14 +5,19 @@
 // done straight after Window::open() hides the loader it painted. The first
 // animation frame runs just before that paint and the second after it.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 
 namespace flix::web {
 
+// Time O(1), space O(1) (scheduling only).
 inline void afterPaint(void (*run)()) {
     static void (*pending)() = nullptr;
     pending = run;
+    // Outer callback time O(1), space O(1).
+    // Inner callback time O(T), space O(S) (calling pending()).
     emscripten_async_call([](void*) { emscripten_async_call([](void*) { pending(); }, nullptr, -1); },
                           nullptr, -1);
 }

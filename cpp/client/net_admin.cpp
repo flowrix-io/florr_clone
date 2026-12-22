@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/net_client.h"
 
 #include <algorithm>
@@ -11,6 +14,7 @@ namespace {
 
 /// Account documents are filed by name, which the server matches whatever the
 /// case -- so `/admin db BOB` must still recognise the answer about "bob".
+/// Time O(bytes), space O(bytes).
 bool sameAdminDbKey(net::AdminDbScope scope, const std::string& a, const std::string& b) {
     if (scope != net::AdminDbScope::Account) return a == b;
     return lowerCase(a) == lowerCase(b);
@@ -18,11 +22,13 @@ bool sameAdminDbKey(net::AdminDbScope scope, const std::string& a, const std::st
 
 } // namespace
 
+// Time O(bytes), space O(1).
 void NetClient::beginAdminDb(ByteWriter& w, net::AdminDbOp op) {
     beginMessage(w, net::ClientMessage::AdminDb);
     w.u8(static_cast<std::uint8_t>(op));
 }
 
+// Time O(bytes + accounts + frames), space O(bytes).
 void NetClient::adminDbList(const std::string& search, std::uint32_t offset) {
     // A new query replaces the rows at once, so a list that took a moment to
     // answer never shows one query's rows under another's search box.
@@ -40,12 +46,14 @@ void NetClient::adminDbList(const std::string& search, std::uint32_t offset) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::adminDbTables() {
     ByteWriter w;
     beginAdminDb(w, net::AdminDbOp::Tables);
     send(w);
 }
 
+// Time O(items + steps * bytes + frames), space O(bytes).
 void NetClient::adminDbOpen(net::AdminDbScope scope, const std::string& key) {
     adminDb_.documentOpen = true;
     adminDb_.scope = scope;
@@ -57,6 +65,7 @@ void NetClient::adminDbOpen(net::AdminDbScope scope, const std::string& key) {
     adminDbFetch({});
 }
 
+// Time O(items), space O(1).
 void NetClient::adminDbClose() {
     adminDb_.documentOpen = false;
     adminDb_.loaded = false;
@@ -64,6 +73,7 @@ void NetClient::adminDbClose() {
     adminDb_.fetching.clear();
 }
 
+// Time O(steps * bytes + frames), space O(bytes) (amortized).
 void NetClient::adminDbFetch(const net::AdminDbPath& path) {
     if (!adminDb_.documentOpen) return;
     adminDb_.fetching.push_back(path);
@@ -75,6 +85,7 @@ void NetClient::adminDbFetch(const net::AdminDbPath& path) {
     send(w);
 }
 
+// Time O(steps * bytes + frames), space O(bytes).
 void NetClient::adminDbSet(const net::AdminDbPath& path, const std::string& json) {
     if (!adminDb_.documentOpen) return;
     ByteWriter w;
@@ -86,6 +97,7 @@ void NetClient::adminDbSet(const net::AdminDbPath& path, const std::string& json
     send(w);
 }
 
+// Time O(steps * bytes + frames), space O(bytes).
 bool NetClient::adminDbPatch(const net::AdminDbPath& path, const std::string& baseJson,
                              const std::string& editedJson) {
     if (!adminDb_.documentOpen) return false;
@@ -103,6 +115,7 @@ bool NetClient::adminDbPatch(const net::AdminDbPath& path, const std::string& ba
     return true;
 }
 
+// Time O(steps * bytes + frames), space O(bytes).
 void NetClient::adminDbRemove(const net::AdminDbPath& path) {
     if (!adminDb_.documentOpen) return;
     ByteWriter w;
@@ -113,6 +126,7 @@ void NetClient::adminDbRemove(const net::AdminDbPath& path) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::adminDbSetPassword(const std::string& username, const std::string& password) {
     ByteWriter w;
     beginAdminDb(w, net::AdminDbOp::SetPassword);
@@ -121,6 +135,7 @@ void NetClient::adminDbSetPassword(const std::string& username, const std::strin
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::adminDbSignOut(const std::string& username) {
     ByteWriter w;
     beginAdminDb(w, net::AdminDbOp::SignOut);
@@ -128,6 +143,7 @@ void NetClient::adminDbSignOut(const std::string& username) {
     send(w);
 }
 
+// Time O(n^2 + T), space O(n + S) (amortized).
 void NetClient::handleAdminDb(ByteReader& reader) {
     AdminDbState& db = adminDb_;
     switch (static_cast<net::AdminDbReply>(reader.u8())) {
@@ -236,17 +252,20 @@ void NetClient::handleAdminDb(ByteReader& reader) {
 // The admin dashboard
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(1).
 void NetClient::beginAdminDashboard(ByteWriter& w, net::AdminDashboardOp op) {
     beginMessage(w, net::ClientMessage::AdminDashboard);
     w.u8(static_cast<std::uint8_t>(op));
 }
 
+// Time O(1), space O(1).
 void NetClient::resetAdminDashboard() {
     const std::uint32_t generation = adminDashboard_.generation + 1;
     adminDashboard_ = AdminDashboardState{};
     adminDashboard_.generation = generation;
 }
 
+// Time O(bytes + players + frames), space O(bytes).
 void NetClient::adminDashboardPlayers(const std::string& search, std::uint32_t offset) {
     // A new query replaces the rows at once, as the database editor's list
     // does, so a slow answer never shows one query's rows under another's box.
@@ -266,6 +285,7 @@ void NetClient::adminDashboardPlayers(const std::string& search, std::uint32_t o
     send(w);
 }
 
+// Time O(stacks + bytes + frames), space O(bytes).
 void NetClient::adminDashboardInventory(net::ConnectionId player, const std::string& username,
                                         std::uint32_t offset) {
     AdminDashboardState& d = adminDashboard_;
@@ -287,6 +307,7 @@ void NetClient::adminDashboardInventory(net::ConnectionId player, const std::str
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::adminControl(net::ConnectionId player, const std::string& username) {
     ByteWriter w;
     beginAdminDashboard(w, net::AdminDashboardOp::Control);
@@ -295,12 +316,14 @@ void NetClient::adminControl(net::ConnectionId player, const std::string& userna
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::adminRelease() {
     ByteWriter w;
     beginAdminDashboard(w, net::AdminDashboardOp::Release);
     send(w);
 }
 
+// Time O(stacks + players + rows * bytes), space O(bytes) (amortized).
 void NetClient::handleAdminDashboard(ByteReader& reader) {
     AdminDashboardState& d = adminDashboard_;
     switch (static_cast<net::AdminDashboardReply>(reader.u8())) {
@@ -399,6 +422,7 @@ void NetClient::handleAdminDashboard(ByteReader& reader) {
     }
 }
 
+// Time O(bytes + nodes * log fields + frames), space O(bytes + depth).
 void NetClient::requestAdminTools(const Json& request) {
     ByteWriter message;
     beginMessage(message, net::ClientMessage::AdminTools);
@@ -406,6 +430,7 @@ void NetClient::requestAdminTools(const Json& request) {
     send(message);
 }
 
+// Time O(1), space O(1).
 double NetClient::pollRemainingSeconds() const {
     return std::max(0.0, (pollDeadlineMillis_ - renderClockMillis()) / 1000.0);
 }

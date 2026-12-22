@@ -1,6 +1,9 @@
 // The connection screen and login form share the title backdrop. Both must work before the
 // player has a profile or a flower.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/app.h"
 
 #include <cstdlib>
@@ -29,6 +32,7 @@ constexpr double kAdvancedHeight = 35;
 /// answers must still leave the player a way in.
 constexpr double kAutoAuthPatienceSeconds = 10.0;
 
+// Time O(1), space O(1).
 Rect centred(double width, double height, int viewW, int viewH, double yOffset = 0) {
     return {(viewW - width) * 0.5, (viewH - height) * 0.5 + yOffset, width, height};
 }
@@ -44,6 +48,7 @@ struct ReplacedLayout {
     Rect play;
 };
 
+// Time O(1), space O(1).
 ReplacedLayout replacedLayout(int viewW, int viewH) {
     const double centreY = viewH * 0.5;
     ReplacedLayout layout;
@@ -75,6 +80,7 @@ struct AuthLayout {
     double bottomY = 0; ///< below every control, for the message line
 };
 
+// Time O(1), space O(1).
 AuthLayout authLayout(int viewW, int viewH, bool registering, bool advancedOpen) {
     const double formHeight = registering ? kRegisterFormHeight : kLoginFormHeight;
     const Rect form = centred(kLoginFormWidth, formHeight, viewW, viewH);
@@ -129,6 +135,7 @@ AuthLayout authLayout(int viewW, int viewH, bool registering, bool advancedOpen)
 }
 
 // Use one hit test for hover, press and release.
+// Time O(1), space O(1).
 std::string authControlAt(const AuthLayout& layout, bool registering, Vec2 mouse) {
     if (hit(layout.advanced, mouse)) return "toggleAdvanced";
     if (registering) {
@@ -145,6 +152,7 @@ std::string authControlAt(const AuthLayout& layout, bool registering, Vec2 mouse
 
 } // namespace
 
+// Time O(bytes + frames), space O(bytes).
 void App::updateConnecting() {
     if (net_.status() != NetClient::Status::Ready) return;
 
@@ -180,11 +188,13 @@ void App::updateConnecting() {
     screen_ = Screen::Login;
 }
 
+// Time O(1), space O(1).
 bool App::authInFlight() const {
     return autoAuthSentAt_ >= 0 && net_.status() == NetClient::Status::Ready &&
            timeSeconds_ - autoAuthSentAt_ < kAutoAuthPatienceSeconds;
 }
 
+// Time O(bytes), space O(bytes).
 std::string* App::authValue(int index) {
     const int serverField = registering_ ? 3 : 2;
     if (index == 0) return &usernameField_;
@@ -194,6 +204,7 @@ std::string* App::authValue(int index) {
     return nullptr;
 }
 
+// Time O(bytes), space O(bytes).
 void App::focusAuthField(int index) {
     if (focusedField_ == index) return;
     focusedField_ = index;
@@ -206,6 +217,7 @@ void App::focusAuthField(int index) {
     authField_.focus(*value, timeSeconds_);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void App::updateLogin(double dt) {
     (void)dt;
     if (net_.status() == NetClient::Status::LoggedIn) {
@@ -320,6 +332,7 @@ void App::updateLogin(double dt) {
         focusAuthField(-1);
 }
 
+// Time O(n), space O(bytes).
 void App::submitAuth(const std::string& action) {
     if (action == "toggleAdvanced") {
         advancedOpen_ = !advancedOpen_;
@@ -366,6 +379,7 @@ void App::submitAuth(const std::string& action) {
     net_.requestLogin(usernameField_, passwordField_);
 }
 
+// Time O(n), space O(bytes).
 bool App::retargetServer() {
     if (serverField_.empty()) return false;
 
@@ -392,6 +406,7 @@ bool App::retargetServer() {
 // Drawing
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + T), space O(bytes + S) (including text() and drawTitleStatus()).
 void App::drawConnectionState(Canvas& canvas, double time) {
     TextStyle style;
     style.size = kHeadingSize;
@@ -415,6 +430,7 @@ void App::drawConnectionState(Canvas& canvas, double time) {
     (void)time;
 }
 
+// Time O(T), space O(S) (including text() and drawStatsCounters()).
 void App::drawTitleStatus(Canvas& canvas, const std::string& status) {
     TextStyle title;
     title.size = 48.0;
@@ -430,6 +446,7 @@ void App::drawTitleStatus(Canvas& canvas, const std::string& status) {
     if (statsVisible()) drawStatsCounters(canvas, true);
 }
 
+// Time O(n), space O(bytes).
 void App::updateSessionReplaced() {
     // A click, and only a click: ENTER would let a keystroke meant for
     // something else take the account back from the tab now playing it.
@@ -445,6 +462,7 @@ void App::updateSessionReplaced() {
     screen_ = Screen::Connecting;
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 void App::drawSessionReplaced(Canvas& canvas, double time) {
     (void)time; // static: the only thing that changes is the button's hover
     const ReplacedLayout layout = replacedLayout(canvas.width(), canvas.height());
@@ -478,6 +496,7 @@ void App::drawSessionReplaced(Canvas& canvas, double time) {
            play);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void App::drawLogin(Canvas& canvas, double time) {
     // The sign-in this client sent on its own is still out: the connecting
     // screen's line rather than a form that is about to vanish.
@@ -506,6 +525,7 @@ void App::drawLogin(Canvas& canvas, double time) {
 
     const int serverField = registering_ ? 3 : 2;
     // Only the focused field should draw the shared caret.
+    // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto field = [&](Rect box, const std::string& value, const char* placeholder, int index,
                            bool masked) {
         inputField(canvas, box, value, placeholder, focusedField_ == index, time,

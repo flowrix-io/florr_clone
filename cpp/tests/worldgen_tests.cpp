@@ -4,6 +4,10 @@
 // wall is a rounded Wang piece, and every section is one rarity -- up to super
 // in the Infinite and no further than ultra anywhere else.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "server_harness.h"
@@ -35,6 +39,7 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Time O(items), space O(1).
 std::uint32_t fingerprint(const worldgen::Chunk& c) {
     std::uint32_t h = 2166136261u;
     for (const auto* grid : {&c.cells, &c.biome, &c.kind}) {
@@ -46,6 +51,7 @@ std::uint32_t fingerprint(const worldgen::Chunk& c) {
     return h;
 }
 
+// Time O(bytes + T), space O(S) (including create() and dataDir()).
 std::shared_ptr<GeneratedWorld> shippedWorld() {
     GeneratedMapSpec spec;
     spec.id = "infinite";
@@ -58,6 +64,7 @@ std::shared_ptr<GeneratedWorld> shippedWorld() {
 
 /// Even-odd, as the spawner's own test is: the bridges between an outline's
 /// loops cancel.
+/// Time O(items), space O(1).
 bool inside(const std::vector<Vec2>& polygon, Vec2 p) {
     bool in = false;
     for (std::size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
@@ -68,6 +75,7 @@ bool inside(const std::vector<Vec2>& polygon, Vec2 p) {
     return in;
 }
 
+// Time O(layers * items), space O(1).
 bool sameLayers(const TiledMap& a, const TiledMap& b) {
     if (a.layers().size() != b.layers().size() || a.tiles() != b.tiles()) return false;
     for (std::size_t l = 0; l < a.layers().size(); ++l) {
@@ -85,6 +93,7 @@ bool sameLayers(const TiledMap& a, const TiledMap& b) {
 // The fingerprints are worldgen.html's own, taken by running its GENERATOR
 // section under node over the same chunks: the page is the map of the realm,
 // so the port must give its cells exactly. Chunks chosen to cover every biome.
+// Time O(bytes + T), space O(bytes + S) (including fingerprint() and chunk()).
 TEST(worldgen_matches_the_viewer_page_cell_for_cell) {
     struct Case { const char* seed; int cx; int cy; std::uint32_t print; };
     const Case cases[] = {
@@ -108,6 +117,7 @@ TEST(worldgen_matches_the_viewer_page_cell_for_cell) {
     }
 }
 
+// Time O(height * width + T), space O(S) (including region() and chunk()).
 TEST(worldgen_region_is_its_chunks_wherever_it_is_cut) {
     const worldgen::Generator gen("seams");
     const worldgen::Region r = gen.region(-30, 17, 70, 60);
@@ -127,6 +137,7 @@ TEST(worldgen_region_is_its_chunks_wherever_it_is_cut) {
     CHECK(same);
 }
 
+// Time O(bytes * log fields), space O(bytes + depth).
 TEST(generated_realm_entry_is_parsed) {
     GeneratedMapSpec spec;
     std::string error;
@@ -146,6 +157,7 @@ TEST(generated_realm_entry_is_parsed) {
 // The server bakes a chunk when a flower walks near it and the client when it
 // comes on screen, each after whatever else it happened to bake: the chunk has
 // to come out the same either way, or the two collide against different walls.
+// Time O(T), space O(S) (including shippedWorld() and chunk()).
 TEST(endless_chunk_bakes_the_same_whatever_was_baked_before_it) {
     auto cold = shippedWorld();
     auto warm = shippedWorld();
@@ -172,6 +184,7 @@ TEST(endless_chunk_bakes_the_same_whatever_was_baked_before_it) {
 
 // Neighbouring chunks share their edge's corners: what one bakes as the right
 // column of its corners the next bakes as its left, so no wall ends at a seam.
+// Time O(items + T), space O(S) (including shippedWorld() and corners()).
 TEST(endless_chunks_meet_their_neighbours_corner_for_corner) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -196,6 +209,7 @@ TEST(endless_chunks_meet_their_neighbours_corner_for_corner) {
 // microchip prop -- never a square full tile standing alone. A centre piece is
 // fine (it is the inside of a wall mass), but each one has a wall on all four
 // sides, so the edge of every wall is a rounded piece.
+// Time O(rings * points + T), space O(S).
 TEST(endless_walls_end_in_rounded_edge_pieces) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -214,6 +228,7 @@ TEST(endless_walls_end_in_rounded_edge_pieces) {
             // is: its walkways are grate decks with railings, not banks. So
             // is the circuit board, as computer.tmj's is.
             const auto chunk = world->chunk(endlessChunkOf(tx), endlessChunkOf(ty));
+            // Callback time O(1), space O(1).
             const auto sewage = [&](const Terrain::CellCollisionRing& ring) {
                 if (!chunk || ring.layer >= chunk->layers().size()) return false;
                 const std::string& name = chunk->layers()[ring.layer].name;
@@ -237,6 +252,7 @@ TEST(endless_walls_end_in_rounded_edge_pieces) {
             if (!full) continue;
             // A full square: every neighbour must be wall too -- or a bridge's
             // planks, which lie over the river as garden.tmj's do.
+            // Callback time O(T), space O(S) (including corners()).
             const auto planked = [&](int x, int y) {
                 const GeneratedCorners c = world->corners(endlessChunkOf(x), endlessChunkOf(y));
                 return (c.bridge[c.at(endlessInChunk(x), endlessInChunk(y))] & kBridgeTile) != 0;
@@ -256,6 +272,7 @@ TEST(endless_walls_end_in_rounded_edge_pieces) {
     CHECK_EQ(squareEdges, 0);
 }
 
+// Time O(T), space O(S) (including shippedWorld() and blocked()).
 TEST(endless_terrain_answers_from_its_chunks_and_lets_them_go) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -296,6 +313,7 @@ TEST(endless_terrain_answers_from_its_chunks_and_lets_them_go) {
 // the streaming pass forgot that chunk at the top of every tick for being
 // far, so every tick baked it from scratch again. A chunk something keeps
 // reading stays; one nothing reads goes once it has sat idle.
+// Time O(T), space O(S) (including shippedWorld() and streamChunks()).
 TEST(an_endless_chunk_read_every_tick_far_from_everyone_is_baked_once) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -327,12 +345,14 @@ TEST(an_endless_chunk_read_every_tick_far_from_everyone_is_baked_once) {
 // ground eases up from it; far out, the field still spans easy to hard. Every
 // biome of the page turns up, and the sections tile the ground, one over
 // every point.
+// Time O(n^3 + T), space O(bytes + S).
 TEST(endless_sections_rise_and_fall_smoothly_up_to_difficulty_130) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
     if (!world) return;
     const Vec2 door = world->door();
     const double step = 32 * kTileSize;
+    // Callback time O(n^3 + T), space O(sections + S) (including sectionsNear()).
     const auto gather = [&](Vec2 middle, int reach) {
         std::unordered_map<std::uint64_t, GeneratedSection> out;
         for (int j = -reach; j <= reach; ++j)
@@ -342,7 +362,9 @@ TEST(endless_sections_rise_and_fall_smoothly_up_to_difficulty_130) {
         return out;
     };
     // A section's zone, from its key (sectionKey: 28 bits a zone axis).
+    // Callback time O(1), space O(1).
     const auto zoneOf = [](std::uint64_t key) {
+        // Callback time O(1), space O(1).
         const auto axis = [](std::uint64_t bits) {
             return static_cast<int>(static_cast<std::int32_t>(static_cast<std::uint32_t>(bits << 4)) >> 4);
         };
@@ -351,6 +373,7 @@ TEST(endless_sections_rise_and_fall_smoothly_up_to_difficulty_130) {
     // The steepest step between a zone's section and the same biome's in the
     // zone beside it, and the spread of the window.
     struct Survey { double low = 1e9, high = -1e9, steepest = 0, median = 0; int pairs = 0, outOfRange = 0, notWhole = 0, misTiered = 0; };
+    // Callback time O(n log n), space O(items + log steps) (amortized).
     const auto survey = [&](const std::unordered_map<std::uint64_t, GeneratedSection>& sections) {
         Survey out;
         std::map<std::tuple<int, int, int>, double> byZone;
@@ -464,6 +487,7 @@ TEST(endless_sections_rise_and_fall_smoothly_up_to_difficulty_130) {
     CHECK_EQ(misnamed, 0);
 }
 
+// Time O(maps + bytes + T), space O(bytes + S).
 TEST(endless_realm_loads_from_the_shipped_manifest_with_a_pickable_door) {
     WorldMaps maps;
     Terrain terrain;
@@ -486,7 +510,9 @@ TEST(endless_realm_loads_from_the_shipped_manifest_with_a_pickable_door) {
 // The whole of it on a server: a flower joins the Infinite at its door, the
 // sections round it become bands and grow mobs, and the client -- sent no
 // grid -- bakes the same walls the server collides against.
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_in_the_infinite_is_surrounded_by_its_sections_mobs) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("endless-join", [](const std::string& path) {
         seedUser(path, "walker", "password7", false);
     }, dataDir(), 0);
@@ -499,12 +525,14 @@ TEST(a_flower_in_the_infinite_is_surrounded_by_its_sections_mobs) {
     client.setWorldMaps(&clientMaps);
     CHECK(loginAs(h, client, "walker", "password7"));
     client.joinGame(1920, 1080, "infinite", "Walker");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
 
     World& world = h.server.world();
     Realm realm = Realm::Overworld;
     Vec2 at;
     Query<PlayerTag, Transform> people{world};
+    // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { realm = t.realm; at = t.position; });
     CHECK(h.server.terrain().isEndless(realm));
     if (!h.server.terrain().isEndless(realm)) return;
@@ -512,6 +540,7 @@ TEST(a_flower_in_the_infinite_is_surrounded_by_its_sections_mobs) {
 
     int mobs = 0;
     Query<MobTag, Transform> all{world};
+    // Callback time O(1), space O(1).
     all.each([&](Entity, MobTag&, Transform& t) {
         if (t.realm == realm) ++mobs;
     });
@@ -537,11 +566,13 @@ TEST(a_flower_in_the_infinite_is_surrounded_by_its_sections_mobs) {
     CHECK(h.server.terrain().nearestOpenTile(far, farTx, farTy, realm));
     far = Terrain::tileCenter(farTx, farTy);
     CHECK(!h.server.terrain().blocked(far, realm));
+    // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { t.position = far; });
     const auto start = std::chrono::steady_clock::now();
     h.step(40, {&client});
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     int nearFar = 0;
+    // Callback time O(1), space O(1).
     all.each([&](Entity, MobTag&, Transform& t) {
         if (t.realm == realm && distance(t.position, far) < 60 * kTileSize) ++nearFar;
     });
@@ -551,14 +582,17 @@ TEST(a_flower_in_the_infinite_is_surrounded_by_its_sections_mobs) {
     // Long enough for the door's mobs to go back to sleep and its bands to
     // retire; then home again, where the slots they gave up grow it afresh.
     h.step(200, {&client});
+    // Callback time O(entities), space O(1).
     const auto liveNear = [&](Vec2 p) {
         int n = 0;
+        // Callback time O(1), space O(1).
         all.each([&](Entity, MobTag&, Transform& t) {
             if (t.realm == realm && distance(t.position, p) < 40 * kTileSize) ++n;
         });
         return n;
     };
     CHECK_EQ(liveNear(at), 0);
+    // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { t.position = at; });
     h.step(40, {&client});
     std::printf("  %d mobs round the door again\n", liveNear(at));
@@ -568,6 +602,7 @@ TEST(a_flower_in_the_infinite_is_surrounded_by_its_sections_mobs) {
 // The sewers as sewers.tmj builds them: sewage everywhere, walked on only
 // over grate decks, each walkway fenced by the grate set's railings -- not
 // banks of rounded sewage.
+// Time O(n^3 + T), space O(S).
 TEST(endless_sewer_walkways_are_grate_decks_over_the_sewage) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -625,6 +660,7 @@ TEST(endless_sewer_walkways_are_grate_decks_over_the_sewage) {
 // (0, 0), the door beside it, and runs 2^30 tiles (2.7e11 units, decades of
 // walking) out on every side, negative as well as positive; out there it is
 // the same world: chunks bake, meet and collide as at home.
+// Time O(items + T), space O(S).
 TEST(endless_world_is_whole_both_ways_to_hundreds_of_billions_of_units) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -670,7 +706,9 @@ TEST(endless_world_is_whole_both_ways_to_hundreds_of_billions_of_units) {
 // Billions of units from the door, on the negative side too, the client still
 // knows to a fraction of a unit where its flower stands -- positions go over
 // the wire as doubles -- and the ground there grows mobs as it does at home.
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_billions_of_units_out_stands_exactly_where_the_server_says) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("endless-far", [](const std::string& path) {
         seedUser(path, "rover", "password7", false);
     }, dataDir(), 0);
@@ -682,11 +720,13 @@ TEST(a_flower_billions_of_units_out_stands_exactly_where_the_server_says) {
     client.setWorldMaps(&clientMaps);
     CHECK(loginAs(h, client, "rover", "password7"));
     client.joinGame(1920, 1080, "infinite", "Rover");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     World& world = h.server.world();
     Realm realm = Realm::Overworld;
     Vec2 door;
     Query<PlayerTag, Transform> people{world};
+    // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { realm = t.realm; door = t.position; });
 
     for (const Vec2 offset : {Vec2{1e10, -4e9}, Vec2{-1e10, 1e10}, Vec2{-2.6e11, -2.6e11}}) {
@@ -700,14 +740,17 @@ TEST(a_flower_billions_of_units_out_stands_exactly_where_the_server_says) {
         }
         CHECK(!h.server.terrain().blocked(far, realm));
         far.x += 0.3125;   // a fraction no f32 out here could carry
+        // Callback time O(1), space O(1).
         people.each([&](Entity, PlayerTag&, Transform& t) { t.position = far; });
         h.step(40, {&client});
         Vec2 server;
+        // Callback time O(1), space O(1).
         people.each([&](Entity, PlayerTag&, Transform& t) { server = t.position; });
         const Vec2 seen = client.view().self().position;
         CHECK(std::fabs(seen.x - server.x) < 0.05 && std::fabs(seen.y - server.y) < 0.05);
         int mobs = 0;
         Query<MobTag, Transform> all{world};
+        // Callback time O(1), space O(1).
         all.each([&](Entity, MobTag&, Transform& t) {
             if (t.realm == realm && distance(t.position, far) < 60 * kTileSize) ++mobs;
         });
@@ -726,7 +769,9 @@ TEST(a_flower_billions_of_units_out_stands_exactly_where_the_server_says) {
 // line, no defeat line, and never upgraded into an eternal or an apex (its
 // clock hands out only the Lurker, in a Jungle section) -- but, unlike a
 // twin, nothing is rolled a tier up.
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("endless-quiet-super", [](const std::string& path) {
         seedUser(path, "keeper", "password7", true);
     }, dataDir(), 0);
@@ -738,10 +783,12 @@ TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
     client.setWorldMaps(&clientMaps);
     CHECK(loginAs(h, client, "keeper", "password7"));
     client.joinGame(1920, 1080, "infinite", "Keeper");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     World& world = h.server.world();
     Realm realm = Realm::Overworld;
     Query<PlayerTag, Transform> people{world};
+    // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { realm = t.realm; });
     CHECK(h.server.terrain().isEndless(realm));
     CHECK(!h.server.worldMaps().isPrestige(realm));
@@ -752,6 +799,7 @@ TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
     const std::uint16_t bee = shippedContent().mobIndex("bee");
     std::vector<Entity> supers;
     Query<MobTag, MobType, Transform> mobs{world};
+    // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& at) {
         if (type.configIndex == bee && type.rarity == Rarity::Super && at.realm == realm) supers.push_back(e);
     });
@@ -760,6 +808,7 @@ TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
         if (world.tryGet<Afflictions>(e) == nullptr) world.add<Afflictions>(e, Afflictions{});
         world.tryGet<Afflictions>(e)->poisonStacks.push_back({NULL_ENTITY, 1e12, 1e18});
     }
+    // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         for (const Entity e : supers)
             if (world.isAlive(e)) return false;
@@ -785,19 +834,24 @@ TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
                 found = true;
             }
     CHECK(found);
+    // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { t.position = inside; });
     // A tenth of its spawns are supers at the top (difficulty.h weights ultra
     // up), so give it until it has grown a few.
+    // Callback time O(mobs), space O(1).
     const auto superCount = [&] {
         int n = 0;
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, MobType& type, Transform& at) {
             if (at.realm == realm && type.rarity == Rarity::Super) ++n;
         });
         return n;
     };
     h.step(300, {&client});
+    // Callback time O(mobs), space O(1).
     h.stepUntil({&client}, [&] { return superCount() >= 2; }, 3000);
     int stock = 0, loud = 0, eternal = 0;
+    // Callback time O(T), space O(S) (including shippedContent()).
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& at) {
         if (at.realm != realm) return;
         if (type.rarity == Rarity::Super) {
@@ -820,6 +874,7 @@ TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
 // The Infinite fields one apex, and only where a stand-in claims the section's
 // biome by name: the Lurker, in its Jungle. It comes on the realm's own apex
 // clock -- here an overdue one -- and the server is told the area it is in.
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area) {
     const ContentRegistry& content = shippedContent();
     const std::uint16_t lurker = content.mobIndex("lurker");
@@ -831,6 +886,7 @@ TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area)
     for (const char* other : {"garden", "desert", "ocean", "computer", "ant_hell", "infinite", "sewers", "hel"})
         CHECK_EQ(SpawnSystem::endlessApexMob(content, other), kInvalidIndex);
 
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("endless-lurker", [](const std::string& path) {
         seedUser(path, "keeper", "password7", true);
     }, dataDir(), 0);
@@ -842,10 +898,12 @@ TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area)
     client.setWorldMaps(&clientMaps);
     CHECK(loginAs(h, client, "keeper", "password7"));
     client.joinGame(1920, 1080, "infinite", "Keeper");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     World& world = h.server.world();
     Realm realm = Realm::Overworld;
     Query<PlayerTag, Transform> people{world};
+    // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { realm = t.realm; });
     CHECK(h.server.terrain().isEndless(realm));
     CHECK(say(h, client, "/admin god on"));
@@ -870,6 +928,7 @@ TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area)
                 found = true;
             }
     CHECK(found);
+    // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { t.position = inside; });
     h.step(20, {&client});
 
@@ -884,13 +943,16 @@ TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area)
     clock->apexDueMillis = 1.0;
 
     Query<MobTag, MobType, Transform> mobs{world};
+    // Callback time O(mobs), space O(1).
     const auto apexes = [&] {
         std::vector<std::pair<std::uint16_t, Vec2>> out;
+        // Callback time O(1), space O(1) (amortized).
         mobs.each([&](Entity, MobTag&, MobType& type, Transform& at) {
             if (at.realm == realm && type.rarity == Rarity::Apex) out.push_back({type.configIndex, at.position});
         });
         return out;
     };
+    // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !apexes().empty(); }, 400));
     const auto standing = apexes();
     CHECK_EQ(standing.size(), std::size_t(1));
@@ -910,6 +972,7 @@ TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area)
 // river, which runs on under them. Every plank is walkable and dry, the river
 // is drawn beneath, and each run of planks reaches dry land -- a crossing that
 // stops short would leave the river to swim.
+// Time O(layers + iterations * log items + T), space O(iterations + S) (amortized).
 TEST(endless_river_crossings_are_planked_dry_and_reach_the_bank) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -980,6 +1043,7 @@ TEST(endless_river_crossings_are_planked_dry_and_reach_the_bank) {
 // whole computer_ground_green or water_computer tile on the tile its cell
 // names, with no rounded piece anywhere -- and some of its patterns are laid
 // in water, as that map's are.
+// Time O(bytes + T), space O(S).
 TEST(endless_circuit_board_is_square_traces_some_of_them_water) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -991,6 +1055,7 @@ TEST(endless_circuit_board_is_square_traces_some_of_them_water) {
             const auto map = world->chunk(cx, cy);
             CHECK(map != nullptr);
             if (!map) continue;
+            // Callback time O(layers * bytes), space O(bytes).
             const auto art = [&](const char* layer, std::size_t t) -> std::string {
                 for (const TiledLayer& l : map->layers())
                     if (l.name == layer && l.cells[t].art >= 0) return map->artFiles()[static_cast<std::size_t>(l.cells[t].art)];
@@ -1032,6 +1097,7 @@ TEST(endless_circuit_board_is_square_traces_some_of_them_water) {
 // from area to area.
 // The rainbow Infinite rolls every group there is, so its sections keep none
 // of their rare finds (C++, C--, the square...); every other biome keeps them.
+// Time O(sections + T), space O(S) (including shippedWorld() and sectionsNear()).
 TEST(only_the_infinites_sections_leave_out_rare_mobs) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -1055,6 +1121,7 @@ TEST(only_the_infinites_sections_leave_out_rare_mobs) {
 // in a tunnel biome most of it is solid. Its band is sized by its OPEN ground,
 // so mobs stand there as thick as on any other ground rather than the whole
 // outline's worth crammed into the tunnels.
+// Time O(n^3 + T), space O(sections + S).
 TEST(an_endless_band_is_sized_by_its_open_ground_not_its_outline) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -1100,6 +1167,7 @@ TEST(an_endless_band_is_sized_by_its_open_ground_not_its_outline) {
 // Each section's mobs stand as thick as a second smooth field says: 0.8 to
 // 2 times the ordinary density, 1.1 in the middle, 2x a rare peak. It
 // moves gradually from zone to zone, and the band's target follows it.
+// Time O(n log n + T), space O(n + S) (amortized).
 TEST(endless_mob_density_is_a_smooth_field_from_0_8_to_a_rare_2) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -1175,6 +1243,7 @@ TEST(endless_mob_density_is_a_smooth_field_from_0_8_to_a_rare_2) {
     }
 }
 
+// Time O(n^3 + T), space O(sections + bytes + S).
 TEST(endless_areas_have_their_own_generated_names) {
     auto world = shippedWorld();
     auto again = shippedWorld();
@@ -1235,6 +1304,7 @@ TEST(endless_areas_have_their_own_generated_names) {
 // port of the sections; these are its answers for the realm maps.json ships
 // (seed FLOWRIX1), taken under node -- one area of each biome, near the door
 // and far off -- at the spot it puts each label. The game must agree.
+// Time O(bytes + T), space O(bytes + S).
 TEST(endless_areas_are_named_as_the_viewer_page_names_them) {
     GeneratedMapSpec spec;
     spec.id = "infinite";
@@ -1285,6 +1355,7 @@ TEST(endless_areas_are_named_as_the_viewer_page_names_them) {
 // before: a sewer platform touching a walkway at its corner, a tunnel's elbow
 // in the sewers, a walkway running into the board, and a one-cell tunnel over
 // a river on a chunk's edge row.
+// Time O(iterations + tiles^2 + T), space O(iterations + S) (amortized).
 TEST(endless_ground_is_walkable_wherever_the_generator_joins_it) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
@@ -1309,6 +1380,7 @@ TEST(endless_ground_is_walkable_wherever_the_generator_joins_it) {
                     terrain.blocked({t0x * kTileSize + (x + 0.5) * kStep, t0y * kTileSize + (y + 0.5) * kStep},
                                     Realm::Overworld) ? 0.0f : 1e9f;
         const float a = static_cast<float>(kStep), b = static_cast<float>(kStep * std::sqrt(2.0));
+        // Callback time O(1), space O(1).
         const auto relax = [&](int x, int y, int dx, int dy, float w) {
             const int nx = x + dx, ny = y + dy;
             if (nx < 0 || ny < 0 || nx >= n || ny >= n) return;
@@ -1346,9 +1418,11 @@ TEST(endless_ground_is_walkable_wherever_the_generator_joins_it) {
             ++pieces;
         }
         const worldgen::Region r = gen.region(t0x, t0y, tiles, tiles);
+        // Callback time O(1), space O(1).
         const auto cellAt = [&](int x, int y) { return static_cast<std::size_t>(y - t0y) * r.w + (x - t0x); };
         // The piece a cell's ground is in: the nearest one within half a tile
         // of its corner (of its tile's centre, on the board).
+        // Callback time O(1), space O(1).
         const auto pieceOf = [&](int gx, int gy) {
             const bool board = r.biome[cellAt(gx, gy)] == worldgen::Computer;
             const int sx = (gx - t0x) * kPer + (board ? kPer / 2 : 0);
@@ -1391,6 +1465,7 @@ TEST(endless_ground_is_walkable_wherever_the_generator_joins_it) {
     CHECK_EQ(stranded, 0);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including chunkBiomes() and chunk()).
 TEST(biome_only_lookups_match_every_cell_of_the_full_chunk) {
     for (const auto seed : {"infinite-640", "seams", "garden"}) {
         worldgen::Generator generator(seed);

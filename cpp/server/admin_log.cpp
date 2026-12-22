@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "server/admin_log.h"
 
 #include <cerrno>
@@ -23,6 +24,7 @@ constexpr std::size_t kHeaderBytes = 8;
 /// kMaxCommandBytes. A length past it is damage, not a record.
 constexpr std::uint32_t kMaxBodyBytes = 16 * 1024;
 
+// Time O(bytes), space O(1).
 std::uint32_t fnv1a(const std::string& bytes) {
     std::uint32_t hash = 2166136261u;
     for (const char c : bytes) {
@@ -32,11 +34,13 @@ std::uint32_t fnv1a(const std::string& bytes) {
     return hash;
 }
 
+// Time O(bytes), space O(bytes).
 std::string asString(const ByteWriter& w) {
     return std::string(reinterpret_cast<const char*>(w.data()), w.size());
 }
 
 /// `text` cut to at most `max` bytes without splitting a UTF-8 sequence.
+/// Time O(bytes), space O(bytes).
 std::string capped(const std::string& text, std::size_t max) {
     if (text.size() <= max) return text;
     std::size_t end = max;
@@ -45,6 +49,7 @@ std::string capped(const std::string& text, std::size_t max) {
     return text.substr(0, end);
 }
 
+// Time O(bytes^2), space O(bytes).
 bool readWhole(const std::string& path, std::string& out, bool& missing) {
     out.clear();
     missing = false;
@@ -63,6 +68,7 @@ bool readWhole(const std::string& path, std::string& out, bool& missing) {
 
 } // namespace
 
+// Time O(words * bytes + bytes^2), space O(bytes).
 std::string adminCommandForLog(const std::string& command) {
     const std::vector<std::string> words = splitWords(command);
     if (words.empty()) return command;
@@ -82,16 +88,19 @@ std::string adminCommandForLog(const std::string& command) {
     return command;
 }
 
+// Time O(1), space O(1).
 AdminLog::~AdminLog() {
     close();
 }
 
+// Time O(bytes), space O(bytes).
 std::string AdminLog::fileFor(const std::string& databasePath) {
     const std::size_t slash = databasePath.find_last_of('/');
     if (slash == std::string::npos) return kFileName;
     return databasePath.substr(0, slash + 1) + kFileName;
 }
 
+// Time O(bytes), space O(bytes).
 std::string AdminLog::header() {
     ByteWriter w;
     w.raw(kMagic, sizeof kMagic);
@@ -100,6 +109,7 @@ std::string AdminLog::header() {
     return asString(w);
 }
 
+// Time O(bytes), space O(bytes).
 std::string AdminLog::encodeBody(const AdminLogEntry& entry) {
     ByteWriter w;
     w.i64(entry.atMillis);
@@ -110,6 +120,7 @@ std::string AdminLog::encodeBody(const AdminLogEntry& entry) {
     return asString(w);
 }
 
+// Time O(bytes), space O(bytes).
 std::string AdminLog::encodeRecord(const AdminLogEntry& entry) {
     const std::string body = encodeBody(entry);
     ByteWriter w;
@@ -119,12 +130,14 @@ std::string AdminLog::encodeRecord(const AdminLogEntry& entry) {
     return asString(w);
 }
 
+// Time O(entries), space O(1) (amortized).
 void AdminLog::keep(AdminLogEntry entry) {
     entries_.push_back(std::move(entry));
     while (entries_.size() > kKeptInMemory)
         entries_.pop_front();
 }
 
+// Time O(bytes^2 + bytes * entries), space O(bytes).
 bool AdminLog::open(const std::string& path, std::string& noteOut) {
     close();
     entries_.clear();
@@ -217,12 +230,14 @@ bool AdminLog::open(const std::string& path, std::string& noteOut) {
     return true;
 }
 
+// Time O(1), space O(1).
 void AdminLog::close() {
     if (fd_ >= 0) ::close(fd_);
     fd_ = -1;
     length_ = 0;
 }
 
+// Time O(entries + bytes^2), space O(bytes).
 bool AdminLog::append(AdminLogEntry entry) {
     entry.command = capped(entry.command, kMaxCommandBytes);
     const std::string record = encodeRecord(entry);

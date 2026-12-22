@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 
 #include "shared/game/markup.h"
@@ -18,6 +21,7 @@ namespace {
 
 /// Everything the spans say, concatenated, so a test can assert on text
 /// without caring where the parser drew the run boundaries.
+/// Time O(bytes^2), space O(bytes) (amortized).
 std::string flatten(const std::vector<MarkupSpan>& spans) {
     std::string out;
     for (const MarkupSpan& span : spans) {
@@ -28,6 +32,7 @@ std::string flatten(const std::vector<MarkupSpan>& spans) {
 }
 
 /// The first span covering `needle`, or a default span when there is none.
+/// Time O(n^3), space O(1).
 MarkupSpan spanContaining(const std::vector<MarkupSpan>& spans, const std::string& needle) {
     for (const MarkupSpan& span : spans) {
         if (span.text.find(needle) != std::string::npos) return span;
@@ -37,6 +42,7 @@ MarkupSpan spanContaining(const std::vector<MarkupSpan>& spans, const std::strin
 
 } // namespace
 
+// Time O(bytes + T), space O(bytes + S) (including parseMarkup()).
 TEST(markup_plain_text_is_untouched) {
     const std::vector<MarkupSpan> spans = parseMarkup("hello there");
     CHECK_EQ(spans.size(), std::size_t{1});
@@ -45,6 +51,7 @@ TEST(markup_plain_text_is_untouched) {
     CHECK(!spans[0].bold);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including parseMarkup() and flatten()).
 TEST(markup_boss_spawn_announcement) {
     // Verbatim from enemySpawner.ts, which is what the transcript used to
     // print tags and all.
@@ -57,6 +64,7 @@ TEST(markup_boss_spawn_announcement) {
     CHECK_EQ(spans[0].color, std::uint32_t{0x2BFFA4u});
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(markup_nested_spans_keep_their_own_colours) {
     // The boss-defeated line: an outer <b> with two coloured <span>s inside.
     const std::vector<MarkupSpan> spans = parseMarkup(
@@ -73,6 +81,7 @@ TEST(markup_nested_spans_keep_their_own_colours) {
     CHECK(spanContaining(spans, "bot").bold);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including parseMarkup() and flatten()).
 TEST(markup_br_becomes_a_hard_break) {
     const std::vector<MarkupSpan> spans =
         parseMarkup("<span style=\"color: #4fc3f7;\">Public squads:<br/>one<br/>two</span>");
@@ -84,6 +93,7 @@ TEST(markup_br_becomes_a_hard_break) {
     CHECK_EQ(breaks, 2);
 }
 
+// Time O(T), space O(S) (including parseMarkup() and spanContaining()).
 TEST(markup_style_tags) {
     const std::vector<MarkupSpan> spans = parseMarkup("<i>lean</i><u>rule</u><blink>on</blink>");
     CHECK(spanContaining(spans, "lean").italic);
@@ -92,6 +102,7 @@ TEST(markup_style_tags) {
     CHECK(!spanContaining(spans, "lean").underline);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_entities_are_decoded) {
     CHECK_EQ(markupPlainText("Show what level &lt;name&gt; rolls"),
              std::string("Show what level <name> rolls"));
@@ -107,12 +118,14 @@ TEST(markup_entities_are_decoded) {
     CHECK_EQ(markupPlainText("100% & rising"), std::string("100% & rising"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_stray_angle_bracket_is_text) {
     CHECK_EQ(markupPlainText("2 < 3 and 4 > 1"), std::string("2 < 3 and 4 > 1"));
     // An unterminated tag is not a tag either.
     CHECK_EQ(markupPlainText("<b unclosed"), std::string("<b unclosed"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_script_is_dropped_with_its_payload) {
     const std::string line = "before<script>alert('pwned')</script>after";
     CHECK_EQ(markupPlainText(line), std::string("beforeafter"));
@@ -121,6 +134,7 @@ TEST(markup_script_is_dropped_with_its_payload) {
     CHECK(markupPlainText(line).find("alert") == std::string::npos);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_iframe_is_dropped_with_its_payload) {
     const std::string line =
         "look<iframe src=\"https://evil.example/\" width=\"280\">fallback</iframe>here";
@@ -128,14 +142,17 @@ TEST(markup_iframe_is_dropped_with_its_payload) {
     CHECK(markupPlainText(line).find("evil.example") == std::string::npos);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_nested_script_close_does_not_end_early) {
     CHECK_EQ(markupPlainText("a<script>x<script>y</script>z</script>b"), std::string("ab"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_unknown_tags_are_dropped_with_their_content) {
     CHECK_EQ(markupPlainText("keep<video>gone</video>keep"), std::string("keepkeep"));
 }
 
+// Time O(bytes^2 + T), space O(bytes + S) (including parseMarkup() and markupPlainText()).
 TEST(markup_img_is_a_span_of_its_own) {
     const std::vector<MarkupSpan> spans =
         parseMarkup("look <img src=\"https://media.tenor.com/y.gif?a=1&amp;b=2\" width=\"9999\"> here");
@@ -153,6 +170,7 @@ TEST(markup_img_is_a_span_of_its_own) {
     CHECK_EQ(markupPlainText("<img src=\"https://x.example/y.png\">shown"), std::string("shown"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including parseMarkup() and markupPlainText()).
 TEST(markup_img_needs_an_http_src) {
     for (const char* line : {"<img src=\"javascript:alert(1)\">", "<img src=\"data:image/png;base64,AA\">",
                              "<img src=\"file:///etc/passwd\">", "<img>"}) {
@@ -161,6 +179,7 @@ TEST(markup_img_needs_an_http_src) {
     }
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(markup_code_is_numbered_styling) {
     const std::vector<MarkupSpan> spans =
         parseMarkup("run <code>make <b>all</b></code> then <code>ls</code>");
@@ -174,6 +193,7 @@ TEST(markup_code_is_numbered_styling) {
     CHECK(!spanContaining(spans, "make").preformatted);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(markup_pre_is_a_block_that_keeps_whitespace) {
     const std::vector<MarkupSpan> spans =
         parseMarkup("before<pre>\nint  x;\n  y();</pre>after");
@@ -186,11 +206,13 @@ TEST(markup_pre_is_a_block_that_keeps_whitespace) {
     CHECK_EQ(spanContaining(spans, "after").code, 0);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_pre_at_the_end_owes_no_break) {
     CHECK_EQ(markupPlainText("<pre>x</pre>"), std::string("x"));
     CHECK_EQ(markupPlainText("a <pre>x</pre>"), std::string("a \nx"));
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(markup_links_are_web_only) {
     const std::vector<MarkupSpan> spans =
         parseMarkup("see <a href=\"https://florr.io/\">this</a> now");
@@ -205,20 +227,24 @@ TEST(markup_links_are_web_only) {
     }
 }
 
+// Time O(bytes + T), space O(S) (including parseMarkup()).
 TEST(markup_javascript_href_is_never_kept) {
     const std::vector<MarkupSpan> spans =
         parseMarkup("<a href=\"javascript:alert(1)\">click</a>");
     for (const MarkupSpan& span : spans) CHECK(span.href.empty());
 }
 
+// Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_comments_never_reach_the_transcript) {
     CHECK_EQ(markupPlainText("a<!-- secret -->b"), std::string("ab"));
 }
 
+// Time O(bytes + T), space O(bytes + S) (including markupPlainText()).
 TEST(markup_unbalanced_close_is_ignored) {
     CHECK_EQ(markupPlainText("</b>text</span>"), std::string("text"));
 }
 
+// Time O(T), space O(S) (including parseMarkup()).
 TEST(markup_style_attribute_only_yields_colour) {
     const std::vector<MarkupSpan> spans =
         parseMarkup("<span style=\"position: fixed; color: #abc; z-index: 9\">x</span>");
@@ -228,6 +254,7 @@ TEST(markup_style_attribute_only_yields_colour) {
     CHECK_EQ(spans[0].color, std::uint32_t{0xAABBCCu});
 }
 
+// Time O(bytes + T), space O(bytes + S) (including flatten() and parseMarkup()).
 TEST(markup_links_can_be_read_either_way_whatever_the_build) {
     // The server is built one way and serves clients of both, so it asks.
     flix::MarkupOptions web;

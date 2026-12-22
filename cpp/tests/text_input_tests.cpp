@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 
 #include "client/ui/text.h"
@@ -32,6 +34,7 @@ using flix::ui::wordEnd;
 namespace {
 
 /// One frame carrying only typed text.
+/// Time O(bytes), space O(bytes).
 TextEditFrame typed(const std::string& text) {
     TextEditFrame frame;
     frame.typed = text;
@@ -39,12 +42,14 @@ TextEditFrame typed(const std::string& text) {
 }
 
 /// Types `text` one character per frame, as a keyboard actually delivers it.
+/// Time O(n^3), space O(bytes).
 void typeOut(std::string& value, TextSelection& selection, const std::string& text,
              const TextEditOptions& options = {}) {
     for (const char c : text) editText(typed(std::string(1, c)), value, selection, options);
 }
 
 /// A selection anchored at `from` and dragged to `to`.
+/// Time O(1), space O(1).
 TextSelection spanning(std::size_t from, std::size_t to) {
     TextSelection selection;
     selection.anchor = from;
@@ -59,6 +64,7 @@ const std::string kStar = "\xe2\x98\x85";      // U+2605, three bytes
 
 // --- typing and the caret ---------------------------------------------------
 
+// Time O(n^3), space O(bytes).
 TEST(typing_appends_in_order) {
     std::string value;
     TextSelection selection;
@@ -68,6 +74,7 @@ TEST(typing_appends_in_order) {
     CHECK(selection.empty());
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(an_idle_frame_leaves_the_caret_alone) {
     // The reversed-typing regression, in one assertion: with the caret at the
     // end of the value, a frame that carries nothing must not move it.
@@ -81,6 +88,7 @@ TEST(an_idle_frame_leaves_the_caret_alone) {
     CHECK_EQ(value, std::string("abc"));
 }
 
+// Time O(n^3), space O(bytes).
 TEST(typing_continues_after_a_multibyte_character) {
     std::string value;
     TextSelection selection;
@@ -92,6 +100,7 @@ TEST(typing_continues_after_a_multibyte_character) {
     CHECK_EQ(selection.caret, value.size());
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(typing_inserts_at_the_caret) {
     std::string value = "ac";
     TextSelection selection;
@@ -101,6 +110,7 @@ TEST(typing_inserts_at_the_caret) {
     CHECK_EQ(selection.caret, std::size_t{2});
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(a_caret_inside_a_character_snaps_to_its_start) {
     std::string value = "a" + kEAcute + "b";     // byte 2 is a continuation
     TextSelection selection;
@@ -109,6 +119,7 @@ TEST(a_caret_inside_a_character_snaps_to_its_start) {
     CHECK_EQ(selection.caret, std::size_t{1});
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(a_caret_past_the_end_is_pulled_back) {
     std::string value = "abc";
     TextSelection selection;
@@ -117,6 +128,7 @@ TEST(a_caret_past_the_end_is_pulled_back) {
     CHECK_EQ(selection.caret, std::size_t{3});
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(backspace_erases_a_whole_character) {
     std::string value = "a" + kStar;
     TextSelection selection;
@@ -128,6 +140,7 @@ TEST(backspace_erases_a_whole_character) {
     CHECK_EQ(selection.caret, std::size_t{1});
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(a_phone_keyboards_correction_erases_before_it_inserts) {
     // What Android sends for autocorrect: not keys, but "take back two, put
     // in three" -- "helo " becomes "hello ". Inserting first and erasing
@@ -144,6 +157,7 @@ TEST(a_phone_keyboards_correction_erases_before_it_inserts) {
     CHECK_EQ(selection.caret, value.size());
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(a_phone_keyboards_erase_counts_characters_not_bytes) {
     std::string value = "caf" + kEAcute + kStar;
     TextSelection selection;
@@ -160,6 +174,7 @@ TEST(a_phone_keyboards_erase_counts_characters_not_bytes) {
     CHECK_EQ(selection.caret, std::size_t(0));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(delete_erases_forward) {
     std::string value = "a" + kStar + "b";
     TextSelection selection;
@@ -171,6 +186,7 @@ TEST(delete_erases_forward) {
     CHECK_EQ(selection.caret, std::size_t{1});
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(arrows_step_by_character_not_byte) {
     std::string value = "a" + kStar + "b";
     TextSelection selection;
@@ -188,6 +204,7 @@ TEST(arrows_step_by_character_not_byte) {
 
 // --- selection --------------------------------------------------------------
 
+// Time O(events * bytes), space O(bytes).
 TEST(shift_arrows_grow_a_selection_and_a_bare_arrow_drops_it) {
     std::string value = "hello";
     TextSelection selection;
@@ -210,6 +227,7 @@ TEST(shift_arrows_grow_a_selection_and_a_bare_arrow_drops_it) {
     CHECK_EQ(selection.caret, std::size_t{2});
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(a_selection_reverses_through_its_anchor) {
     std::string value = "hello";
     TextSelection selection;
@@ -225,6 +243,7 @@ TEST(a_selection_reverses_through_its_anchor) {
     CHECK_EQ(selection.anchor, std::size_t{3});
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(shift_home_and_end_select_to_the_edges) {
     std::string value = "abcdef";
     TextSelection selection;
@@ -244,6 +263,7 @@ TEST(shift_home_and_end_select_to_the_edges) {
     CHECK_EQ(selection.of(value), std::string("def"));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(select_all_takes_the_whole_value) {
     std::string value = "abcdef";
     TextSelection selection;
@@ -253,6 +273,7 @@ TEST(select_all_takes_the_whole_value) {
     CHECK_EQ(selection.of(value), value);
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(typing_over_a_selection_replaces_it) {
     std::string value = "hello world";
     TextSelection selection = spanning(0, 5);
@@ -262,6 +283,7 @@ TEST(typing_over_a_selection_replaces_it) {
     CHECK(selection.empty());
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(a_paste_over_a_full_field_replaces_rather_than_being_refused) {
     // Room is measured against what is left AFTER the selection goes, or
     // selecting a full field and pasting would do nothing at all.
@@ -276,6 +298,7 @@ TEST(a_paste_over_a_full_field_replaces_rather_than_being_refused) {
     CHECK_EQ(value, std::string("bbbbb"));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(backspace_and_delete_take_the_selection_whole) {
     std::string value = "hello world";
     TextSelection selection = spanning(5, 11);
@@ -294,6 +317,7 @@ TEST(backspace_and_delete_take_the_selection_whole) {
     CHECK_EQ(selection.caret, std::size_t{0});
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(copy_takes_the_selection_when_there_is_one) {
     std::string value = "hello world";
     TextSelection selection = spanning(6, 11);
@@ -305,6 +329,7 @@ TEST(copy_takes_the_selection_when_there_is_one) {
     CHECK_EQ(value, std::string("hello world"));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(copy_with_nothing_selected_takes_nothing) {
     // Deliberately NOT "the whole field". A field holds the caret for as long
     // as it is focused -- the chat box, the whole time it is open -- and a
@@ -321,6 +346,7 @@ TEST(copy_with_nothing_selected_takes_nothing) {
     CHECK_EQ(value, std::string("code-42"));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(cut_removes_what_it_copied) {
     std::string value = "hello world";
     TextSelection selection = spanning(0, 6);
@@ -339,6 +365,7 @@ TEST(cut_removes_what_it_copied) {
     CHECK_EQ(value, std::string("world"));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(a_masked_field_refuses_to_copy_itself) {
     TextEditOptions options;
     options.copyable = false;
@@ -364,6 +391,7 @@ TEST(a_masked_field_refuses_to_copy_itself) {
     CHECK_EQ(value, std::string("hunter2!"));
 }
 
+// Time O(iterations * bytes + bytes^2), space O(1).
 TEST(a_word_is_a_run_of_word_bytes_or_a_run_of_anything_else) {
     const std::string s = "one two-three";
     CHECK_EQ(wordBegin(s, 5), std::size_t{4});
@@ -382,6 +410,7 @@ TEST(a_word_is_a_run_of_word_bytes_or_a_run_of_anything_else) {
 
 // --- filters and limits -----------------------------------------------------
 
+// Time O(n^3), space O(bytes).
 TEST(the_byte_cap_stops_typing_and_trims_a_paste) {
     TextEditOptions options;
     options.maxBytes = 4;
@@ -420,6 +449,7 @@ TEST(the_byte_cap_stops_typing_and_trims_a_paste) {
     CHECK_EQ(room2, std::string("ab"));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(ascii_only_drops_wider_characters) {
     TextEditOptions options;
     options.asciiOnly = true;
@@ -432,6 +462,7 @@ TEST(ascii_only_drops_wider_characters) {
     CHECK_EQ(selection.caret, value.size());
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(a_paste_is_filtered_for_the_kind_of_field) {
     TextEditFrame frame;
     frame.pasted = "one\r\ntwo\tthree";
@@ -449,6 +480,7 @@ TEST(a_paste_is_filtered_for_the_kind_of_field) {
     CHECK_EQ(multi, std::string("one\ntwothree"));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(control_characters_never_reach_the_value) {
     std::string value;
     TextSelection selection;
@@ -460,6 +492,7 @@ TEST(control_characters_never_reach_the_value) {
 
 // --- multiline --------------------------------------------------------------
 
+// Time O(events * bytes), space O(bytes).
 TEST(enter_is_a_newline_only_in_a_multiline_field) {
     TextEditFrame frame;
     frame.enter = true;
@@ -479,6 +512,7 @@ TEST(enter_is_a_newline_only_in_a_multiline_field) {
     CHECK_EQ(multi, std::string("ab\n"));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(home_and_end_are_the_lines_ends_when_multiline) {
     TextEditOptions options;
     options.multiline = true;
@@ -504,6 +538,7 @@ TEST(home_and_end_are_the_lines_ends_when_multiline) {
     CHECK_EQ(selection.caret, value.size());
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(up_and_down_keep_the_column) {
     TextEditOptions options;
     options.multiline = true;
@@ -526,6 +561,7 @@ TEST(up_and_down_keep_the_column) {
     CHECK_EQ(selection.caret, std::size_t{7});
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(shift_down_selects_across_lines) {
     TextEditOptions options;
     options.multiline = true;
@@ -538,6 +574,7 @@ TEST(shift_down_selects_across_lines) {
     CHECK_EQ(selection.of(value), std::string("one\n"));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(up_and_down_go_to_the_ends_of_a_single_line_field) {
     // What a browser's <input> does: there is no line to move to, so the
     // caret goes to that end of the value.
@@ -564,6 +601,7 @@ TEST(up_and_down_go_to_the_ends_of_a_single_line_field) {
     CHECK_EQ(selection.of(value), std::string("a"));
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(up_on_the_first_line_and_down_on_the_last_go_to_the_ends) {
     TextEditOptions options;
     options.multiline = true;
@@ -583,6 +621,7 @@ TEST(up_on_the_first_line_and_down_on_the_last_go_to_the_ends) {
     CHECK_EQ(selection.caret, value.size());
 }
 
+// Time O(events * bytes), space O(bytes).
 TEST(up_and_down_can_be_left_to_the_fields_owner) {
     // The chat line hands its arrows to the command list while that is open.
     TextEditOptions options;
@@ -606,14 +645,17 @@ namespace {
 
 /// followCaret measures, and `measure` answers 0 with no typeface loaded --
 /// every check below would pass with the view never moving.
+/// Time O(bytes + items), space O(bytes).
 bool fontsLoaded() { return flix::testsupport::fontsReady(); }
 
 constexpr double kScrollSize = 14.0;
 
+// Time O(bytes), space O(bytes).
 double widthOf(const std::string& text) { return flix::ui::measure(text, kScrollSize); }
 
 } // namespace
 
+// Time O(bytes + items), space O(bytes).
 TEST(the_view_only_moves_when_the_caret_would_leave_it) {
     CHECK(fontsLoaded());
     const std::string value = "the quick brown fox jumps over the lazy dog";
@@ -639,6 +681,7 @@ TEST(the_view_only_moves_when_the_caret_would_leave_it) {
     CHECK_EQ(followCaret(state, value, kScrollSize, span), 0.0);
 }
 
+// Time O(bytes + items), space O(bytes).
 TEST(the_view_settles_and_pulls_back_when_the_value_shrinks) {
     CHECK(fontsLoaded());
     std::string value = "the quick brown fox jumps over the lazy dog";
@@ -664,6 +707,7 @@ TEST(the_view_settles_and_pulls_back_when_the_value_shrinks) {
     CHECK_EQ(followCaret(state, value, kScrollSize, span), 0.0);
 }
 
+// Time O(bytes), space O(bytes).
 TEST(utf8_steps_clamp_at_both_ends) {
     const std::string s = "a" + kEAcute + "b";     // 4 bytes
     CHECK_EQ(utf8Prev(s, 0), std::size_t{0});
@@ -679,6 +723,7 @@ TEST(utf8_steps_clamp_at_both_ends) {
 // client slides its frame up just far enough to keep the focused field above
 // it (App::frame, ui::keyboardLift).
 
+// Time O(1), space O(1).
 TEST(a_field_the_keyboard_does_not_reach_is_not_lifted) {
     using flix::ui::keyboardLift;
     const flix::Rect field{100, 200, 400, 40};
@@ -688,6 +733,7 @@ TEST(a_field_the_keyboard_does_not_reach_is_not_lifted) {
     CHECK_NEAR(keyboardLift(field, 1080, 500, 16), 0.0, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(a_covered_field_is_lifted_to_just_above_the_keyboard) {
     using flix::ui::keyboardLift;
     // The chat line on an iPad in landscape: 30 units off the bottom, with
@@ -698,6 +744,7 @@ TEST(a_covered_field_is_lifted_to_just_above_the_keyboard) {
     CHECK_NEAR(chat.bottom() - lift, 1080 - 540 - 16, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(the_lift_never_outruns_the_keyboard_or_the_top_of_the_screen) {
     using flix::ui::keyboardLift;
     // A field at the very bottom with a margin bigger than any gap: the lift
@@ -707,6 +754,7 @@ TEST(the_lift_never_outruns_the_keyboard_or_the_top_of_the_screen) {
     CHECK_NEAR(keyboardLift(flix::Rect{0, 100, 100, 900}, 1080, 600, 16), 100.0, 1e-9);
 }
 
+// Time O(items), space O(1).
 TEST(the_focused_field_is_remembered_for_the_frame_that_follows) {
     using flix::ui::TextFieldRegions;
     TextFieldRegions& regions = TextFieldRegions::instance();

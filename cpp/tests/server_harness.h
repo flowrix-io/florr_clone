@@ -2,6 +2,9 @@
 // Run the production client and server over loopback. Each fixture owns
 // its database and drives both sides of the connection from the test thread.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -35,6 +38,7 @@ namespace flix::testsupport {
 
 /// A scratch database path for a test that opens a Database of its own: one
 /// per test name and per process, so two runs at once never share it.
+/// Time O(bytes + iterations), space O(bytes).
 inline std::string tempPath(const char* name) {
     return tempUnique(std::string("florr-itest-") + name, ".json");
 }
@@ -50,6 +54,7 @@ inline std::string tempPath(const char* name) {
 /// and, for a relative TMPDIR, the repo root's own db_backups/. One level down,
 /// that is `<home>/db_backups`, and nothing a harness's server writes ever
 /// reaches past `<home>`.
+/// Time O(bytes + iterations), space O(bytes).
 inline std::string harnessHome(const char* name) {
     return tempRoot() + "/florr-itest-" + name + "-" + std::to_string(::getpid());
 }
@@ -69,6 +74,7 @@ struct HarnessFiles {
     std::string home;
     std::string dbPath;
 
+    // Time O(bytes + iterations), space O(bytes).
     explicit HarnessFiles(const char* name)
         : home(harnessHome(name)), dbPath(home + "/db/inventory.json") {
         // Both levels before anything opens the database: save() writes a
@@ -82,6 +88,7 @@ struct HarnessFiles {
         std::remove(admin_db::keyFileFor(dbPath).c_str());
         std::remove(AdminLog::fileFor(dbPath).c_str());
     }
+    // Time O(bytes), space O(bytes).
     ~HarnessFiles() {
         std::remove(dbPath.c_str());
         std::remove((dbPath + ".tmp").c_str());
@@ -135,6 +142,7 @@ struct Harness {
     /// flowers in sight" or "this mob lived long enough to act". Those pass 0;
     /// bot_tests.cpp leaves it alone. `configure`, if given, sees the config
     /// last, for a field none of the above covers.
+    /// Time O(attempts + bytes + T), space O(bytes + S) (including HarnessFiles() and start()).
     explicit Harness(const char* dbName,
                      const std::function<void(const std::string&)>& seed = {},
                      const std::string& contentDir = dataDir(), int bots = -1,
@@ -192,6 +200,7 @@ struct Harness {
     /// poll waits exactly when something may still be on its way to it (see
     /// clientWait and serverWait) and otherwise looks and moves on, which
     /// delivers every byte on the same step it was delivered on before.
+    /// Time O(ticks * (clients + stepCost)), space O(peakState) (including client and server state).
     void step(int ticks, std::vector<NetClient*> clients) {
         for (int i = 0; i < ticks; ++i) {
             for (NetClient* c : clients) c->poll(clientWait(*c));
@@ -207,12 +216,14 @@ struct Harness {
     /// told apart: the connect has not finished, the server has not accepted
     /// it yet, or the server is already hanging up on it. Paired by port: the
     /// client's local port is the server's view of its peer's.
+    /// Time O(connections), space O(1).
     net::Connection* serverEndOf(const NetClient& client) {
         const net::Connection* mine = client.dialer().connection();
         if (mine == nullptr || !mine->open() || !client.dialer().connected()) return nullptr;
         const int port = socketPort(mine->fd(), false);
         if (port <= 0) return nullptr;
         net::Connection* theirs = nullptr;
+        // Callback time O(1), space O(1).
         server.listener().each([&](net::Connection& c) {
             if (theirs == nullptr && c.open() && !c.closing() && socketPort(c.fd(), true) == port) {
                 theirs = &c;
@@ -226,6 +237,7 @@ struct Harness {
     /// none once it has read everything the server sent. Also while it holds
     /// bytes the kernel has not taken yet, as before: a full socket can empty
     /// during the wait, and on one with room the poll returns at once anyway.
+    /// Time O(connections + T), space O(S) (including polling).
     int clientWait(const NetClient& client) {
         const net::Connection* theirs = serverEndOf(client);
         if (theirs == nullptr) return 1;
@@ -238,6 +250,7 @@ struct Harness {
     /// accepted, while it holds a connection none of `clients` accounts for
     /// -- a client the test is not stepping may have sent it anything -- and
     /// while it has bytes queued that the kernel has not taken yet.
+    /// Time O(clients * connections + T), space O(S) (including polling).
     int serverWait(const std::vector<NetClient*>& clients) {
         std::size_t accounted = 0;
         for (const NetClient* c : clients) {
@@ -249,11 +262,13 @@ struct Harness {
         }
         if (accounted != server.listener().connectionCount()) return 1;
         bool queued = false;
+        // Callback time O(1), space O(1).
         server.listener().each([&](net::Connection& c) { queued = queued || c.pendingBytes() > 0; });
         return queued ? 1 : 0;
     }
 
     /// A socket's own port (`peer` false) or its peer's (`peer` true), or 0.
+    /// Time O(1), space O(1).
     static int socketPort(int fd, bool peer) {
         sockaddr_storage address{};
         socklen_t length = sizeof address;
@@ -269,6 +284,7 @@ struct Harness {
     }
 
     /// Steps until `done` holds or the budget runs out; returns whether it did.
+    /// Time O(ticks * (clients + stepCost) + T), space O(peakState + S) (including predicate calls).
     template <class F>
     bool stepUntil(std::vector<NetClient*> clients, F done, int maxTicks = 400) {
         for (int i = 0; i < maxTicks; ++i) {
@@ -314,6 +330,7 @@ struct Harness {
 ///
 /// `water` is the one tag left on a tile and it says only what KIND of blocker
 /// a colliding cell is -- exactly as maps/tileset.tsj uses it.
+/// Time O(1), space O(1).
 inline std::string fixtureTileset() {
     return R"({
  "columns": 0,
@@ -358,6 +375,7 @@ inline std::string fixtureTileset() {
 ///
 /// `spawnId` empty exercises the id fallback the shipped map relies on -- no
 /// Tiled name, no `spawnId`, just a label.
+/// Time O(bytes), space O(bytes).
 inline std::string fixtureDoor(const std::string& spawnId, const std::string& label,
                                double x, double y, double w, double h, bool pickable = true,
                                double order = 0.0) {
@@ -387,6 +405,7 @@ inline std::string fixtureDoor(const std::string& spawnId, const std::string& la
 /// eternal with a little apex in it; see the difficulty curve in
 /// shared/game/difficulty.h. Written as a float property because that is what
 /// Tiled writes for any number an author types into one.
+/// Time O(bytes), space O(bytes).
 inline std::string fixtureBand(double x, double y, double w, double h, const std::string& mobs,
                                double difficulty) {
     return "{ \"id\": 81, \"name\": \"\", \"type\": \"spawn\", \"visible\": true,"
@@ -399,6 +418,7 @@ inline std::string fixtureBand(double x, double y, double w, double h, const std
 }
 
 /// One `teleporters` object: a POINT, which is how every pad is authored.
+/// Time O(bytes), space O(bytes).
 inline std::string fixturePad(double x, double y, const std::string& targetMap,
                               const std::string& targetSpawn) {
     return "{ \"id\": 90, \"name\": \"\", \"type\": \"teleporter\", \"visible\": true,"
@@ -411,6 +431,7 @@ inline std::string fixturePad(double x, double y, const std::string& targetMap,
 
 /// One `teleporters` object in the paired form: the pad's own `id` and the
 /// pad it leads to, `to`, which may be on any map.
+/// Time O(bytes), space O(bytes).
 inline std::string fixtureLinkedPad(double x, double y, const std::string& id,
                                     const std::string& to) {
     return "{ \"id\": 91, \"name\": \"\", \"type\": \"\", \"visible\": true, \"point\": true,"
@@ -422,6 +443,7 @@ inline std::string fixtureLinkedPad(double x, double y, const std::string& id,
 
 /// One `npcs` object: a POINT naming the NPC that stands there and its tier.
 /// An empty `npc` writes the object without one, which the reader drops.
+/// Time O(bytes), space O(bytes).
 inline std::string fixtureNpc(double x, double y, const std::string& npc,
                               const std::string& rarity) {
     std::string out = "{ \"id\": 95, \"name\": \"\", \"type\": \"npc\", \"visible\": true,"
@@ -463,6 +485,7 @@ inline std::string fixtureNpc(double x, double y, const std::string& npc,
 /// Note the background layer: it paints every cell, INCLUDING the ones under
 /// the walls, and it never blocks a thing -- twice over, since its tile
 /// carries no collision shapes either.
+/// Time O(tiles + bytes + T), space O(tiles + bytes + S) (including layer serialization).
 inline std::string fixtureMap(int cols, int rows, const std::string& doors,
                               const std::string& pads, const std::string& spawns = {},
                               const std::function<bool(int, int)>& solidAt = {},
@@ -529,7 +552,9 @@ inline std::string fixtureMap(int cols, int rows, const std::string& doors,
 /// in four and one column in five. That is 60% solid and, unlike a scatter of
 /// open cells, it is CONNECTED: a body can walk from any open cell to any
 /// other, which is what makes it a map rather than a set of pockets.
+/// Time O(1), space O(1).
 inline std::function<bool(int, int)> denseWalls(int cols, int rows, int roomCols, int roomRows) {
+    // Callback time O(1), space O(1).
     return [cols, rows, roomCols, roomRows](int x, int y) {
         if (x == 0 || y == 0 || x == cols - 1 || y == rows - 1) return true;
         if (x >= 1 && y >= 1 && x <= roomCols && y <= roomRows) return false;   // the door's room
@@ -543,6 +568,7 @@ inline std::function<bool(int, int)> denseWalls(int cols, int rows, int roomCols
 /// maps[0] is the overworld and maps[1] the next realm -- the same rule the
 /// shipped maps.json follows. Returns the directory, or "" when it could not
 /// be staged.
+/// Time O(maps * bytes + iterations), space O(bytes).
 inline std::string stageDataDir(const std::string& name,
                                 const std::vector<std::pair<std::string, std::string>>& maps) {
     const std::string dir = tempDir("florr-fixture-" + name + "-" + std::to_string(::getpid()));
@@ -581,6 +607,7 @@ inline std::string stageDataDir(const std::string& name,
 /// the arrangement the picker's two lists exist for. The shipped termite mound
 /// has doors like that too, but this keeps its own, so a test of the picker
 /// does not move when the mound is redrawn.
+/// Time O(bytes + T), space O(bytes + S).
 inline std::string twoMapDataDir(const std::string& name) {
     // Placed in CELLS times the cell size rather than in spelled-out pixels:
     // a door is meant to sit on particular ground, and only the cell says
@@ -616,6 +643,7 @@ inline std::string twoMapDataDir(const std::string& name) {
 /// Every placement path the server has -- the join, the respawn, the bots, a
 /// band fill, a drop -- runs on this, and a path that quietly gives up on a
 /// dense map shows up here rather than in the game.
+/// Time O(bytes + T), space O(bytes + S).
 inline std::string denseMapDataDir(const std::string& name) {
     const int side = 32;
     const double cell = kTileSize;
@@ -652,6 +680,7 @@ inline std::string denseMapDataDir(const std::string& name) {
 /// manifest, its maps and the tilesets they name -- not the tile art or the
 /// font, which no harness server draws. An empty `mapStem` edits no map and
 /// copies them all. Returns the directory, or "" when it could not be staged.
+/// Time O(n^3 + T), space O(bytes + entries * items + S) (amortized).
 inline std::string stageShippedDataDir(const std::string& name, const std::string& mapStem,
                                        const std::function<bool(Json&)>& edit) {
     const std::string dir = tempDir("florr-fixture-" + name + "-" + std::to_string(::getpid()));
@@ -709,6 +738,7 @@ inline std::string stageShippedDataDir(const std::string& name, const std::strin
 /// equipping whichever shipped petal is that kind today. Each entry gets the
 /// fixture defaults (fixture_content.h fixturePetals); an id the shipped file
 /// also uses is replaced. False when the file could not be rewritten.
+/// Time O(n^2), space O(bytes + depth).
 inline bool addPetals(const std::string& dir, const std::string& petals) {
     Json merged;
     Json added;
@@ -726,6 +756,7 @@ inline bool addPetals(const std::string& dir, const std::string& petals) {
 /// A copy of the staged data directory, every shipped map included, with
 /// `petals` added to its petals.json (addPetals). Returns the directory, or ""
 /// when it could not be staged.
+/// Time O(bytes + T), space O(bytes + S).
 inline std::string stageDataDirWithPetals(const std::string& name, const std::string& petals) {
     const std::string dir = stageShippedDataDir(name, std::string(), {});
     if (dir.empty() || !addPetals(dir, petals)) return std::string();
@@ -734,6 +765,7 @@ inline std::string stageDataDirWithPetals(const std::string& name, const std::st
 
 /// Deletes a directory stageDataDir() or stageShippedDataDir() made, files
 /// and all.
+/// Time O(bytes), space O(bytes).
 inline void removeDataDir(const std::string& dir) {
     if (dir.empty()) return;
     // No <filesystem>: this tree targets a toolchain without it in the wasm
@@ -744,23 +776,29 @@ inline void removeDataDir(const std::string& dir) {
     }
 }
 
+// Time O(T), space O(S) (including connect() and stepUntil()).
 inline bool connectClient(Harness& h, NetClient& client) {
     client.contentHash = content().contentHash();
     if (!client.connect("127.0.0.1", h.port)) return false;
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Ready; });
 }
 
 /// Registers `name` and waits for the account state to arrive.
+/// Time O(bytes + T), space O(bytes + S).
 inline bool loginNew(Harness& h, NetClient& client, const char* name, const char* password) {
     if (!connectClient(h, client)) return false;
     client.requestRegister(name, password);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; });
 }
 
 /// Logs an account a seed wrote in, and waits for the account state to arrive.
+/// Time O(bytes + T), space O(bytes + S).
 inline bool loginAs(Harness& h, NetClient& client, const char* name, const char* password) {
     if (!connectClient(h, client)) return false;
     client.requestLogin(name, password);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; });
 }
 
@@ -768,6 +806,7 @@ inline bool loginAs(Harness& h, NetClient& client, const char* name, const char*
 /// time, as a player scrolling to the bottom of the tab would; `others` are
 /// stepped too. Every skin it lists is then in skinCatalog() as well. False if
 /// a page never arrives.
+/// Time O(items + T), space O(items + S) (including browseSkins() and stepUntil()).
 inline bool browseAll(Harness& h, NetClient& client, std::vector<NetClient*> others = {},
                       SkinSort sort = SkinSort::Newest, const std::string& search = {}) {
     others.push_back(&client);
@@ -778,6 +817,7 @@ inline bool browseAll(Harness& h, NetClient& client, std::vector<NetClient*> oth
             if (listing.loaded && listing.skins.size() >= listing.total) return true;
             return false;   // refused, or not signed in: nothing is on its way
         }
+        // Callback time O(1), space O(1).
         if (!h.stepUntil(others, [&] { return !client.skinBrowse().pending; })) return false;
     }
     return false;
@@ -790,6 +830,7 @@ inline bool browseAll(Harness& h, NetClient& client, std::vector<NetClient*> oth
 /// A registered account with a known password, so a test can log clients in
 /// against the same database. `admin` sets the account's admin flag, which is
 /// what makes it a full admin -- never its name -- and `adminTier` its tier.
+/// Time O(bytes * log records), space O(bytes) (including the database round trip).
 inline void seedUser(const std::string& path, const std::string& username,
                      const std::string& password, bool admin = false,
                      int adminTier = kTopAdminTier) {
@@ -810,6 +851,7 @@ enum class DailyGift { Claimed, Pending };
 
 // Tests that count a specific stack need a predictable starting inventory.
 // Claim today's streak here so signing in can't add a random copy to that stack.
+// Time O(bytes * log records), space O(bytes) (including the database round trip).
 inline void seedStack(const std::string& path, const std::string& username, const char* itemKey,
                       Rarity rarity, int count, DailyGift gift = DailyGift::Claimed) {
     Database db;
@@ -830,14 +872,17 @@ inline void seedStack(const std::string& path, const std::string& username, cons
 /// Waits for a profile whose `predicate` holds. The server answers every
 /// request that changes an account with a fresh Profile, so a state change is
 /// observable without polling anything else.
+/// Time O(ticks * stepCost + T), space O(peakState + S) (including profile checks).
 template <class F>
 bool awaitProfile(Harness& h, NetClient& client, F predicate) {
+    // Callback time O(T), space O(S).
     return h.stepUntil({&client}, [&] { return predicate(client.profile()); }, 200);
 }
 
 /// Every chat line this client holds, joined -- the whole transcript as one
 /// haystack, because command output is many lines and a test cares that the
 /// answer is somewhere in it, not which line carried it.
+/// Time O(bytes), space O(bytes) (amortized).
 inline std::string transcript(const NetClient& client) {
     std::string all;
     for (const ChatLine& line : client.chat()) {
@@ -850,6 +895,7 @@ inline std::string transcript(const NetClient& client) {
 }
 
 /// Whether `needle` is anywhere in that transcript, author names included.
+/// Time O(bytes * pattern), space O(bytes).
 inline bool sawText(const NetClient& client, const std::string& needle) {
     return transcript(client).find(needle) != std::string::npos;
 }
@@ -857,6 +903,7 @@ inline bool sawText(const NetClient& client, const std::string& needle) {
 /// sawText over only the lines that landed after `mark`, a chatSequence()
 /// reading -- for a test that asks the same question twice and needs the
 /// second answer, not the first one still sitting in the transcript.
+/// Time O(n^3), space O(bytes).
 inline bool sawTextSince(const NetClient& client, std::uint64_t mark, const std::string& needle) {
     const std::vector<ChatLine>& lines = client.chat();
     const std::uint64_t landed = client.chatSequence() - mark;
@@ -870,13 +917,16 @@ inline bool sawTextSince(const NetClient& client, std::uint64_t mark, const std:
 
 /// Sends `text` and steps until the transcript grows, so a test does not have
 /// to guess how many ticks a reply takes.
+/// Time O(T), space O(S) (including sendChat() and stepUntil()).
 inline bool say(Harness& h, NetClient& client, const std::string& text, int maxTicks = 120) {
     const std::size_t before = client.chat().size();
     client.sendChat(text);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.chat().size() > before; }, maxTicks);
 }
 
 /// The player flowers this client's own view holds, its own included.
+/// Time O(entities), space O(1).
 inline std::size_t playersVisibleTo(const NetClient& client) {
     std::size_t n = 0;
     for (const auto& e : client.view().entities()) {
@@ -891,9 +941,11 @@ inline std::size_t playersVisibleTo(const NetClient& client) {
 
 /// The flower whose nameplate reads `name` -- the account's name, unless its
 /// join chose another -- or NULL_ENTITY.
+/// Time O(players * bytes), space O(1).
 inline Entity bodyNamed(World& world, const std::string& name) {
     Entity found = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> players{world};
+    // Callback time O(bytes), space O(1).
     players.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (account.username == name) found = e;
     });
@@ -908,9 +960,11 @@ inline Entity bodyNamed(World& world, const std::string& name) {
 /// query happens to visit last. Taking "the last PlayerTag" used to find the
 /// client only because of the order the rows were in, and with the usual bot
 /// population running that is not an order anything promises.
+/// Time O(players), space O(1).
 inline Entity onlyPlayer(World& world) {
     Entity found = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> players{world};
+    // Callback time O(1), space O(1).
     players.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
         if (!account.userId.empty()) found = e;
     });
@@ -937,16 +991,21 @@ inline Entity onlyPlayer(World& world) {
 /// Defined here and nowhere else, so every test file that includes this one
 /// shares the one definition.
 struct GameServerPeer {
+    // Time O(T), space O(S) (including serviceUniversalPetalRings()).
     static void universalPhases(GameServer& server, double now) {
         server.serviceUniversalPetalRings(now);
     }
+    // Time O(T), space O(S) (including serviceUniversalPetalRings()).
     static void expireUniversals(GameServer& server, double now) {
         server.serviceUniversalPetalRings(now);
     }
+    // Time O(1), space O(1).
     static const EventQueue& universalEvents(const GameServer& server) { return server.events_; }
+    // Time O(T), space O(S) (including adminUniversal()).
     static std::string universalCommand(GameServer& server, Session& session, const std::string& args) {
         return server.adminUniversal(session, args);
     }
+    // Time O(log fields + bytes + items), space O(bytes).
     static void seedUniversalSpawnRequest(GameServer& server, const Json& request, bool bypass) {
         if (bypass) {
             server.database_.rawTable("universalBypassRequests")[request["requestId"].asString()] = request;
@@ -955,10 +1014,12 @@ struct GameServerPeer {
         }
         server.database_.markDirty();
     }
+    // Time O(T), space O(S).
     static void completeUniversalSpawn(GameServer& server, const std::string& request,
                                        bool placed, int slot) {
         server.completeUniversalSpawn(request, placed, slot);
     }
+    // Time O(bytes + T), space O(bytes + S) (including shUniversalSpawn()).
     static void deliverUniversalSpawn(GameServer& server, const std::string& request,
                                       std::uint16_t mob, Realm realm) {
         ByteWriter message;
@@ -969,45 +1030,59 @@ struct GameServerPeer {
         ByteReader reader(message.buffer());
         server.shUniversalSpawn(reader);
     }
+    // Time O(T), space O(S) (including sessionOf() and shEnter()).
     static void enterFromShard(GameServer& server, const std::string& name,
                                net::Connection& connection, const cluster::FlowerState& state) {
         if (Session* session = sessionOf(server, name)) server.shEnter(*session, connection, state);
     }
+    // Time O(T), space O(S) (including serviceHelPetals()).
     static void serviceHel(GameServer& server, double now) {
         server.clockMillis_ = now;
         server.serviceHelPetals(now);
     }
+    // Time O(1), space O(1).
     static auto& darkMarks(GameServer& server) { return server.darkMarks_; }
+    // Time O(n), space O(bytes).
     static bool placeDarkMark(GameServer& server, Entity petal, Entity target, double now) {
         server.clockMillis_ = now;
         return server.placeDarkMark(petal, target, now);
     }
+    // Time O(T), space O(S) (including sessionOf() and activateHelCorruption()).
     static void activateHelCorruption(GameServer& server, const std::string& name) {
         if (Session* session = sessionOf(server, name)) server.activateHelCorruption(*session);
     }
+    // Time O(T), space O(S) (including sessionOf() and applyAccountToSession()).
     static void applyAccount(GameServer& server, const std::string& name) {
         if (Session* session = sessionOf(server, name)) server.applyAccountToSession(*session);
     }
+    // Time O(sessions * bytes + log fields), space O(bytes).
     static void clearHelCorruption(GameServer& server, const std::string& name) {
         if (Session* session = sessionOf(server, name)) server.clearHelCorruption(*session);
     }
+    // Time O(sessions * bytes + log fields), space O(bytes).
     static void restoreHelCorruption(GameServer& server, const std::string& name, Entity body) {
         if (Session* session = sessionOf(server, name)) server.restoreHelCorruption(*session, body);
     }
+    // Time O(n^2), space O(bytes).
     static Realm spawnRealmFor(GameServer& server, const std::string& name) {
         Session* session = sessionOf(server, name);
         return session ? server.spawnRealmFor(*session) : Realm::Overworld;
     }
     /// The one game of waves.
+    /// Time O(1), space O(1).
     static auto& waves(GameServer& server) { return server.waves_; }
+    // Time O(T), space O(S).
     static std::string riftPlaceLabel(const GameServer& server, Realm realm) {
         return server.riftPlaceLabel(realm);
     }
     /// The Trial Grounds runs, one per trial realm, and the clock they run on.
+    /// Time O(1), space O(1).
     static auto& trials(GameServer& server) { return server.trials_; }
+    // Time O(1), space O(1).
     static double clockMillis(const GameServer& server) { return server.clockMillis_; }
     /// What each phase of the last tick() took, in the order it ran: the
     /// stamps the slow-tick log and the debug panel are built from.
+    /// Time O(items), space O(items) (amortized).
     static std::vector<std::pair<const char*, double>> lastTickPhases(const GameServer& server) {
         std::vector<std::pair<const char*, double>> out;
         double from = server.tickStartedMillis_;
@@ -1018,6 +1093,7 @@ struct GameServerPeer {
         return out;
     }
     /// Splits `username`'s flower now, as wearing a splitter does.
+    /// Time O(sessions * bytes + T), space O(S) (including splitSession()).
     static bool split(GameServer& server, const std::string& username) {
         for (auto& entry : server.sessions_) {
             Session& session = entry.second;
@@ -1027,6 +1103,7 @@ struct GameServerPeer {
     }
     /// Carries `username`'s flower to `realm`, as a pad would. False when this
     /// server has no such flower.
+    /// Time O(sessions * bytes + T), space O(S) (including moveEntityToRealm()).
     static bool carry(GameServer& server, const std::string& username, Realm realm, Vec2 to) {
         for (auto& entry : server.sessions_) {
             Session& session = entry.second;
@@ -1036,16 +1113,19 @@ struct GameServerPeer {
         }
         return false;
     }
+    // Time O(sessions * bytes), space O(1).
     static Entity bodyOf(GameServer& server, const std::string& username) {
         for (auto& entry : server.sessions_) {
             if (entry.second.username == username && entry.second.playing()) return entry.second.entity;
         }
         return NULL_ENTITY;
     }
+    // Time O(bytes), space O(1).
     static PlayerRecord& record(GameServer& server, const std::string& username) {
         const Account* account = std::as_const(server.database_).findUser(username);
         return server.database_.progress(account->id);
     }
+    // Time O(sessions * bytes + T), space O(S) (including find() and handleChatCommand()).
     static void chat(GameServer& server, const std::string& username, const std::string& line) {
         for (auto& entry : server.sessions_) {
             if (entry.second.username != username) continue;
@@ -1055,46 +1135,62 @@ struct GameServerPeer {
             }
         }
     }
+    // Time O(1), space O(1).
     static LootSystem& loot(GameServer& server) { return *server.loot_; }
+    // Time O(1), space O(1).
     static auto& customRuns(GameServer& server) { return server.customRuns_; }
+    // Time O(T), space O(S).
     static void announceRarePickup(GameServer& server, const Session& session,
                                    std::uint16_t petalIndex, Rarity rarity) {
         server.announceRarePickup(session, petalIndex, rarity);
     }
+    // Time O(T), space O(S).
     static void announceBossDefeat(GameServer& server, Entity mob) {
         server.announceBossDefeat(mob, server.world_.get<MobType>(mob), {});
     }
+    // Time O(1), space O(1).
     static double& customPetalDropClock(GameServer& server) {
         return server.nextCustomPetalDropMillis_;
     }
+    // Time O(1), space O(1).
     static ModeSpawner& modes(GameServer& server) { return *server.modes_; }
     /// Snapshots held back from backed-up connections (GameServer::replicate).
     /// Only the live loop's log line resets it, and tick() never prints it.
+    /// Time O(1), space O(1).
     static std::uint64_t skippedSnapshots(const GameServer& server) {
         return server.skippedSnapshots_;
     }
     /// Cuts a server of a sharded game off, as a crash does.
+    /// Time O(T), space O(S) (including shLinkLost()).
     static void cutLink(GameServer& server) { server.shLinkLost("cut by a test"); }
     /// Whether this account has found the secret Trial Grounds room.
+    /// Time O(log fields + bytes), space O(1).
     static bool trialGroundsUnlocked(GameServer& server, Session& session) {
         return server.trialGroundsUnlocked(session);
     }
+    // Time O(n), space O(1).
     static int unlockedTrialFloor(GameServer& server, Session& session) {
         return server.unlockedTrialFloor(session);
     }
+    // Time O(1), space O(1).
     static SpawnSystem& spawning(GameServer& server) { return *server.spawning_; }
+    // Time O(1), space O(1).
     static NpcSystem& npcs(GameServer& server) { return *server.npcs_; }
     /// The tick's three broadphases: the shared one, separation's, and the
     /// petals' attraction grid.
+    /// Time O(1), space O(1).
     static const SpatialGrid& grid(const GameServer& server) { return server.grid_; }
+    // Time O(1), space O(1).
     static const SpatialGrid& separationGrid(const GameServer& server) {
         return server.movement_->separationGrid();
     }
+    // Time O(1), space O(1).
     static const SpatialGrid& attractionGrid(const GameServer& server) {
         return server.petals_->attractionGrid();
     }
     /// Runs this wave's clock out, the red one too: the next step starts the
     /// next wave whatever is left on the disc.
+    /// Time O(1), space O(1).
     static void endThisWave(GameServer& server) {
         server.waves_.timer = waveLength(server.waves_.wave);
         server.waves_.redTimer = server.waves_.timer;
@@ -1102,22 +1198,29 @@ struct GameServerPeer {
 
     /// Sets when Hel's next sacrifice appears, on the server's clock -- zero
     /// is "on the next tick that simulates". The sacrifice on the ground, if any.
+    /// Time O(1), space O(1).
     static void windSacrificeClock(GameServer& server, double readyMillis) {
         server.sacrificeReadyMillis_ = readyMillis;
     }
+    // Time O(1), space O(1).
     static Entity sacrificeDrop(const GameServer& server) { return server.sacrificeDrop_; }
+    // Time O(1), space O(1).
     static double sacrificeReadyMillis(const GameServer& server) {
         return server.sacrificeReadyMillis_;
     }
+    // Time O(1), space O(1).
     static void setDatabaseClock(GameServer& server, Database::ClockFn clock) {
         server.database_.setClock(clock);
     }
+    // Time O(T), space O(S) (including creditUniversalDamage()).
     static void creditUniversal(GameServer& server, Entity target, Entity actor, double damage) {
         server.creditUniversalDamage(target, actor, damage);
     }
+    // Time O(T), space O(S).
     static std::vector<Entity> universalRecipients(GameServer& server, Entity target) {
         return server.universalRecipients(target);
     }
+    // Time O(T), space O(S) (including applyDamage() and bankKills()).
     static void damageAndBankKills(GameServer& server, Entity target, Entity source,
                                     double damage, double nowMillis) {
         server.combat_->applyDamage(server.world_, target, source, damage, nowMillis);
@@ -1127,6 +1230,7 @@ struct GameServerPeer {
     /// The drops picked up on the last tick that ran the loot pass, as the
     /// server is about to bank them: the one record of loot arriving that no
     /// snapshot can drop or merge.
+    /// Time O(1), space O(1).
     static const std::vector<LootSystem::Pickup>& lastPickups(const GameServer& server) {
         return server.loot_->pickups();
     }
@@ -1134,6 +1238,7 @@ struct GameServerPeer {
     /// The session signed in as `username`, or nullptr. None for a socket that
     /// has closed, because a disconnect erases the session, or that has signed
     /// out, because a sign-out clears the name.
+    /// Time O(sessions * bytes), space O(1).
     static Session* sessionOf(GameServer& server, const std::string& username) {
         if (username.empty()) return nullptr;
         for (auto& entry : server.sessions_) {
@@ -1151,6 +1256,7 @@ struct GameServerPeer {
     /// against now that the one that did exists no more. Its real socket stays
     /// open and no longer has a session: what it sends is ignored and its
     /// eventual close finds nothing to end. False if there is no such session.
+    /// Time O(sessions * bytes), space O(1) (expected).
     static bool detachFromSocket(GameServer& server, const std::string& username,
                                  net::ConnectionId orphanId) {
         for (auto it = server.sessions_.begin(); it != server.sessions_.end(); ++it) {
@@ -1182,6 +1288,7 @@ struct GameServerPeer {
     /// each `eachMillis` long, and took `tookMillis` in all. foldLastTick folds
     /// the stamps the last real tick() left. Both count the tick toward the
     /// window's average and worst, as step() does.
+    /// Time O(n^2), space O(1).
     static void foldTick(GameServer& server, const std::vector<const char*>& phases,
                          double eachMillis, double tookMillis) {
         server.tickStartedMillis_ = 0;
@@ -1193,6 +1300,7 @@ struct GameServerPeer {
         }
         foldLastTick(server, tookMillis);
     }
+    // Time O(n^2), space O(1).
     static void foldLastTick(GameServer& server, double tookMillis) {
         server.debugTickAccumMillis_ += tookMillis;
         server.debugTickMaxMillis_ = std::max(server.debugTickMaxMillis_, tookMillis);
@@ -1200,8 +1308,10 @@ struct GameServerPeer {
         server.foldTickPhases(tookMillis);
     }
     /// The once-a-second DebugStats, now.
+    /// Time O(T), space O(S).
     static void broadcastDebugStats(GameServer& server) { server.broadcastDebugStats(); }
     /// The gateway: where `session` would be sent to reach the server in `slot`.
+    /// Time O(servers + bytes * log strings), space O(bytes).
     static bool redirectTarget(GameServer& gateway, const Session& session, int slot, std::string& host,
                                std::uint16_t& port) {
         return gateway.gwRedirectTarget(session, slot, host, port);

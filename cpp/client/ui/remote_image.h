@@ -7,6 +7,7 @@
 // codec or TLS stack has to be linked for it. The native build has neither,
 // and answers Unsupported -- the transcript prints a placeholder there.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <string>
 
 #include "canvas.h"
@@ -23,9 +24,11 @@ struct RemoteImage {
 
 /// Where `url` stands, starting its fetch the first time it is asked about.
 /// Cheap to call every frame: a URL is fetched once and remembered.
+/// Time O(urlBytes + entries), space O(urlBytes) (eviction scans the cache).
 RemoteImage remoteImage(const std::string& url);
 
 /// Draws `url` into the box, if it has loaded. Nothing otherwise.
+/// Time O(urlBytes + entries), space O(urlBytes) (eviction scans the cache).
 void drawRemoteImage(Canvas& canvas, const std::string& url, double x, double y, double w, double h);
 
 } // namespace flix::ui

@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "client/ui/menus.h"
@@ -20,14 +22,17 @@ using namespace flix;
 
 namespace {
 
+// Time O(bytes + iterations), space O(bytes).
 std::string tempPath(const char* name) {
     return testsupport::tempDir("flix_settings_tests") + "/" + name;
 }
 
+// Time O(1), space O(1).
 ControlAction action(int i) { return static_cast<ControlAction>(i); }
 
 } // namespace
 
+// Time O(T), space O(S) (including test setup).
 TEST(every_control_starts_on_the_default_its_row_advertises) {
     const ClientSettings settings;
     for (int i = 0; i < kControlCount; ++i) {
@@ -40,6 +45,7 @@ TEST(every_control_starts_on_the_default_its_row_advertises) {
     CHECK(settings.controlKey(ControlAction::ClearDummyDps) == Key::Delete);
 }
 
+// Time O(1), space O(1).
 TEST(binding_a_menu_row_moves_the_menu_key_and_takes_it_off_the_other_menu) {
     ClientSettings settings;
     settings.bindControl(ControlAction::Crafting, Key::Z);   // the inventory's key
@@ -48,6 +54,7 @@ TEST(binding_a_menu_row_moves_the_menu_key_and_takes_it_off_the_other_menu) {
     CHECK(settings.controlKey(ControlAction::Inventory) == Key::Unknown);
 }
 
+// Time O(1), space O(1).
 TEST(binding_a_plain_row_leaves_every_menu_key_alone) {
     ClientSettings settings;
     settings.bindControl(ControlAction::ToggleHitboxes, Key::Z);
@@ -55,6 +62,7 @@ TEST(binding_a_plain_row_leaves_every_menu_key_alone) {
     CHECK(settings.controlKey(ControlAction::Inventory) == Key::Z);
 }
 
+// Time O(T), space O(S) (including tempPath() and save()).
 TEST(a_rebound_control_survives_the_settings_file) {
     const std::string path = tempPath("controls.txt");
     std::remove(path.c_str());
@@ -90,6 +98,7 @@ TEST(a_rebound_control_survives_the_settings_file) {
     std::remove(path.c_str());
 }
 
+// Time O(T), space O(S) (including tempPath() and save()).
 TEST(the_wheel_cannot_scroll_out_past_the_default_view) {
     // kMinZoom is the floor the wheel, the zoom keys and the settings file all
     // land on. It is 100%: a file written by a build that let the wheel reach
@@ -117,11 +126,13 @@ TEST(the_wheel_cannot_scroll_out_past_the_default_view) {
     std::remove(path.c_str());
 }
 
+// Time O(1), space O(1).
 TEST(mouse_controls_are_on_until_something_turns_them_off) {
     const ClientSettings settings;
     CHECK(settings.useMouseControls);
 }
 
+// Time O(T), space O(S) (including tempPath() and load()).
 TEST(a_menu_key_no_row_can_rebind_is_not_pinned_by_an_old_settings_file) {
     // Settings, the gallery and the two storefronts have no row in the
     // controls panel, so their keys are constants of the build rather than
@@ -162,6 +173,7 @@ TEST(a_menu_key_no_row_can_rebind_is_not_pinned_by_an_old_settings_file) {
     std::remove(path.c_str());
 }
 
+// Time O(T), space O(S) (including tempPath() and save()).
 TEST(the_touch_control_choice_survives_the_settings_file_and_an_unmade_one_does_not) {
     const std::string path = tempPath("touch.cfg");
 
@@ -189,6 +201,7 @@ TEST(the_touch_control_choice_survives_the_settings_file_and_an_unmade_one_does_
     std::remove(path.c_str());
 }
 
+// Time O(T), space O(S) (including tempPath() and save()).
 TEST(the_hide_other_petals_and_pets_switches_survive_the_settings_file) {
     const std::string path = tempPath("hide_others.cfg");
 
@@ -217,6 +230,7 @@ TEST(the_hide_other_petals_and_pets_switches_survive_the_settings_file) {
     std::remove(path.c_str());
 }
 
+// Time O(T), space O(S) (including tempPath() and save()).
 TEST(the_hide_other_damage_switch_is_on_by_default_and_survives_the_settings_file) {
     const std::string path = tempPath("hide_other_damage.cfg");
     // On until the player turns it off: only your own numbers by default.
@@ -241,6 +255,7 @@ TEST(the_hide_other_damage_switch_is_on_by_default_and_survives_the_settings_fil
     std::remove(path.c_str());
 }
 
+// Time O(T), space O(S) (including tempPath() and save()).
 TEST(the_graphics_switches_keep_their_defaults_and_survive_the_settings_file) {
     const std::string path = tempPath("graphics.cfg");
     // The TypeScript client's defaults: death animation, anti-aliasing and the
@@ -274,6 +289,7 @@ TEST(the_graphics_switches_keep_their_defaults_and_survive_the_settings_file) {
     std::remove(path.c_str());
 }
 
+// Time O(T), space O(S) (including tempPath() and save()).
 TEST(the_show_admins_on_leaderboard_switch_survives_the_settings_file) {
     const std::string path = tempPath("admins_on_board.cfg");
 
@@ -292,6 +308,7 @@ TEST(the_show_admins_on_leaderboard_switch_survives_the_settings_file) {
     std::remove(path.c_str());
 }
 
+// Time O(T), space O(S) (including tempPath() and save()).
 TEST(the_chat_channel_filters_survive_the_settings_file) {
     const std::string path = tempPath("chat_channels.cfg");
 
@@ -318,6 +335,7 @@ TEST(the_chat_channel_filters_survive_the_settings_file) {
     std::remove(path.c_str());
 }
 
+// Time O(T), space O(S) (including tempPath() and load()).
 TEST(a_settings_file_from_before_the_admin_tab_shows_it) {
     // `chatChannels` is the old key, and it held two formats. Every client up
     // to da5936d7 wrote its five tabs there, five bits; da5936d7 to d47055a7,
@@ -347,6 +365,7 @@ TEST(a_settings_file_from_before_the_admin_tab_shows_it) {
     std::remove(path.c_str());
 }
 
+// Time O(T), space O(S) (including tempPath()).
 TEST(a_six_bit_chat_channels_file_keeps_its_five_and_shows_admin_once) {
     // The files the one-day six-bit builds (da5936d7 to d47055a7) wrote under
     // the old key, read by the rule above. Bit 5 SET can only be one of
@@ -358,6 +377,7 @@ TEST(a_six_bit_chat_channels_file_keeps_its_five_and_shows_admin_once) {
     // and showing a tab hides nothing. The next save writes `chatTabs`, and an
     // untick after that stays put (an_unticked_admin_tab_stays_unticked).
     const std::string path = tempPath("chat_channels_six_bits.cfg");
+    // Callback time O(T), space O(S) (including load()).
     const auto loaded = [&](const char* line) {
         {
             std::ofstream file(path, std::ios::trunc);
@@ -375,6 +395,7 @@ TEST(a_six_bit_chat_channels_file_keeps_its_five_and_shows_admin_once) {
     std::remove(path.c_str());
 }
 
+// Time O(bytes + T), space O(S).
 TEST(an_unticked_admin_tab_stays_unticked) {
     // Written under the new key, so the migration above runs once: a file
     // saved since says what the player chose for all six tabs, Admin included.
@@ -405,6 +426,7 @@ TEST(an_unticked_admin_tab_stays_unticked) {
     std::remove(path.c_str());
 }
 
+// Time O(1), space O(1).
 TEST(admin_cursor_chords_claim_complete_combos_without_plain_zoom_keys) {
     CHECK(adminCursorChord(true, true, true, false, false, false) == AdminCursorChord::Kill);
     CHECK(adminCursorChord(true, false, false, true, true, false) == AdminCursorChord::Teleport);

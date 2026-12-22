@@ -14,6 +14,8 @@
 // playing where, and whose account row is lent out. The methods are
 // GameServer's (server/cluster/gateway.cpp).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -32,16 +34,21 @@
 namespace flix {
 
 struct GameServer::Gateway {
+    // Time O(1), space O(1).
     explicit Gateway(GameServer& server) : owner(server) {}
 
     /// The game's own port: the sockets of the clients that are here, and the
     /// links of the servers, which dial the same port as a WebSocket at /link.
     struct Door : net::TransportHandler {
+        // Time O(1), space O(1).
         explicit Door(GameServer& server) : owner(server) {}
+        // Time O(T), space O(S) (including gwDoorOpened()).
         void onConnect(net::Connection& c) override { owner.gwDoorOpened(c); }
+        // Time O(T), space O(S) (including gwDoorFrame()).
         void onMessage(net::Connection& c, ByteReader& reader) override {
             owner.gwDoorFrame(c, reader);
         }
+        // Time O(T), space O(S) (including gwDoorClosed()).
         void onDisconnect(net::Connection& c, const std::string& reason) override {
             owner.gwDoorClosed(c, reason);
         }
@@ -68,8 +75,11 @@ struct GameServer::Gateway {
         /// 0 while waiting, 1 for the right answer, -1 for anything else.
         int outcome = 0;
         std::string why;
+        // Time O(bytes + frames), space O(bytes).
         void onConnect(net::Connection& c) override;
+        // Time O(bytes), space O(1).
         void onMessage(net::Connection& c, ByteReader& reader) override;
+        // Time O(bytes), space O(bytes).
         void onDisconnect(net::Connection& c, const std::string& reason) override;
     };
 
@@ -218,8 +228,10 @@ struct GameServer::Gateway {
     bool reachableChanged = false;
     double drainUntilMillis = -1;
 
+    // Time O(servers * bytes), space O(bytes).
     Server* byName(const std::string& name);
     /// Servers in processes of their own.
+    /// Time O(servers), space O(1).
     int remoteServers() const {
         int n = 0;
         for (const auto& entry : servers) {
@@ -228,6 +240,7 @@ struct GameServer::Gateway {
         return n;
     }
 
+    // Time O(servers), space O(1).
     Server* bySlot(int slot) {
         if (slot == 0) return nullptr;
         for (auto& entry : servers) {
@@ -235,6 +248,7 @@ struct GameServer::Gateway {
         }
         return nullptr;
     }
+    // Time O(servers), space O(1).
     const Server* bySlot(int slot) const { return const_cast<Gateway*>(this)->bySlot(slot); }
 };
 

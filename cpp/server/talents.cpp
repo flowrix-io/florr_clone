@@ -1,6 +1,8 @@
 // Buying talent tiers and resetting the tree, on whichever track -- the
 // account's or the maze's -- the flower is playing.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/game_server.h"
 
 #include "shared/game/config.h"
@@ -8,6 +10,7 @@
 
 namespace flix {
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::handleUpgradeSkill(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t rawSkill = reader.u8();
     const int tier = reader.u8();
@@ -62,6 +65,7 @@ void GameServer::handleUpgradeSkill(Session& session, net::Connection& connectio
     recordEdited(session, connection);
 }
 
+// Time O(T), space O(S) (including sendNotice() and leaveWorld()).
 void GameServer::handleResetSkills(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;
     PlayerRecord& record = liveRecord(session);

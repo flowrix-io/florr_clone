@@ -2,6 +2,9 @@
 // the gateway, and their rows are on loan. See server/cluster/shard.h and
 // cpp/docs/ARCHITECTURE.md, "Sharding".
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/cluster/shard.h"
 
 #include <algorithm>
@@ -43,6 +46,7 @@ constexpr double kShardDrainMillis = 2000.0;
 /// flower on it alone for a while.
 constexpr double kShutPadMillis = 5000.0;
 
+// Time O(1), space O(1).
 ByteWriter begin(ToGateway message) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(message));
@@ -55,6 +59,7 @@ ByteWriter begin(ToGateway message) {
 // Starting, the link, and stopping
 // ---------------------------------------------------------------------------
 
+// Time O(n^2 log n), space O(bytes + maps + depth).
 bool GameServer::startShard(std::string& errorOut) {
     if (config_.clusterSecret.empty()) {
         errorOut = "a sharded game needs a cluster secret";
@@ -88,22 +93,27 @@ bool GameServer::startShard(std::string& errorOut) {
     // The gateway's game port, as a WebSocket at /link, plainly whatever
     // certificate the port has.
     shard_->dialer.serverLink = true;
+    // Callback time O(T), space O(S) (including shSendRows()).
     shard_->dialer.beforeWrite = [this] { shSendRows(); };
     // The rows go into the lease journal, and onto the link, before any byte
     // that shows them leaves for a client: the sessions' frames are drained
     // to their sockets only after this.
+    // Callback time O(T), space O(S) (including shSendRows()).
     listener_.beforeWrite = [this] { shSendRows(); };
     return true;
 }
 
+// Time O(1), space O(1).
 bool GameServer::linked() const {
     return shard_ && shard_->welcomed;
 }
 
+// Time O(bytes + frames + items), space O(bytes).
 void GameServer::shSend(const ByteWriter& message) {
     if (shard_->welcomed) shard_->dialer.send(shard_->cipher.seal(message));
 }
 
+// Time O(bytes + T), space O(S).
 void GameServer::shService(int timeoutMillis) {
     Shard& s = *shard_;
     const double now = monotonicMillis();
@@ -136,6 +146,7 @@ void GameServer::shService(int timeoutMillis) {
     s.journal.sync(now);
 }
 
+// Time O(T), space O(S) (including shReturnIdle() and flush()).
 void GameServer::shFlush() {
     shReturnIdle();
     listener_.flush();
@@ -144,6 +155,7 @@ void GameServer::shFlush() {
     if (shard_->door) shard_->door->listener.flush();
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::shLinkOpened(net::Connection&) {
     Shard& s = *shard_;
     s.lastHeardMillis = monotonicMillis();
@@ -159,6 +171,7 @@ void GameServer::shLinkOpened(net::Connection&) {
     s.dialer.send(w);
 }
 
+// Time O(n^2 + T), space O(sessions + S) (amortized).
 void GameServer::shLinkLost(const std::string& reason) {
     Shard& s = *shard_;
     if (s.welcomed) std::printf("[cluster] lost the gateway (%s)\n", reason.c_str());
@@ -168,6 +181,7 @@ void GameServer::shLinkLost(const std::string& reason) {
     // Without the gateway nobody here can be answered for: every client goes
     // back to it to sign in again (and waits there for it, if it is the one
     // that is gone).
+    // Callback time O(1), space O(1).
     if (s.door) s.door->listener.each([](net::Connection& c) { c.closeGracefully(); });
     if (s.door) s.door->sockets.clear();
     s.expected.clear();
@@ -195,10 +209,13 @@ void GameServer::shLinkLost(const std::string& reason) {
     }
     shHostedChanged();
     commands_.flush();
+    // Callback time O(1), space O(1).
     database_.drainReplica([](const std::string&, const std::string&) {},
+                           // Callback time O(1), space O(1).
                            [](const std::string&, const std::string&) {});
 }
 
+// Time O(n + T), space O(items + S) (amortized).
 bool GameServer::shDraining() {
     Shard& s = *shard_;
     if (!s.welcomed) return false;
@@ -222,6 +239,7 @@ bool GameServer::shDraining() {
     return s.dialer.pendingBytes() > 0 && monotonicMillis() < s.drainUntilMillis;
 }
 
+// Time O(n + T), space O(bytes + S) (expected).
 void GameServer::shLinkMessage(ByteReader& frame) {
     Shard& s = *shard_;
     s.lastHeardMillis = monotonicMillis();
@@ -494,11 +512,13 @@ void GameServer::shLinkMessage(ByteReader& frame) {
     }
 }
 
+// Time O(T), space O(S) (including drainReplica() and flush()).
 void GameServer::shSendRows() {
     Shard& s = *shard_;
     ByteWriter rows;
     std::uint16_t count = 0;
     database_.drainReplica(
+        // Callback time O(n log n), space O(bytes + depth) (expected).
         [&](const std::string& userId, const std::string& text) {
             // Only what is on loan. A row this server has no loan for is one
             // it has no business having touched, and must never be the copy
@@ -513,6 +533,7 @@ void GameServer::shSendRows() {
             rows.blob(text);
             ++count;
         },
+        // Callback time O(bytes + frames + items), space O(bytes).
         [&](const std::string& key, const std::string& text) {
             ByteWriter w = begin(ToGateway::Table);
             w.str(key);
@@ -534,12 +555,14 @@ void GameServer::shSendRows() {
 // Clients and their rows
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::shClient(net::ConnectionId id, ByteReader& reader) {
     const ClientInfo info = ClientInfo::read(reader);
     if (!reader.ok()) return;
     Session* session = sessionFor(id);
     if (session == nullptr) {
         net::Connection& connection =
+            // Callback time O(T), space O(S) (including shDeliver()).
             listener_.adopt(id, info.address, [this, id](const std::byte* data, std::size_t size) {
                 shDeliver(id, data, size);
             });
@@ -576,6 +599,7 @@ void GameServer::shClient(net::ConnectionId id, ByteReader& reader) {
     }
 }
 
+// Time O(bytes + items + T), space O(S) (expected).
 void GameServer::shGrant(ByteReader& reader) {
     Shard& s = *shard_;
     const net::ConnectionId id = reader.u32();
@@ -604,6 +628,7 @@ void GameServer::shGrant(ByteReader& reader) {
     if (session->lease != 0 && !session->playing()) shReturnLease(*session, nullptr);
 }
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::shEnter(Session& session, net::Connection& connection, const FlowerState& state) {
     session.displayName = state.displayName;
     session.spawnChoice = state.spawnChoice;
@@ -755,6 +780,7 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
     if (const Squad* squad = squads_.forMember(squadIdOf(session))) broadcastSquadUpdate(*squad);
 }
 
+// Time O(bytes + items + T), space O(bytes + S) (expected).
 void GameServer::shReturnLease(Session& session, const FlowerState* onward) {
     Shard& s = *shard_;
     if (session.lease == 0) return;
@@ -785,6 +811,7 @@ void GameServer::shReturnLease(Session& session, const FlowerState* onward) {
     clearProfileDue(session);
 }
 
+// Time O(recipients + bytes + T), space O(bytes + S) (including shSendRows() and shSend()).
 void GameServer::shSendChat(net::ChatChannel channel, const std::string& author,
                             const std::string& text, std::uint32_t speakerNetId,
                             const std::vector<net::ConnectionId>& recipients) {
@@ -800,6 +827,7 @@ void GameServer::shSendChat(net::ChatChannel channel, const std::string& author,
     shSend(w);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including shSendRows() and shSend()).
 void GameServer::shNotify(const std::string& type, const std::string& message,
                           const std::string& subject) {
     shSendRows();
@@ -810,6 +838,7 @@ void GameServer::shNotify(const std::string& type, const std::string& message,
     shSend(w);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including shSendRows() and shSend()).
 void GameServer::shTitanForged(const Session& session, std::uint16_t petalIndex) {
     shSendRows();
     ByteWriter w = begin(ToGateway::TitanForged);
@@ -819,6 +848,7 @@ void GameServer::shTitanForged(const Session& session, std::uint16_t petalIndex)
     shSend(w);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including shSendRows() and shSend()).
 void GameServer::shUniversalFound(const Session& session, std::uint16_t petalIndex) {
     // Behind the rows, as a forge is: the finder's row already holds it.
     shSendRows();
@@ -829,6 +859,7 @@ void GameServer::shUniversalFound(const Session& session, std::uint16_t petalInd
     shSend(w);
 }
 
+// Time O(bytes + frames + items), space O(bytes).
 void GameServer::shAskTitanHolder(const Session& session, std::uint16_t petalIndex) {
     ByteWriter w = begin(ToGateway::TitanHolder);
     w.u32(session.connection);
@@ -836,6 +867,7 @@ void GameServer::shAskTitanHolder(const Session& session, std::uint16_t petalInd
     shSend(w);
 }
 
+// Time O(bytes + frames + items), space O(bytes).
 void GameServer::shCreditKill(const std::string& userId, const std::string& mob, Rarity rarity,
                               double stars) {
     ByteWriter w = begin(ToGateway::CreditKill);
@@ -846,6 +878,7 @@ void GameServer::shCreditKill(const std::string& userId, const std::string& mob,
     shSend(w);
 }
 
+// Time O(n^3 + T), space O(bytes + S).
 void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
     Shard& s = *shard_;
     if (only == nullptr) {
@@ -855,6 +888,7 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
     // Somebody this server knows by their connection, signed in, whose row is
     // not on loan here: they are playing somewhere else, or between lives.
     // Their loot cannot be walked over here, so it goes to their bag instead.
+    // Callback time O(1), space O(1).
     const auto absent = [&](net::ConnectionId owner) -> const Session* {
         if (owner == 0) return nullptr;
         const Session* session = sessionFor(owner);
@@ -862,6 +896,7 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
         if (session->lease != 0 || session->playing()) return nullptr;
         return session;
     };
+    // Callback time O(1), space O(1).
     const auto mine = [&](const Session* session) {
         return session != nullptr && (only == nullptr || session == only);
     };
@@ -871,8 +906,10 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
         std::uint32_t count;
     };
     std::vector<std::pair<std::string, std::vector<Owed>>> owed;
+    // Callback time O(items + strings), space O(1) (amortized).
     const auto owe = [&](const std::string& userId, std::uint16_t petal, Rarity rarity) {
         auto user = std::find_if(owed.begin(), owed.end(),
+                                 // Callback time O(1), space O(1).
                                  [&](const auto& entry) { return entry.first == userId; });
         if (user == owed.end()) user = owed.insert(owed.end(), {userId, {}});
         for (Owed& item : user->second) {
@@ -885,6 +922,7 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
     };
     std::vector<Entity> finished;
     Query<DropItem, Transform> drops{world_};
+    // Callback time O(loot + items + T), space O(S) (amortized).
     drops.each([&](Entity e, DropItem& item, Transform& at) {
         // A free-for-all is nobody's in particular.
         if (item.eligible.empty()) return;
@@ -921,6 +959,7 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
         }
         if (!took) return;
         const bool done =
+            // Callback time O(claims), space O(1).
             std::all_of(item.eligible.begin(), item.eligible.end(), [&](const LootClaim& claim) {
                 return claimed(item.pickedUpBy, claim.body, claim.owner);
             });
@@ -944,12 +983,14 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
     }
 }
 
+// Time O(bytes + frames + items), space O(bytes).
 void GameServer::shTempAdminEnded(net::ConnectionId id) {
     ByteWriter w = begin(ToGateway::TempAdminEnded);
     w.u32(id);
     shSend(w);
 }
 
+// Time O(n), space O(bytes).
 void GameServer::shClientClosed(net::ConnectionId id) {
     // Its socket here goes with it, and the gateway ends the session.
     if (Session* session = sessionFor(id)) shCloseDoor(*session);
@@ -958,6 +999,7 @@ void GameServer::shClientClosed(net::ConnectionId id) {
     shSend(w);
 }
 
+// Time O(sessions + items + T), space O(sessions + S) (including shReturnLease()).
 void GameServer::shReturnIdle() {
     std::vector<net::ConnectionId> idle;
     for (const auto& entry : sessions_) {
@@ -968,6 +1010,7 @@ void GameServer::shReturnIdle() {
     }
 }
 
+// Time O(bytes + T), space O(S) (expected).
 void GameServer::shPatch(ByteReader& reader) {
     const std::string userId = reader.str();
     const std::uint32_t lease = reader.u32();
@@ -996,6 +1039,7 @@ void GameServer::shPatch(ByteReader& reader) {
 // Flowers leaving for another server
 // ---------------------------------------------------------------------------
 
+// Time O(bytes + entities + entries), space O(bytes).
 FlowerState GameServer::shCapture(Session& session, FlowerState::How how) {
     FlowerState state;
     state.how = how;
@@ -1046,6 +1090,7 @@ FlowerState GameServer::shCapture(Session& session, FlowerState::How how) {
     return state;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::crossToServer(Session& session, Realm realm, Vec2 position) {
     net::Connection* connection = listener_.find(session.connection);
     if (!shard_->reachable[realmIndex(realm)]) {
@@ -1074,6 +1119,7 @@ void GameServer::crossToServer(Session& session, Realm realm, Vec2 position) {
     shBankAbsentLoot(&session, clockMillis_);
 }
 
+// Time O(T), space O(S) (including spawnRealmFor() and shCapture()).
 bool GameServer::respawnElsewhere(Session& session) {
     if (!shard_ || hosted_.hosts(spawnRealmFor(session))) return false;
     FlowerState state = shCapture(session, FlowerState::How::Fresh);
@@ -1090,12 +1136,14 @@ bool GameServer::respawnElsewhere(Session& session) {
 // Biomes coming and going
 // ---------------------------------------------------------------------------
 
+// Time O(biomes), space O(1).
 void GameServer::shHostedChanged() {
     botBiomesReady_ = false;
     botBiomes_.clear();
     botMapCeiling_ = -1;
 }
 
+// Time O(items + bytes + T), space O(bytes + S) (amortized).
 void GameServer::shHost(ByteReader& reader) {
     Shard& s = *shard_;
     Shard::Hosted hosted;
@@ -1133,9 +1181,11 @@ void GameServer::shHost(ByteReader& reader) {
     s.hosted.push_back(std::move(hosted));
 }
 
+// Time O(n + T), space O(bytes + sessions + S) (amortized).
 void GameServer::shRelease(const std::string& biome) {
     Shard& s = *shard_;
     const auto found = std::find_if(s.hosted.begin(), s.hosted.end(),
+                                    // Callback time O(bytes), space O(1).
                                     [&](const Shard::Hosted& h) { return h.biome == biome; });
     if (found == s.hosted.end()) {
         // Nothing to hand over is still an answer: the gateway is waiting.
@@ -1155,6 +1205,7 @@ void GameServer::shRelease(const std::string& biome) {
     }
     // What was explored since the last periodic persist, ahead of Released.
     persistDiscoveredAreas();
+    // Callback time O(items), space O(1).
     const auto leaving = [&](Realm realm) {
         return std::find(hosted.realms.begin(), hosted.realms.end(), realm) != hosted.realms.end();
     };
@@ -1186,6 +1237,7 @@ void GameServer::shRelease(const std::string& biome) {
         if (leaving(bot.realm)) destroyBot(bot);
     }
     bots_.erase(
+        // Callback time O(items), space O(1).
         std::remove_if(bots_.begin(), bots_.end(), [&](const Bot& bot) { return leaving(bot.realm); }),
         bots_.end());
     for (const Realm realm : hosted.realms)
@@ -1193,6 +1245,7 @@ void GameServer::shRelease(const std::string& biome) {
     shHostedChanged();
     commands_.flush();
     savedBossClocks_.erase(std::remove_if(savedBossClocks_.begin(), savedBossClocks_.end(),
+                                          // Callback time O(bytes), space O(1).
                                           [&](const SavedBossClock& c) { return c.biome == biome; }),
                            savedBossClocks_.end());
     shSendRows();
@@ -1203,9 +1256,11 @@ void GameServer::shRelease(const std::string& biome) {
     std::printf("[cluster] handed %s over\n", biome.c_str());
 }
 
+// Time O(entities + T), space O(S) (including forgetRealm()).
 void GameServer::shClearRealm(Realm realm) {
     std::vector<Entity> gone;
     Query<Transform> everything{world_};
+    // Callback time O(1), space O(1) (amortized).
     everything.each([&](Entity e, Transform& at) {
         if (at.realm != realm || world_.has<PlayerTag>(e)) return;
         // A petal or a pet goes with its flower, and every flower here has
@@ -1217,9 +1272,11 @@ void GameServer::shClearRealm(Realm realm) {
     spawning_->forgetRealm(realm);
 }
 
+// Time O(n^2), space O(depth + bytes).
 std::string GameServer::shTakeDrops(const std::vector<Realm>& realms) {
     Json list = Json::array();
     Query<DropItem, Transform, Lifetime> drops{world_};
+    // Callback time O(n), space O(bytes).
     drops.each([&](Entity e, DropItem& item, Transform& at, Lifetime& life) {
         if (std::find(realms.begin(), realms.end(), at.realm) == realms.end()) return;
         Json row = Json::object();
@@ -1234,6 +1291,7 @@ std::string GameServer::shTakeDrops(const std::vector<Realm>& realms) {
         row["sacrifice"] = Json(e == sacrificeDrop_);
         // Reserved by connection, which is the same number on every server; a
         // claim with none was a bot's, and no bot crosses.
+        // Callback time O(claims), space O(1).
         const auto owners = [](const std::vector<LootClaim>& claims) {
             Json out = Json::array();
             for (const LootClaim& claim : claims) {
@@ -1249,12 +1307,14 @@ std::string GameServer::shTakeDrops(const std::vector<Realm>& realms) {
     return list.size() > 0 ? list.dump(0) : std::string();
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 void GameServer::shPlaceDrops(const std::string& text) {
     if (text.empty()) return;
     const Json list = Json::parseOrNull(text);
     for (const Json& row : list.items()) {
         const std::uint16_t petal = content().petalIndex(row["petal"].asString());
         if (petal == kInvalidIndex) continue;
+        // Callback time O(items), space O(items) (amortized).
         const auto claims = [](const Json& owners) {
             std::vector<LootClaim> out;
             for (const Json& owner : owners.items()) {
@@ -1279,6 +1339,7 @@ void GameServer::shPlaceDrops(const std::string& text) {
     }
 }
 
+// Time O(log fields + clocks * bytes), space O(bytes) (amortized).
 void GameServer::restoreBossClock(const std::string& biome, double nowMillis) {
     const Json& entry = database_.storedTable("bossClocks")[biome];
     if (!entry.isObject() || !entry["uniqueReadyAt"].isNumber() || !entry["apexReadyAt"].isNumber()) {
@@ -1295,6 +1356,7 @@ void GameServer::restoreBossClock(const std::string& biome, double nowMillis) {
                            : 0.0;
     spawning_->restoreBossClock(biome, eternal, apex, due);
     savedBossClocks_.erase(std::remove_if(savedBossClocks_.begin(), savedBossClocks_.end(),
+                                          // Callback time O(bytes), space O(1).
                                           [&](const SavedBossClock& c) { return c.biome == biome; }),
                            savedBossClocks_.end());
     savedBossClocks_.push_back(SavedBossClock{biome, eternal, apex, due});
@@ -1309,6 +1371,7 @@ void GameServer::restoreBossClock(const std::string& biome, double nowMillis) {
 // socket says Hello and Attach; from then on it is the session the gateway
 // numbered, and nothing between the two passes through anyone else.
 
+// Time O(bytes), space O(1) (expected).
 void GameServer::shDoorOpened(net::Connection& socket) {
     if (shard_->welcomed && socket.path() == net::ws::kReachPath) {
         // The gateway, come round through this server's domain to see that
@@ -1328,6 +1391,7 @@ void GameServer::shDoorOpened(net::Connection& socket) {
     shard_->door->sockets[socket.id()] = Shard::Door::Socket{};
 }
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::shDoorFrame(net::Connection& socket, ByteReader& reader) {
     Shard& s = *shard_;
     const auto at = s.door->sockets.find(socket.id());
@@ -1402,10 +1466,12 @@ void GameServer::shDoorFrame(net::Connection& socket, ByteReader& reader) {
     shAttach(socket, ticket);
 }
 
+// Time O(1), space O(1).
 int GameServer::shardSlot() const {
     return shard_ && shard_->welcomed ? shard_->slot : 0;
 }
 
+// Time O(bytes + T), space O(S) (expected).
 void GameServer::takeClient(std::unique_ptr<net::Connection> socket, const std::string& ticket,
                             const std::vector<std::vector<std::byte>>& after) {
     if (!shard_ || !shard_->door || !socket) return;
@@ -1423,6 +1489,7 @@ void GameServer::takeClient(std::unique_ptr<net::Connection> socket, const std::
     }
 }
 
+// Time O(bytes + items + T), space O(S) (expected).
 void GameServer::shAttach(net::Connection& socket, const std::string& ticket) {
     Shard& s = *shard_;
     const auto found = s.expected.find(ticket);
@@ -1469,6 +1536,7 @@ void GameServer::shAttach(net::Connection& socket, const std::string& ticket) {
     shSend(told);
 }
 
+// Time O(bytes + frames + items), space O(bytes) (expected).
 void GameServer::shDoorClosed(net::Connection& socket) {
     Shard& s = *shard_;
     const auto at = s.door->sockets.find(socket.id());
@@ -1484,6 +1552,7 @@ void GameServer::shDoorClosed(net::Connection& socket) {
     shSend(w);
 }
 
+// Time O(connections), space O(1) (expected).
 void GameServer::shCloseDoor(Session& session) {
     if (session.door == 0 || !shard_->door) return;
     if (net::Connection* socket = shard_->door->listener.find(session.door)) socket->closeGracefully();
@@ -1491,6 +1560,7 @@ void GameServer::shCloseDoor(Session& session) {
     session.door = 0;
 }
 
+// Time O(T), space O(S) (including onMessage() and shNpcAccess()).
 void GameServer::shClientFrame(net::ConnectionId id, ByteReader& reader) {
     Session* session = sessionFor(id);
     net::Connection* client = listener_.find(id);
@@ -1501,6 +1571,7 @@ void GameServer::shClientFrame(net::ConnectionId id, ByteReader& reader) {
         client->closeGracefully();
         return;
     }
+    // Callback time O(1), space O(1) (amortized).
     const auto hold = [&] {
         if (session->heldForGateway.size() >= 256) {
             client->closeGracefully();
@@ -1540,12 +1611,14 @@ void GameServer::shClientFrame(net::ConnectionId id, ByteReader& reader) {
     if (awaits) session->awaitingGateway = true;
 }
 
+// Time O(connections), space O(1).
 std::size_t GameServer::shDoorBacklogBytes(const Session& session) const {
     if (session.door == 0 || !shard_ || !shard_->door) return 0;
     const net::Connection* socket = shard_->door->listener.find(session.door);
     return socket != nullptr ? socket->backlogBytes() : 0;
 }
 
+// Time O(items + T), space O(S) (amortized).
 void GameServer::shDeliver(net::ConnectionId id, const std::byte* data, std::size_t size) {
     Session* session = sessionFor(id);
     if (session == nullptr || size == 0) return;
@@ -1591,6 +1664,7 @@ void GameServer::shDeliver(net::ConnectionId id, const std::byte* data, std::siz
     shSend(w);
 }
 
+// Time O(log fields + bytes + entities), space O(1).
 bool GameServer::shAtMarket(Session& session) {
     // Banked first: what the body earned is in the row the gateway spends.
     if (session.playing()) persistPlayer(session);
@@ -1606,6 +1680,7 @@ bool GameServer::shAtMarket(Session& session) {
            !session.arena && !session.eventKit;
 }
 
+// Time O(log fields + bytes + entities), space O(1).
 std::uint8_t GameServer::shNpcAccess(Session& session) {
     std::uint8_t access = shAtMarket(session) ? cluster::kAtMarket : 0;
     // The roll is not remembered as the market is: standing there now is the
@@ -1620,6 +1695,7 @@ std::uint8_t GameServer::shNpcAccess(Session& session) {
     return access;
 }
 
+// Time O(rows * bytes + T), space O(bytes + S).
 void GameServer::shRecover(std::uint64_t taken) {
     Shard& s = *shard_;
     // Whatever the gateway has is not to be numbered again.
@@ -1643,6 +1719,7 @@ void GameServer::shRecover(std::uint64_t taken) {
     shSend(w);
 }
 
+// Time O(bytes + nodes * log fields), space O(bytes + depth).
 void GameServer::shLeave() {
     if (config_.membership.role != cluster::Membership::Role::Shard) {
         std::fprintf(stderr, "[cluster] asked to leave, but --role shard says to stay\n");
@@ -1664,6 +1741,7 @@ void GameServer::shLeave() {
 // server's. What is left over is a squad whose only body walks to another
 // server: it goes along.
 
+// Time O(members * bytes + T), space O(bytes + S) (amortized).
 void GameServer::shSquadLeaving(net::ConnectionId id, const std::string& toBiome) {
     Session* session = sessionFor(id);
     if (session == nullptr) return;
@@ -1701,6 +1779,7 @@ void GameServer::shSquadLeaving(net::ConnectionId id, const std::string& toBiome
     shSend(w);
 }
 
+// Time O(members + bytes + T), space O(bytes + S) (amortized).
 void GameServer::shSquadArrived(const cluster::SquadState& state) {
     Squad squad;
     squad.id = state.id;
@@ -1720,6 +1799,7 @@ void GameServer::shSquadArrived(const cluster::SquadState& state) {
 // Once a tick
 // ---------------------------------------------------------------------------
 
+// Time O(n^2 + T), space O(bytes + S) (expected, amortized).
 void GameServer::shTick(double) {
     Shard& s = *shard_;
     const double now = monotonicMillis();
@@ -1766,6 +1846,7 @@ void GameServer::shTick(double) {
     stats.tickMillis = s.tickMillis;
     std::array<cluster::ServerStats::RealmLoad, kMaxRealms> loads{};
     Query<PlayerTag, Transform> flowers{world_};
+    // Callback time O(1), space O(1).
     flowers.each([&](Entity e, PlayerTag&, Transform& at) {
         if (!world_.has<Dead>(e)) ++loads[realmIndex(at.realm)].flowers;
     });
@@ -1773,6 +1854,7 @@ void GameServer::shTick(double) {
         if (entry.second.playing()) ++loads[realmIndex(entry.second.realm)].humans;
     }
     Query<MobTag, Transform, MobType> mobs{world_};
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobTag&, Transform& at, MobType& type) {
         cluster::ServerStats::RealmLoad& load = loads[realmIndex(at.realm)];
         ++load.mobs;
@@ -1789,6 +1871,7 @@ void GameServer::shTick(double) {
     for (const SpawnSystem::BiomeBossClock& clock : spawning_->bossClocks()) {
         if (!clock.scattered) continue;
         const bool ours = std::any_of(s.hosted.begin(), s.hosted.end(),
+                                      // Callback time O(bytes), space O(1).
                                       [&](const Shard::Hosted& h) { return h.biome == clock.biome; });
         if (!ours) continue;
         stats.clocks.push_back({clock.biome, clock.eternalReadyMillis - clockMillis_,
@@ -1799,6 +1882,7 @@ void GameServer::shTick(double) {
     shSend(w);
 }
 
+// Time O(n + T), space O(bytes + sessions + S) (amortized).
 void GameServer::announceByPlace(const std::string& here, const std::string& elsewhere,
                                  const std::function<bool(const Session&)>& isHere) {
     if (shard_) {

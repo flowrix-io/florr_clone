@@ -2,6 +2,9 @@
 // DebugStats window and read back by the client for the debug panel's Server
 // tab.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include <string>
@@ -15,11 +18,14 @@ using namespace flix::testsupport;
 namespace {
 
 /// The next DebugStats the server sends `client`, sent now.
+/// Time O(T), space O(S) (including broadcastDebugStats() and stepUntil()).
 bool nextDebugStats(Harness& h, NetClient& client, NetClient::ServerDebugStats& out) {
     GameServerPeer::broadcastDebugStats(h.server);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.takeServerDebugStats(out); });
 }
 
+// Time O(items * bytes), space O(1).
 int indexOf(const NetClient::ServerDebugStats& stats, const std::string& name) {
     for (std::size_t i = 0; i < stats.phases.size(); ++i) {
         if (stats.phases[i].name == name) return static_cast<int>(i);
@@ -29,8 +35,10 @@ int indexOf(const NetClient::ServerDebugStats& stats, const std::string& name) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(tick_profile_sums_phases_in_tick_order_and_starts_each_window_empty) {
     Harness h("tick-profile-sums",
+              // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& p) { seedUser(p, "watcher", "password7"); }, dataDir(), 0);
     CHECK(h.ready);
     if (!h.ready) return;
@@ -78,8 +86,10 @@ TEST(tick_profile_sums_phases_in_tick_order_and_starts_each_window_empty) {
     CHECK(stats.phases.empty());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(tick_profile_reports_the_real_tick_phases) {
     Harness h("tick-profile-real",
+              // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& p) { seedUser(p, "watcher", "password7"); }, dataDir(), 0);
     CHECK(h.ready);
     if (!h.ready) return;

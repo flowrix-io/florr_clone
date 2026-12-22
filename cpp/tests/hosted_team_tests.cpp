@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 #include "server_harness.h"
 #include "render_rig.h"
@@ -8,18 +11,24 @@
 using namespace flix;
 using namespace flix::testsupport;
 namespace {
+// Time O(log fields + T), space O(S).
 bool event(Harness& h,NetClient& client,const char* action,Json q=Json::object()){
     const auto before=client.adminTools("event").dump();q["kind"]="event";q["action"]=action;client.requestAdminTools(q);
+    // Callback time O(bytes + nodes * log fields), space O(depth + bytes).
     return h.stepUntil({&client},[&]{return client.adminTools("event").dump()!=before;});
 }
+// Time O(bytes * log records), space O(bytes).
 void seed(const std::string& path){seedUser(path,"host","password7",true);seedUser(path,"alice","password7");seedUser(path,"bob","password7");}
+// Time O(bytes + T), space O(bytes + S).
 bool join(Harness& h,NetClient& host,NetClient& alice,NetClient& bob){
     if(!loginAs(h,host,"host","password7")||!loginAs(h,alice,"alice","password7")||!loginAs(h,bob,"bob","password7"))return false;
     host.joinGame(1000,800,kAdminArenaSpawnChoice);alice.joinGame(1000,800);bob.joinGame(1000,800);
+    // Callback time O(1), space O(1).
     if(!h.stepUntil({&host,&alice,&bob},[&]{return host.status()==NetClient::Status::Playing&&alice.status()==NetClient::Status::Playing&&bob.status()==NetClient::Status::Playing;}))return false;
     return say(h,host,"/admin arena bring all");
 }
 }
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_teams_block_allied_players_pets_and_shots_and_allow_opponents){
     Harness h("hosted-teams",seed,dataDir(),0);CHECK(h.ready);if(!h.ready)return;NetClient host,alice,bob;CHECK(join(h,host,alice,bob));
     Json q=Json::object();q["mode"]="solo";CHECK(event(h,alice,"team_mode",q));CHECK(!alice.adminTools("event")["ok"].asBool());
@@ -36,6 +45,7 @@ TEST(hosted_teams_block_allied_players_pets_and_shots_and_allow_opponents){
     CHECK(say(h,host,"/admin arena return alice"));CHECK_EQ(world.get<Faction>(a->entity).hostedTeam,0);
     CHECK(event(h,host,"save_current"));Database reopened;std::string error;CHECK(reopened.load(h.dbPath,error));CHECK_EQ(reopened.storedTable("adminArena")["teams"]["assignments"][a->userId].asInt(),3);
 }
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_petal_name_bans_apply_only_to_selected_rarity_and_preserve_real_bags){
     Harness h("hosted-name-bans",seed,dataDir(),0);CHECK(h.ready);if(!h.ready)return;NetClient host,alice,bob;CHECK(join(h,host,alice,bob));
     Json q=Json::object();q["item"]="rose";q["rarity"]=int(Rarity::Rare);q["amount"]=3;CHECK(event(h,host,"clear"));CHECK(event(h,host,"add",q));q["slot"]=0;CHECK(event(h,host,"slot",q));q["rarity"]=int(Rarity::Epic);CHECK(event(h,host,"add",q));
@@ -55,6 +65,7 @@ TEST(hosted_petal_name_bans_apply_only_to_selected_rarity_and_preserve_real_bags
     // Repeated rule enforcement must never duplicate restored gear.
     q["remove"]=false;CHECK(event(h,host,"petal_ban",q));q["remove"]=true;CHECK(event(h,host,"petal_ban",q));
     CHECK_EQ(a->eventKit->itemCount(Rarity::Rare,"petal_rose"),3);CHECK(a->eventKit->loadout[0]);
+    // Callback time O(stacks * bytes), space O(bytes).
     CHECK(h.stepUntil({&alice},[&]{
         if(alice.profile().loadout.empty()||alice.profile().loadout[0].empty())return false;
         for(const auto& stack:alice.profile().inventory)
@@ -63,6 +74,7 @@ TEST(hosted_petal_name_bans_apply_only_to_selected_rarity_and_preserve_real_bags
     }));
     CHECK_EQ(h.server.database().findProgress(user->id)->inventory.dump(),normal);
 }
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_team_and_petal_name_panels_render_locally){
     Harness h("hosted-team-ui",seed,dataDir(),0);CHECK(h.ready);if(!h.ready)return;NetClient host,alice,bob;CHECK(join(h,host,alice,bob));Json q=Json::object();q["mode"]="solo";CHECK(event(h,host,"team_mode",q));CHECK(fontsReady());
     Window window;ClientSettings settings;DragState drag;SpriteCache sprites;WorldRenderer renderer;
@@ -70,7 +82,9 @@ TEST(hosted_team_and_petal_name_panels_render_locally){
     q=Json::object();q["item"]="Rose";q["rarity"]=int(Rarity::Ultra);CHECK(event(h,host,"petal_ban",q));Canvas bans=Canvas::createVirtual(820,620);MenuContext banctx{bans,window,host,sprites,renderer,settings,drag};renderPetalBans(banctx,{24,50,772,380});bans.savePPM("/tmp/flowrix-petal-name-bans.ppm");
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_personal_gear_allows_saved_loadouts_without_mutating_real_inventory){
+    // Callback time O(bytes * log strings + T), space O(S).
     Harness h("hosted-personal-presets",[](const std::string& path){
         seed(path);seedStack(path,"alice","petal_rose",Rarity::Rare,3);
         Database db;std::string error;CHECK(db.load(path,error));auto& record=db.progress(db.findUser("alice")->id);
@@ -79,7 +93,9 @@ TEST(hosted_personal_gear_allows_saved_loadouts_without_mutating_real_inventory)
     },dataDir(),0);CHECK(h.ready);if(!h.ready)return;NetClient host,alice,bob;CHECK(join(h,host,alice,bob));CHECK(event(h,host,"off"));
     auto* a=GameServerPeer::sessionOf(h.server,"alice");CHECK(a&&a->eventKit);if(!a||!a->eventKit)return;
     const auto& real=*h.server.database().findProgress(a->userId);const auto before=real.inventory.dump();
+    // Callback time O(1), space O(1).
     alice.loadLoadoutPreset(0);CHECK(h.stepUntil({&alice},[&]{return a->eventKit->loadout[0]&&a->eventKit->loadout[0]->petalType=="rose";}));CHECK_EQ(real.inventory.dump(),before);
+    // Callback time O(bytes * log slots), space O(1).
     alice.saveLoadoutPreset(1);CHECK(h.stepUntil({&alice},[&]{return real.loadoutPresets.find(loadoutPresetName(1))!=real.loadoutPresets.end();}));
     Json q=Json::object();q["item"]="Rose";q["rarity"]=int(Rarity::Rare);CHECK(event(h,host,"petal_ban",q));
     alice.loadLoadoutPreset(0);h.step(10,{&alice});CHECK(!a->eventKit->loadout[0]);CHECK_EQ(a->eventKit->itemCount(Rarity::Rare,"petal_rose"),0);CHECK_EQ(real.inventory.dump(),before);
@@ -87,17 +103,21 @@ TEST(hosted_personal_gear_allows_saved_loadouts_without_mutating_real_inventory)
     alice.saveLoadoutPreset(2);h.step(8,{&alice});CHECK(real.loadoutPresets.find(loadoutPresetName(2))==real.loadoutPresets.end());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_pvp_and_map_updates_keep_the_world_visible_without_a_teleport_iris){
     Harness h("hosted-no-flash",seed,dataDir(),0);CHECK(h.ready);if(!h.ready)return;NetClient host,alice,bob;CHECK(join(h,host,alice,bob));
+    // Callback time O(1), space O(1) (expected).
     CHECK(h.stepUntil({&host,&alice,&bob},[&]{return host.view().entities().count(host.view().self().netId)>0;}));
     Vec2 arrival;while(host.takeRealmChange(arrival)){}host.takeTeleported();const auto self=host.view().self().netId;
     CHECK(say(h,host,"/admin arena pvp on"));CHECK(!host.takeTeleported());CHECK(!host.takeRealmChange(arrival));CHECK(host.view().entities().count(self)>0);
     CHECK(say(h,host,"/admin arena pvp off"));CHECK(!host.takeTeleported());CHECK(!host.takeRealmChange(arrival));CHECK(host.view().entities().count(self)>0);
     Json q=Json::object();q["kind"]="arena";q["action"]="update";const auto previous=host.adminTools("arena").dump();host.requestAdminTools(q);
+    // Callback time O(bytes + nodes * log fields), space O(depth + bytes).
     CHECK(h.stepUntil({&host},[&]{return host.adminTools("arena").dump()!=previous;}));CHECK(host.adminTools("arena")["ok"].asBool());CHECK(!host.takeTeleported());CHECK(host.view().entities().count(self)>0);CHECK(host.takeRealmChange(arrival));
     CHECK(say(h,host,"/admin arena wall desert"));CHECK(!host.takeTeleported());CHECK(host.view().entities().count(self)>0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_no_teams_clears_assignments_and_preserves_both_pvp_settings){
     Harness h("hosted-no-teams",seed,dataDir(),0);CHECK(h.ready);if(!h.ready)return;NetClient host,alice,bob;CHECK(join(h,host,alice,bob));
     auto* a=GameServerPeer::sessionOf(h.server,"alice");auto* b=GameServerPeer::sessionOf(h.server,"bob");CHECK(a&&b);if(!a||!b)return;World& world=h.server.world();
@@ -108,6 +128,7 @@ TEST(hosted_no_teams_clears_assignments_and_preserves_both_pvp_settings){
     q["mode"]="solo";CHECK(event(h,host,"team_mode",q));q["mode"]="none";CHECK(event(h,host,"team_mode",q));CHECK_EQ(world.get<Faction>(a->entity).hostedTeam,0);CHECK(world.get<Faction>(a->entity).friendlyFireEnabled);CHECK(CombatSystem::canDamage(world,a->entity,b->entity));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_slot_limits_restore_gear_without_overwriting_replacements){
     Harness h("hosted-slot-restore",seed,dataDir(),0);CHECK(h.ready);if(!h.ready)return;
     NetClient host,alice,bob;CHECK(join(h,host,alice,bob));
@@ -120,25 +141,33 @@ TEST(hosted_slot_limits_restore_gear_without_overwriting_replacements){
     StoredItem replacement;replacement.petalType="basic";replacement.rarity=Rarity::Common;a->eventKit->loadout[1]=replacement;
     q["remove"]=true;CHECK(event(h,host,"petal_ban",q));CHECK_EQ(a->eventKit->loadout[1]->petalType,"basic");CHECK_EQ(a->eventKit->itemCount(Rarity::Rare,"petal_rose"),4);
 }
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_stars_and_talents_are_consistent_and_do_not_change_real_account){
+    // Callback time O(T), space O(S) (including seed() and load()).
     Harness h("hosted-stars-talents",[](const std::string& path){
         seed(path);Database db;std::string error;CHECK(db.load(path,error));
         auto& r=db.progress(db.findUser("alice")->id);r.stars=1234;r.totalXp=1e9;r.skills.set(SkillId::Damage,0);db.markDirty();CHECK(db.save());
     },dataDir(),0);CHECK(h.ready);if(!h.ready)return;NetClient host,alice,bob;CHECK(join(h,host,alice,bob));
     auto* a=GameServerPeer::sessionOf(h.server,"alice");CHECK(a&&a->eventKit);if(!a||!a->eventKit)return;
     const double balance=h.server.database().findProgress(a->userId)->stars;
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice},[&]{return alice.profile().stars==balance;}));CHECK_EQ(h.server.world().get<PlayerProgress>(a->entity).stars,balance);
+    // Callback time O(1), space O(1).
     alice.requestResetSkills();CHECK(h.stepUntil({&alice},[&]{return alice.profile().skills.level(SkillId::Damage)==-1;}));
     CHECK_EQ(a->eventKit->skills.level(SkillId::Damage),-1);CHECK_EQ(h.server.world().get<PlayerSkillTree>(a->entity).skills.level(SkillId::Damage),-1);
+    // Callback time O(1), space O(1).
     alice.requestUpgradeSkill(SkillId::Damage,0);CHECK(h.stepUntil({&alice},[&]{return alice.profile().skills.level(SkillId::Damage)==0;}));
     a->eventKit->stars=1240;h.server.world().get<PlayerProgress>(a->entity).stars=1240;
     CHECK(event(h,host,"clear"));CHECK_EQ(a->eventKit->stars,1240);CHECK_EQ(h.server.world().get<PlayerProgress>(a->entity).stars,1240);
+    // Callback time O(1), space O(1).
     alice.requestResetSkills();CHECK(h.stepUntil({&alice},[&]{return alice.profile().skills.level(SkillId::Damage)==-1;}));
     const auto& permanent=*h.server.database().findProgress(a->userId);CHECK_EQ(permanent.stars,balance);CHECK_EQ(permanent.skills.level(SkillId::Damage),0);
+    // Callback time O(1), space O(1).
     CHECK(say(h,host,"/admin arena return alice"));CHECK(h.stepUntil({&alice},[&]{return alice.profile().stars==balance&&alice.profile().skills.level(SkillId::Damage)==0;}));
     CHECK(!a->eventRestricted);CHECK_EQ(h.server.world().get<PlayerProgress>(a->entity).stars,balance);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_rarity_unban_restores_multiple_stacks_and_banned_pickups_once){
     Harness h("hosted-rarity-restore",seed,dataDir(),0);CHECK(h.ready);if(!h.ready)return;
     NetClient host,alice,bob;CHECK(join(h,host,alice,bob));CHECK(event(h,host,"clear"));
@@ -152,6 +181,7 @@ TEST(hosted_rarity_unban_restores_multiple_stacks_and_banned_pickups_once){
     alice.requestResetSkills();h.step(10,{&alice});CHECK_EQ(a->eventKit->itemCount(Rarity::Rare,"petal_rose"),5);CHECK_EQ(a->eventKit->itemCount(Rarity::Rare,"petal_basic"),3);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_no_summons_blocks_every_hatcher_and_shot_summoner_and_removes_live_pets){
     Harness h("hosted-no-summons",seed,dataDir(),0);CHECK(h.ready);if(!h.ready)return;
     NetClient host,alice,bob;CHECK(join(h,host,alice,bob));CHECK(event(h,host,"clear"));
@@ -176,6 +206,7 @@ TEST(hosted_no_summons_blocks_every_hatcher_and_shot_summoner_and_removes_live_p
     const Entity ritual=world.create();SacrificeRitual pending;pending.summonAtMillis=1e12;
     world.add<SacrificeRitual>(ritual,pending);world.add<Transform>(ritual,world.get<Transform>(a->entity));
     alice.loadLoadoutPreset(0);h.step(60,{&alice});CHECK(!world.isAlive(ritual));
+    // Callback time O(1), space O(1).
     Query<Pet> pets{world};pets.each([&](Entity,Pet& p){CHECK(p.owner!=a->entity);});
     q["rules"]["noSummons"]=false;CHECK(event(h,host,"rules",q));
     for(const auto& id:summoners)CHECK_EQ(a->eventKit->itemCount(Rarity::Rare,"petal_"+id),2);

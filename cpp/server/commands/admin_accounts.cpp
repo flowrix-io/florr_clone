@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/commands/admin_command.h"
 #include <unordered_set>
 
@@ -10,18 +13,21 @@
 namespace flix {
 using namespace command;
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::shards() {
     if (words.size() > 1 && lacks(AdminPower::UpdateServer)) return;
     server.runShardsCommand(session, connection, words);
     if (words.size() > 1) audit("ran " + command);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::cluster() {
     if (lacks(AdminPower::UpdateServer)) return;
     server.runClusterCommand(session, connection, words);
     if (words.size() > 1) audit("ran " + words[0] + " " + words[1]);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::save() {
     if (words.size() >= 2) {
         CommandTarget target;
@@ -38,6 +44,7 @@ void GameServer::AdminCommand::save() {
     out("Saved " + std::to_string(saved) + " player(s)");
 }
 
+// Time O(n^2 + T), space O(n + S) (including out()).
 void GameServer::AdminCommand::listPlayers() {
     std::vector<std::string> rows;
     for (auto& entry : server.sessions_) {
@@ -66,6 +73,7 @@ void GameServer::AdminCommand::listPlayers() {
         out(row);
 }
 
+// Time O(sessions * bytes + T), space O(bytes + S) (including out()).
 void GameServer::AdminCommand::listSockets() {
     if (server.sessions_.empty()) {
         out("No sockets connected");
@@ -76,6 +84,7 @@ void GameServer::AdminCommand::listSockets() {
         out("Socket ID: " + std::to_string(entry.first));
 }
 
+// Time O(n^2 + T), space O(strings + bytes + S) (amortized).
 void GameServer::AdminCommand::deleteGuests() {
     // Only guests that never played: a guest who levelled up is a player
     // whose account happens to be named like a guest.
@@ -113,6 +122,7 @@ void GameServer::AdminCommand::deleteGuests() {
     out("Deleted " + std::to_string(doomed.size()) + " guest account(s) and their player data.");
 }
 
+// Time O(n^2 + T), space O(n + S) (expected, amortized).
 void GameServer::AdminCommand::wipeIp() {
     // The owner's rank is the database's `"owner": true` and nothing
     // else: no tier reaches it and no grant lends it (admin_tiers.h).
@@ -129,6 +139,7 @@ void GameServer::AdminCommand::wipeIp() {
     // digits), or an account standing for the hash it was made from, as
     // block_signups reads one: admins see names, not hashes.
     std::string hash = lowerCase(words[1]);
+    // Callback time O(1), space O(1).
     const bool looksLikeHash = hash.size() == 24 && std::all_of(hash.begin(), hash.end(), [](char c) {
                                    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
                                });
@@ -259,6 +270,7 @@ void GameServer::AdminCommand::wipeIp() {
         ".");
 }
 
+// Time O(n + T), space O(bytes + S).
 void GameServer::AdminCommand::changeSignupBlock() {
     if (lacks(AdminPower::BlockGuests)) return;
     const bool blocking = verb == "block_guests" || verb == "block_signups";
@@ -267,6 +279,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
         out("Usage: " + verb + " <ip hash|username> [username...] | <search>");
         return;
     }
+    // Callback time O(T), space O(S) (including blockSignups() and unblockSignups()).
     const auto act = [&](const std::string& hash) {
         if (everyKind) {
             return blocking ? server.database_.blockSignups(hash, session.username)
@@ -276,6 +289,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
                         : server.database_.unblockGuestCreation(hash);
     };
     const std::string madeWhat = everyKind ? "accounts" : "guests";
+    // Callback time O(bytes + T), space O(bytes + S).
     const auto actOnOne = [&](const std::string& hash) {
         const bool changed = act(hash);
         if (changed) {
@@ -298,6 +312,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
     // digits) ...
     const std::string& first = words[1];
     const bool looksLikeHash =
+        // Callback time O(1), space O(1).
         words.size() == 2 && first.size() == 24 && std::all_of(first.begin(), first.end(), [](char c) {
             return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
         });
@@ -307,6 +322,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
     }
     // ... or accounts, by name or by a search, each standing for the hash
     // it was made from: admins see names, not hashes.
+    // Callback time O(ids * bytes), space O(ids) (expected, amortized).
     const auto hashesOf = [&](const CommandAccounts& f) {
         std::vector<std::string> hashes;
         std::unordered_set<std::string> seen;
@@ -321,6 +337,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
     };
     CommandAccounts found;
     if (!targets(1, blocking ? "block their ip hashes" : "unblock their ip hashes", found,
+                 // Callback time O(ids * bytes), space O(bytes + ids).
                  [&](const CommandAccounts& f) {
                      return "They were made from " +
                             plural(static_cast<int>(hashesOf(f).size()), "ip hash", "ip hashes") + ".";
@@ -353,6 +370,7 @@ void GameServer::AdminCommand::changeSignupBlock() {
                               (blocking ? " already were." : " were not blocked.")));
 }
 
+// Time O(strings + T), space O(S).
 void GameServer::AdminCommand::skinVotes() {
     if (lacks(AdminPower::SkinVotes)) return;
     if (rest.empty()) {
@@ -363,6 +381,7 @@ void GameServer::AdminCommand::skinVotes() {
         out(line);
 }
 
+// Time O(names * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::clearSkinVotes() {
     if (lacks(AdminPower::SkinVotes)) return;
     if (words.size() < 2) {
@@ -374,6 +393,7 @@ void GameServer::AdminCommand::clearSkinVotes() {
     // whole school shares one and a VPN changes it, so a createdfromhash:
     // search shows who it would take before it takes anything.
     CommandAccounts found;
+    // Callback time O(ids * bytes), space O(bytes).
     if (!targets(1, "clear their skin votes", found, [&](const CommandAccounts& f) {
             int votes = 0;
             for (const std::string& id : f.ids) {
@@ -394,6 +414,7 @@ void GameServer::AdminCommand::clearSkinVotes() {
         " account(s).");
 }
 
+// Time O(blocks * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::listSignupBlocks() {
     if (lacks(AdminPower::BlockGuests)) return;
     const bool everyKind = verb == "list_signup_blocks";
@@ -413,6 +434,7 @@ void GameServer::AdminCommand::listSignupBlocks() {
     }
 }
 
+// Time O(n^2 + T), space O(n + S) (amortized).
 void GameServer::AdminCommand::listTodayLogins() {
     const std::int64_t now = server.database_.nowMillis();
     const std::int64_t dayAgo = now - 24LL * 60 * 60 * 1000;
@@ -428,6 +450,7 @@ void GameServer::AdminCommand::listTodayLogins() {
         return;
     }
     std::sort(active.begin(), active.end(),
+              // Callback time O(1), space O(1).
               [](const auto& a, const auto& b) { return a.second > b.second; });
     out("Accounts active in last 24 hours (" + std::to_string(active.size()) + "):");
     for (const auto& [username, stamp] : active) {

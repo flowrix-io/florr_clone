@@ -2,6 +2,9 @@
 // it stands in and every viewer is told; taken off, it is a flower again.
 // The aggro half is in mob_ai_tests.cpp, the roll itself in spawning_tests.cpp.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include <limits>
 
 #include "test.h"
@@ -14,12 +17,15 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Time O(T), space O(S) (including loginNew() and joinGame()).
 bool joinDisguiseTest(Harness& h, NetClient& client, const char* name) {
     if (!loginNew(h, client, name, "password7")) return false;
     client.joinGame(1280, 720);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; });
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void wear(Harness& h, const char* name, const char* petal, std::size_t slot = 0,
           Rarity rarity = Rarity::Common) {
     auto& record = GameServerPeer::record(h.server, name);
@@ -28,6 +34,7 @@ void wear(Harness& h, const char* name, const char* petal, std::size_t slot = 0,
     GameServerPeer::applyAccount(h.server, name);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including record() and applyAccount()).
 void takeOff(Harness& h, const char* name, std::size_t slot = 0) {
     auto& record = GameServerPeer::record(h.server, name);
     record.loadout.resize(kLoadoutSlots);
@@ -37,6 +44,7 @@ void takeOff(Harness& h, const char* name, std::size_t slot = 0) {
 
 /// Carries `name` onto band ground and keeps it alive there: a bare flower in
 /// a band is dead to its mobs in seconds, long before a slow reload runs out.
+/// Time O(bytes + T), space O(bytes + S).
 void standInBand(Harness& h, const char* name) {
     Vec2 at;
     CHECK(GameServerPeer::spawning(h.server)
@@ -48,6 +56,7 @@ void standInBand(Harness& h, const char* name) {
     }
 }
 
+// Time O(1), space O(1) (expected).
 const RemoteEntity* seen(const NetClient& client, Entity body, World& world) {
     const NetId* id = world.tryGet<NetId>(body);
     if (id == nullptr) return nullptr;
@@ -58,6 +67,7 @@ const RemoteEntity* seen(const NetClient& client, Entity body, World& world) {
 
 } // namespace
 
+// Time O(setup + T), space O(state + S).
 TEST(the_disguise_petal_is_shipped_as_a_worn_petal) {
     Harness h("disguise-content", {}, dataDir(), 0);
     CHECK(h.ready); if (!h.ready) return;
@@ -78,6 +88,7 @@ TEST(the_disguise_petal_is_shipped_as_a_worn_petal) {
     CHECK_NEAR(content().petalStats(index, Rarity::Universal).reloadMillis, 1000.0, 1e-6);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disguise_goes_up_only_once_its_reload_has_run_out) {
     Harness h("disguise-reload", {}, dataDir(), 0);
     CHECK(h.ready); if (!h.ready) return;
@@ -92,11 +103,13 @@ TEST(a_disguise_goes_up_only_once_its_reload_has_run_out) {
     // Most of a common's 20 s: still reloading, still a flower.
     h.step(net::kTicksPerSecond * 19, {&alice});
     CHECK(!world.get<PlayerVisuals>(body).disguised());
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return world.get<PlayerVisuals>(body).disguised(); },
                       net::kTicksPerSecond * 3));
     CHECK(h.clock - equipped >= 20000.0 - net::kTickMillis);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_worn_disguise_takes_on_a_mob_of_the_band_and_every_viewer_sees_it) {
     Harness h("disguise-worn", {}, dataDir(), 0);
     CHECK(h.ready); if (!h.ready) return;
@@ -117,12 +130,14 @@ TEST(a_worn_disguise_takes_on_a_mob_of_the_band_and_every_viewer_sees_it) {
     CHECK(!world.get<PlayerVisuals>(body).disguised());
 
     wear(h, "alice", "disguise", 0, Rarity::Universal);   // a 1 s reload
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] { return world.get<PlayerVisuals>(body).disguised(); }, 60));
     const PlayerVisuals rolled = world.get<PlayerVisuals>(body);
     CHECK(rolled.disguiseMob < content().mobCount());
     CHECK(!content().mob(rolled.disguiseMob).neverAmbient);
 
     // Told to everyone, its own player included.
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] {
         const RemoteEntity* bySelf = seen(alice, body, world);
         const RemoteEntity* byOther = seen(bob, body, world);
@@ -148,13 +163,16 @@ TEST(a_worn_disguise_takes_on_a_mob_of_the_band_and_every_viewer_sees_it) {
 
     // Off the bar, it is a flower again, on the wire too.
     takeOff(h, "alice");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] { return !world.get<PlayerVisuals>(body).disguised(); }, 20));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] {
         const RemoteEntity* bySelf = seen(alice, body, world);
         return bySelf != nullptr && !bySelf->disguised();
     }));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disguise_is_as_strong_as_the_best_disguise_petal_worn) {
     Harness h("disguise-tier", {}, dataDir(), 0);
     CHECK(h.ready); if (!h.ready) return;
@@ -165,6 +183,7 @@ TEST(a_disguise_is_as_strong_as_the_best_disguise_petal_worn) {
     standInBand(h, "alice");
 
     wear(h, "alice", "disguise", 0, Rarity::Eternal);    // a 10 s reload
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return world.get<PlayerVisuals>(body).disguised(); },
                       net::kTicksPerSecond * 12));
     CHECK(world.get<PlayerVisuals>(body).disguisePetalRarity == Rarity::Eternal);
@@ -173,6 +192,7 @@ TEST(a_disguise_is_as_strong_as_the_best_disguise_petal_worn) {
     // A better one beside it sets the tier once it has reloaded, and the look
     // already up stays.
     wear(h, "alice", "disguise", 1, Rarity::Apex);       // a 5 s reload
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         return world.get<PlayerVisuals>(body).disguisePetalRarity == Rarity::Apex;
     }, net::kTicksPerSecond * 7));
@@ -190,6 +210,7 @@ TEST(a_disguise_is_as_strong_as_the_best_disguise_petal_worn) {
     CHECK(!PlayerVisuals::foolsTier(Rarity::Super, Rarity::Universal));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disguise_waits_for_band_ground_to_roll) {
     // Nothing grows where no band is drawn, so there is nothing to pass for:
     // the petal does nothing until the flower walks into a band.
@@ -225,5 +246,6 @@ TEST(a_disguise_waits_for_band_ground_to_roll) {
     Vec2 band;
     CHECK(spawner.randomBandPoint(h.server.terrain(), Realm::Overworld, h.probeRng, band));
     CHECK(GameServerPeer::carry(h.server, "alice", Realm::Overworld, band));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return world.get<PlayerVisuals>(body).disguised(); }, 20));
 }

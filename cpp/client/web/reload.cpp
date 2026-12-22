@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/web/reload.h"
 
 #ifdef __EMSCRIPTEN__
@@ -16,6 +17,7 @@ namespace flix::web {
 // it. (The TypeScript client kept its guard under another one,
 // 'protoMismatchReloadAt' -- src/ws_client.ts, in git history at d47055a7.)
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(int, flix_reload_for_stale_build, (), {
   const key = 'florr:proto-reload';
   try {
@@ -31,23 +33,28 @@ EM_JS(int, flix_reload_for_stale_build, (), {
 // clang-format on
 
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(void, flix_clear_stale_build_guard, (), {
   try { sessionStorage.removeItem('florr:proto-reload'); } catch (e) { }
 });
 // clang-format on
 
+// Time O(1), space O(1).
 bool reloadForStaleBuild() {
     return flix_reload_for_stale_build() != 0;
 }
+// Time O(1), space O(1).
 void clearStaleBuildGuard() {
     flix_clear_stale_build_guard();
 }
 
 #else
 
+// Time O(1), space O(1).
 bool reloadForStaleBuild() {
     return false;
 }
+// Time O(1), space O(1).
 void clearStaleBuildGuard() {
 }
 

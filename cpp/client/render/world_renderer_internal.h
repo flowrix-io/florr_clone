@@ -71,6 +71,7 @@ constexpr double kDropDespawnSeconds = 0.3;
 /// only, and a zero (or an absent field) means "unscaled" rather than
 /// "invisible", exactly as MobConfig::visualScale is treated. Times its
 /// `world_scale`, which only the world reads -- item tiles never call this.
+/// Time O(1), space O(1).
 inline double petalArtScale(const PetalConfig* config) {
     if (!config) return 1.0;
     const double visual = config->visualScale > 0 ? config->visualScale : 1.0;
@@ -83,6 +84,7 @@ inline double petalArtScale(const PetalConfig* config) {
 /// accumulated over the discs still to come lands on `ramp(r)`. `ramp` takes
 /// the distance from the centre in the units of `radius`, and should be zero
 /// there.
+/// Time O(1), space O(1).
 template <typename Ramp>
 void fillRadialRamp(Canvas& canvas, double radius, std::uint32_t rgb, int bands, Ramp ramp) {
     const int kBands = std::max(2, bands);
@@ -103,6 +105,7 @@ void fillRadialRamp(Canvas& canvas, double radius, std::uint32_t rgb, int bands,
 /// Same stable integer-hash shape used by the TypeScript glitch effect. The
 /// C++ client has numeric network ids instead of socket-id strings, so the id
 /// is the stable per-player seed.
+/// Time O(1), space O(1).
 inline double hash01(std::uint32_t a, std::uint32_t b) {
     std::uint32_t h = a * 374761393u + b * 668265263u;
     h = (h ^ (h >> 13)) * 1274126177u;
@@ -113,9 +116,11 @@ inline double hash01(std::uint32_t a, std::uint32_t b) {
 /// canvas had. A tint of alpha zero changes nothing.
 class ScopedColorTint {
   public:
+    // Time O(1), space O(1).
     ScopedColorTint(Canvas& canvas, Color tint) : canvas_(canvas), saved_(canvas.colorTint()) {
         if (tint.a != 0) canvas.setColorTint(tint);
     }
+    // Time O(1), space O(1).
     ~ScopedColorTint() { canvas_.setColorTint(saved_); }
     ScopedColorTint(const ScopedColorTint&) = delete;
     ScopedColorTint& operator=(const ScopedColorTint&) = delete;
@@ -144,6 +149,7 @@ constexpr int kGlitchMaxAtlas = 1536;
 // Two seconds at 60 fps: an atlas nothing has wanted for that long is freed.
 constexpr std::uint64_t kGlitchAtlasIdleFrames = 120;
 
+// Time O(1), space O(1).
 inline int glitchAtlasSize(int atLeast) {
     return atLeast <= kGlitchMinAtlas ? kGlitchMinAtlas : kGlitchMaxAtlas;
 }

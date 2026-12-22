@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/render/skin_render.h"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 
 namespace flix {
 
+// Time O(bytes), space O(1).
 std::uint32_t skinHexColor(const std::string& text, std::uint32_t fallback) {
     if (!isSkinHexColor(text)) return fallback;
     return static_cast<std::uint32_t>(std::strtoul(text.c_str() + 1, nullptr, 16));
@@ -18,7 +20,9 @@ namespace {
 
 /// The shape's extent in its own drawing space -- after the translate and the
 /// rotation, as the path below is built -- which is what a gradient spans.
+/// Time O(points), space O(1).
 void shapeBounds(const SkinShape& s, double& x0, double& y0, double& x1, double& y1) {
+    // Callback time O(1), space O(1).
     const auto take = [&](double x, double y) {
         x0 = std::min(x0, x);
         y0 = std::min(y0, y);
@@ -65,6 +69,7 @@ void shapeBounds(const SkinShape& s, double& x0, double& y0, double& x1, double&
 
 /// `fill` into `fill2` across the shape: along `gangle` for Linear, out from
 /// the middle for Radial.
+/// Time O(points), space O(1).
 CanvasGradient shapeGradient(Canvas& canvas, const SkinShape& s) {
     double x0, y0, x1, y1;
     shapeBounds(s, x0, y0, x1, y1);
@@ -91,6 +96,7 @@ CanvasGradient shapeGradient(Canvas& canvas, const SkinShape& s) {
 
 } // namespace
 
+// Time O(shapes * points + shapes * bytes), space O(1).
 void renderSkinShapes(Canvas& canvas, const std::vector<SkinShape>& shapes, double radius) {
     const double scale = radius / 25.0;
     const float tau = static_cast<float>(kPi * 2.0);

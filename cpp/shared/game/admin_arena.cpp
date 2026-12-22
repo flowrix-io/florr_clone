@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "shared/game/admin_arena.h"
 
 #include <algorithm>
@@ -10,11 +13,13 @@
 namespace flix {
 namespace {
 
+// Time O(bytes), space O(bytes).
 std::string directoryPart(const std::string& path) {
     const std::size_t slash = path.find_last_of("/\\");
     return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
 }
 
+// Time O(bytes), space O(bytes).
 std::string resolveAgainst(const std::string& file, const std::string& reference) {
     if (!reference.empty() && (reference[0] == '/' || reference[0] == '\\')) return reference;
     return directoryPart(file) + "/" + reference;
@@ -22,6 +27,7 @@ std::string resolveAgainst(const std::string& file, const std::string& reference
 
 /// The gid that paints the tile whose art is `image`, through whichever of the
 /// document's tilesets holds it. 0 when none does.
+/// Time O(n^3 + T), space O(bytes + S).
 std::uint32_t gidOfArt(const Json& tilesets, const std::string& docPath, const std::string& image,
                        std::string& errorOut) {
     for (const Json& reference : tilesets.items()) {
@@ -45,6 +51,7 @@ std::uint32_t gidOfArt(const Json& tilesets, const std::string& docPath, const s
     return 0;
 }
 
+// Time O(log fields + bytes), space O(bytes).
 Json property(const char* name, bool value) {
     Json p = Json::object();
     p["name"] = name;
@@ -53,6 +60,7 @@ Json property(const char* name, bool value) {
     return p;
 }
 
+// Time O(items + log fields + bytes), space O(bytes).
 Json tileLayer(int id, const char* name, bool collides, const std::vector<std::uint32_t>& gids,
                int cols, int rows) {
     Json layer = Json::object();
@@ -75,6 +83,7 @@ Json tileLayer(int id, const char* name, bool collides, const std::vector<std::u
     return layer;
 }
 
+// Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 void flattenTileLayers(const Json& list, std::vector<const Json*>& out) {
     for (const Json& layer : list.items()) {
         if (!layer.isObject()) continue;
@@ -88,6 +97,7 @@ void flattenTileLayers(const Json& list, std::vector<const Json*>& out) {
 
 } // namespace
 
+// Time O(n^2 + T), space O(bytes + nodes + S).
 bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, TiledMap& out,
                         std::string& pathOut, std::string& errorOut) {
     if (!layout.valid()) {
@@ -174,6 +184,7 @@ bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, T
     const std::uint32_t wallGid = gidOfArt(doc["tilesets"], pathOut, wallTheme.wall, errorOut);
     if (wallGid == 0) return false;
 
+    // Callback time O(1), space O(1).
     const auto edit = [&](std::size_t i) { return static_cast<AdminArenaEdit>(layout.edits[i]); };
 
     Json layers = Json::array();
@@ -212,6 +223,7 @@ bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, T
     std::vector<std::uint32_t> walls(cellCount, 0);
     for (std::size_t i = 0; i < cellCount; ++i)
         if (edit(i) == AdminArenaEdit::Wall) walls[i] = wallGid;
+    // Callback time O(1), space O(1).
     const auto onBorder = [&](int x, int y) {
         return x == 0 || y == 0 || x == cols - 1 || y == rows - 1;
     };
@@ -247,6 +259,7 @@ bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, T
     return out.load(doc, pathOut, errorOut);
 }
 
+// Time O(items + bytes), space O(bytes) (amortized).
 std::string adminArenaEditsToText(const std::vector<std::uint8_t>& edits) {
     std::string text;
     text.reserve(edits.size());
@@ -255,6 +268,7 @@ std::string adminArenaEditsToText(const std::vector<std::uint8_t>& edits) {
     return text;
 }
 
+// Time O(bytes + items), space O(items + bytes) (amortized).
 bool adminArenaEditsFromText(const std::string& text, std::size_t expected,
                              std::vector<std::uint8_t>& out) {
     out.clear();

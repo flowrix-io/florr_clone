@@ -19,6 +19,9 @@
 //   players  flowers in the crowd (default: 50)
 //   mobs     mobs the console keeps alive around the crowd (default: 500;
 //            ignored by `spread`)
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -42,10 +45,12 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+// Time O(1), space O(1).
 double millisSince(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
+// Time O(samples log samples), space O(log samples).
 double percentile(std::vector<double> samples, double p) {
     if (samples.empty()) return 0.0;
     std::sort(samples.begin(), samples.end());
@@ -63,6 +68,7 @@ bool gVeterans = false;
 /// The admin and every fighter, made before the server opens the database:
 /// signing that many up over the wire would trip the per-address limit on
 /// new accounts.
+/// Time O(n^3 + T), space O(bytes + S).
 void seedAccounts(const std::string& path) {
     Database db;
     std::string error;
@@ -111,6 +117,7 @@ constexpr const char* const kMobRarities[] = {"epic", "legendary", "mythic", "ul
 
 } // namespace
 
+// Time O(n^3 log n + T), space O(n^2 + S) (amortized).
 int main(int argc, char** argv) {
     const double seconds = argc > 1 ? std::atof(argv[1]) : 20.0;
     const int players = argc > 2 ? std::max(1, std::atoi(argv[2])) : 50;
@@ -148,8 +155,10 @@ int main(int argc, char** argv) {
         clients.back()->joinGame(1920, 1080, {}, name);
         all.push_back(clients.back().get());
     }
+    // Callback time O(items), space O(1).
     if (!h.stepUntil(all, [&] {
             return std::all_of(all.begin(), all.end(),
+                               // Callback time O(1), space O(1).
                                [](NetClient* c) { return c->status() == NetClient::Status::Playing; });
         })) {
         std::printf("clients never reached Playing\n");
@@ -191,9 +200,11 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Callback time O(mobs), space O(1).
     const auto countMobs = [&] {
         int n = 0;
         Query<MobTag, Transform> mobs{world};
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& at) {
             if (at.realm == realm && (at.position - centre).length() < 2500.0) ++n;
         });
@@ -257,6 +268,7 @@ int main(int argc, char** argv) {
         }
         std::size_t shots = 0;
         Query<ProjectileTag> projectiles{world};
+        // Callback time O(1), space O(1).
         projectiles.each([&](Entity, ProjectileTag&) { ++shots; });
         peakShots = std::max(peakShots, shots);
         shotSum += shots;
@@ -270,6 +282,7 @@ int main(int argc, char** argv) {
     std::size_t mobsInWorld = 0;
     {
         Query<MobTag> mobs{world};
+        // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&) { ++mobsInWorld; });
     }
     std::printf("players=%d seconds=%.0f mob target=%d %s; mobs in the world at the end: %zu\n",

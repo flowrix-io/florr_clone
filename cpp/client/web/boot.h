@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // Running a script in place of the game when the page loads.
 //
 // The asset browser (Debug > Assets > Boot) can name a JavaScript file for the
@@ -36,32 +37,40 @@ inline constexpr const char* kBootToolDirectory = "/boot";
 
 /// Whether this page reads a boot script at all: both shells do, and say so
 /// by installing Module.flixBoot. False natively, where there is no page.
+/// Time O(1), space O(1).
 bool bootScriptsSupported();
 
 /// Why a choice cannot be stored, or empty when it can: no page to run one,
 /// or no browser storage to keep it in.
+/// Time O(1), space O(1).
 std::string bootUnavailableReason();
 
 /// The path of the script this page load ran in place of the game, or empty
 /// when it started the game directly.
+/// Time O(bytes), space O(bytes).
 std::string bootedThrough();
 
 /// What the next page load will run. Empty for the game.
 struct BootChoice {
     std::string path;
     std::string source;
+    // Time O(1), space O(1).
     bool empty() const { return source.empty(); }
 };
+// Time O(bytes), space O(bytes).
 BootChoice storedBootChoice();
 
 /// Makes `source` -- the file at `path`, as it reads now -- what the next page
 /// load runs.
+/// Time O(bytes), space O(bytes).
 bool storeBootChoice(const std::string& path, const std::string& source, std::string& error);
 
 /// Makes the next page load start the game again.
+/// Time O(1), space O(1).
 bool clearBootChoice(std::string& error);
 
 /// Reloads the page, which is what puts a new choice into effect.
+/// Time O(1), space O(1).
 void reloadPage();
 
 } // namespace flix::web

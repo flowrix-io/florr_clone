@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/systems/mob_ai.h"
 
 #include "server/systems/combat.h"
@@ -22,6 +25,7 @@ namespace {
 /// every petal there does, and its health that ladder to the 1.3 -- florr's
 /// Rift missile health (client.wasm, pow(rift, 1.3) where its own table
 /// would be read).
+/// Time O(1), space O(1).
 PetalStats ammoStats(const ContentRegistry& registry, std::uint16_t petalIndex, Rarity rarity,
                      Realm realm) {
     const StatScaling scaling = scalingIn(realm);
@@ -41,6 +45,7 @@ namespace {
 /// produce a heading out of pure rounding noise.
 constexpr double kDirectionEpsilonSq = 1e-9;
 
+// Time O(1), space O(1).
 UniversalAttack universalAttackOf(const World& world, Entity mob) {
     const auto* event = world.tryGet<UniversalEvent>(mob);
     const auto* type = world.tryGet<MobType>(mob);
@@ -64,6 +69,7 @@ constexpr std::uint64_t kLedgerSweepTicks = 300;
 /// Whether a flower is wearing something that makes it MORE conspicuous -- a
 /// bulb's glow -- rather than less (poo) or neither. Only such a flower is
 /// noticed by a neutral mob; see steerAggressive.
+/// Time O(1), space O(1).
 bool aggroRaised(const PlayerModifiers& mods) {
     return mods.aggroRadiusBonus > 0.0 || mods.aggroRangeScale > 1.0;
 }
@@ -76,6 +82,7 @@ bool aggroRaised(const PlayerModifiers& mods) {
 /// already clamped), not to the pet's own view box: a zoomed-out player can
 /// point past that box, and the pointer is wherever they can see. The claim is
 /// also what keeps a client from naming a point across the map.
+/// Time O(1), space O(1).
 bool petPointer(World& world, Entity owner, Rarity petRarity, Vec2 ownerPosition, Vec2& pointer) {
     const PlayerModifiers* mods = world.tryGet<PlayerModifiers>(owner);
     if (mods == nullptr || !mods->controlsPets || petRarity > mods->petControlRarity) {
@@ -96,6 +103,7 @@ bool petPointer(World& world, Entity owner, Rarity petRarity, Vec2 ownerPosition
 /// A slow changes what the mob ASKS for, not how physics answers it, so it is
 /// folded into the desired speed here rather than into the movement
 /// integrator -- applied in both places it would land twice on one tick.
+/// Time O(1), space O(1).
 double slowFactorOf(World& world, Entity self, double nowMillis, double topSpeed) {
     const Afflictions* afflictions = world.tryGet<Afflictions>(self);
     double factor = afflictions != nullptr && afflictions->slowed(nowMillis)
@@ -120,6 +128,7 @@ double slowFactorOf(World& world, Entity self, double nowMillis, double topSpeed
 /// Whether a stinger shooter has its tail on the bearing closely enough to let
 /// the volley go. Measured off the nose's OFFSET from the bearing, so it does
 /// not care which side of the wrap the mob's absolute angle landed on.
+/// Time O(1), space O(1).
 bool stingerAimed(double bearing, double current) {
     return kPi - std::fabs(angleDelta(bearing, current)) <= kStingerAimTolerance;
 }
@@ -143,6 +152,7 @@ bool stingerAimed(double bearing, double current) {
 /// swing flips it at exactly the moment it matters and the mob unwinds the far
 /// way round -- the whole bug this function exists to prevent, only now
 /// invisible against a flower that happens to stand still.
+/// Time O(1), space O(1).
 double stingerFacing(double bearing, double current, bool winding, double step, std::int8_t& side) {
     const double offset = angleDelta(bearing, current);
     // Magnitude off the live offset, so the swing still tracks a flower that
@@ -206,6 +216,7 @@ struct VolleyShot {
 /// The same archetype a petal's shot is built with -- a mob's projectile is
 /// the same object fired by the other side, and combat resolves both through
 /// one path.
+/// Time O(1), space O(1).
 void spawnShot(World& world, const VolleyShot& shot) {
     // A phase change can happen after the volley was queued this tick.
     if (shot.universal.root != NULL_ENTITY) {
@@ -284,6 +295,7 @@ struct WebDrop {
 
 /// The same archetype a Web petal's field is built with (emitGroundEffect),
 /// plus the Faction above and the flag that lets it catch a flower.
+/// Time O(1), space O(1).
 void spawnWeb(World& world, const WebDrop& web) {
     const Entity e = world.create();
     world.add<GroundEffectTag>(e);
@@ -313,6 +325,7 @@ void spawnWeb(World& world, const WebDrop& web) {
 // Facing
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 double steerFacing(double current, Vec2 travel, bool hideRotation, bool reversed, double maxTurn) {
     // Drawn upright whatever it is doing: a hole and a sandstorm have no front.
     if (hideRotation) return 0.0;
@@ -334,6 +347,7 @@ double steerFacing(double current, Vec2 travel, bool hideRotation, bool reversed
 // Standoff
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 double shooterStandoff(double shotReach, double ownRadius, double targetRadius) {
     // What the reference holds, measured from the two skins so the number
     // means the same thing at every tier.
@@ -345,6 +359,7 @@ double shooterStandoff(double shotReach, double ownRadius, double targetRadius) 
     return std::min(wanted, std::max(0.0, usable));
 }
 
+// Time O(1), space O(1).
 bool shotCanReach(double gap, double shotReach, double targetRadius) {
     return gap <= shotReach + targetRadius;
 }
@@ -353,6 +368,7 @@ bool shotCanReach(double gap, double shotReach, double targetRadius) {
 // Construction
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 MobAiSystem::MobAiSystem(World& world, std::uint64_t seed)
     : mobs_(world), pets_(world), segments_(world), nests_(world), rings_(world), seeds_(world),
       playerModifiers_(world), players_(world), rng_(seed) {
@@ -379,6 +395,7 @@ MobAiSystem::MobAiSystem(World& world, std::uint64_t seed)
 // Content
 // ---------------------------------------------------------------------------
 
+// Time O(items), space O(items).
 MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarity) {
     const ContentRegistry& registry = content();
 
@@ -459,6 +476,7 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
     return drive;
 }
 
+// Time O(items), space O(items).
 MobAiSystem::Drive MobAiSystem::driveOf(World& world, Entity self, const MobType& type) {
     Drive drive = driveFor(type.configIndex, type.rarity);
     const MobAi* ai = world.tryGet<MobAi>(self);
@@ -481,6 +499,7 @@ MobAiSystem::Drive MobAiSystem::driveOf(World& world, Entity self, const MobType
     return drive;
 }
 
+// Time O(1), space O(1).
 void MobAiSystem::equipBehaviour(World& world, Entity self, const Drive& drive, double nowMillis) {
     // What the mob is ACTUALLY running, which is what decides the components it
     // needs: a summon or a test may hand a mob a behaviour its config never
@@ -519,6 +538,7 @@ void MobAiSystem::equipBehaviour(World& world, Entity self, const Drive& drive, 
     }
 }
 
+// Time O(T), space O(S).
 void MobAiSystem::layWeb(World& world, Entity self, double nowMillis, CommandBuffer& commands) {
     WebClock* clock = world.tryGet<WebClock>(self);
     if (clock == nullptr || nowMillis < clock->nextMillis) return;
@@ -550,9 +570,11 @@ void MobAiSystem::layWeb(World& world, Entity self, double nowMillis, CommandBuf
     web.rarity = type->rarity;
     web.identified = static_cast<bool>(allocateNetId);
     web.netId = web.identified ? allocateNetId() : 0;
+    // Callback time O(1), space O(1).
     commands.defer([web](World& deferred) { spawnWeb(deferred, web); });
 }
 
+// Time O(T), space O(S).
 void MobAiSystem::dropProjectile(World& world, Entity self, double nowMillis, CommandBuffer& commands) {
     DropClock* clock = world.tryGet<DropClock>(self);
     if (clock == nullptr || nowMillis < clock->nextMillis) return;
@@ -615,9 +637,11 @@ void MobAiSystem::dropProjectile(World& world, Entity self, double nowMillis, Co
     shot.glitchInfecting = config.glitchInfecting;
     shot.identified = static_cast<bool>(allocateNetId);
     shot.netId = shot.identified ? allocateNetId() : 0;
+    // Callback time O(1), space O(1).
     commands.defer([shot](World& deferred) { spawnShot(deferred, shot); });
 }
 
+// Time O(1), space O(1).
 void MobAiSystem::recover(World& world, Entity self, const Drive& drive, double nowMillis, double dt) {
     MobAi* ai = world.tryGet<MobAi>(self);
     Health* health = world.tryGet<Health>(self);
@@ -644,6 +668,7 @@ void MobAiSystem::recover(World& world, Entity self, const Drive& drive, double 
 namespace {
 
 /// A Universal going through Hel's walls sees through them too.
+/// Time O(1), space O(1).
 bool seesThroughPhasedWalls(const MobAi* ai, Vec2 target) {
     (void)target;
     return ai != nullptr && ai->phasesWalls;
@@ -651,6 +676,7 @@ bool seesThroughPhasedWalls(const MobAi* ai, Vec2 target) {
 
 } // namespace
 
+// Time O(n log n + T), space O(log candidates + S) (including segmentBlocked()).
 Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain, Entity self, Vec2 from,
                                   Realm realm, double range, bool raisedOnly, const MobType* selfType) {
     ++stats_.targetScans;
@@ -690,6 +716,7 @@ Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain, Entity s
     }
 
     std::sort(candidates_.begin(), candidates_.end(),
+              // Callback time O(1), space O(1).
               [](const Candidate& a, const Candidate& b) { return a.score < b.score; });
 
     // Nearest-first, stopping at the first one actually visible. Raycasting
@@ -708,6 +735,7 @@ Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain, Entity s
     return NULL_ENTITY;
 }
 
+// Time O(entities * contributors), space O(1).
 bool MobAiSystem::disguisedFrom(World& world, Entity self, const MobType& selfType, Entity target) {
     const PlayerVisuals* visuals = world.tryGet<PlayerVisuals>(target);
     if (visuals == nullptr || !visuals->fools(selfType.configIndex, selfType.rarity)) {
@@ -730,6 +758,7 @@ bool MobAiSystem::disguisedFrom(World& world, Entity self, const MobType& selfTy
     return true;
 }
 
+// Time O(n log n + T), space O(log candidates + S) (including segmentBlocked()).
 Entity MobAiSystem::acquirePetTarget(const Terrain& terrain, Entity self, Vec2 from, Realm realm,
                                      double range) {
     if (petList_.empty()) return NULL_ENTITY;
@@ -753,6 +782,7 @@ Entity MobAiSystem::acquirePetTarget(const Terrain& terrain, Entity self, Vec2 f
     // Squared distance sorts in the same order the distance does, so the scan
     // never takes a square root it does not have to.
     std::sort(candidates_.begin(), candidates_.end(),
+              // Callback time O(1), space O(1).
               [](const Candidate& a, const Candidate& b) { return a.score < b.score; });
     const std::size_t rays =
         std::min<std::size_t>(candidates_.size(), static_cast<std::size_t>(kTargetLosRayCap));
@@ -762,6 +792,7 @@ Entity MobAiSystem::acquirePetTarget(const Terrain& terrain, Entity self, Vec2 f
     return NULL_ENTITY;
 }
 
+// Time O(contributors), space O(1).
 Entity MobAiSystem::nearestAttacker(World& world, Entity self, Vec2 from, Realm realm,
                                     double radius) const {
     // Bounty is the ledger combat already keeps of who hurt this mob, so
@@ -793,6 +824,7 @@ Entity MobAiSystem::nearestAttacker(World& world, Entity self, Vec2 from, Realm 
     return best;
 }
 
+// Time O(T), space O(S) (including segmentBlocked()).
 bool MobAiSystem::holdTarget(World& world, const Terrain& terrain, Entity self, Vec2 from, Realm realm,
                              MobAi& ai, double range, double nowMillis) const {
     const Entity target = ai.target;
@@ -841,6 +873,7 @@ bool MobAiSystem::holdTarget(World& world, const Terrain& terrain, Entity self, 
     return nowMillis - ai.unseenSinceMillis < kMobSightGraceMillis;
 }
 
+// Time O(1), space O(1) (expected, amortized).
 void MobAiSystem::collectChain(World& world, Entity self, std::vector<Entity>& out) const {
     out.clear();
     out.push_back(self);
@@ -858,6 +891,7 @@ void MobAiSystem::collectChain(World& world, Entity self, std::vector<Entity>& o
     }
 }
 
+// Time O(entities * contributors), space O(1) (expected).
 Entity MobAiSystem::freshProvoker(World& world, Entity self, Vec2 from, Realm realm) {
     collectChain(world, self, chainScratch_);
 
@@ -903,6 +937,7 @@ Entity MobAiSystem::freshProvoker(World& world, Entity self, Vec2 from, Realm re
     return best;
 }
 
+// Time O(entries), space O(1).
 void MobAiSystem::stampAttack(World& world, Entity self, MobAi& ai, double nowMillis,
                               const Drive& drive) {
     double cooldown = drive.attackCooldownMillis;
@@ -921,6 +956,7 @@ void MobAiSystem::stampAttack(World& world, Entity self, MobAi& ai, double nowMi
     ++stats_.attacks;
 }
 
+// Time O(commands + T), space O(S).
 void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, MobAi& ai,
                              const Drive& drive, Vec2 from, double aimAngle, Vec2 shooterVelocity,
                              double nowMillis, CommandBuffer& commands) {
@@ -1115,6 +1151,7 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
         shot.from = from + Vec2::fromAngle(shot.angle, muzzle);
         shot.identified = static_cast<bool>(allocateNetId);
         shot.netId = shot.identified ? allocateNetId() : 0;
+        // Callback time O(1), space O(1).
         commands.defer([shot](World& deferred) { spawnShot(deferred, shot); });
     }
 
@@ -1145,6 +1182,7 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
 // Behaviours
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 Vec2 gardnStep(Vec2 velocity, Vec2 terminal, double dt) {
     // gardn applies (1 - friction) once per 20 Hz tick; this is the same decay
     // spread over whatever step the caller takes, so the mob covers the same
@@ -1153,6 +1191,7 @@ Vec2 gardnStep(Vec2 velocity, Vec2 terminal, double dt) {
     return velocity * decay + terminal * (1.0 - decay);
 }
 
+// Time O(1), space O(1).
 void MobAiSystem::driftPassive(World& world, Entity self, Motion& motion, MobAi& ai, const Drive& drive,
                                double slow, double nowMillis, double dt) {
     const double speed = drive.speed * slow;
@@ -1228,6 +1267,7 @@ void MobAiSystem::driftPassive(World& world, Entity self, Motion& motion, MobAi&
     motion.velocity = passive->velocity;
 }
 
+// Time O(1), space O(1).
 Vec2 steerCrab(MobAi& ai, Vec2 toTarget, double ownRadius, double strafeSpeed, double nowMillis,
                Vec2& facing) {
     // Just engaged: begin sidling.
@@ -1277,6 +1317,7 @@ Vec2 steerCrab(MobAi& ai, Vec2 toTarget, double ownRadius, double strafeSpeed, d
     return length > 0.0 ? walk * (strafeSpeed / length) : Vec2{0, 0};
 }
 
+// Time O(1), space O(1).
 Vec2 steerJump(MobAi& ai, Vec2 toTarget, double distance, double pauseMillis, double slow,
                double nowMillis, double dt, Vec2& facing) {
     // Landed and rested: take off at where the target is now. Standing right
@@ -1297,6 +1338,7 @@ Vec2 steerJump(MobAi& ai, Vec2 toTarget, double distance, double pauseMillis, do
     return Vec2{0, 0};
 }
 
+// Time O(T), space O(S) (including resolveWall()).
 double turnOffWalls(const Terrain& terrain, Vec2 at, Realm realm, double heading) {
     const Vec2 ahead = Vec2::fromAngle(heading);
     const Vec2 probe = at + ahead * kWallProbeDistance;
@@ -1314,6 +1356,7 @@ double turnOffWalls(const Terrain& terrain, Vec2 at, Realm realm, double heading
     return (ahead - normal * (2.0 * into)).angle();
 }
 
+// Time O(1), space O(1).
 Vec2 jumpFlight(MobAi& ai, double distance, double slow, double nowMillis, double dt) {
     if (!(ai.jumpRemaining > 0.0) || !(dt > 0.0)) return Vec2{0, 0};
     // Where the ease-out stands at the END of this tick: what is left of the
@@ -1328,12 +1371,14 @@ Vec2 jumpFlight(MobAi& ai, double distance, double slow, double nowMillis, doubl
     return Vec2::fromAngle(ai.jumpHeading, step * slow / dt);
 }
 
+// Time O(1), space O(1).
 BeeCruiseDrive beeCruiseDrive(double speed, double cruiseSpeed) {
     if (!(cruiseSpeed > 0.0)) return BeeCruiseDrive{speed, kBeeCruiseSpeed};
     const double ceiling = std::min(cruiseSpeed, kMaxWanderSpeed);
     return BeeCruiseDrive{ceiling / (kBeeCruiseTerminalPerSpeed * kBeePulseScale), ceiling};
 }
 
+// Time O(1), space O(1).
 Vec2 stepBeeCruise(BeeCruise& cruise, double speed, double ceiling, double nowMillis, double dt,
                    Rng& rng, double movementScale) {
     const double accel = speed * kPassiveAccelScale;
@@ -1361,6 +1406,7 @@ Vec2 stepBeeCruise(BeeCruise& cruise, double speed, double ceiling, double nowMi
     return cruise.velocity;
 }
 
+// Time O(1), space O(1).
 Vec2 MobAiSystem::wanderToPoint(WanderTarget& wander, Vec2 from, double speed, double nowMillis,
                                 double movementScale) {
     if (wander.pickedAtMillis <= 0.0 || nowMillis - wander.pickedAtMillis > kWanderRepickMillis) {
@@ -1377,6 +1423,7 @@ Vec2 MobAiSystem::wanderToPoint(WanderTarget& wander, Vec2 from, double speed, d
     return offset * (std::min(speed * kMobWanderSpeedScale, kMaxWanderSpeed * movementScale) / gap);
 }
 
+// Time O(T), space O(S) (including turnOffWalls()).
 Vec2 MobAiSystem::crawl(const Terrain& terrain, const Transform& transform, MobAi& ai,
                         const Drive& drive, double speed, double dt) {
     // Bent from where the head POINTS, as gardn bends its angle: a chase that
@@ -1396,6 +1443,7 @@ Vec2 MobAiSystem::crawl(const Terrain& terrain, const Transform& transform, MobA
         heading, std::min(speed * kMobWanderSpeedScale, kMaxWanderSpeed * drive.movementScale));
 }
 
+// Time O(T), space O(S) (including turnOffWalls()).
 void MobAiSystem::roam(const Terrain& terrain, const Transform& transform, Motion& motion, MobAi& ai,
                        const Drive& drive, double speed, double nowMillis, double dt) {
     if (nowMillis >= ai.nextHeadingMillis) {
@@ -1411,12 +1459,14 @@ void MobAiSystem::roam(const Terrain& terrain, const Transform& transform, Motio
     motion.velocity = drive.gardnMotion ? gardnStep(motion.velocity, push, dt) : push;
 }
 
+// Time O(1), space O(1).
 bool MobAiSystem::runsLow(World& world, Entity self, const Drive& drive) {
     if (!drive.diggerAi) return false;
     const Health* health = world.tryGet<Health>(self);
     return health != nullptr && health->max > 0.0 && health->current <= health->max * kDiggerFleeBelow;
 }
 
+// Time O(T), space O(S) (including crawl() and roam()).
 Vec2 MobAiSystem::steerIdle(World& world, const Terrain& terrain, Entity self,
                             const Transform& transform, Motion& motion, MobAi& ai, const Drive& drive,
                             double slow, double nowMillis, double dt) {
@@ -1456,6 +1506,7 @@ Vec2 MobAiSystem::steerIdle(World& world, const Terrain& terrain, Entity self,
     return Vec2::fromAngle(ai.wanderAngle);
 }
 
+// Time O(entities + cells + entries), space O(hits).
 Vec2 MobAiSystem::steerSandstorm(World& world, const SpatialGrid& grid, Entity self,
                                  const MobType& type, const Transform& transform, MobAi& ai,
                                  double speed, double nowMillis, double dt) {
@@ -1496,6 +1547,7 @@ Vec2 MobAiSystem::steerSandstorm(World& world, const SpatialGrid& grid, Entity s
     return blow;
 }
 
+// Time O(entities + cells + entries), space O(hits).
 void MobAiSystem::suckPlayers(World& world, const SpatialGrid& grid, Vec2 from, Realm realm,
                               double dt) {
     grid.query(realm, from, kSandstormSuckRange, gridScratch_);
@@ -1519,6 +1571,7 @@ void MobAiSystem::suckPlayers(World& world, const SpatialGrid& grid, Vec2 from, 
     }
 }
 
+// Time O(1), space O(1).
 bool MobAiSystem::walkHome(World& world, Entity self, const Transform& transform, MobAi& ai,
                            double chaseSpeed, double nowMillis, Vec2& desired,
                            CommandBuffer& commands) {
@@ -1576,6 +1629,7 @@ bool MobAiSystem::walkHome(World& world, Entity self, const Transform& transform
     return true;
 }
 
+// Time O(entities + T), space O(S).
 bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const SpatialGrid& grid,
                                   Entity self, const MobType& type, const Transform& transform,
                                   const Body& body, MobAi& ai, const Drive& drive, double chaseSpeed,
@@ -1696,6 +1750,7 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
                         desired, facing, commands);
 }
 
+// Time O(1), space O(1).
 bool MobAiSystem::fleeTarget(World& world, const Transform& transform, MobAi& ai, double chaseSpeed,
                              Vec2& desired) {
     const Transform* threat = world.tryGet<Transform>(ai.target);
@@ -1713,6 +1768,7 @@ bool MobAiSystem::fleeTarget(World& world, const Transform& transform, MobAi& ai
     return true;
 }
 
+// Time O(T), space O(S) (including stampAttack() and fireVolley()).
 bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
                                const Transform& transform, const Body& body, MobAi& ai,
                                const Drive& drive, double chaseSpeed, double nowMillis, double dt,
@@ -1860,6 +1916,7 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
     return true;
 }
 
+// Time O(T), space O(S) (including fireVolley()).
 Vec2 MobAiSystem::stingerVolley(World& world, Entity self, const MobType& type, MobAi& ai,
                                 const Drive& drive, const Transform& transform, double bearing,
                                 Vec2 travel, double nowMillis, double dt, CommandBuffer& commands) {
@@ -1906,6 +1963,7 @@ Vec2 MobAiSystem::stingerVolley(World& world, Entity self, const MobType& type, 
 // Level of detail
 // ---------------------------------------------------------------------------
 
+// Time O(views), space O(1).
 bool MobAiSystem::stepsThisTick(Vec2 position, double radius, Realm realm, Rarity rarity,
                                 const std::vector<ViewBox>& views) const {
     // A boss (super and up) is always loaded: announced to the whole server,
@@ -1918,6 +1976,7 @@ bool MobAiSystem::stepsThisTick(Vec2 position, double radius, Realm realm, Rarit
     return seenByAny(position, radius, realm, views);
 }
 
+// Time O(1), space O(1).
 void MobAiSystem::holdUnseen(World& world, Entity self) {
     if (Motion* motion = world.tryGet<Motion>(self)) motion->velocity = Vec2{0, 0};
 }
@@ -1926,6 +1985,7 @@ void MobAiSystem::holdUnseen(World& world, Entity self) {
 // One mob
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including steerSandstorm() and steerAggressive()).
 void MobAiSystem::steerMob(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
                            Transform& transform, Motion& motion, const Body& body, const MobType& type,
                            MobAi& ai, const Drive& drive, double nowMillis, double dt,
@@ -2040,12 +2100,14 @@ void MobAiSystem::steerMob(World& world, const Terrain& terrain, const SpatialGr
 // Pets
 // ---------------------------------------------------------------------------
 
+// Time O(n log n + T), space O(log candidates + S) (including query() and segmentBlocked()).
 Entity MobAiSystem::acquirePetPrey(World& world, const Terrain& terrain, const SpatialGrid& grid,
                                    Entity self, Vec2 from, Realm realm, MobAi& ai, bool hasOwner,
                                    Vec2 ownerPosition, double range) {
     // With a living owner the pet sees exactly what the owner's SCREEN shows,
     // not what its own aggro range reaches. An ownerless pet has no screen to
     // be clipped to and falls back to that range.
+    // Callback time O(1), space O(1).
     const auto visible = [&](Vec2 at, double gapSq) {
         if (!hasOwner) return gapSq < range * range;
         return std::abs(at.x - ownerPosition.x) <= kPetViewHalfWidth &&
@@ -2073,6 +2135,7 @@ Entity MobAiSystem::acquirePetPrey(World& world, const Terrain& terrain, const S
         // to be hit and whose DPS line counts a pet's bites like any other.
         // Not other pets: pets do not fight each other, and a pet chasing its
         // owner's other summon is a squad that never reaches anything.
+        // Callback time O(1), space O(1).
         const bool hostileNpc = [&] {
             if (!world.has<NpcTag>(candidate)) return false;
             const Faction* faction = world.tryGet<Faction>(candidate);
@@ -2091,6 +2154,7 @@ Entity MobAiSystem::acquirePetPrey(World& world, const Terrain& terrain, const S
     }
 
     std::sort(candidates_.begin(), candidates_.end(),
+              // Callback time O(1), space O(1).
               [](const Candidate& a, const Candidate& b) { return a.score < b.score; });
     // Sight is the PET's: it goes for what it can reach, and a mob behind a
     // wall from it falls to the next nearest the owner.
@@ -2102,6 +2166,7 @@ Entity MobAiSystem::acquirePetPrey(World& world, const Terrain& terrain, const S
     return NULL_ENTITY;
 }
 
+// Time O(T), space O(S) (including blocked() and segmentBlocked()).
 bool MobAiSystem::teleportPetToOwner(const Terrain& terrain, Transform& transform, Vec2 ownerPosition) {
     // Eight positions around the owner, taken in order, so a pet recovered from
     // behind a wall lands in a predictable place rather than wherever a roll
@@ -2122,6 +2187,7 @@ bool MobAiSystem::teleportPetToOwner(const Terrain& terrain, Transform& transfor
     return false;
 }
 
+// Time O(T), space O(S) (including segmentBlocked() and teleportPetToOwner()).
 Vec2 MobAiSystem::steerSandstormPet(World& world, const Terrain& terrain, Transform& transform,
                                     MobAi& ai, Entity owner, Vec2 ownerPosition, double speed,
                                     double slow) {
@@ -2154,6 +2220,7 @@ Vec2 MobAiSystem::steerSandstormPet(World& world, const Terrain& terrain, Transf
     return Vec2{0, 0};
 }
 
+// Time O(T), space O(S) (including fireVolley() and stingerVolley()).
 Vec2 MobAiSystem::volleyInPlace(World& world, Entity self, const MobType& type, MobAi& ai,
                                 const Drive& drive, const Transform& transform, Vec2 travel,
                                 double nowMillis, double dt, CommandBuffer& commands) {
@@ -2174,6 +2241,7 @@ Vec2 MobAiSystem::volleyInPlace(World& world, Entity self, const MobType& type, 
                          commands);
 }
 
+// Time O(T), space O(S) (including segmentBlocked()).
 bool MobAiSystem::walkToOwner(World& world, const Terrain& terrain, Entity self,
                               const Transform& transform, MobAi& ai, Vec2 ownerPosition,
                               double returnSpeed, double nowMillis, Vec2& desired) {
@@ -2222,6 +2290,7 @@ bool MobAiSystem::walkToOwner(World& world, const Terrain& terrain, Entity self,
     return true;
 }
 
+// Time O(T), space O(S) (including acquirePetPrey() and volleyInPlace()).
 void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
                            Transform& transform, Motion& motion, const Body& body, const MobType& type,
                            MobAi& ai, Entity owner, bool ownerAlive, const Drive& drive,
@@ -2368,6 +2437,7 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
         steerFacing(transform.angle, aimed ? facing : heading, drive.hideRotation, drive.reversed, kPi);
 }
 
+// Time O(entities + pets + T), space O(pets + S).
 void MobAiSystem::steerPets(World& world, const Terrain& terrain, const SpatialGrid& grid,
                             double nowMillis, double dt, CommandBuffer& commands) {
     // Deliberately not gated on being seen: a pet belongs to a player, and a player is by
@@ -2416,11 +2486,13 @@ void MobAiSystem::steerPets(World& world, const Terrain& terrain, const SpatialG
 // Segmented bodies
 // ---------------------------------------------------------------------------
 
+// Time O(pets + entities + segments), space O(1) (expected, amortized).
 void MobAiSystem::repairChains(World& world) {
     followerOf_.clear();
     chainHeads_.clear();
 
     severedPets_.clear();
+    // Callback time O(1), space O(1) (expected, amortized).
     segments_.each([&](Entity self, BodySegment& segment, Transform&) {
         if (segment.ahead != NULL_ENTITY &&
             (!world.isAlive(segment.ahead) || world.tryGet<Dead>(segment.ahead) != nullptr)) {
@@ -2461,6 +2533,7 @@ void MobAiSystem::repairChains(World& world) {
         world.destroy(severed);
 }
 
+// Time O(entities * items + segments + T), space O(S) (including stepsThisTick() and placeFollower()).
 void MobAiSystem::followChains(World& world, const Terrain& terrain,
                                const std::vector<ViewBox>& views) {
     visited_.clear();
@@ -2509,6 +2582,7 @@ void MobAiSystem::followChains(World& world, const Terrain& terrain,
     // Anything still naming a live leader that no walk reached sits in a cycle
     // with no head at all, so there is no root to have started from. Promote it
     // and next tick has one.
+    // Callback time O(1), space O(1) (expected).
     segments_.each([&](Entity self, BodySegment& segment, Transform&) {
         if (segment.ahead == NULL_ENTITY) return;
         if (visited_.count(self) != 0) return;
@@ -2518,6 +2592,7 @@ void MobAiSystem::followChains(World& world, const Terrain& terrain,
     });
 }
 
+// Time O(T), space O(S) (including resolveCircle() and driveFor()).
 void MobAiSystem::placeFollower(World& world, const Terrain& terrain, Entity self, Entity ahead) {
     const Transform* leader = world.tryGet<Transform>(ahead);
     Transform* transform = world.tryGet<Transform>(self);
@@ -2566,9 +2641,11 @@ void MobAiSystem::placeFollower(World& world, const Terrain& terrain, Entity sel
 // Nests
 // ---------------------------------------------------------------------------
 
+// Time O(mobs + entities * children), space O(children).
 void MobAiSystem::pruneBroods(World& world) {
     // Deliberately not gated on being seen: SpawnSystem::runNests, which is what spawns
     // escorts, counts this list against maxAlive wherever the nest stands.
+    // Callback time O(children), space O(children).
     nests_.each([&](Entity self, Spawner& nest, Transform&, MobType&) {
         // Pruned unconditionally, and of corpses as well as of the gone: a
         // nest that went on counting corpses would hold a slot for every
@@ -2596,6 +2673,7 @@ void MobAiSystem::pruneBroods(World& world) {
 // Ammunition rings
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S).
 void MobAiSystem::fireRingPetal(World& world, Entity self, const PetalRingSpec& spec,
                                 const MobType& type, Vec2 from, double orbit, double seedRadius,
                                 Realm realm, double aim, CommandBuffer& commands) {
@@ -2658,9 +2736,11 @@ void MobAiSystem::fireRingPetal(World& world, Entity self, const PetalRingSpec& 
     shot.rarity = type.rarity;
     shot.identified = static_cast<bool>(allocateNetId);
     shot.netId = shot.identified ? allocateNetId() : 0;
+    // Callback time O(1), space O(1).
     commands.defer([shot](World& deferred) { spawnShot(deferred, shot); });
 }
 
+// Time O(n^2 + T), space O(seeds + rings + S).
 void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double nowMillis) {
     // Once a tick: the seeds a ring owes are paid one a go of the contact pace.
     shedClock_.advance();
@@ -2759,6 +2839,7 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
                         ? content().universalMobStats(type->configIndex)
                         : content().mobStats(type->configIndex, rarity, scalingIn(transform->realm));
                 const auto nextId = allocateNetId;
+                // Callback time O(T), space O(S) (including spawnMobRingSeeds()).
                 commands.defer([self, spec, stats, rarity, nextId, nowMillis](World& deferred) {
                     if (!isStanding(deferred, self)) return;
                     spawnMobRingSeeds(deferred, content(), self, spec, stats.damage, stats.mass, rarity,
@@ -2826,6 +2907,7 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
 // The tick
 // ---------------------------------------------------------------------------
 
+// Time O(n + T), space O(mobs + S) (expected).
 void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& grid,
                       const std::vector<ViewBox>& views, double nowMillis, double dt,
                       CommandBuffer& commands) {
@@ -2836,6 +2918,7 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
     ++tick_;
 
     anyAggroRaised_ = false;
+    // Callback time O(1), space O(1).
     playerModifiers_.each([&](Entity, PlayerTag&, PlayerModifiers& mods) {
         anyAggroRaised_ = anyAggroRaised_ || aggroRaised(mods);
     });
@@ -2844,6 +2927,7 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
     // replaces was filed (the broadphase). Exact for the whole pass: nothing
     // below moves, hurts or kills a flower -- see flowerList_.
     flowerList_.clear();
+    // Callback time O(1), space O(1) (amortized).
     players_.each([&](Entity flower, PlayerTag&, Transform& transform, Body&) {
         if (!isStanding(world, flower)) return;
         // Burrow immunity is checked per attacker: phase-four Apex guardians
@@ -2878,6 +2962,7 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
     // it: a wild mob hunts a pet from where it stood at the top of the tick,
     // not from wherever the pet pass below has since carried it.
     petList_.clear();
+    // Callback time O(1), space O(1) (amortized).
     pets_.each([&](Entity self, Pet&, Transform& transform, Motion&, Body&, MobType&, MobAi&) {
         if (!isStanding(world, self)) return;
         petList_.push_back(Candidate{self, transform.position, 0.0, transform.realm});
@@ -2933,6 +3018,7 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
     pruneBroods(world);
 }
 
+// Time O(T), space O(S) (including followChains()).
 void MobAiSystem::placeChains(World& world, const Terrain& terrain, const std::vector<ViewBox>& views) {
     followChains(world, terrain, views);
 }

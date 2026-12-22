@@ -29,6 +29,9 @@
 // The game bakes a square window of this into a Tiled map
 // (shared/game/generated_map.h); nothing here knows about tiles or realms.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -92,6 +95,7 @@ struct BiomeInfo {
     /// a rare find in every group at once is not rare.
     bool noRareMobs;
 };
+// Time O(1), space O(1).
 const BiomeInfo& biomeInfo(int biome);
 
 /// One generated chunk: kChunk x kChunk cells, row-major.
@@ -116,23 +120,29 @@ struct Region {
 
 class Generator {
   public:
+    // Time O(1), space O(1).
     explicit Generator(const std::string& seed);
+    // Time O(1), space O(1).
     ~Generator();
     Generator(const Generator&) = delete;
     Generator& operator=(const Generator&) = delete;
 
     /// The chunk at chunk coordinates (cx, cy). Not cached: a chunk is a pure
     /// function of the seed and its coordinates.
+    /// Time O(T), space O(S) (including generateChunk()).
     Chunk chunk(int cx, int cy) const;
 
     // Section discovery needs the biome of each tile before players get
     // close enough to need walls, crossings or tunnels.
+    // Time O(n^2), space O(bytes + cells).
     std::vector<std::uint8_t> chunkBiomes(int cx, int cy) const;
 
     /// Every cell of [x0, x0+w) x [y0, y0+h), generated chunk by chunk.
+    /// Time O(n^2 + T), space O(cells + items + S) (including chunk()).
     Region region(int x0, int y0, int w, int h) const;
 
     /// The seed's own hash of `k`: an independent stream for each purpose.
+    /// Time O(1), space O(1).
     std::uint32_t sub(std::uint32_t k) const;
 
   private:
@@ -142,8 +152,11 @@ class Generator {
 
 /// The generator's hashing, exposed for the map baker's own deterministic
 /// choices (tile variants, section rarities). Bit-for-bit the page's.
+/// Time O(bytes), space O(1).
 std::uint32_t stringHash(const std::string& text);
+// Time O(1), space O(1).
 std::uint32_t hash2(std::int32_t x, std::int32_t y, std::uint32_t seed);
+// Time O(1), space O(1).
 double rand2(std::int32_t x, std::int32_t y, std::uint32_t seed);
 
 } // namespace flix::worldgen

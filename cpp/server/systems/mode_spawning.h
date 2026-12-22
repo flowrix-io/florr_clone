@@ -22,6 +22,9 @@
 // makes carry AmbientMob like any other, and SpawnSystem's census keeps them
 // for as long as anyone is in their realm, then lets them drain.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -146,6 +149,7 @@ class ModeSpawner {
     /// nothing keeps its distance from them. `grid` is the tick's broadphase,
     /// for the too-close checks -- at maze density a linear scan per placement
     /// attempt is what made the reference's fill quadratic.
+    /// Time O(T), space O(S) (including resolvePools() and runArena()).
     void run(World& world, const Terrain& terrain, const ContentRegistry& content, SpawnSystem& spawner,
              const SpatialGrid& grid, const std::vector<RealmPoint>& players,
              const std::vector<RealmPoint>& laps, Rng& rng, double nowMillis);
@@ -153,14 +157,18 @@ class ModeSpawner {
     /// When the Custom mode's next apex design is due (0 until somebody has
     /// played it), and a way to move that: the tests' handle on a five-minute
     /// clock.
+    /// Time O(1), space O(1).
     double nextCustomApexMillis() const { return nextCustomApexMillis_; }
+    // Time O(1), space O(1).
     void scheduleCustomApex(double atMillis) { nextCustomApexMillis_ = atMillis; }
 
     /// Destroys every mob in the maze. Called on rotation: yesterday's mobs
     /// would be standing inside today's walls.
+    /// Time O(entities + mobs), space O(1).
     void clearMaze(World& world, CommandBuffer& commands);
 
     /// The maze's live population target for the active layout.
+    /// Time O(values), space O(1).
     static int mazePopulationTarget();
 
   private:
@@ -183,26 +191,37 @@ class ModeSpawner {
         double weight = 1.0;
     };
 
+    // Time O(n^2), space O(bytes) (amortized).
     void resolvePools(const ContentRegistry& content);
+    // Time O(entries), space O(1).
     std::uint16_t pickWeighted(const std::vector<PoolEntry>& pool, Rng& rng) const;
 
+    // Time O(players + mobs + values), space O(1).
     void count(World& world, const std::vector<RealmPoint>& players,
                const std::vector<RealmPoint>& laps);
+    // Time O(items + T), space O(S).
     void runArena(World& world, const Terrain& terrain, const ContentRegistry& content,
                   SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis);
+    // Time O(items + T), space O(S).
     void runCustom(World& world, const Terrain& terrain, const ContentRegistry& content,
                    SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis);
+    // Time O(items + T), space O(S).
     void runMaze(World& world, const Terrain& terrain, const ContentRegistry& content,
                  SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis);
+    // Time O(points * mobs + T), space O(S).
     void runMazeBosses(World& world, const Terrain& terrain, const ContentRegistry& content,
                        SpawnSystem& spawner, Rng& rng, double nowMillis);
 
+    // Time O(items), space O(1).
     bool nearPlayer(Realm realm, Vec2 at, double gap) const;
+    // Time O(candidates + cells + entries), space O(hits).
     bool nearMob(World& world, const SpatialGrid& grid, Realm realm, Vec2 at, double radius,
                  double gap);
     /// The centre and four compass points all on floor: the reference's
     /// mazeBodyFits.
+    /// Time O(1), space O(1).
     static bool mazeBodyFits(const Maze& maze, Vec2 at, double radius);
+    // Time O(1), space O(1).
     Rarity rollArenaTier(Rng& rng) const;
 
     std::vector<PoolEntry> arenaPool_;
@@ -214,9 +233,11 @@ class ModeSpawner {
     /// When the next apex design is due; 0 until somebody first plays.
     double nextCustomApexMillis_ = 0.0;
 
+    // Time O(1), space O(1).
     Rarity rollCustomTier(Rng& rng) const;
     /// A random open point on the Custom square a body of `radius` fits at,
     /// clear of the flowers and the mobs; false when none turned up.
+    /// Time O(T), space O(S) (including blocked() and resolveCircle()).
     bool customSpot(World& world, const Terrain& terrain, const SpatialGrid& grid, Rng& rng,
                     double radius, Vec2& out);
     bool arenaPoolReady_ = false;

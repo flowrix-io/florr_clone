@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/ui/menus.h"
 #include "client/ui/admin_tools_ui.h"
 #include "client/ui/text.h"
@@ -25,12 +28,14 @@ struct Forms {
     Field eventName{"event_name"}, kitItem{"basic"}, kitAmount{"1"}, kitSlot{"1"};
     Field code{}, reward{"100"}, uses{"1"}, bannedIds{};
 } forms;
+// Time O(bytes), space O(bytes).
 void account(MenuContext& ctx) {
     if (forms.account != ctx.net.profile().username) {
         forms = Forms{};
         forms.account = ctx.net.profile().username;
     }
 }
+// Time O(1), space O(1).
 TextStyle style(double size = 13, std::uint32_t color = 0xFFFFFFu) {
     TextStyle t;
     t.size = size;
@@ -38,11 +43,13 @@ TextStyle style(double size = 13, std::uint32_t color = 0xFFFFFFu) {
     t.baseline = Baseline::Middle;
     return t;
 }
+// Time O(1), space O(1).
 std::string money(double v) {
     std::ostringstream s;
     s << std::fixed << std::setprecision(std::floor(v) == v ? 0 : 1) << v;
     return s.str();
 }
+// Time O(T), space O(S) (including inputField() and trackTextMouse()).
 void field(MenuContext& ctx, Field& f, Rect r, const std::string& placeholder, std::size_t max = 32) {
     inputField(ctx.canvas, r, f.text, placeholder, f.state.focused, ctx.timeSeconds, &f.state);
     if (!ctx.pointerBlocked)
@@ -56,10 +63,12 @@ void field(MenuContext& ctx, Field& f, Rect r, const std::string& placeholder, s
         editText(ctx.window, f.text, f.state, ctx.timeSeconds, options);
     }
 }
+// Time O(bytes + pixels), space O(bytes + pixels).
 bool button(MenuContext& ctx, Rect r, const std::string& label) {
     chip(ctx.canvas, r, label, r.contains(ctx.mouse()), ChipStyle{0x7473B0u});
     return ctx.clicked(r);
 }
+// Time O(bytes), space O(1).
 int number(const std::string& s) {
     if (s.empty() || s.size() > 9 || s.find_first_not_of("0123456789") != std::string::npos) return -1;
     try {
@@ -68,22 +77,27 @@ int number(const std::string& s) {
         return -1;
     }
 }
+// Time O(log fields + T), space O(S).
 void send(MenuContext& ctx, const char* kind, const char* action, Json q = Json::object()) {
     q["kind"] = kind;
     q["action"] = action;
     ctx.net.requestAdminTools(q);
 }
+// Time O(log fields + pixels + width * bytes), space O(bytes + pixels).
 void result(MenuContext& ctx, const char* kind, Rect r) {
     const auto& reply = ctx.net.adminTools(kind);
     text(ctx.canvas, ellipsize(reply["message"].asString(), 12, r.w), r.x, r.y + r.h / 2,
          style(12, reply["ok"].asBool(true) ? 0xF1E8FFu : 0xFFAAAAu));
 }
 }
+// Time O(1), space O(1).
 void resetAdminToolsUi() {
     forms = Forms{};
 }
+// Time O(n^2 + T), space O(bytes + nodes + S).
 void renderStarCodes(MenuContext& ctx, Rect p) {
     account(ctx);
+    // Callback time O(log fields + nodes + T), space O(nodes + S) (including send()).
     const auto browse = [&](const char* action = "list", Json q = Json::object()) {
         q["offset"] = forms.codeOffset;
         send(ctx, "codes", action, q);
@@ -135,9 +149,11 @@ void renderStarCodes(MenuContext& ctx, Rect p) {
     }
     result(ctx, "codes", {p.x, p.bottom() - 26, p.w, 24});
 }
+// Time O(n^2 + T), space O(nodes + bytes + S).
 void renderEventRules(MenuContext& ctx, Rect p) {
     account(ctx);
     const auto& reply = ctx.net.adminTools("event");
+    // Callback time O(nodes + T), space O(nodes + S) (including send()).
     const auto sendEvent = [&](const char* action, Json q = Json::object()) {
         send(ctx, "event", action, q);
     };
@@ -147,6 +163,7 @@ void renderEventRules(MenuContext& ctx, Rect p) {
     if (!rules["bannedPetals"].isArray()) rules["bannedPetals"] = Json::array();
     if (!rules["bannedRarities"].isArray()) rules["bannedRarities"] = Json::array();
     if (!rules["petalBans"].isArray()) rules["petalBans"] = Json::array();
+    // Callback time O(log fields + nodes + T), space O(nodes + S).
     const auto apply = [&] {
         Json q = Json::object();
         q["rules"] = rules;
@@ -210,6 +227,7 @@ void renderEventRules(MenuContext& ctx, Rect p) {
          style(12));
     result(ctx, "event", {p.x, p.bottom() - 28, p.w, 24});
 }
+// Time O(n^2 + T), space O(bytes + items + S) (amortized).
 void renderPetalBans(MenuContext& ctx, Rect p) {
     account(ctx);
     const auto& rules = ctx.net.adminTools("event")["rules"];
@@ -223,6 +241,7 @@ void renderPetalBans(MenuContext& ctx, Rect p) {
          p.right() - 204, p.y + 50, style());
     if (button(ctx, {p.right() - 32, p.y + 34, 28, 32}, ">"))
         forms.banRarity = forms.banRarity + 1 >= kRarityCount ? -1 : forms.banRarity + 1;
+    // Callback time O(bytes), space O(1).
     const auto lower = [](std::string value) {
         for (char& c : value)
             c = char(std::tolower(static_cast<unsigned char>(c)));
@@ -243,6 +262,7 @@ void renderPetalBans(MenuContext& ctx, Rect p) {
             }
             ++found;
         }
+    // Callback time O(n + T), space O(bytes + nodes + S) (including send()).
     const auto update = [&](const std::string& id, int rarity, bool remove) {
         Json q = Json::object();
         q["item"] = id;
@@ -285,9 +305,11 @@ void renderPetalBans(MenuContext& ctx, Rect p) {
     }
     result(ctx, "event", {p.x, p.bottom() - 26, p.w, 24});
 }
+// Time O(n^2 + T), space O(bytes + nodes + S).
 void renderEventTeams(MenuContext& ctx, Rect p) {
     account(ctx);
     const auto& reply = ctx.net.adminTools("event");
+    // Callback time O(log fields + nodes + T), space O(nodes + S) (including send()).
     const auto sendTeam = [&](const char* action, Json q = Json::object()) {
         q["offset"] = forms.teamOffset;
         send(ctx, "event", action, q);
@@ -343,8 +365,10 @@ void renderEventTeams(MenuContext& ctx, Rect p) {
          p.bottom() - 42, style(12));
     result(ctx, "event", {p.x, p.bottom() - 26, p.w, 24});
 }
+// Time O(n^2 + T), space O(bytes + nodes + S).
 void renderEventSetup(MenuContext& ctx, Rect p) {
     account(ctx);
+    // Callback time O(nodes + T), space O(nodes + S) (including send()).
     const auto sendEvent = [&](const char* action, Json q = Json::object()) {
         send(ctx, "event", action, q);
     };
@@ -411,6 +435,7 @@ void renderEventSetup(MenuContext& ctx, Rect p) {
         forms.kitRarity = std::min(kRarityCount - 1, forms.kitRarity + 1);
     field(ctx, forms.kitAmount, {p.x + 344, p.y + 214, 76, 30}, "1", 7);
     field(ctx, forms.kitSlot, {p.x + 430, p.y + 214, 76, 30}, "1", 2);
+    // Callback time O(log fields + bytes), space O(bytes).
     const auto itemRequest = [&] {
         Json q = Json::object();
         q["item"] = forms.kitItem.text;

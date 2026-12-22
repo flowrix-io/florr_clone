@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "client/ui/menu_widgets.h"
 
 #include <algorithm>
@@ -30,6 +32,7 @@ constexpr double kTrackBottomInset = 5.0;
 // is left here is the chrome that carries state a panel has to feed it: a
 // toggle's animation, a scrollbar's offset.
 
+// Time O(1), space O(1).
 void toggleBox(Canvas& canvas, Rect r, double lerpAmount) {
     setFill(canvas, kControlDark);
     canvas.beginPath();
@@ -38,6 +41,7 @@ void toggleBox(Canvas& canvas, Rect r, double lerpAmount) {
     canvas.fill();
 
     const double t = clamp(lerpAmount, 0.0, 1.0);
+    // Callback time O(1), space O(1).
     const auto mix = [t](std::uint32_t shift) {
         const double off = static_cast<double>((kControlMid >> shift) & 0xFF);
         const double on = static_cast<double>((kControlLit >> shift) & 0xFF);
@@ -49,6 +53,7 @@ void toggleBox(Canvas& canvas, Rect r, double lerpAmount) {
                     static_cast<float>(r.w - inset * 2), static_cast<float>(r.h - inset * 2));
 }
 
+// Time O(1), space O(1).
 void scrollbar(Canvas& canvas, Rect view, double contentHeight, double scroll, std::uint32_t thumb,
                double width) {
     // The track stops 5px short of the panel's bottom edge, but the VIEWPORT
@@ -112,16 +117,19 @@ constexpr const char* kReloadIconPath =
     "128.17-128.168 51.656-9.108 103.323 7.98 139.17 43.862L327 192h128V64l-46.34 "
     "46.342C370.242 71.962 317.83 50.03 263.09 50z";
 
+// Time O(1), space O(1).
 double rowHeight(double size) {
     return std::ceil(size * 1.2);
 }
 
 /// florr's Text box pad, 2 * int(2 * size * outline ratio): the glyphs sit
 /// centred in their advance plus this.
+/// Time O(1), space O(1).
 double badgePad() {
     return 2.0 * std::floor(2.0 * kBadgeSize * 0.12);
 }
 
+// Time O(items * bytes), space O(bytes).
 double badgesWidth(const std::vector<TooltipBadge>& badges) {
     double width = 0;
     for (const TooltipBadge& badge : badges) {
@@ -164,6 +172,7 @@ struct MarkedText {
     std::vector<std::int32_t> tint;
 };
 
+// Time O(bytes^2), space O(bytes) (amortized).
 MarkedText parseColours(const std::string& s) {
     static const std::string kOpen = "<c val=\"#";
     static const std::string kClose = "</c>";
@@ -206,6 +215,7 @@ MarkedText parseColours(const std::string& s) {
 /// dimmed or not, so one anchor governs the whole box; `x, y` is the top-left
 /// corner, the only alignment the painter ever asks for, resolved exactly as
 /// draw.cpp resolves Baseline::Top.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void paintRow(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& style,
               double fillAlpha) {
     paintRun(canvas, s, x, y + ascent(style.size), style, 1.0, fillAlpha);
@@ -217,6 +227,7 @@ void paintRow(Canvas& canvas, const std::string& s, double x, double y, const Te
 ///
 /// Rows come out as [begin, end) byte ranges of `text`, shifted by `offset`,
 /// so a markup line can look up what colour each of their bytes was marked.
+/// Time O(bytes^2), space O(bytes) (amortized).
 void wrapParagraph(const std::string& text, std::size_t offset, double size, double maxWidth,
                    std::vector<std::pair<std::size_t, std::size_t>>& out) {
     const std::size_t before = out.size();
@@ -244,6 +255,7 @@ void wrapParagraph(const std::string& text, std::size_t offset, double size, dou
 }
 
 /// The 15 px icon after a header piece, its box's top-left at (x, y).
+/// Time O(bytes), space O(bytes).
 void paintBadgeIcon(Canvas& canvas, TooltipIcon icon, double x, double y) {
     const float cx = static_cast<float>(x + kBadgeIcon * 0.5);
     const float cy = static_cast<float>(y + kBadgeIcon * 0.5);
@@ -280,6 +292,7 @@ void paintBadgeIcon(Canvas& canvas, TooltipIcon icon, double x, double y) {
 }
 
 /// The header pieces, right-aligned to `right` and centred on `centreY`.
+/// Time O(items + T), space O(S).
 void paintBadges(Canvas& canvas, const std::vector<TooltipBadge>& badges, double right,
                  double centreY) {
     double penX = right - badgesWidth(badges);
@@ -300,6 +313,7 @@ void paintBadges(Canvas& canvas, const std::vector<TooltipBadge>& badges, double
 /// Measurement and painting both run this, rather than each doing its own
 /// arithmetic: a wrap that the box did not account for is a tooltip whose text
 /// hangs out of its own background.
+/// Time O(lines + bytes + T), space O(bytes + S) (including text measurement).
 TooltipLayout layoutRows(const std::vector<TooltipLine>& lines, bool alt) {
     TooltipLayout out;
     double y = 0;
@@ -354,6 +368,7 @@ TooltipLayout layoutRows(const std::vector<TooltipLine>& lines, bool alt) {
 
 } // namespace
 
+// Time O(1), space O(1).
 bool TooltipDelay::update(int index, double timeSeconds, bool pointerDown) {
     if (index != hovered) {
         hovered = index;
@@ -368,6 +383,7 @@ bool TooltipDelay::update(int index, double timeSeconds, bool pointerDown) {
     return timeSeconds - since >= kDelaySeconds;
 }
 
+// Time O(T), space O(S) (including layoutRows()).
 Vec2 measureTooltip(const std::vector<TooltipLine>& lines, double minWidth, double extraHeight,
                     bool alt) {
     const TooltipLayout layout = layoutRows(lines, alt);
@@ -375,6 +391,7 @@ Vec2 measureTooltip(const std::vector<TooltipLine>& lines, double minWidth, doub
             layout.textHeight + extraHeight + kTooltipPadY * 2};
 }
 
+// Time O(rows * items + rows * bytes + T), space O(bytes + S).
 Rect paintTooltip(Canvas& canvas, double x, double y, const std::vector<TooltipLine>& lines,
                   double minWidth, double extraHeight, bool alt) {
     TextCaptureScope off(false);
@@ -437,6 +454,7 @@ Rect paintTooltip(Canvas& canvas, double x, double y, const std::vector<TooltipL
             y + size.y - kTooltipPadY - textBottom};
 }
 
+// Time O(1), space O(1).
 Vec2 tooltipAnchor(Rect anchor, Vec2 size, double viewWidth, double viewHeight) {
     double x = anchor.right() + 10.0;
     if (x + size.x > viewWidth) x = anchor.x - size.x - 10.0;
@@ -461,6 +479,7 @@ constexpr NumberTier kNumberTiers[] = {
     {1e27, "Oc"},  {1e24, "Sp"},  {1e21, "Sx"},  {1e18, "Qi"},  {1e15, "Qa"},
     {1e12, "T"},   {1e9, "B"},    {1e6, "M"},    {1e3, "K"},
 };
+// Time O(bytes), space O(bytes).
 std::string compactNumber(double value, bool trimZero) {
     if (std::isnan(value)) return "NaN";
     if (!std::isfinite(value)) return value < 0 ? "-inf" : "inf";
@@ -485,10 +504,12 @@ std::string compactNumber(double value, bool trimZero) {
 }
 } // namespace
 
+// Time O(bytes), space O(bytes).
 std::string abbreviate(double value) {
     return compactNumber(value, true);
 }
 
+// Time O(digits * bytes), space O(bytes).
 std::string withSeparators(double value) {
     if (!std::isfinite(value)) return abbreviate(value);
     char buffer[320];
@@ -502,16 +523,19 @@ std::string withSeparators(double value) {
     return value < 0 ? "-" + out : out;
 }
 
+// Time O(bytes), space O(bytes).
 std::string fixedDecimals(double value, int decimals) {
     char buffer[48];
     std::snprintf(buffer, sizeof buffer, "%.*f", decimals, value);
     return buffer;
 }
 
+// Time O(bytes), space O(bytes).
 std::string formatCompact(double value) {
     return compactNumber(value, false);
 }
 
+// Time O(bytes), space O(bytes).
 std::string formatWhole(double value) {
     if (std::fabs(value) < 9.2e18) return std::to_string(static_cast<long long>(std::llround(value)));
     // DBL_MAX is 309 digits.
@@ -520,6 +544,7 @@ std::string formatWhole(double value) {
     return buf;
 }
 
+// Time O(width * bytes), space O(bytes).
 std::string ellipsize(const std::string& text, double size, double width) {
     if (measure(text, size) <= width) return text;
     std::string out = text;

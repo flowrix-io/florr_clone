@@ -11,6 +11,7 @@
 // they pass behind it. A panel draws its shower before its own frame for the
 // same reason.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <vector>
 
 #include "canvas.h"
@@ -23,13 +24,17 @@ class StarShower {
   public:
     /// Tops the sky up to twenty stars above the top edge of a view
     /// `viewWidth` wide. A shower already falling gets no more than that.
+    /// Time O(items), space O(1) (amortized).
     void spawn(double viewWidth);
     /// Steps the shower `dt` seconds and draws it, dropping the stars that
     /// ran out of screen (`viewHeight` tall) or of life.
+    /// Time O(items), space O(items) (amortized).
     void draw(Canvas&, double dt, double viewHeight);
+    // Time O(1), space O(1).
     bool empty() const { return stars_.empty(); }
     /// The shower belongs to the moment of the reward; a panel that closes
     /// drops it rather than resuming it mid-air when it next opens.
+    /// Time O(items), space O(1).
     void clear() { stars_.clear(); }
 
   private:

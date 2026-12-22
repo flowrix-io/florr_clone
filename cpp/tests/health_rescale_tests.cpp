@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "client/net_client.h"
@@ -16,18 +19,22 @@ using namespace flix;
 
 namespace {
 
+// Time O(T), space O(S) (including connectClient() and requestRegister()).
 bool joinNamed(flix::testsupport::Harness& h, NetClient& client, const std::string& name) {
     if (!flix::testsupport::connectClient(h, client)) return false;
     client.requestRegister(name, "password9");
+    // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
         return false;
     }
     client.joinGame(1280, 720, {}, name);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; });
 }
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_at_one_hp_survives_its_pool_being_rescaled) {
     flix::testsupport::Harness h("health-rescale");
     if (!h.ready) { CHECK(false); return; }
@@ -52,6 +59,7 @@ TEST(a_flower_at_one_hp_survives_its_pool_being_rescaled) {
     CHECK(after.current <= after.max);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dead_flower_is_not_raised_by_a_rescale) {
     flix::testsupport::Harness h("health-rescale-dead");
     if (!h.ready) { CHECK(false); return; }

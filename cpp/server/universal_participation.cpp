@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -7,6 +9,7 @@
 
 namespace flix {
 
+// Time O(bytes), space O(bytes).
 UniversalParticipant GameServer::universalParticipant(SquadMemberId member) {
     if (member.bot()) {
         return {"bot:" + std::to_string(member.entity), member.entity, 0};
@@ -20,6 +23,7 @@ UniversalParticipant GameServer::universalParticipant(SquadMemberId member) {
     return {session->userId, body, session->connection};
 }
 
+// Time O(members * bytes), space O(members + bytes) (amortized).
 std::vector<UniversalParticipant> GameServer::universalRoster(const Squad& squad) {
     std::vector<UniversalParticipant> roster;
     for (const SquadMemberId member : squad.members) {
@@ -29,15 +33,18 @@ std::vector<UniversalParticipant> GameServer::universalRoster(const Squad& squad
     return roster;
 }
 
+// Time O(entities + T), space O(S).
 void GameServer::refreshUniversalSquad(const Squad& squad) {
     const auto roster = universalRoster(squad);
     // Run at the membership change, not just at death: joining and leaving
     // between hits must not turn damage earned as a squad into solo damage.
     Query<UniversalDamageLedger> encounters{world_};
     encounters.each(
+        // Callback time O(T), space O(1) (including refreshUniversalRoster()).
         [&](Entity, UniversalDamageLedger& ledger) { refreshUniversalRoster(ledger, roster); });
 }
 
+// Time O(members * sessions * idBytes + T), space O(idBytes + S) (including squad updates).
 void GameServer::refreshUniversalParticipation(UniversalDamageLedger& ledger) {
     for (const auto& entry : squads_.all()) {
         refreshUniversalRoster(ledger, universalRoster(entry.second));
@@ -62,6 +69,7 @@ void GameServer::refreshUniversalParticipation(UniversalDamageLedger& ledger) {
     }
 }
 
+// Time O(items + T), space O(items + S).
 void GameServer::creditUniversalDamage(Entity victim, Entity credited, double applied) {
     const auto* event = world_.tryGet<UniversalEvent>(victim);
     const auto* health = world_.tryGet<Health>(victim);
@@ -82,6 +90,7 @@ void GameServer::creditUniversalDamage(Entity victim, Entity credited, double ap
     recordUniversalDamage(ledger, actor, roster, applied, maxHealth);
 }
 
+// Time O(recipients^2 + T), space O(recipients + S) (amortized).
 std::vector<Entity> GameServer::universalRecipients(Entity corpse) {
     const auto* event = world_.tryGet<UniversalEvent>(corpse);
     if (event == nullptr || event->root != corpse) return {};

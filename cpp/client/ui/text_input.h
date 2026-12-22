@@ -15,6 +15,9 @@
 // to draw a selection correctly: where a byte offset lands in x, and which
 // offset an x lands on.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cstddef>
 #include <functional>
@@ -62,17 +65,23 @@ struct TextSelection {
     std::size_t caret = 0;
     std::size_t anchor = 0;
 
+    // Time O(1), space O(1).
     bool empty() const { return caret == anchor; }
+    // Time O(1), space O(1).
     std::size_t begin() const { return caret < anchor ? caret : anchor; }
+    // Time O(1), space O(1).
     std::size_t end() const { return caret < anchor ? anchor : caret; }
+    // Time O(1), space O(1).
     void collapse(std::size_t at) {
         caret = at;
         anchor = at;
     }
+    // Time O(1), space O(1).
     void selectAll(const std::string& value) {
         anchor = 0;
         caret = value.size();
     }
+    // Time O(bytes), space O(bytes).
     std::string of(const std::string& value) const {
         return empty() ? std::string() : value.substr(begin(), end() - begin());
     }
@@ -122,6 +131,7 @@ struct TextEditResult {
 /// Applies one frame of editing. Offsets are kept on UTF-8 boundaries, so a
 /// caller may measure `value.substr(0, selection.caret)` to place its caret and
 /// `value.substr(selection.begin(), ...)` to paint its highlight.
+/// Time O(events * bytes), space O(bytes) (edits can shift the entire string).
 TextEditResult editText(const TextEditFrame&, std::string& value, TextSelection&,
                         const TextEditOptions& options = {});
 
@@ -141,15 +151,19 @@ struct TextRun {
     double size = 14.0;
 };
 
+// Time O(bytes), space O(bytes).
 double xOfIndex(const TextRun&, std::size_t at);
 
 /// The character boundary NEAREST `px` -- nearest, not the one before it, so a
 /// click on the right half of a glyph puts the caret after that glyph.
+/// Time O(items * bytes), space O(bytes).
 std::size_t indexAtX(const TextRun&, double px);
 
 /// The word around `at`, for a double-click: a run of letters, digits and
 /// underscores, or a run of whatever else is there.
+/// Time O(iterations * bytes), space O(1).
 std::size_t wordBegin(const std::string&, std::size_t at);
+// Time O(bytes^2), space O(1).
 std::size_t wordEnd(const std::string&, std::size_t at);
 
 // ---------------------------------------------------------------------------
@@ -176,13 +190,17 @@ struct TextFieldState {
 
     /// Takes the caret, with everything selected -- what tabbing or clicking a
     /// button that focuses a field should do.
+    /// Time O(1), space O(1).
     void focus(const std::string& value, double timeSeconds);
     /// Takes the caret with the cursor at the end and nothing selected.
+    /// Time O(1), space O(1).
     void focusAtEnd(const std::string& value, double timeSeconds);
+    // Time O(1), space O(1).
     void blur();
 };
 
 /// True while the caret should be painted.
+/// Time O(1), space O(1).
 bool caretVisible(const TextFieldState&, double timeSeconds);
 
 /// How far a single-line field's text is pushed left to keep its caret inside
@@ -194,6 +212,7 @@ bool caretVisible(const TextFieldState&, double timeSeconds);
 /// caret that never moved. Nor is there blank space past the end while text is
 /// hidden off the left. Remembered in `state.scrollX`, and settled -- the hit
 /// test and the paint can both ask in one frame and get the same answer.
+/// Time O(bytes), space O(bytes).
 double followCaret(const TextFieldState&, const std::string& value, double size, double span);
 
 /// Where this frame's text fields are.
@@ -216,29 +235,35 @@ double followCaret(const TextFieldState&, const std::string& value, double size,
 /// point is in any of them.
 class TextFieldRegions {
   public:
+    // Time O(1), space O(1).
     static TextFieldRegions& instance();
 
     /// Drops last frame's set. Called once, at the top of the frame. The
     /// focused field's box is kept for one more frame (lastFocused) because
     /// the frame's lift is decided before anything in it is laid out.
+    /// Time O(items), space O(1).
     void beginFrame() {
         boxes_.clear();
         lastFocused_ = focused_;
         hadFocused_ = hasFocused_;
         hasFocused_ = false;
     }
+    // Time O(1), space O(1) (amortized).
     void record(Rect box) { boxes_.push_back(box); }
+    // Time O(1), space O(1).
     const std::vector<Rect>& boxes() const { return boxes_; }
 
     /// The field holding the caret, recorded by the same two paths as the
     /// rest. What the frame slides up to keep clear of the on-screen keyboard
     /// (see keyboardLift). Several in one frame -- a field blurring as the
     /// next takes the caret -- keep the lowest, the one the keyboard reaches.
+    /// Time O(1), space O(1).
     void recordFocused(Rect box) {
         if (!hasFocused_ || box.bottom() > focused_.bottom()) focused_ = box;
         hasFocused_ = true;
     }
     /// Last frame's focused field, or false when none held the caret.
+    /// Time O(1), space O(1).
     bool lastFocused(Rect& out) const {
         if (hadFocused_) out = lastFocused_;
         return hadFocused_;
@@ -262,6 +287,7 @@ class TextFieldRegions {
 /// would only open a gap between the field and the keyboard; and never so far
 /// that the field's own top leaves the screen -- a field taller than what the
 /// keyboard leaves shows its top, where the caret starts.
+/// Time O(1), space O(1).
 inline double keyboardLift(Rect field, double viewHeight, double overlap, double margin) {
     if (!(overlap > 0)) return 0.0;
     const double visibleBottom = viewHeight - overlap;
@@ -273,6 +299,7 @@ inline double keyboardLift(Rect field, double viewHeight, double overlap, double
 
 /// Reads this frame from the window, applies it, and posts a copy or cut to
 /// the system clipboard. Returns true when `value` changed.
+/// Time O(events * bytes), space O(bytes) (edits can shift the entire string).
 bool editText(Window&, std::string& value, TextFieldState&, double timeSeconds,
               const TextEditOptions& options = {});
 
@@ -282,11 +309,13 @@ bool editText(Window&, std::string& value, TextFieldState&, double timeSeconds,
 ///
 /// Returns true when the press landed inside the field, so a panel can keep
 /// the same click from also reaching whatever is behind it.
+/// Time O(n^2), space O(bytes).
 bool trackTextMouse(Window&, TextFieldState&, Rect box, const TextRun&, const std::string& value,
                     double timeSeconds);
 
 /// The same for a multiline field, whose lines are laid out at `lineHeight`
 /// starting with the first line's centre at `firstBaseline`.
+/// Time O(T), space O(S) (including trackTextMouseWith()).
 bool trackTextMouseMultiline(Window&, TextFieldState&, Rect box, const std::string& value,
                              double originX, double firstBaseline, double lineHeight, double size,
                              double timeSeconds);
@@ -297,6 +326,7 @@ bool trackTextMouseMultiline(Window&, TextFieldState&, Rect box, const std::stri
 /// points past the box's edges too while a drag runs on. A press outside the
 /// box blurs the field when `blurOutside` is set, as a single-line field's
 /// does; the multiline one above leaves its focus alone.
+/// Time O(T + iterations * bytes + bytes^2), space O(S) (including pressAt()).
 bool trackTextMouseWith(Window&, TextFieldState&, Rect box, const std::string& value,
                         double timeSeconds, const std::function<std::size_t(Vec2)>& resolve,
                         bool blurOutside);
@@ -306,7 +336,9 @@ bool trackTextMouseWith(Window&, TextFieldState&, Rect box, const std::string& v
 /// byte off a multi-byte character leaves a string that will neither measure
 /// nor draw, so every erase and every caret move in the client goes through
 /// these.
+/// Time O(bytes), space O(1).
 std::size_t utf8Prev(const std::string&, std::size_t at);
+// Time O(bytes), space O(1).
 std::size_t utf8Next(const std::string&, std::size_t at);
 
 } // namespace flix::ui

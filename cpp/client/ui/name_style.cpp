@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "client/ui/name_style.h"
 
 #include <algorithm>
@@ -11,6 +13,7 @@ namespace {
 
 /// The byte length of the UTF-8 sequence `lead` starts; a stray continuation
 /// byte counts as one, so a malformed name still advances.
+/// Time O(1), space O(1).
 std::size_t sequenceLength(unsigned char lead) {
     if (lead >= 0xF0) return 4;
     if (lead >= 0xE0) return 3;
@@ -20,6 +23,7 @@ std::size_t sequenceLength(unsigned char lead) {
 
 } // namespace
 
+// Time O(bytes + T), space O(bytes + S) (including styled text rendering).
 void styledName(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& base,
                 const NameStyle* style, double timeSeconds) {
     if (style == nullptr) {

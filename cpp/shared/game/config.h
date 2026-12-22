@@ -7,6 +7,9 @@
 // non-finite numbers. Keep warnings useful to the author and substitute
 // safe defaults before a value reaches the simulation.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -40,16 +43,20 @@ inline constexpr std::uint16_t kInvalidIndex = kNoPetal;
 /// designs' own tables. The entire custom_ namespace is reserved.
 inline constexpr const char* kCustomMobPrefix = "custom_mob:";
 inline constexpr const char* kCustomPetalPrefix = "custom_petal:";
+// Time O(bytes), space O(1).
 inline bool isCustomId(std::string_view id) {
     return id.rfind("custom_", 0) == 0;
 }
+// Time O(bytes), space O(1).
 inline bool isDesignSkinId(std::string_view id) {
     return !id.empty() && id.find(':') == std::string_view::npos;
 }
+// Time O(bytes), space O(bytes).
 inline bool isCustomMobId(std::string_view id) {
     constexpr std::string_view prefix = kCustomMobPrefix;
     return id.rfind(prefix, 0) == 0 && isDesignSkinId(id.substr(prefix.size()));
 }
+// Time O(bytes), space O(bytes).
 inline bool isCustomPetalId(std::string_view id) {
     constexpr std::string_view prefix = kCustomPetalPrefix;
     return id.rfind(prefix, 0) == 0 && isDesignSkinId(id.substr(prefix.size()));
@@ -89,6 +96,7 @@ struct AssemblyRecipe {
     /// Empty means any map. Explicit ids include prestige maps separately.
     std::vector<std::string> maps;
 
+    // Time O(bytes + maps), space O(1).
     bool availableAt(Rarity rarity, const std::string& mapId) const {
         return rarityIndex(rarity) >= rarityIndex(minRarity) &&
                rarityIndex(rarity) <= rarityIndex(maxRarity) &&
@@ -96,6 +104,7 @@ struct AssemblyRecipe {
     }
 
     /// How many of `petalIndex` one run of the recipe takes.
+    /// Time O(inputs), space O(1).
     std::int64_t takes(std::uint16_t petalIndex) const {
         std::int64_t n = 0;
         for (const Stack& input : inputs)
@@ -103,6 +112,7 @@ struct AssemblyRecipe {
         return n;
     }
 
+    // Time O(items), space O(1).
     std::int64_t makes(std::uint16_t petalIndex) const {
         std::int64_t n = 0;
         for (const Stack& output : outputs)
@@ -137,6 +147,7 @@ struct NpcSpec {
     /// from the moment it is put down. A machine, not a creature.
     bool still = false;
 
+    // Time O(1), space O(1).
     bool wearsPetals() const { return !petals.empty(); }
 };
 
@@ -166,6 +177,7 @@ struct ProjectileSpec {
     double spreadAngle = 0.2;
     /// Optional full angle from the first shot to the last, in radians.
     std::optional<double> fanAngle;
+    // Time O(1), space O(1).
     double shotSpacing(int shotCount) const {
         if (shotCount <= 1) return 0.0;
         return fanAngle ? *fanAngle / (shotCount - 1) : spreadAngle;
@@ -384,6 +396,7 @@ struct PetalRingSpec {
     std::vector<std::uint16_t> petalIndices;
     double orbitSpeed = 1.5;
     double reloadMillis = 2500;
+    // Time O(1), space O(1).
     int countAt(Rarity rarity) const {
         return std::min(maxCount, count + countPerRarity * ladderIndex(rarity));
     }
@@ -611,6 +624,7 @@ struct MobGroupMember {
 /// A summon's body against the wild animal's at the same tier: sized on the
 /// old, smaller mob ladder (kPetSizeScale) rather than the wild one, then on
 /// the reference's pet ramp -- the same size at common, a third of it by eternal.
+/// Time O(1), space O(1).
 inline double petBodyScale(Rarity rarity) {
     const std::size_t tier = static_cast<std::size_t>(ladderIndex(clampRarity(rarityIndex(rarity))));
     return kPetSizeScale[tier] / kMobSizeScale[tier] * mobSizeRamp(rarity, kPetSizeScaleAtEternal);
@@ -684,14 +698,17 @@ struct MobConfig {
     /// replaces nothing, which is most of them. It is the ONLY way such a mob
     /// reaches a band, so one of these usually names no `groups`.
     std::array<double, kLadderRarityCount> replaceChance{};
+    // Time O(items), space O(1).
     bool replacesMobs() const {
         return std::any_of(replaceChance.begin(), replaceChance.end(),
+                           // Callback time O(1), space O(1).
                            [](double chance) { return chance > 0.0; });
     }
     /// The biomes `replaceChance` holds in (`replace_biomes`), by the name a
     /// map files itself under; empty is everywhere, which is the square. A
     /// prestige twin stands in its plain map's biome.
     std::vector<std::string> replaceBiomes;
+    // Time O(bytes + biomes), space O(1).
     bool replacesIn(const std::string& biome) const {
         return replaceBiomes.empty() ||
                std::find(replaceBiomes.begin(), replaceBiomes.end(), biome) != replaceBiomes.end();
@@ -837,6 +854,7 @@ struct MobConfig {
     /// to decide who wears the animal's name plate -- one plate on the head,
     /// not ten identical ones a radius apart -- and it lives here beside the
     /// two fields it reads so the rule cannot be spelled two ways.
+    /// Time O(1), space O(1).
     bool sharedChainBody() const { return sharedSegmentHealth && segmentCount == 0; }
 
     /// A centipede's chain -- the head and its beads, of all three kinds --
@@ -854,6 +872,7 @@ struct MobConfig {
     /// How far a segment of `radius` holds behind a leader of `leaderRadius`
     /// in one of this mob's chains: touching for a gardn chain, the drawn
     /// tube's kSegmentSpacingPerRadius for any other.
+    /// Time O(1), space O(1).
     double segmentSpacing(double leaderRadius, double radius) const {
         return gardnChain ? leaderRadius + radius + kGardnSegmentGap
                           : radius * kSegmentSpacingPerRadius;
@@ -889,6 +908,7 @@ struct MobConfig {
     /// reference divides it by the config's own `size`: a cactus (size 1.5,
     /// random_size [1, 2]) comes out between 0.667x and 1.333x, not between 1x
     /// and 2x. Wild mobs and pets both roll it (src/mobs.ts getEnemySizeScale).
+    /// Time O(1), space O(1).
     double rollRandomSize(Rng& rng) const {
         if (!(randomSizeMax > randomSizeMin) || !(size > 0.0)) return randomSizeMin;
         return rng.range(randomSizeMin, randomSizeMax) / size;
@@ -900,6 +920,7 @@ struct MobConfig {
     /// not become an enormous wall at the top rarities (src/mobs.ts
     /// DUMMY_SIZE_SCALE_AT_UNIQUE). Applies however the dummy got there: a
     /// band's fixture and a map's NPC both read it.
+    /// Time O(1), space O(1).
     double fixtureSizeScale(Rarity rarity) const {
         if (!neverAmbient) return 1.0;
         constexpr double kScaleAtEternal = 0.75;
@@ -907,6 +928,7 @@ struct MobConfig {
     }
     /// The largest factor rollRandomSize() can return: what anything that has
     /// to stay clear of a body it has not rolled yet must allow for.
+    /// Time O(1), space O(1).
     double maxRandomSize() const {
         if (!(randomSizeMax > randomSizeMin) || !(size > 0.0)) return randomSizeMin;
         return randomSizeMax / size;
@@ -1235,6 +1257,7 @@ struct PetalConfig {
     /// Base elemental hit damage at Common, before rarity, talents and reactions.
     /// If absent, a typed hit uses its regular damage and the default elemental scale.
     std::optional<double> elementalDamage;
+    // Time O(1), space O(1).
     ElementalHit elementalHit() const {
         if (element == ElementalDamage::None) return {};
         if (elementalDamage) return {element};
@@ -1310,8 +1333,10 @@ struct PetalConfig {
     /// is multiplied by this once per tier: soil, cactus and poison cactus.
     double maxHealthGrowth = 0.0;
     /// Whether this petal summons anything, by name or by roll.
+    /// Time O(1), space O(1).
     bool hatchesPets() const { return petMobRandom || petMobIndex != kInvalidIndex; }
     /// What a rolled petal's next summon comes to, before its tier's multiples.
+    /// Time O(1), space O(1).
     int rollPetCount(Rng& rng) const {
         const int least = std::max(0, petCount);
         const int most = std::max(least, petCountMax);
@@ -1422,6 +1447,7 @@ struct MobStats {
     /// at once: a spawner asks this and never has to know the rule exists.
     bool ambient = false;
 
+    // Time O(1), space O(1).
     bool spawnable() const { return ambient; }
 };
 
@@ -1556,6 +1582,7 @@ inline constexpr const char* kSplitterPetalId = "splitter";
 /// clickable" has to be answerable on both ends of the wire -- the bar to know
 /// whether a click is a use or the start of a drag, and the server to refuse a
 /// UsePetal that names a slot holding an ordinary petal.
+/// Time O(bytes), space O(1).
 inline bool petalIsClickToUse(const PetalConfig& config) {
     return config.id == kSplitterPetalId;
 }
@@ -1583,6 +1610,7 @@ inline constexpr const char* kMoonPetalId = "moon";
 ///
 /// Wax and the moon are the two. Both grow 30 units a tier
 /// (kLoosePetalRadiusPerTier).
+/// Time O(bytes), space O(1).
 inline bool petalIsLooseBody(const PetalConfig& config) {
     return config.id == kWaxPetalId || config.id == kMoonPetalId;
 }
@@ -1599,6 +1627,7 @@ inline bool petalIsLooseBody(const PetalConfig& config) {
 /// The highest tier among them is the one that comes out (the leftmost of
 /// equals) and the others hold nothing (liveMoonSlotOf in
 /// server/systems/petals.cpp).
+/// Time O(bytes), space O(1).
 inline bool petalAnchorsRing(const PetalConfig& config) {
     return config.id == kMoonPetalId;
 }
@@ -1615,6 +1644,7 @@ inline constexpr const char* kHeaviestPetalId = "heaviest";
 /// "magic_eye", which petalIndex() still resolves (kLegacyMagicEyePetalId).
 inline constexpr const char* kMagicEyePetalId = "magic_third_eye";
 inline constexpr const char* kLegacyMagicEyePetalId = "magic_eye";
+// Time O(bytes), space O(1).
 inline bool petalShovesMobs(const PetalConfig& config) {
     return config.id == kHeaviestPetalId;
 }
@@ -1624,6 +1654,7 @@ inline constexpr const char* kMimicPetalId = "mimic";
 
 /// Whether this petal copies the slot to its left rather than being itself.
 /// By id for the reason petalIsClickToUse is.
+/// Time O(bytes), space O(1).
 inline bool petalMimicsLeft(const PetalConfig& config) {
     return config.id == kMimicPetalId;
 }
@@ -1645,6 +1676,7 @@ inline constexpr double kPlankShotDamageScale = 20.0;
 inline constexpr double kDiceChance = 0.05;
 inline constexpr double kDiceChancePerLuck = 0.04;
 inline constexpr double kDiceDamageScale = 35.0;
+// Time O(1), space O(1).
 inline bool petalRollsDice(const PetalConfig& config) {
     return config.id == "dice";
 }
@@ -1658,16 +1690,19 @@ inline bool petalRollsDice(const PetalConfig& config) {
 /// not in its client (which gives the bean radius 7, health 12, a flat 2 s
 /// reload -- and a client-side damage of 0).
 inline constexpr double kBeanAloneDamageScale = 2.0;
+// Time O(1), space O(1).
 inline bool petalHitsHarderAlone(const PetalConfig& config) {
     return config.id == "bean";
 }
 
+// Time O(1), space O(1).
 inline bool petalShredsShots(const PetalConfig& config) {
     return config.id == "plank";
 }
 
 /// A carrot is a missile whose shot bounces off walls instead of flying over
 /// them.
+/// Time O(1), space O(1).
 inline bool petalShotBounces(const PetalConfig& config) {
     return config.id == "carrot";
 }
@@ -1679,11 +1714,13 @@ inline bool petalShotBounces(const PetalConfig& config) {
 inline constexpr double kTomatoGrowthStepMillis = 1000.0;
 inline constexpr double kTomatoMaxGrowth = 14.0;
 
+// Time O(1), space O(1).
 inline bool petalGrowsOverTime(const PetalConfig& config) {
     return config.id == "tomato";
 }
 
 /// What a tomato `ageMillis` old hits for, as a multiple of its base damage.
+/// Time O(1), space O(1).
 inline double tomatoGrowth(double ageMillis) {
     if (!(ageMillis > 0.0)) return 1.0;
     const double steps = std::floor(ageMillis / kTomatoGrowthStepMillis);
@@ -1691,23 +1728,27 @@ inline double tomatoGrowth(double ageMillis) {
 }
 
 /// Rubber soaks the lightning aimed at its flower, as cotton soaks every hit.
+/// Time O(1), space O(1).
 inline bool petalSoaksLightning(const PetalConfig& config) {
     return config.id == "rubber";
 }
 
 /// A relic's wearer shares the damage it takes with the other wearers in its
 /// squad.
+/// Time O(1), space O(1).
 inline bool petalSharesFlowerDamage(const PetalConfig& config) {
     return config.id == "relic";
 }
 
 /// An amulet turns part of its flower's overheal into shield.
+/// Time O(1), space O(1).
 inline bool petalConvertsOverheal(const PetalConfig& config) {
     return config.id == "amulet";
 }
 
 /// A basil makes every heal its flower receives land bigger -- florr's
 /// "Increases all healing received".
+/// Time O(1), space O(1).
 inline bool petalBoostsHealing(const PetalConfig& config) {
     return config.id == "basil";
 }
@@ -1715,6 +1756,7 @@ inline bool petalBoostsHealing(const PetalConfig& config) {
 /// A golden leaf shortens the reload of every petal on its bar -- florr's
 /// "seems to allow you to use your other petals even more", and its tooltip's
 /// "Reload: -X%". Its own and other golden leaves' too (user's rule).
+/// Time O(1), space O(1).
 inline bool petalCutsReload(const PetalConfig& config) {
     return config.id == "golden_leaf";
 }
@@ -1722,6 +1764,7 @@ inline bool petalCutsReload(const PetalConfig& config) {
 /// A disc blunts the collisions its flower takes -- florr's "Reduces damage
 /// taken from collisions with mobs and flowers". Worn, never out: florr gives
 /// it no body on the ring, as it gives the relic none.
+/// Time O(1), space O(1).
 inline bool petalResistsCollisions(const PetalConfig& config) {
     return config.id == "disc";
 }
@@ -1732,11 +1775,13 @@ inline bool petalResistsCollisions(const PetalConfig& config) {
 /// second at common and 30 seconds at super. The scaling is linear"; its
 /// Super figure cut to 8 seconds 2026-10-23). Zero for a mob that names no
 /// `undead_ms`.
+/// Time O(1), space O(1).
 double mobUndeadMillis(const MobConfig& config, Rarity rarity);
 
 /// A bandage turns its flower Undead on a killing blow instead of letting it
 /// die -- florr's "Delays death until expiration". Worn, never out: florr
 /// gives it no body on the ring.
+/// Time O(1), space O(1).
 inline bool petalDelaysDeath(const PetalConfig& config) {
     return config.id == "bandage";
 }
@@ -1748,6 +1793,7 @@ inline bool petalDelaysDeath(const PetalConfig& config) {
 /// bandage's effect is running the splitter fields nothing, cannot be
 /// clicked, and a split flower is merged back -- the other half despawned --
 /// so a bandage can never leave a spare body standing behind a dying one.
+/// Time O(bytes), space O(1).
 inline bool petalDisabledWhileUndead(const PetalConfig& config) {
     return config.id == kSplitterPetalId;
 }
@@ -1758,6 +1804,7 @@ inline bool petalDisabledWhileUndead(const PetalConfig& config) {
 /// reload, and the last charge is what sends it there. It has no health pool
 /// and no damage (florr's tooltip hides both rows, slot 42), so charges are
 /// the only thing that ever retires one.
+/// Time O(1), space O(1).
 inline bool petalWardsHits(const PetalConfig& config) {
     return config.id == "nazar";
 }
@@ -1768,6 +1815,7 @@ inline bool petalWardsHits(const PetalConfig& config) {
 /// the bubble's shape, a petal whose whole cost is its reload. Here it keeps
 /// a flat 1-point pool, so anything that touches it breaks it, and its
 /// landing charges it the rest (CombatSystem::resolveMelee).
+/// Time O(1), space O(1).
 inline bool petalSpentOnHit(const PetalConfig& config) {
     return config.id == "privet";
 }
@@ -1779,6 +1827,7 @@ inline bool petalSpentOnHit(const PetalConfig& config) {
 inline constexpr double kExtraPoisonTierScale[] = {
     1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.65, 1.8, 3.0, 5.0,
 };
+// Time O(1), space O(1).
 inline double extraPoisonTierScale(Rarity tier) {
     constexpr int n =
         static_cast<int>(sizeof(kExtraPoisonTierScale) / sizeof(kExtraPoisonTierScale[0]));
@@ -1787,6 +1836,7 @@ inline double extraPoisonTierScale(Rarity tier) {
 }
 /// A shovel puts its flower underground (Burrowed) when popped. florr's
 /// slot 14 runs 15 s at common down to 2 s at tier 8, 1.625 s a tier.
+/// Time O(1), space O(1).
 inline bool petalBurrows(const PetalConfig& config) {
     return config.burrowMillis > 0.0;
 }
@@ -1803,6 +1853,7 @@ inline constexpr double kNazarHitScale = 0.02;
 
 /// A yin yang turns its flower's ring by how many of them are worn, not by a
 /// multiplier (PetalSystem::recomputeModifiers, after gardn's Flower.cc).
+/// Time O(1), space O(1).
 inline bool petalCyclesRingSpin(const PetalConfig& config) {
     return config.id == "yin_yang";
 }
@@ -1810,6 +1861,7 @@ inline bool petalCyclesRingSpin(const PetalConfig& config) {
 /// A yin yang that lands on a C++ turns it into a C-- (user's rule,
 /// 2026-11-01). Combat sees the hit (CombatSystem::conversions); the spawner
 /// makes the swap (SpawnSystem::convertMob).
+/// Time O(1), space O(1).
 inline bool petalInvertsCpp(const PetalConfig& config) {
     return config.id == "yin_yang";
 }
@@ -1819,6 +1871,7 @@ inline constexpr const char* kCMinusMobId = "c--";
 /// A divider that lands on a mob splits it. Combat sees the hit
 /// (CombatSystem::divisions); the spawner makes the pieces
 /// (SpawnSystem::divideMob), and the petal breaks only if it made them.
+/// Time O(1), space O(1).
 inline bool petalDividesMobs(const PetalConfig& config) {
     return config.id == "divider";
 }
@@ -1826,12 +1879,14 @@ inline bool petalDividesMobs(const PetalConfig& config) {
 /// How many pieces a divider of this tier makes: "into two unless Apex rarity,
 /// which divides into four". The tier is the PETAL'S, and the tiers above apex
 /// divide as apex does.
+/// Time O(1), space O(1).
 inline int dividerPieces(Rarity tier) {
     return rarityIndex(tier) >= rarityIndex(Rarity::Apex) ? 4 : 2;
 }
 
 /// A divider divides mobs up to its own tier (user's rule, 2026-11-03). On
 /// anything above, its hit is a shove like any other and the petal stays out.
+/// Time O(1), space O(1).
 inline bool dividerReaches(Rarity petalTier, Rarity mobTier) {
     return rarityIndex(mobTier) <= rarityIndex(petalTier);
 }
@@ -1839,6 +1894,7 @@ inline bool dividerReaches(Rarity petalTier, Rarity mobTier) {
 /// A compass's needle points at the nearest apex mob in its realm (a map is
 /// one biome, so that is the apex of the biome you are in), and holds still
 /// while there is none (PetalSystem::compassBearing).
+/// Time O(1), space O(1).
 inline bool petalIsCompass(const PetalConfig& config) {
     return config.id == "compass";
 }
@@ -1846,17 +1902,20 @@ inline bool petalIsCompass(const PetalConfig& config) {
 /// A glitch compass's needle points at the nearest Square in its realm, or
 /// failing that at the band whose roll runs luckiest. Each one worn also takes
 /// glitchCompassApexCutMillis(rarity) off its biome's longest apex wait.
+/// Time O(1), space O(1).
 inline bool petalIsGlitchCompass(const PetalConfig& config) {
     return config.id == "glitch_compass";
 }
 
 /// Either needle: aimed by the server, drawn unspun by the client.
+/// Time O(1), space O(1).
 inline bool petalAimsNeedle(const PetalConfig& config) {
     return petalIsCompass(config) || petalIsGlitchCompass(config);
 }
 
 /// A cursor walks its flower's pets of its own tier or lower to the pointer instead of
 /// letting them fight on their own (MobAiSystem::steerPet).
+/// Time O(1), space O(1).
 inline bool petalControlsPets(const PetalConfig& config) {
     return config.id == "cursor";
 }
@@ -1870,6 +1929,7 @@ inline bool petalControlsPets(const PetalConfig& config) {
 /// through it (PlayerVisuals::fools). It takes effect once the petal has
 /// served the reload an equip starts: 20 s, down to 1 s at universal. The look stays until the petal leaves the active bar or the
 /// flower dies, wherever the flower goes in the meantime.
+/// Time O(1), space O(1).
 inline bool petalDisguises(const PetalConfig& config) {
     return config.id == "disguise";
 }
@@ -1884,6 +1944,7 @@ inline bool petalDisguises(const PetalConfig& config) {
 /// never names it and the shop never sells it, because a sacrifice at a tier
 /// the market deals in would be a super boss for a handful of stars.
 inline constexpr const char* kSacrificePetalId = "sacrifice";
+// Time O(bytes), space O(1).
 inline bool petalIsSacrifice(const PetalConfig& config) {
     return config.id == kSacrificePetalId;
 }
@@ -1903,6 +1964,7 @@ inline bool petalIsSacrifice(const PetalConfig& config) {
 /// sacrifice's kind of petal here: no mob drops it, a `random` drop row never
 /// names it and the shop never sells it (petalHasOwnSource).
 inline constexpr const char* kChampionCrownPetalId = "champion_crown";
+// Time O(bytes), space O(1).
 inline bool petalLendsBasic(const PetalConfig& config) {
     return config.id == kChampionCrownPetalId;
 }
@@ -1916,6 +1978,7 @@ inline constexpr const char* kCrownLentPetalId = "basic";
 /// Universal crown -- the one there is -- lends Apex ones (the user's rule,
 /// 2026-11-26). The petal system serves this and the tooltip's {rarity}
 /// names it.
+/// Time O(1), space O(1).
 inline Rarity crownLentRarity(Rarity crown) {
     return crown == Rarity::Universal ? Rarity::Apex : crown;
 }
@@ -1923,6 +1986,7 @@ inline Rarity crownLentRarity(Rarity crown) {
 /// Whether the titan forges five apex of this petal into its universal.
 /// Every petal but the crown: the Universal crown only drops, off an apex
 /// (kApexUniversalCrownChance), and is never forged.
+/// Time O(bytes), space O(1).
 inline bool titanMayForge(const PetalConfig& config) {
     return !petalLendsBasic(config);
 }
@@ -1940,6 +2004,7 @@ inline constexpr int kCrownMaxLoans = 25;
 /// A petal the world hands out by a rule of its own, which every catalogue a
 /// player could otherwise reach it through has to leave out: the shop, the
 /// `random` drop rows, and the gallery's mirror of them.
+/// Time O(bytes), space O(1).
 inline bool petalHasOwnSource(const PetalConfig& config) {
     return config.ownSource || petalIsSacrifice(config) || petalLendsBasic(config);
 }
@@ -1954,6 +2019,7 @@ inline constexpr const char* kElementalStickDropId = "elemental_stick";
 /// ownSource, so that row is the one place a mob hands them out: a `random`
 /// row and the shop still never name them. The Magic Stick has an element
 /// too, but is an ordinary summoner and no ownSource petal, so it is not one.
+/// Time O(bytes), space O(1).
 inline bool petalIsElementalStick(const PetalConfig& config) {
     static constexpr std::string_view kSuffix = "_stick";
     return config.ownSource && config.element != ElementalDamage::None &&
@@ -1964,6 +2030,7 @@ inline bool petalIsElementalStick(const PetalConfig& config) {
 /// Whether the world hands this petal out at this tier: at or above its
 /// `minRarity`. What a drop, a `random` row, the shop and the gallery's
 /// mirror of the drops all ask before they put one in front of a player.
+/// Time O(1), space O(1).
 inline bool petalComesAt(const PetalConfig& config, Rarity rarity) {
     return rarityIndex(rarity) >= rarityIndex(config.minRarity);
 }
@@ -1981,6 +2048,7 @@ inline bool petalComesAt(const PetalConfig& config, Rarity rarity) {
 /// copy is the next death's.
 ///
 /// By id for the reason petalIsClickToUse is.
+/// Time O(bytes), space O(1).
 inline bool petalOnlyBestCopyCounts(const PetalConfig& config) {
     return petalAnchorsRing(config) || petalResistsCollisions(config) || petalDelaysDeath(config) ||
            petalLendsBasic(config) || config.id == "cutter" || config.id == "lightning_cutter" ||
@@ -2014,6 +2082,7 @@ class ContentRegistry {
     /// On failure `errorOut` says what went wrong and the registry keeps
     /// whatever it already held -- a bad hot reload must not leave a running
     /// server with no content.
+    /// Time O(T), space O(S) (including loadFiles() and joinPath()).
     bool load(const std::string& dataDir, std::string& errorOut);
 
     /// The same, with both paths given explicitly and no maps folded in.
@@ -2024,18 +2093,25 @@ class ContentRegistry {
     /// shop.h -- where an entry could simply be missing, and the fallback that
     /// covered for it (1 XP a tier, 10 stars) was indistinguishable from a
     /// number somebody chose.
+    /// Time O(n^2 + T), space O(n + S) (expected, amortized).
     bool loadFiles(const std::string& mobsPath, const std::string& petalsPath, std::string& errorOut);
 
     /// An out-of-range index yields a shared placeholder rather than undefined
     /// behaviour: these indices arrive from the wire, and a corrupt one must
     /// cost a wrong-looking mob, not the process.
+    /// Time O(1), space O(1).
     const MobConfig& mob(std::uint16_t index) const;
+    // Time O(1), space O(1).
     const PetalConfig& petal(std::uint16_t index) const;
 
+    // Time O(bytes), space O(bytes) (expected).
     std::uint16_t mobIndex(const std::string& id) const;
+    // Time O(bytes), space O(bytes) (expected).
     std::uint16_t petalIndex(const std::string& id) const;
 
+    // Time O(1), space O(1).
     std::size_t mobCount() const { return mobs_.size(); }
+    // Time O(1), space O(1).
     std::size_t petalCount() const { return petals_.size(); }
 
     /// Every petal index in CATALOGUE order: petals.json's own key order, then
@@ -2043,50 +2119,63 @@ class ContentRegistry {
     /// `Object.keys(PETAL_CONFIG)` yields, and what any surface that lists
     /// petals must walk -- the indices themselves are sorted so that the wire
     /// stays stable, which is a different order and the wrong one to paint.
+    /// Time O(1), space O(1).
     const std::vector<std::uint16_t>& petalDisplayOrder() const { return petalOrder_; }
 
     /// What a rolled summon (PetalConfig::petMobRandom) draws from, in the mob
     /// file's order: every mob whose egg can drop, as that egg hatches it.
     /// Whether one will fight is left to the summon to ask, because that moves
     /// with the tier -- a bee is passive at common and neutral from rare up.
+    /// Time O(1), space O(1).
     const std::vector<std::uint16_t>& randomPetMobs() const { return randomPetMobs_; }
     /// randomPetMobs() cut to the ones that fight at `rarity`. A passive pet
     /// will not, and it would hold a squad that is only rolled again once it
     /// has died.
+    /// Time O(mobs), space O(mobs) (amortized).
     std::vector<std::uint16_t> randomPetFighters(Rarity rarity) const;
 
     /// FNV-1a folded over the raw bytes of every content file both sides
     /// read, in a fixed order: mobs.json, petals.json, then (from load())
     /// mob_drops.json and the maps. Compared in the connect handshake.
+    /// Time O(1), space O(1).
     std::uint32_t contentHash() const { return hash_; }
 
     /// Everything the loader had to repair, one line each. Empty on clean
     /// data; the shipped data is not clean.
+    /// Time O(1), space O(1).
     const std::vector<std::string>& warnings() const { return warnings_; }
 
+    // Time O(1), space O(1).
     bool loaded() const { return !mobs_.empty(); }
 
     /// Read out of a table worked out once at load, as petalStats() is: a mob
     /// at a tier is a page of ladders and id compares, and the server asks it
     /// for every mob body every tick (combat's contact gather alone).
+    /// Time O(1), space O(1).
     const MobStats& mobStats(std::uint16_t index, Rarity r) const;
     /// On a chosen set of ladders: the Rift's for the Custom mode
     /// (scalingIn()), where a tier counts for far less.
+    /// Time O(1), space O(1).
     const MobStats& mobStats(std::uint16_t index, Rarity r, StatScaling scaling) const;
     /// Initial Universal boss stats: ten times Apex health, twice its damage,
     /// and its ordinary size and speed. Later phases are per-entity state.
+    /// Time O(1), space O(1).
     MobStats universalMobStats(std::uint16_t index) const;
     /// Read out of a table worked out once at load: what a petal fields at a
     /// tier is a page of ladders, pow()s and id compares, and the server asks
     /// it a few thousand times a tick -- each worn slot twice over just to
     /// fold the flower's modifiers.
+    /// Time O(1), space O(1) (after fallback initialization).
     const PetalStats& petalStats(std::uint16_t index, Rarity r) const;
+    // Time O(1), space O(1) (after fallback initialization).
     const PetalStats& petalStats(std::uint16_t index, Rarity r, StatScaling scaling) const;
 
     /// The mob groups, in first-mention order. A map's spawn band names one of
     /// these, or a mob id; the group is looked up first, so a group and a mob
     /// sharing a name resolves to the group.
+    /// Time O(1), space O(1).
     const std::vector<MobGroup>& mobGroups() const { return mobGroups_; }
+    // Time O(1), space O(1).
     std::size_t mobGroupCount() const { return mobGroups_.size(); }
 
     /// What this petal becomes in the hands of a flower wearing a magic orb,
@@ -2099,12 +2188,14 @@ class ContentRegistry {
     /// orbit and flies home, healing in one case and refilling the pool in the
     /// other. Adding a `magic_X` to petals.json is therefore all it takes to
     /// make X convert.
+    /// Time O(1), space O(1).
     std::uint16_t magicFormOf(std::uint16_t index) const {
         return index < magicForm_.size() ? magicForm_[index] : kInvalidIndex;
     }
 
     /// Whether this petal is some other petal's magic form -- a petal that is
     /// only ever OBTAINED by converting one, never dropped on its own.
+    /// Time O(1), space O(1).
     bool isMagicForm(std::uint16_t index) const {
         return index < magicSource_.size() && magicSource_[index] != kInvalidIndex;
     }
@@ -2113,6 +2204,7 @@ class ContentRegistry {
     /// The inverse of magicFormOf(), and what lets a surface that has measured
     /// the ordinary petal reuse the measurement: a magic petal is the same
     /// picture in another colour, down to the viewBox.
+    /// Time O(1), space O(1).
     std::uint16_t magicSourceOf(std::uint16_t index) const {
         return index < magicSource_.size() ? magicSource_[index] : kInvalidIndex;
     }
@@ -2120,16 +2212,19 @@ class ContentRegistry {
     /// The glitch orb's half of the same table: `glitch_X` is the glitch form
     /// of `X`, and `glitch_orb` is what a rose becomes. Adding a `glitch_X` to
     /// petals.json is all it takes to make X convert.
+    /// Time O(1), space O(1).
     std::uint16_t glitchFormOf(std::uint16_t index) const {
         return index < glitchForm_.size() ? glitchForm_[index] : kInvalidIndex;
     }
 
     /// Whether this petal is some other petal's glitch form. As isMagicForm().
+    /// Time O(1), space O(1).
     bool isGlitchForm(std::uint16_t index) const {
         return index < glitchSource_.size() && glitchSource_[index] != kInvalidIndex;
     }
 
     /// The ordinary petal this one is the glitch form OF, or kInvalidIndex.
+    /// Time O(1), space O(1).
     std::uint16_t glitchSourceOf(std::uint16_t index) const {
         return index < glitchSource_.size() ? glitchSource_[index] : kInvalidIndex;
     }
@@ -2137,9 +2232,11 @@ class ContentRegistry {
     /// Every mob with a `replace_chance` (MobConfig::replaceChance), in index
     /// order: what a band's roll may come out as instead of what it rolled.
     /// Listed once here so the spawner never walks the whole roster per spawn.
+    /// Time O(1), space O(1).
     const std::vector<std::uint16_t>& standInMobs() const { return standIns_; }
 
     /// The group `id` names, or kInvalidIndex.
+    /// Time O(bytes), space O(1) (expected).
     std::uint16_t mobGroupIndex(const std::string& id) const;
 
     // --- Skin-studio mob designs ------------------------------------------
@@ -2171,49 +2268,64 @@ class ContentRegistry {
     /// one published later, a mob a petal names (petals are put first) -- is
     /// linked when it is: every live design whose entry names the one put is
     /// parsed again in place (relinkCreations), on both ends alike.
+    /// Time O(n + T), space O(bytes + nodes + S) (expected, amortized).
     std::uint16_t putCreationMob(std::uint16_t index, const std::string& skinId, const Json& entry,
                                  bool retired, std::vector<CreationDrop> drops, std::string& errorOut,
                                  bool relocate = false);
     /// Marks the design at `index` retired, or brings it back.
+    /// Time O(mobs * bytes), space O(bytes).
     void retireCreationMob(std::uint16_t index, bool retired);
     /// The index design `skinId` is at, or kInvalidIndex.
+    /// Time O(bytes), space O(1) (expected).
     std::uint16_t creationMobIndex(const std::string& skinId) const;
     /// How many mobs came from the files; designs are at this index and up.
+    /// Time O(1), space O(1).
     std::size_t fileMobCount() const { return fileMobCount_; }
     /// What the reader warned about in the last design put (a key it
     /// ignored, a mob id it could not link), for the designer to hear.
+    /// Time O(1), space O(1).
     const std::vector<std::string>& lastCreationWarnings() const { return creationWarnings_; }
     /// Moves every time a design is put or retired, so a cache built per mob
     /// (the AI's drives, the drop tables) knows to rebuild.
+    /// Time O(1), space O(1).
     std::uint32_t creationRevision() const { return creationRevision_; }
 
     /// The mob id a design is filed under: never one the files can use.
+    /// Time O(bytes), space O(bytes).
     static std::string creationMobId(const std::string& skinId) { return kCustomMobPrefix + skinId; }
 
     /// putCreationMob's twin for a Petal design: the entry is creationEntry()'s
     /// petals.json shape, and the petal joins no catalogue order (see
     /// PetalConfig::creation). Same index rules, same refusals, same
     /// `relocate`; the table holds kMaxCreationPetals.
+    /// Time O(n + T), space O(bytes + nodes + S) (expected, amortized).
     std::uint16_t putCreationPetal(std::uint16_t index, const std::string& skinId, const Json& entry,
                                    bool retired, std::string& errorOut, bool relocate = false);
+    // Time O(T), space O(S) (including padCreationPetalBlanks()).
     void retireCreationPetal(std::uint16_t index, bool retired);
+    // Time O(bytes), space O(1) (expected).
     std::uint16_t creationPetalIndex(const std::string& skinId) const;
     /// How many petals came from the files (eggs included); designs are at
     /// this index and up.
+    /// Time O(1), space O(1).
     std::size_t filePetalCount() const { return filePetalCount_; }
     /// File content works in every realm. Only Custom may use a studio design,
     /// and only under its own kind's namespace. Retired copies already held in
     /// Custom remain usable, while blank slots never are.
+    /// Time O(bytes), space O(bytes).
     bool mobAllowedIn(std::uint16_t index, Realm realm) const;
+    // Time O(bytes), space O(bytes).
     bool petalAllowedIn(std::uint16_t index, Realm realm) const;
     /// The petal id a design is filed under, what a drop row names it by, and
     /// its bag key.
+    /// Time O(bytes), space O(bytes).
     static std::string creationPetalId(const std::string& skinId) {
         return kCustomPetalPrefix + skinId;
     }
 
     /// An out-of-range index yields a shared empty group, for the same reason
     /// mob() yields a placeholder: these indices come out of map files.
+    /// Time O(1), space O(1).
     const MobGroup& mobGroup(std::uint16_t index) const;
 
   private:
@@ -2261,30 +2373,38 @@ class ContentRegistry {
 
     /// Appends retired blank designs until there are `size` mobs: see
     /// putCreationMob.
+    /// Time O(mobs * bytes), space O(bytes) (amortized).
     void padCreationBlanks(std::size_t size);
     /// What a design's entry may link to: the live mob designs (never the
     /// file's mobs), and every petal, the live petal designs included.
     /// `selfMob` / `selfIndex` add the design being put under its own id.
+    /// Time O(ids * bytes), space O(bytes) (expected).
     std::unordered_map<std::string, std::uint16_t> creationLinkMobs(const std::string& selfMob,
                                                                     std::uint16_t selfIndex) const;
+    // Time O(items + ids * bytes), space O(items + bytes) (expected).
     std::unordered_map<std::string, std::uint16_t> creationLinkPetals(const std::string& selfPetal,
                                                                       std::uint16_t selfIndex) const;
     /// A design's entry through the file's reader: false, with `errorOut`,
     /// for one that does not parse.
+    /// Time O(n + T), space O(nodes + bytes + S).
     bool parseCreationMob(std::uint16_t index, const std::string& skinId, const Json& entry,
                           MobConfig& out, std::string& errorOut,
                           std::vector<std::string>* warnings = nullptr) const;
+    // Time O(bytes + T), space O(bytes + S).
     bool parseCreationPetal(std::uint16_t index, const std::string& skinId, const Json& entry,
                             PetalConfig& out, std::string& errorOut,
                             std::vector<std::string>* warnings = nullptr) const;
     std::vector<std::string> creationWarnings_;
     /// Parses again, in place, every live design other than `except` whose
     /// entry names `id`: see putCreationMob.
+    /// Time O(n^3 + T), space O(bytes + S).
     void relinkCreations(const std::string& id, std::uint16_t exceptMob, std::uint16_t exceptPetal);
     /// The same for petals: see putCreationPetal.
+    /// Time O(petals * bytes + T), space O(bytes + S) (including petalPage()).
     void padCreationPetalBlanks(std::size_t size);
 
     /// The maps half of load(): see there.
+    /// Time O(n^3 + T), space O(bytes + S).
     void foldMapsIntoHash(const std::string& dataDir);
 };
 
@@ -2292,6 +2412,7 @@ class ContentRegistry {
 /// `petalIndex`: the one its `forgesInto` names (five apex Fragments make the
 /// Universal Mjolnir), or itself. Both sides read it -- the server to forge,
 /// the titan's panel to show what comes out and who holds it now.
+/// Time O(bytes), space O(bytes).
 inline std::uint16_t titanForgeProduct(const ContentRegistry& registry, std::uint16_t petalIndex) {
     if (petalIndex >= registry.petalCount()) return petalIndex;
     const std::string& into = registry.petal(petalIndex).forgesInto;
@@ -2311,6 +2432,7 @@ inline std::uint16_t titanForgeProduct(const ContentRegistry& registry, std::uin
 /// much bigger than the default one -- and streams, and wakes the spawn bands
 /// for, exactly that much world. If the server has a different idea from the
 /// client, it culls mobs the client is drawing.
+/// Time O(1), space O(1).
 double petalCameraZoom(const ContentRegistry& registry, std::uint16_t petalIndex, Rarity rarity);
 
 /// What one bar slot actually equips: the petal it puts on the field, the tier
@@ -2329,6 +2451,7 @@ struct EquippedPetal {
     /// The ladders it is figured on (Loadout::scaling).
     StatScaling scaling = StatScaling::Normal;
 
+    // Time O(1), space O(1).
     bool empty() const { return configIndex == kNoPetal; }
 };
 
@@ -2349,6 +2472,7 @@ struct EquippedPetal {
 /// A mimic copying RAM is a sawblade instead, still at the mimic's tier and
 /// reloading at RAM's -- the sawblade's reload at that tier, as a mimic pays
 /// the reload of what it fields. Content with no sawblade leaves it a RAM.
+/// Time O(items * bytes), space O(bytes).
 template <class SlotAt>
 EquippedPetal resolveEquippedPetal(const ContentRegistry& registry, int slot, SlotAt&& slotAt) {
     EquippedPetal self = slotAt(slot);
@@ -2372,6 +2496,7 @@ EquippedPetal resolveEquippedPetal(const ContentRegistry& registry, int slot, Sl
 
 /// The triangle, which grows with every copy of itself on the active row
 /// (triangleStackScale). Asked by id, as the other one-petal quirks are.
+/// Time O(1), space O(1).
 inline bool petalStacksWithCopies(const PetalConfig& config) {
     return config.id == "triangle";
 }
@@ -2379,7 +2504,9 @@ inline bool petalStacksWithCopies(const PetalConfig& config) {
 /// Slot `slot` of a flower's `loadout` as it is actually equipped. Every gameplay
 /// read of the bar goes through this, so a mimic is the petal it copies to the
 /// ring, the modifiers, the auras and the camera alike.
+/// Time O(items * bytes), space O(bytes).
 inline EquippedPetal equippedPetal(const ContentRegistry& registry, const Loadout& loadout, int slot) {
+    // Callback time O(1), space O(1).
     return resolveEquippedPetal(registry, slot, [&](int i) {
         if (i < 0 || i >= kLoadoutSlots) return EquippedPetal{};
         const LoadoutSlot& at = loadout.slots[static_cast<std::size_t>(i)];
@@ -2389,6 +2516,7 @@ inline EquippedPetal equippedPetal(const ContentRegistry& registry, const Loadou
 
 /// How many of the active row's slots field `configIndex`, as equipped -- a
 /// mimic copying it counts, and so does one still reloading: it is worn.
+/// Time O(items * bytes), space O(bytes).
 inline int equippedCopiesOf(const ContentRegistry& registry, const Loadout& loadout,
                             std::uint16_t configIndex) {
     int copies = 0;
@@ -2401,6 +2529,7 @@ inline int equippedCopiesOf(const ContentRegistry& registry, const Loadout& load
 
 /// The stats a resolved slot fields: the petal's at its tier, with the reload
 /// taken from the tier it pays (resolveEquippedPetal).
+/// Time O(1), space O(1).
 inline PetalStats equippedPetalStats(const ContentRegistry& registry, const EquippedPetal& petal) {
     PetalStats stats = registry.petalStats(petal.configIndex, petal.rarity, petal.scaling);
     if (petal.reloadRarity != petal.rarity) {
@@ -2423,6 +2552,7 @@ inline PetalStats equippedPetalStats(const ContentRegistry& registry, const Equi
 /// A template over the accessor for the reason resolveEquippedPetal is one:
 /// the server sizes every reload by it and the client sweeps the bar's wedge
 /// by it.
+/// Time O(1), space O(1).
 template <class EquippedAt>
 double barReloadCut(const ContentRegistry& registry, EquippedAt&& equippedAt) {
     double cut = 0.0;
@@ -2447,11 +2577,13 @@ struct ReloadScale {
     double talent = 1.0;
     double barCut = 0.0;
 
+    // Time O(1), space O(1).
     ReloadScale(double talentScale = 1.0, double cut = 0.0) : talent(talentScale), barCut(cut) {}
 
     /// What `millis` of `stats`'s reload comes to. The floor bounds the
     /// talent only: the leaves cut after it, so they always shorten a
     /// shovel, even one whose reload already sits on its floor.
+    /// Time O(1), space O(1).
     double apply(const PetalStats& stats, double millis) const {
         return std::max(millis * talent, stats.minReloadMillis) * (1.0 - barCut);
     }
@@ -2470,6 +2602,7 @@ struct ReloadScale {
 /// A template over the accessor for the reason barReloadCut is one: the server
 /// lets only this moon out (liveMoonSlotOf), and the client draws every other
 /// copy of such a petal as not loaded.
+/// Time O(1), space O(1).
 template <class EquippedAt>
 int bestCopySlot(std::uint16_t configIndex, EquippedAt&& equippedAt) {
     int best = -1;
@@ -2495,7 +2628,9 @@ int bestCopySlot(std::uint16_t configIndex, EquippedAt&& equippedAt) {
 /// immutable after load, so there is nothing to synchronise -- apart from the
 /// skin-studio designs, which the game thread adds between ticks or messages
 /// through mutableContent() (ContentRegistry::putCreationMob).
+/// Time O(1), space O(1).
 const ContentRegistry& content();
+// Time O(1), space O(1).
 ContentRegistry& mutableContent();
 
 /// How many mob designs the registry holds at most. Room for them is reserved
@@ -2508,13 +2643,16 @@ inline constexpr std::size_t kMaxCreationPetals = 1024;
 /// `random` row draws from: no admin petal, no cutter, nothing handed out by a
 /// rule of its own, no magic or glitch form, no egg of a mob that lays none,
 /// and no skin-studio petal design.
+/// Time O(bytes), space O(bytes).
 bool petalIsMobLoot(const ContentRegistry& content, std::uint16_t petalIndex);
 /// What a mob design's drop row may name: petalIsMobLoot(), or a petal design
 /// that has not been deleted.
+/// Time O(bytes), space O(bytes).
 bool petalIsDesignDrop(const ContentRegistry& content, std::uint16_t petalIndex);
 
 /// Loads (or reloads) the process-wide registry. False leaves the previous
 /// content in place and fills `errorOut`.
+/// Time O(T), space O(S) (including load()).
 bool loadContent(const std::string& dataDir, std::string& errorOut);
 
 } // namespace flix

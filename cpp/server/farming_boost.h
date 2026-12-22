@@ -1,5 +1,6 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
 #include <deque>
 #include <string>
@@ -39,12 +40,16 @@ struct State {
 };
 
 // The returned text is empty unless the player needs a notice.
+// Time O(bytes), space O(bytes).
 std::string onKill(State&, Rarity, double nowMillis);
+// Time O(bytes), space O(bytes).
 std::string tick(State&, Vec2 position, double nowMillis, double bossDamage);
+// Time O(bytes + entries + items^2), space O(bytes).
 std::string tick(State&, Vec2 position, double nowMillis, double bossDamage, double moveAngle,
                  double moveStrength);
 
 // Half an Ultra pays 15 Mythics. Fractions smaller than a Common carry over.
+// Time O(iterations), space O(iterations) (amortized).
 std::vector<std::pair<Rarity, int>> boostedDrop(State&, Rarity, double count = 1.0);
 
 } // namespace flix::farm_boost

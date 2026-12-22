@@ -13,6 +13,9 @@
 // flower's row changes most ticks and is many kilobytes long. That is what a
 // copy may be behind by. cpp/docs/ARCHITECTURE.md, "Sharding".
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cstdio>
 
@@ -36,6 +39,7 @@ constexpr std::size_t kCopyBacklogBytes = 2u << 20;
 constexpr double kCopySaveIntervalMillis = 30000.0;
 constexpr double kCopySaveSliceMillis = 2.0;
 
+// Time O(bytes + nodes * log fields), space O(bytes + depth).
 void putRowRef(ByteWriter& w, const Database& database, Database::Part part, const std::string& key) {
     std::string text;
     const bool exists = database.rowText(part, key, text);
@@ -47,12 +51,14 @@ void putRowRef(ByteWriter& w, const Database& database, Database::Part part, con
 
 /// What tells one database from another, and a copy of it from a stranger's.
 /// Hashed, since the secret itself is nobody's to find in a second file.
+/// Time O(bytes + nodes * log fields), space O(bytes + depth).
 std::string copyLineage(const Database& copy) {
     std::string secret;
     if (!copy.rowText(Database::Part::Tables, "ipSalt", secret)) return {};
     return crypto::sha256Hex("copy of " + secret);
 }
 
+// Time O(bytes), space O(bytes).
 bool databaseAt(const std::string& path) {
     for (const char* suffix : {"", ".journal", ".journal.next"}) {
         std::FILE* file = std::fopen((path + suffix).c_str(), "rb");
@@ -67,6 +73,7 @@ bool databaseAt(const std::string& path) {
 
 // -- the gateway -------------------------------------------------------------
 
+// Time O(bytes + T), space O(S).
 void GameServer::gwBeginCopy(int slot) {
     Gateway::Server& server = *gateway_->bySlot(slot);
     // There to tell this database's copies by: one not yet made is made now.
@@ -82,8 +89,10 @@ void GameServer::gwBeginCopy(int slot) {
                 server.copy.size());
 }
 
+// Time O(n^2 + T), space O(strings + S) (expected).
 void GameServer::gwServiceCopies(double now, bool everything) {
     Gateway& g = *gateway_;
+    // Callback time O(T), space O(S) (including raw() and gwSend()).
     const auto send = [&](Gateway::Server& server, std::uint16_t count, const ByteWriter& rows) {
         ByteWriter w;
         w.u8(static_cast<std::uint8_t>(ToServer::CopyRows));
@@ -121,6 +130,7 @@ void GameServer::gwServiceCopies(double now, bool everything) {
     g.nextCopyMillis = now + kCopyIntervalMillis;
     ByteWriter rows;
     std::uint16_t count = 0;
+    // Callback time O(servers + T), space O(S).
     const auto flush = [&] {
         if (count == 0) return;
         for (auto& entry : g.servers) {
@@ -139,6 +149,7 @@ void GameServer::gwServiceCopies(double now, bool everything) {
     flush();
 }
 
+// Time O(bytes + servers), space O(bytes).
 std::string GameServer::gwCopyState(int slot) const {
     const Gateway::Server& server = *gateway_->bySlot(slot);
     if (server.greeting.local) return "this one";
@@ -154,6 +165,7 @@ std::string GameServer::gwCopyState(int slot) const {
 
 // -- a server ----------------------------------------------------------------
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::shCopyMessage(std::uint8_t message, ByteReader& reader) {
     Shard& s = *shard_;
     if (config_.copyPath.empty()) return;
@@ -213,6 +225,7 @@ void GameServer::shCopyMessage(std::uint8_t message, ByteReader& reader) {
     }
 }
 
+// Time O(bytes + T), space O(S).
 void GameServer::shServiceCopy(double now) {
     Shard& s = *shard_;
     if (!s.copy || !s.copyWhole) return;

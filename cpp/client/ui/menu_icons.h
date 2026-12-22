@@ -32,6 +32,7 @@
 // (MenuSystem::icon), by SvgDocument, exactly as mob and petal artwork is;
 // renderFitted maps the viewBox onto the button itself.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 namespace flix::ui {
 
 /// One entry of the icon table, keyed by the name the browser build used.
@@ -93,6 +94,7 @@ inline constexpr int kMenuIconCount = sizeof(kMenuIcons) / sizeof(kMenuIcons[0])
 /// Looked up by name rather than by a hand-kept index: the strip's order and
 /// this table's order are different, and an index that silently shifts when a
 /// glyph is inserted puts the wrong picture on a button with nothing to fail.
+/// Time O(iterations), space O(1).
 constexpr int menuIconIndex(const char* name) {
     for (int i = 0; i < kMenuIconCount; ++i) {
         const char* a = kMenuIcons[i].name;

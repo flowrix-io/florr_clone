@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "shared/game/html_entities.h"
 
 #include <cctype>
@@ -285,7 +287,9 @@ struct Tables {
     std::unordered_map<std::string_view, std::uint32_t> all;
 };
 
+// Time O(bytes), space O(1).
 const Tables& tables() {
+    // Callback time O(bytes), space O(1) (expected).
     static const Tables built = [] {
         Tables t;
         for (const Entity& e : kLegacy) {
@@ -307,6 +311,7 @@ constexpr std::uint16_t kWindows1252[32] = {
     0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0,      0x017E, 0x0178,
 };
 
+// Time O(1), space O(1).
 bool alnum(char c) {
     return std::isalnum(static_cast<unsigned char>(c)) != 0;
 }
@@ -315,6 +320,7 @@ bool alnum(char c) {
 /// substitutes for the invalid ones, and nothing at all for the control
 /// characters other than tab and newline, which carry no glyph and could
 /// only upset whatever lays the text out.
+/// Time O(1), space O(1).
 void appendNumeric(std::string& out, std::uint32_t cp) {
     if (cp >= 0x80 && cp <= 0x9F && kWindows1252[cp - 0x80] != 0) cp = kWindows1252[cp - 0x80];
     if (cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
@@ -324,9 +330,11 @@ void appendNumeric(std::string& out, std::uint32_t cp) {
 
 } // namespace
 
+// Time O(items + iterations + bytes), space O(bytes) (expected).
 void decodeCharacterReference(const std::string& s, std::size_t& at, std::string& out,
                               bool inAttribute) {
     const std::size_t start = at + 1;
+    // Callback time O(1), space O(1) (amortized).
     const auto literal = [&] {
         out.push_back('&');
         at = start;
@@ -394,6 +402,7 @@ void decodeCharacterReference(const std::string& s, std::size_t& at, std::string
     literal();
 }
 
+// Time O(items + bytes + T), space O(bytes + S) (including decodeCharacterReference()).
 std::string decodeCharacterReferences(const std::string& s, bool inAttribute) {
     std::string out;
     out.reserve(s.size());

@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 
 #include "server/systems/movement.h"
@@ -24,7 +27,9 @@ namespace {
 /// fixed seed, so walls stand alone, touch, and merge into ragged masses.
 /// Building it walks the whole grid (kTilesPerAxis squared); doing that per
 /// test case is pure waste.
+/// Time O(T), space O(S).
 const Terrain& sharedMap() {
+    // Callback time O(T), space O(S) (including setTiles()).
     static const Terrain map = [] {
         std::vector<std::uint8_t> tiles(
             static_cast<std::size_t>(kTilesPerAxis) * static_cast<std::size_t>(kTilesPerAxis),
@@ -52,12 +57,14 @@ const Terrain& sharedMap() {
     return map;
 }
 
+// Time O(items), space O(1).
 int countOf(const std::vector<Entity>& list, Entity e) {
     return static_cast<int>(std::count(list.begin(), list.end(), e));
 }
 
 /// True when the circle overlaps any blocking tile -- the property
 /// resolveCircle exists to establish.
+/// Time O(rows * columns + T), space O(S) (including atTile()).
 bool overlapsWall(const Terrain& t, Vec2 p, double radius) {
     const int x0 = Terrain::toTileCoord(p.x - radius);
     const int x1 = Terrain::toTileCoord(p.x + radius);
@@ -84,6 +91,7 @@ const double kInfinity = std::numeric_limits<double>::infinity();
 // Terrain: grid basics
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including blocked() and inWater()).
 TEST(fresh_terrain_is_open_ground) {
     Terrain t;
     CHECK_EQ(t.at(Vec2{kWorldHalf, kWorldHalf}), Tile::Open);
@@ -92,6 +100,7 @@ TEST(fresh_terrain_is_open_ground) {
     CHECK_EQ(t.openTileCount(), kTilesPerAxis * kTilesPerAxis);
 }
 
+// Time O(T), space O(S) (including atTile() and blocked()).
 TEST(out_of_bounds_reads_are_wall) {
     Terrain t;
     // The whole point of the total accessor: nothing needs a bounds check to
@@ -109,6 +118,7 @@ TEST(out_of_bounds_reads_are_wall) {
     CHECK(t.blocked(Vec2{kQuietNan, kQuietNan}, Realm::Overworld));
 }
 
+// Time O(1), space O(1).
 TEST(tile_coordinates_clamp_instead_of_overflowing) {
     // A runaway coordinate must not be cast out of int's range: that is
     // undefined behaviour, and downstream it becomes a loop that never ends.
@@ -122,6 +132,7 @@ TEST(tile_coordinates_clamp_instead_of_overflowing) {
     CHECK_EQ(Terrain::toTileCoord(-0.001), -1);
 }
 
+// Time O(T), space O(S) (including openTileCount() and atTile()).
 TEST(set_tile_ignores_out_of_range_writes) {
     Terrain t;
     t.setTile(-1, -1, Tile::Solid);
@@ -136,6 +147,7 @@ TEST(set_tile_ignores_out_of_range_writes) {
 // Terrain: resolveCircle
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including resolveCircle()).
 TEST(resolve_circle_leaves_a_free_circle_untouched) {
     Terrain t;
     const Vec2 p{kWorldHalf, kWorldHalf};
@@ -144,6 +156,7 @@ TEST(resolve_circle_leaves_a_free_circle_untouched) {
     CHECK_NEAR(out.y, p.y, 1e-9);
 }
 
+// Time O(T), space O(S) (including resolveCircle() and overlapsWall()).
 TEST(resolve_circle_pushes_a_circle_out_of_a_wall) {
     Terrain t;
     t.setTile(10, 10, Tile::Solid);
@@ -162,6 +175,7 @@ TEST(resolve_circle_pushes_a_circle_out_of_a_wall) {
     CHECK_NEAR(clear.x, wall.left() - 500.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including resolveCircle() and blocked()).
 TEST(resolve_circle_escapes_a_wall_it_is_buried_in) {
     Terrain t;
     for (int ty = 20; ty <= 24; ++ty) {
@@ -180,6 +194,7 @@ TEST(resolve_circle_escapes_a_wall_it_is_buried_in) {
     CHECK_NEAR(again.y, out.y, 1e-9);
 }
 
+// Time O(T), space O(S) (including resolveCircle() and overlapsWall()).
 TEST(resolve_circle_ejects_a_shallow_embed_without_teleporting) {
     Terrain t;
     t.setTile(10, 10, Tile::Solid);
@@ -195,6 +210,7 @@ TEST(resolve_circle_ejects_a_shallow_embed_without_teleporting) {
     CHECK(!overlapsWall(t, out, 12.0));
 }
 
+// Time O(T), space O(S) (including resolveCircle() and overlapsWall()).
 TEST(resolve_circle_settles_in_a_concave_corner) {
     Terrain t;
     t.setTile(10, 10, Tile::Solid);
@@ -208,6 +224,7 @@ TEST(resolve_circle_settles_in_a_concave_corner) {
     CHECK(!overlapsWall(t, out, 60.0));
 }
 
+// Time O(T), space O(S) (including resolveCircle() and blocked()).
 TEST(resolve_circle_pushes_a_body_back_inside_the_world) {
     Terrain t;
     const Vec2 out = t.resolveCircle(Vec2{-5000.0, kWorldHalf}, 25.0, Realm::Overworld);
@@ -219,6 +236,7 @@ TEST(resolve_circle_pushes_a_body_back_inside_the_world) {
     CHECK(!t.blocked(far, Realm::Overworld));
 }
 
+// Time O(T), space O(S) (including sharedMap() and resolveCircle()).
 TEST(resolve_circle_survives_nonsense_input) {
     const Terrain& t = sharedMap();
     const Vec2 cases[] = {
@@ -239,6 +257,7 @@ TEST(resolve_circle_survives_nonsense_input) {
     }
 }
 
+// Time O(T), space O(S) (including sharedMap() and blocked()).
 TEST(resolve_circle_never_leaves_a_walkable_start_overlapping) {
     // The property that actually matters, checked across the real map: a body
     // standing anywhere legal is still standing somewhere legal afterwards.
@@ -260,6 +279,7 @@ TEST(resolve_circle_never_leaves_a_walkable_start_overlapping) {
 // Terrain: segmentBlocked
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including segmentBlocked()).
 TEST(segment_blocked_sees_a_wall_across_the_line) {
     Terrain t;
     for (int ty = 0; ty < kTilesPerAxis; ++ty) t.setTile(30, ty, Tile::Solid);
@@ -273,6 +293,7 @@ TEST(segment_blocked_sees_a_wall_across_the_line) {
     CHECK(t.segmentBlocked(Vec2{25 * kTileSize, y}, Vec2{30 * kTileSize + 1.0, y}, Realm::Overworld));
 }
 
+// Time O(T), space O(S) (including segmentBlocked()).
 TEST(segment_blocked_handles_degenerate_and_nonsense_endpoints) {
     Terrain t;
     t.setTile(10, 10, Tile::Solid);
@@ -288,6 +309,7 @@ TEST(segment_blocked_handles_degenerate_and_nonsense_endpoints) {
     CHECK(t.segmentBlocked(open, Vec2{-9999, -9999}, Realm::Overworld));
 }
 
+// Time O(T), space O(S) (including sharedMap() and segmentBlocked()).
 TEST(segment_blocked_agrees_with_sampling_the_line) {
     const Terrain& t = sharedMap();
     Rng rng(2024);
@@ -312,6 +334,7 @@ TEST(segment_blocked_agrees_with_sampling_the_line) {
     CHECK(clearSegments > 20);
 }
 
+// Time O(T), space O(S) (including sharedMap() and segmentBlocked()).
 TEST(segment_blocked_is_symmetric) {
     const Terrain& t = sharedMap();
     Rng rng(31337);
@@ -326,6 +349,7 @@ TEST(segment_blocked_is_symmetric) {
 // Terrain: spawns, sections, biomes
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including sharedMap() and findOpenSpawn()).
 TEST(find_open_spawn_lands_somewhere_walkable) {
     const Terrain& t = sharedMap();
     Rng rng(5);
@@ -344,6 +368,7 @@ TEST(find_open_spawn_lands_somewhere_walkable) {
     CHECK(!solid.blocked(p, Realm::Overworld));
 }
 
+// Time O(tiles), space O(tiles).
 TEST(nearest_open_tile_gives_up_on_a_solid_map) {
     Terrain solid;
     solid.fill(Tile::Solid);
@@ -352,6 +377,7 @@ TEST(nearest_open_tile_gives_up_on_a_solid_map) {
     CHECK_EQ(solid.openTileCount(), 0);
 }
 
+// Time O(bytes), space O(bytes).
 TEST(sections_and_biomes_cover_the_map) {
     Terrain t;
     for (int sy = 0; sy < kSectionsPerAxis; ++sy) {
@@ -381,6 +407,7 @@ TEST(sections_and_biomes_cover_the_map) {
 // SpatialGrid
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including insert() and query()).
 TEST(spatial_grid_finds_what_was_inserted) {
     SpatialGrid grid;
     std::vector<Entity> out;
@@ -395,6 +422,7 @@ TEST(spatial_grid_finds_what_was_inserted) {
     CHECK(!grid.empty());
 }
 
+// Time O(rows * columns + T), space O(S).
 TEST(spatial_grid_finds_a_fat_entity_from_every_cell_it_covers) {
     SpatialGrid grid(600.0);
     const Entity big = makeEntity(7, 1);
@@ -421,6 +449,7 @@ TEST(spatial_grid_finds_a_fat_entity_from_every_cell_it_covers) {
     CHECK_EQ(out.size(), std::size_t(1));
 }
 
+// Time O(positions + T), space O(S) (amortized).
 TEST(spatial_grid_query_returns_a_complete_candidate_set) {
     // The contract the collision systems rely on: the result may hold extras,
     // but it can never miss an entity that actually overlaps.
@@ -449,6 +478,7 @@ TEST(spatial_grid_query_returns_a_complete_candidate_set) {
     }
 }
 
+// Time O(positions + T), space O(S) (amortized).
 TEST(spatial_grid_overlapping_query_is_exactly_the_overlapping_circles) {
     // What the projectile pass asks: every body whose filed circle reaches the
     // disc, once each, and nothing else -- across bucket edges, sub-cell
@@ -481,6 +511,7 @@ TEST(spatial_grid_overlapping_query_is_exactly_the_overlapping_circles) {
     }
 }
 
+// Time O(T), space O(S) (including insert() and queryOverlapping()).
 TEST(spatial_grid_overlapping_query_follows_the_grid_between_and_within_ticks) {
     SpatialGrid grid(600.0);
     std::vector<Entity> out;
@@ -538,6 +569,7 @@ TEST(spatial_grid_overlapping_query_follows_the_grid_between_and_within_ticks) {
     CHECK_EQ(countOf(out, b), 1);
 }
 
+// Time O(n), space O(rows + S + hits).
 TEST(spatial_grid_answers_a_one_cell_query_in_filing_order_and_once_each) {
     // Most queries fit inside one cell, and those are answered by copying the
     // cell rather than walking it: the answer must still be the walk's, in
@@ -568,6 +600,7 @@ TEST(spatial_grid_answers_a_one_cell_query_in_filing_order_and_once_each) {
     CHECK(out == (std::vector<Entity>{a}));
 }
 
+// Time O(n), space O(rows + S) (including SpatialGrid() and insert()).
 TEST(spatial_grid_remembers_the_circle_each_body_was_filed_as) {
     // Contact rejects a far candidate off this circle instead of looking its
     // components up, so it has to be exactly what insert() was handed --
@@ -600,6 +633,7 @@ TEST(spatial_grid_remembers_the_circle_each_body_was_filed_as) {
     CHECK(grid.filedCircle(a) == nullptr);
 }
 
+// Time O(T), space O(S) (including insert() and query()).
 TEST(spatial_grid_clear_retires_the_previous_tick) {
     SpatialGrid grid;
     std::vector<Entity> out;
@@ -618,6 +652,7 @@ TEST(spatial_grid_clear_retires_the_previous_tick) {
     CHECK_EQ(countOf(out, newEntity), 1);
 }
 
+// Time O(T), space O(S) (including insert() and queryRect()).
 TEST(spatial_grid_query_rect_matches_its_bounds) {
     SpatialGrid grid;
     std::vector<Entity> out;
@@ -635,6 +670,7 @@ TEST(spatial_grid_query_rect_matches_its_bounds) {
     CHECK_EQ(out.size(), std::size_t(0));
 }
 
+// Time O(T), space O(S) (including insert() and query()).
 TEST(spatial_grid_rejects_nonsense_input) {
     SpatialGrid grid;
     std::vector<Entity> out;
@@ -658,6 +694,7 @@ TEST(spatial_grid_rejects_nonsense_input) {
     CHECK_EQ(out.size(), std::size_t(0));   // cleared even on the reject path
 }
 
+// Time O(T), space O(S) (including insert() and query()).
 TEST(spatial_grid_clamps_positions_outside_its_bounds) {
     // Nothing should live outside the world, but a knockback that overshoots
     // must still be findable rather than silently dropped.
@@ -674,6 +711,7 @@ TEST(spatial_grid_clamps_positions_outside_its_bounds) {
     CHECK_EQ(countOf(out, beyond), 1);
 }
 
+// Time O(T), space O(S) (including insert() and query()).
 TEST(spatial_grid_keeps_each_realm_in_its_own_layer) {
     // Every realm's coordinates start at (0, 0), so the same numbers name
     // three different places. An entity is filed under its realm and a query
@@ -720,6 +758,7 @@ TEST(spatial_grid_keeps_each_realm_in_its_own_layer) {
     CHECK(tiny.rows(Realm::Maze) <= 512);
 }
 
+// Time O(n), space O(rows + S).
 TEST(spatial_grid_does_not_allocate_once_warm) {
     SpatialGrid grid;
     std::vector<Entity> out;
@@ -727,6 +766,7 @@ TEST(spatial_grid_does_not_allocate_once_warm) {
     // Two identical rounds. The first grows every buffer; the second must
     // reuse all of them, or the broadphase allocates 25 times a second for
     // the life of the process.
+    // Callback time O(cells + newSlots + entries), space O(S + hits) (including insert() and query()).
     auto round = [&]() {
         for (int tick = 0; tick < 3; ++tick) {
             grid.clear();
@@ -775,6 +815,7 @@ const std::vector<std::uint8_t> kSmallTiles = {
 };
 
 /// Serialises one realm's grid and reads it back into a fresh Terrain.
+/// Time O(T), space O(S) (including writeMapGrid() and readMapGrid()).
 bool roundTrip(const Terrain& from, Realm realm, Terrain& to, Realm& realmOut, std::string& error) {
     ByteWriter w;
     writeMapGrid(w, from, realm);
@@ -784,6 +825,7 @@ bool roundTrip(const Terrain& from, Realm realm, Terrain& to, Realm& realmOut, s
 
 } // namespace
 
+// Time O(T), space O(S) (including setTiles() and roundTrip()).
 TEST(a_grid_travels_over_the_wire_at_its_own_size) {
     Terrain server;
     const Realm realm = worldRealm(1);
@@ -811,6 +853,7 @@ TEST(a_grid_travels_over_the_wire_at_its_own_size) {
     CHECK(!client.hasMap(worldRealm(2)));
 }
 
+// Time O(T), space O(S) (including sharedMap() and writeMapGrid()).
 TEST(the_wire_carries_one_stream_and_nothing_else) {
     // The payload is exactly the nine-byte header plus the run-length encoded
     // tiles. Sized rather than merely round-tripped, because a second stream
@@ -843,9 +886,11 @@ TEST(the_wire_carries_one_stream_and_nothing_else) {
     CHECK(!arenaClient.hasMap(Realm::Arena));
 }
 
+// Time O(items + T), space O(items + S).
 TEST(a_malformed_grid_off_the_wire_installs_nothing) {
     const Realm realm = worldRealm(2);
     // A well-formed frame, so each refusal below differs from it in one way.
+    // Callback time O(tiles + bytes), space O(tiles + bytes).
     const auto frame = [&](int cols, int rows, const std::vector<std::uint8_t>& tiles) {
         ByteWriter w;
         w.u8(static_cast<std::uint8_t>(realm));
@@ -856,6 +901,7 @@ TEST(a_malformed_grid_off_the_wire_installs_nothing) {
         w.raw(packed.data(), packed.size());
         return w;
     };
+    // Callback time O(T), space O(S) (including readMapGrid()).
     const auto read = [&](const ByteWriter& w, Terrain& into, std::string& error) {
         Realm got = Realm::Overworld;
         ByteReader r(w.data(), w.size());
@@ -905,6 +951,7 @@ TEST(a_malformed_grid_off_the_wire_installs_nothing) {
     }
 }
 
+// Time O(T), space O(S) (including resolveCircle() and setTiles()).
 TEST(a_body_resting_against_a_wall_stops_at_the_flat_face) {
     // A tile collides as its plain rectangle: the drawn edge lies inside it,
     // so a body pressed into a wall comes to rest exactly one radius (plus
@@ -940,6 +987,7 @@ TEST(a_body_resting_against_a_wall_stops_at_the_flat_face) {
     CHECK_NEAR(wall.position.x, fromWest.x, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(a_substep_cannot_carry_a_centre_past_a_tiles_effective_midline) {
     // The resolver ejects an embedded centre through the NEAREST face, so a
     // substep that crosses a blocker's midline flips it to the FAR face -- a
@@ -990,6 +1038,7 @@ namespace {
 
 /// Writes a fixture file into this section's scratch directory and hands back
 /// its path.
+/// Time O(bytes + iterations), space O(bytes).
 std::string writeFixture(const std::string& name, const std::string& text) {
     const std::string path = testsupport::tempDir("flix_shape_tests") + "/" + name;
     testsupport::writeText(path, text);
@@ -1055,6 +1104,7 @@ constexpr double kShapeScale = kTileSize / 256.0;
 
 /// A map with a scenery background under one colliding layer whose cells are
 /// exactly `gids` -- raw gids, so a caller may set Tiled's flip bits.
+/// Time O(rows * bytes), space O(bytes).
 std::string shapeMap(int cols, int rows, const std::vector<std::uint32_t>& gids,
                      const std::vector<std::uint32_t>& over = {}) {
     std::string background;
@@ -1093,6 +1143,7 @@ std::string shapeMap(int cols, int rows, const std::vector<std::uint32_t>& gids,
 
 /// A Terrain holding one fixture map, or an all-Ground one if it would not load
 /// (the CHECK in the caller then says so).
+/// Time O(bytes + T), space O(bytes + S).
 bool loadShapeMap(Terrain& out, const std::string& name, int cols, int rows,
                   const std::vector<std::uint32_t>& gids,
                   const std::vector<std::uint32_t>& over = {}) {
@@ -1104,14 +1155,17 @@ bool loadShapeMap(Terrain& out, const std::string& name, int cols, int rows,
 }
 
 /// maps/garden.tmj, out of the repository rather than a staged data directory.
+/// Time O(bytes), space O(bytes).
 std::string shippedMap() { return testsupport::repoMap("garden.tmj"); }
 
+// Time O(1), space O(1).
 Vec2 inCell(int tx, int ty, double lx, double ly) {
     return {tx * kTileSize + lx, ty * kTileSize + ly};
 }
 
 }   // namespace
 
+// Time O(T), space O(S) (including loadShapeMap() and blocked()).
 TEST(a_rect_shape_blocks_inside_itself_and_leaves_the_rest_of_the_cell_walkable) {
     // The `corner` tile's shape is a 128x64 rectangle in the top-left of a 256
     // tile, so it covers half the cell by width and a quarter by height and the
@@ -1157,6 +1211,7 @@ TEST(a_rect_shape_blocks_inside_itself_and_leaves_the_rest_of_the_cell_walkable)
     CHECK(!whole.blocked(inCell(0, 0, kTileSize - 1.0, kTileSize - 1.0), Realm::Overworld));
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and blocked()).
 TEST(a_concave_shape_blocks_its_arms_and_not_its_notch) {
     // The authored dirt edges are concave, so this is the case the push-out and
     // the point test both have to get right rather than the exotic one.
@@ -1189,6 +1244,7 @@ TEST(a_concave_shape_blocks_its_arms_and_not_its_notch) {
     CHECK_NEAR(fits.position.x, inCell(1, 1, kTileSize * 0.5, 112.0).x, 1e-9);
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and openTileCount()).
 TEST(an_unshaped_tile_on_a_colliding_layer_blocks_nothing_in_terrain) {
     // Tiled's semantic, all the way through to the engine: the `plain` tile has
     // no collision shape, so painting it on the colliding layer paints art and
@@ -1209,6 +1265,7 @@ TEST(an_unshaped_tile_on_a_colliding_layer_blocks_nothing_in_terrain) {
     CHECK_EQ(t.collisionShapeCellCount(), 1);
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and atTile()).
 TEST(a_shape_that_leaves_its_tile_blocks_and_is_reported_in_every_cell_it_reaches) {
     // Tiled lets an author drag a collision shape past the tile's edge, and a
     // 90-degree turn sweeps one clean out of its cell. The `wide` tile's 700x256
@@ -1274,6 +1331,7 @@ TEST(a_shape_that_leaves_its_tile_blocks_and_is_reported_in_every_cell_it_reache
                                        Realm::Overworld));
 }
 
+// Time O(bytes + T), space O(S) (including loadShapeMap() and blocked()).
 TEST(all_eight_orientations_block_where_the_art_is) {
     // One Wang edge tile serves all four rotations of a corner, so a cell's flip
     // bits have to turn its collision by the same matrix the renderer turns its
@@ -1334,6 +1392,7 @@ TEST(all_eight_orientations_block_where_the_art_is) {
     CHECK_EQ(wrong, 0);
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and resolveWall()).
 TEST(a_circle_stops_on_the_diagonal_edge_a_shape_draws_not_on_the_cell_boundary) {
     // The `diag` tile blocks the half of its cell below the diagonal, so its
     // face is the 45-degree line through the cell's corners -- a line no cell
@@ -1345,6 +1404,7 @@ TEST(a_circle_stops_on_the_diagonal_edge_a_shape_draws_not_on_the_cell_boundary)
     const double radius = 20.0;
     // Signed distance from the face, positive on the open side. Inside the cell
     // the face is local x == local y.
+    // Callback time O(1), space O(1).
     const auto fromFace = [](Vec2 p) {
         const double lx = p.x - kTileSize;
         const double ly = p.y - kTileSize;
@@ -1404,6 +1464,7 @@ TEST(a_circle_stops_on_the_diagonal_edge_a_shape_draws_not_on_the_cell_boundary)
     CHECK(!t.blocked(inCell(1, 1, 250.0, 50.0), Realm::Overworld));
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and resolveWall()).
 TEST(a_body_wedged_between_two_shapes_is_reported_unresolved_not_relocated) {
     // THE CONTRACT MOVEMENT DEPENDS ON. Four passes, one residual check, and a
     // centre the passes cannot free is REPORTED rather than moved somewhere the
@@ -1434,6 +1495,7 @@ TEST(a_body_wedged_between_two_shapes_is_reported_unresolved_not_relocated) {
     CHECK(!after.unresolved);
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and segmentBlocked()).
 TEST(the_segment_tests_agree_with_the_point_tests_along_the_same_line) {
     // segmentBlocked() is the exact swept test and segmentTouchesBlockingTile()
     // the containment guard; both now walk shapes rather than squares. Neither
@@ -1494,6 +1556,7 @@ TEST(the_segment_tests_agree_with_the_point_tests_along_the_same_line) {
     CHECK(t.hasLineOfSight(through0, through1, Realm::Overworld));
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and atTile()).
 TEST(water_is_the_shape_it_is_drawn_as_and_the_topmost_layer_names_the_kind) {
     Terrain t;
     std::vector<std::uint32_t> gids(9, 0);
@@ -1517,6 +1580,7 @@ TEST(water_is_the_shape_it_is_drawn_as_and_the_topmost_layer_names_the_kind) {
     CHECK(!t.inWater({-10.0, -10.0}, Realm::Overworld));
 }
 
+// Time O(n^3 + T), space O(S).
 TEST(the_shipped_garden_stops_a_body_where_its_art_does) {
     // About maps/garden.tmj. The numbers are read out of the FILE -- the tile's
     // own shape and the cell it is painted in -- so this is a check that the
@@ -1646,6 +1710,7 @@ TEST(the_shipped_garden_stops_a_body_where_its_art_does) {
     CHECK(probed > 0);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(a_realm_keeps_its_shapes_only_while_they_still_describe_its_grid) {
     // THE CLIENT'S PATH, and the two ways it can go wrong. A client is handed
     // the coarse grid over the wire and builds the shapes from its own copy of
@@ -1690,6 +1755,7 @@ TEST(a_realm_keeps_its_shapes_only_while_they_still_describe_its_grid) {
     CHECK(!t.hasCollisionShapes(Realm::Maze));
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and blocked()).
 TEST(writing_a_tile_by_hand_drops_the_realms_authored_shapes) {
     // setTile() says what a CELL is, and an authored cell's collision is not
     // one value -- there is no shape for "wall" to be written as. So a direct
@@ -1720,6 +1786,7 @@ namespace {
 /// the engine: the point of the test below is that the rings handed back
 /// describe the same solid the engine's own tests answer from, and reusing its
 /// containment code would make that circular.
+/// Time O(items), space O(1).
 bool ringHolds(const std::vector<Vec2>& ring, Vec2 p) {
     bool inside = false;
     for (std::size_t i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
@@ -1734,6 +1801,7 @@ bool ringHolds(const std::vector<Vec2>& ring, Vec2 p) {
 
 } // namespace
 
+// Time O(points + T), space O(points + S) (amortized).
 TEST(collision_rings_are_the_geometry_the_queries_answer_from) {
     // What the minimap draws. A ring handed back has to be the solid the
     // engine collides with, in world units, or the map on screen is not the
@@ -1795,6 +1863,7 @@ TEST(collision_rings_are_the_geometry_the_queries_answer_from) {
     if (!rings.empty()) CHECK(rings[0].water);
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and collisionRingsAt()).
 TEST(a_cell_with_no_shapes_hands_back_no_rings) {
     // Three ways a cell has none, and none of them may invent geometry.
     std::vector<std::uint32_t> gids(9, 0);
@@ -1822,6 +1891,7 @@ TEST(a_cell_with_no_shapes_hands_back_no_rings) {
     CHECK(plain.blocked(inCell(3, 4, kTileSize * 0.5, kTileSize * 0.5), Realm::Overworld));
 }
 
+// Time O(points + T), space O(points + S) (amortized).
 TEST(a_shape_that_overhangs_its_tile_is_handed_back_once_per_cell_it_reaches) {
     // `wide` is 700 units of a 256 tile, i.e. most of three cells across: drawn
     // in one cell, it reaches two more. Every cell it touches is handed it -- that
@@ -1878,9 +1948,11 @@ namespace {
 /// Raw gids, so a caller may set Tiled's flip bits. `both` ticks
 /// `has_collision` on the deck as well, which is the incoherent case the
 /// reader has to resolve out loud.
+/// Time O(rows * bytes), space O(bytes).
 std::string deckMap(int cols, int rows, const std::vector<std::uint32_t>& under,
                     const std::vector<std::uint32_t>& deck,
                     const std::vector<std::uint32_t>& over = {}, bool both = false) {
+    // Callback time O(rows * bytes), space O(bytes).
     const auto data = [&](const std::vector<std::uint32_t>& gids) {
         std::string out;
         for (int i = 0; i < cols * rows; ++i) {
@@ -1891,6 +1963,7 @@ std::string deckMap(int cols, int rows, const std::vector<std::uint32_t>& under,
     };
     const std::string size = std::to_string(cols);
     const std::string tall = std::to_string(rows);
+    // Callback time O(rows * bytes), space O(bytes).
     const auto layer = [&](int id, const char* name, const char* properties,
                            const std::vector<std::uint32_t>& gids) {
         return std::string(R"({ "type": "tilelayer", "id": )") + std::to_string(id) +
@@ -1920,6 +1993,7 @@ std::string deckMap(int cols, int rows, const std::vector<std::uint32_t>& under,
 
 /// The fixture on disk, as both views: the reader's (layer flags, coarse grid,
 /// counts) and the engine's (the exact shape store).
+/// Time O(bytes + T), space O(bytes + S).
 bool loadDeckMap(TiledMap& map, Terrain& terrain, const std::string& name, int cols, int rows,
                  const std::vector<std::uint32_t>& under, const std::vector<std::uint32_t>& deck,
                  const std::vector<std::uint32_t>& over = {}, bool both = false) {
@@ -1934,6 +2008,7 @@ bool loadDeckMap(TiledMap& map, Terrain& terrain, const std::string& name, int c
 }
 
 /// The nine cells of a 3x3 fixture, with `middle` at (1,1).
+/// Time O(1), space O(1).
 std::vector<std::uint32_t> onlyMiddle(std::uint32_t middle) {
     std::vector<std::uint32_t> gids(9, 0u);
     gids[4] = middle;
@@ -1942,6 +2017,7 @@ std::vector<std::uint32_t> onlyMiddle(std::uint32_t middle) {
 
 /// `count` empty cells with one gid at `at` -- a deck of exactly one cell
 /// somewhere in a wider fixture.
+/// Time O(1), space O(1).
 std::vector<std::uint32_t> onlyAt(int count, int at, std::uint32_t gid) {
     std::vector<std::uint32_t> gids(static_cast<std::size_t>(count) * 3, 0u);
     gids[static_cast<std::size_t>(at)] = gid;
@@ -1950,6 +2026,7 @@ std::vector<std::uint32_t> onlyAt(int count, int at, std::uint32_t gid) {
 
 }   // namespace
 
+// Time O(T), space O(S) (including loadDeckMap() and atTile()).
 TEST(an_unshaped_negating_tile_clears_its_whole_cell) {
     // `plain` carries no collision shape at all, and on a NEGATING layer that
     // means the whole cell -- the opposite of what it means on a colliding
@@ -1983,6 +2060,7 @@ TEST(an_unshaped_negating_tile_clears_its_whole_cell) {
     CHECK_EQ(map.layers()[2].paintedCells, 1);
 }
 
+// Time O(T), space O(S) (including loadDeckMap() and blocked()).
 TEST(a_shaped_negating_tile_clears_only_its_own_shape) {
     // `corner` is a 128x64 rectangle in the top-left of a 256 tile, i.e. half
     // the cell across and a quarter of it down. As a DECK it is a plank laid
@@ -2017,6 +2095,7 @@ TEST(a_shaped_negating_tile_clears_only_its_own_shape) {
     CHECK_EQ(map.layers()[2].partialDeckCells, 1);
 }
 
+// Time O(T), space O(S) (including loadDeckMap() and blocked()).
 TEST(a_partial_deck_that_overlaps_no_collision_is_reported_as_clearing_nothing) {
     // THE COUNT IS OF WHAT WAS CANCELLED, NOT OF WHAT WAS THERE. Here the
     // wall is `corner` turned a half turn -- the bottom-right of the cell --
@@ -2041,6 +2120,7 @@ TEST(a_partial_deck_that_overlaps_no_collision_is_reported_as_clearing_nothing) 
     CHECK_EQ(t.collisionDeckedCellCount(), 0);
 }
 
+// Time O(T), space O(S) (including loadDeckMap() and atTile()).
 TEST(a_deck_tile_that_covers_its_cell_is_the_same_deck_as_an_unshaped_one) {
     // TWO SPELLINGS OF ONE DECK. An author may leave the bridge tile with no
     // collision shape at all, or draw Tiled's "whole tile" rectangle on it.
@@ -2083,6 +2163,7 @@ TEST(a_deck_tile_that_covers_its_cell_is_the_same_deck_as_an_unshaped_one) {
     CHECK_EQ(shaped.layers()[2].partialDeckCells, 0);
 }
 
+// Time O(T), space O(S) (including loadDeckMap() and stepCollide()).
 TEST(a_body_walks_onto_a_deck_whose_tile_carries_a_whole_cell_shape) {
     // The same fixture, through the REAL movement step. A deck the queries call
     // open but that a moving body cannot reach is not a bridge, and this is the
@@ -2113,6 +2194,7 @@ TEST(a_body_walks_onto_a_deck_whose_tile_carries_a_whole_cell_shape) {
     CHECK(east.x != start.x);
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and blocked()).
 TEST(a_mob_cannot_step_through_a_thin_rail) {
     // A mob meets walls as a point, and the thinnest wall authored is the
     // sewers grate's 14-unit rail. Only the substep's length keeps a point's
@@ -2162,6 +2244,7 @@ TEST(a_mob_cannot_step_through_a_thin_rail) {
     CHECK_EQ(wrong, 0);
 }
 
+// Time O(T), space O(S) (including loadShapeMap() and blocked()).
 TEST(a_flower_pressed_into_an_acute_notch_stops_there_and_is_not_flung_out) {
     // A slope meeting a straight wall at 45 degrees: the diagonal's open half
     // at cell (1,1), solid cell (2,1) beside it, solid below. Every push off
@@ -2226,6 +2309,7 @@ TEST(a_flower_pressed_into_an_acute_notch_stops_there_and_is_not_flung_out) {
     CHECK_EQ(wedged, 0);
 }
 
+// Time O(T), space O(S) (including loadDeckMap() and atTile()).
 TEST(a_negating_layer_does_not_cancel_a_colliding_layer_above_it) {
     // THE LAYERS ARE A STACK. Negation reaches DOWN and no further, so a wall
     // built on top of a bridge is still a wall. The shipped bridge happens to
@@ -2248,6 +2332,7 @@ TEST(a_negating_layer_does_not_cancel_a_colliding_layer_above_it) {
     CHECK(!open.blocked(inCell(1, 1, 150.0, 150.0), Realm::Overworld));
 }
 
+// Time O(T), space O(S) (including loadDeckMap() and atTile()).
 TEST(a_layer_with_both_collision_properties_is_reported_and_negates) {
     // `has_collision` and `negate_collision` are opposites, so a layer with
     // both says nothing coherent. NEGATION WINS -- and the reader records that
@@ -2273,6 +2358,7 @@ TEST(a_layer_with_both_collision_properties_is_reported_and_negates) {
     CHECK(!t.blocked(inCell(1, 1, 150.0, 150.0), Realm::Overworld));
 }
 
+// Time O(T), space O(S) (including loadDeckMap() and atTile()).
 TEST(a_negated_water_cell_is_ground_and_is_not_water) {
     // A bridge over a river is planks, not a river. The flower standing on it
     // is not slowed, because inWater() answers from the same shapes blocked()
@@ -2293,6 +2379,7 @@ TEST(a_negated_water_cell_is_ground_and_is_not_water) {
     CHECK(t.inWater(inCell(1, 0, 150.0, 150.0), Realm::Overworld));
 }
 
+// Time O(T), space O(S) (including loadDeckMap() and atTile()).
 TEST(the_coarse_grid_and_the_exact_queries_agree_on_a_negated_cell) {
     // The coarse grid is what the minimap paints, what the bots' flow field
     // walks, what spawn placement rejects against and the only thing that goes
@@ -2319,6 +2406,7 @@ TEST(the_coarse_grid_and_the_exact_queries_agree_on_a_negated_cell) {
     CHECK_EQ(map.tiles()[4], static_cast<std::uint8_t>(Tile::Open));
 }
 
+// Time O(T), space O(S) (including loadDeckMap() and atTile()).
 TEST(a_negating_layer_over_open_ground_cancels_nothing_and_says_so) {
     // Negation only reaches the layers BELOW it, so a deck painted UNDER the
     // river it meant to deck does nothing at all -- and does it silently,
@@ -2337,6 +2425,7 @@ TEST(a_negating_layer_over_open_ground_cancels_nothing_and_says_so) {
     CHECK(!t.blocked(inCell(1, 1, 150.0, 150.0), Realm::Overworld));
 }
 
+// Time O(n^2 + T), space O(bytes + S).
 TEST(the_shipped_bridge_is_a_walkable_channel_and_the_river_still_blocks) {
     // THE SHIPPED MAP, and the reason any of this exists. maps/garden.tmj's
     // `bridge` layer is 14 cells of deck at row 123, over a river that blocks.
@@ -2415,6 +2504,7 @@ TEST(the_shipped_bridge_is_a_walkable_channel_and_the_river_still_blocks) {
     // store, so a decked cell has nothing to fill -- no ring is filed there and
     // the coarse fallback has no wall to draw.
     int solidsOnTheDeck = 0;
+    // Callback time O(1), space O(1).
     eachMinimapSolid(t, Realm::Overworld, [&](const MinimapSolid& solid) {
         const int tx = static_cast<int>(std::lround(solid.origin.x / kTileSize));
         const int ty = static_cast<int>(std::lround(solid.origin.y / kTileSize));
@@ -2423,6 +2513,7 @@ TEST(the_shipped_bridge_is_a_walkable_channel_and_the_river_still_blocks) {
     CHECK_EQ(solidsOnTheDeck, 0);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(hosted_arena_grid_transmits_its_layout_and_rejects_invalid_theme_bytes) {
     Terrain source;
     std::vector<std::uint8_t> cells(64,std::uint8_t(Tile::Open));

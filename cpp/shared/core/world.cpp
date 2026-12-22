@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "world.h"
 
 #include <algorithm>
@@ -19,6 +20,7 @@ namespace {
 /// throws but link with catching disabled, so a throw aborts on the spot and
 /// takes its message with it: in the Node server's log, every one of these
 /// was the same bare "Aborted(undefined)".
+/// Time O(1), space O(1).
 template <typename Error, typename... Args>
 [[noreturn]] void fail(Args&&... args) {
 #if defined(__cpp_exceptions) && (!defined(__EMSCRIPTEN__) || defined(__WASM_EXCEPTIONS__))
@@ -36,6 +38,7 @@ template <typename Error, typename... Args>
 // entity.h
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 std::string entityToString(Entity e) {
     if (e == NULL_ENTITY) return "Entity(null)";
     return "Entity(" + std::to_string(entityIndex(e)) + "v" + std::to_string(entityGeneration(e)) + ")";
@@ -56,6 +59,7 @@ struct Registry {
     std::size_t count = 0;
 };
 
+// Time O(1), space O(1).
 Registry& registry() {
     static Registry r;
     return r;
@@ -64,6 +68,7 @@ Registry& registry() {
 } // namespace
 
 namespace detail {
+// Time O(1), space O(1) (amortized).
 ComponentId registerComponent(ComponentInfo info) {
     Registry& r = registry();
     if (r.count >= kMaxComponents) {
@@ -75,10 +80,12 @@ ComponentId registerComponent(ComponentInfo info) {
 }
 } // namespace detail
 
+// Time O(1), space O(1).
 std::size_t componentCount() {
     return registry().count;
 }
 
+// Time O(1), space O(1).
 const ComponentInfo* componentById(ComponentId id) {
     Registry& r = registry();
     return id < r.count ? &r.entries[id] : nullptr;
@@ -90,6 +97,7 @@ const ComponentInfo* componentById(ComponentId id) {
 
 namespace {
 
+// Time O(1), space O(1).
 void* alignedAllocate(std::size_t bytes, std::size_t align) {
     if (bytes == 0) return nullptr;
     // aligned_alloc requires a size that is a multiple of the alignment.
@@ -102,6 +110,7 @@ void* alignedAllocate(std::size_t bytes, std::size_t align) {
 
 } // namespace
 
+// Time O(components), space O(components).
 Archetype::Archetype(ComponentMask mask, std::vector<ComponentId> ids)
     : mask_(mask), ids_(std::move(ids)) {
     std::fill(std::begin(columnOf_), std::end(columnOf_), static_cast<std::int16_t>(-1));
@@ -114,6 +123,7 @@ Archetype::Archetype(ComponentMask mask, std::vector<ComponentId> ids)
     }
 }
 
+// Time O(rows * columns), space O(1).
 Archetype::~Archetype() {
     for (Column& c : columns_) {
         if (!c.data) continue;
@@ -125,6 +135,7 @@ Archetype::~Archetype() {
     }
 }
 
+// Time O(rows * columns), space O(capacity * columns) (when growing).
 void Archetype::reserve(std::size_t capacity) {
     if (capacity <= capacity_) return;
     // Geometric growth from a small floor. Most archetypes hold a handful of
@@ -153,6 +164,7 @@ void Archetype::reserve(std::size_t capacity) {
     capacity_ = next;
 }
 
+// Time O(columns), space O(1) (amortized).
 std::size_t Archetype::addRow(Entity e) {
     if (count_ == capacity_) reserve(count_ + 1);
     const std::size_t row = count_++;
@@ -170,6 +182,7 @@ std::size_t Archetype::addRow(Entity e) {
     return row;
 }
 
+// Time O(columns), space O(1).
 Entity Archetype::removeRow(std::size_t row) {
     const std::size_t last = count_ - 1;
     Entity moved = NULL_ENTITY;
@@ -201,6 +214,7 @@ Entity Archetype::removeRow(std::size_t row) {
 
 namespace {
 
+// Time O(components), space O(components).
 std::string archetypeKey(const std::vector<ComponentId>& ids) {
     std::string key;
     key.reserve(ids.size() * 4);
@@ -213,6 +227,7 @@ std::string archetypeKey(const std::vector<ComponentId>& ids) {
 
 } // namespace
 
+// Time O(components log components), space O(components) (amortized).
 World::World() {
     // Slot 0 is reserved so that no live handle can equal NULL_ENTITY.
     slots_.push_back(Slot{});
@@ -220,8 +235,10 @@ World::World() {
     getOrCreateArchetype({});
 }
 
+// Time O(entities + archetypes), space O(1).
 World::~World() = default;
 
+// Time O(1), space O(1) (amortized for fixed component types).
 Entity World::create() {
     std::uint32_t index;
     if (!freeSlots_.empty()) {
@@ -243,6 +260,7 @@ Entity World::create() {
     return e;
 }
 
+// Time O(1), space O(1) (amortized for fixed component types).
 bool World::destroy(Entity e) {
     if (!isAlive(e)) return false;
     const std::uint32_t index = entityIndex(e);
@@ -261,12 +279,14 @@ bool World::destroy(Entity e) {
     return true;
 }
 
+// Time O(1), space O(1).
 void World::assertAlive(Entity e, const char* op) const {
     if (!isAlive(e)) {
         fail<std::runtime_error>(std::string(op) + "() on dead or invalid " + entityToString(e));
     }
 }
 
+// Time O(components log components), space O(components) (expected lookup after sorting).
 Archetype* World::getOrCreateArchetype(std::vector<ComponentId> ids) {
     std::sort(ids.begin(), ids.end());
     const std::string key = archetypeKey(ids);
@@ -286,6 +306,7 @@ Archetype* World::getOrCreateArchetype(std::vector<ComponentId> ids) {
     return raw;
 }
 
+// Time O(1), space O(1) (amortized for fixed component types).
 void World::moveEntity(Entity e, Archetype* from, Archetype* to) {
     Slot& slot = slots_[entityIndex(e)];
     const std::size_t fromRow = slot.row;
@@ -309,6 +330,7 @@ void World::moveEntity(Entity e, Archetype* from, Archetype* to) {
     releaseRow(from, fromRow);
 }
 
+// Time O(1), space O(1) (amortized for fixed component types).
 void World::releaseRow(Archetype* archetype, std::size_t row) {
     const Entity moved = archetype->removeRow(row);
     if (moved != NULL_ENTITY) {

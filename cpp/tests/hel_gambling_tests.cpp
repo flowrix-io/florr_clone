@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 #include "fixture_content.h"
 
@@ -14,6 +17,7 @@ using namespace flix;
 
 namespace {
 
+// Time O(T), space O(S) (including loadFixtureContent() and tempDir()).
 const ContentRegistry& gamblingContent() {
     static ContentRegistry registry;
     if (!registry.loaded()) {
@@ -39,6 +43,7 @@ struct GamblingRig {
     Entity owner = NULL_ENTITY;
     double now = 1000;
 
+    // Time O(1), space O(1).
     GamblingRig() {
         owner = world.create();
         world.add<PlayerTag>(owner);
@@ -55,11 +60,13 @@ struct GamblingRig {
         world.add<Afflictions>(owner);
         world.add<HitCooldowns>(owner);
     }
+    // Time O(T), space O(S) (including run() and gamblingContent()).
     void step(double elapsed = net::kTickMillis) {
         now += elapsed;
         petals.run(world, gamblingContent(), now, net::kTickSeconds, commands, nullptr, &events);
         commands.flush();
     }
+    // Time O(bytes + T), space O(bytes + S).
     void equip(const char* id, Rarity rarity = Rarity::Common) {
         auto& slot = world.get<Loadout>(owner).slots[0];
         const auto index = gamblingContent().petalIndex(id);
@@ -68,10 +75,12 @@ struct GamblingRig {
         step();
         step(gamblingContent().petalStats(index, rarity).reloadMillis + 1);
     }
+    // Time O(1), space O(1).
     Entity petal() {
         const auto& list = world.get<Loadout>(owner).spawned;
         return list.empty() ? NULL_ENTITY : list.front();
     }
+    // Time O(T), space O(S) (including step()).
     void reload() {
         world.get<Health>(petal()).current = 0;
         step();
@@ -80,6 +89,7 @@ struct GamblingRig {
         step(due - now + 1);
         CHECK(petal() != NULL_ENTITY);
     }
+    // Time O(1), space O(1).
     Entity mob(Vec2 at = {3000, 3000}) {
         const Entity e = world.create();
         world.add<MobTag>(e);
@@ -91,12 +101,14 @@ struct GamblingRig {
         world.add<Bounty>(e);
         return e;
     }
+    // Time O(bodies + T), space O(S).
     double swing(Entity target) {
         const Entity attacker = petal();
         world.get<Transform>(attacker).position = world.get<Transform>(target).position;
         const double before = world.get<Health>(target).current;
         grid.clear();
         Query<Transform, Body> bodies{world};
+        // Callback time O(cells + newSlots), space O(S) (including insert()).
         bodies.each([&](Entity e, Transform& at, Body& body) {
             grid.insert(e, at.realm, at.position, body.radius);
         });
@@ -107,6 +119,7 @@ struct GamblingRig {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_domino_roll_is_stable_between_reloads_and_blank_ends_really_deal_zero) {
     GamblingRig rig;
     rig.equip("domino");
@@ -139,6 +152,7 @@ TEST(hel_domino_roll_is_stable_between_reloads_and_blank_ends_really_deal_zero) 
     CHECK(products.size() > 10);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_card_redraw_changes_damage_and_health_together_without_healing_between_ticks) {
     GamblingRig rig;
     rig.equip("card");
@@ -166,6 +180,7 @@ TEST(hel_card_redraw_changes_damage_and_health_together_without_healing_between_
     CHECK_EQ(suits.size(), 4u);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(hel_card_and_domino_keep_flowrix_rarity_and_damage_talent_scaling) {
     for (const char* id : {"card", "domino"}) {
         for (const Rarity rarity : {Rarity::Rare, Rarity::Super, Rarity::Apex}) {
@@ -189,6 +204,7 @@ TEST(hel_card_and_domino_keep_flowrix_rarity_and_damage_talent_scaling) {
     }
 }
 
+// Time O(T), space O(S) (including equip() and applyDamage()).
 TEST(hel_chip_dodges_contact_recoil_but_never_shields_the_flower_or_evades_lightning) {
     GamblingRig rig;
     rig.equip("chip");
@@ -218,6 +234,7 @@ TEST(hel_chip_dodges_contact_recoil_but_never_shields_the_flower_or_evades_light
     CHECK_EQ(rig.world.get<Health>(rig.owner).current, flowerBefore - 5);
 }
 
+// Time O(T), space O(S) (including equip() and applyDamage()).
 TEST(hel_chip_ninety_percent_evasion_still_allows_hits_and_does_not_become_immunity) {
     GamblingRig rig;
     rig.equip("chip");
@@ -233,6 +250,7 @@ TEST(hel_chip_ninety_percent_evasion_still_allows_hits_and_does_not_become_immun
     CHECK_EQ(rig.world.get<Health>(chip).current, 10000 - (2000 - dodged));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_gambling_roll_and_worn_health_survive_shard_serialization_without_a_free_redraw) {
     for (const char* id : {"card", "domino"}) {
         GamblingRig original;

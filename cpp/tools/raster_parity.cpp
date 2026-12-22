@@ -13,6 +13,8 @@
 // patterns, nested clips, glyph runs at several sizes, and self-intersecting
 // outlines whose crossings tie on x.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "canvas.h"
 
 #include <chrono>
@@ -32,16 +34,20 @@ constexpr int kHeight = 960;
 // its distributions are not.
 struct Rng {
     std::uint32_t state = 0x9e3779b9u;
+    // Time O(1), space O(1).
     std::uint32_t next() {
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
         return state;
     }
+    // Time O(1), space O(1).
     float unit() { return static_cast<float>(next() & 0xffffff) / 16777216.0f; }
+    // Time O(1), space O(1).
     float range(float lo, float hi) { return lo + unit() * (hi - lo); }
 };
 
+// Time O(1), space O(1).
 Color rgba(Rng& rng) {
     return Color{static_cast<std::uint8_t>(rng.next() & 0xff),
                  static_cast<std::uint8_t>(rng.next() & 0xff),
@@ -52,6 +58,7 @@ Color rgba(Rng& rng) {
 // Big translucent shapes stacked over each other: this is what a band split
 // has to get right, and overlapping them means every pixel is blended more
 // than once, so an ordering mistake shows up as colour rather than shape.
+// Time O(points + bytes), space O(bytes).
 void bigFills(Canvas& canvas, Rng& rng) {
     for (int i = 0; i < 12; ++i) {
         Path2D path;
@@ -82,6 +89,7 @@ void bigFills(Canvas& canvas, Rng& rng) {
 // Hundreds of small shapes -- below the threshold that threads them. They are
 // most of the CALLS in a real frame, so a split that mishandled the small case
 // would show up here rather than in the big fills.
+// Time O(1), space O(1).
 void smallFills(Canvas& canvas, Rng& rng) {
     for (int i = 0; i < 400; ++i) {
         const float x = rng.range(0, kWidth - 40), y = rng.range(0, kHeight - 40);
@@ -101,6 +109,7 @@ void smallFills(Canvas& canvas, Rng& rng) {
 // Every join, cap and dash pattern, at widths from hairline to fat. A stroke
 // is expanded to an outline with thousands of edges, so this is also the
 // densest active-edge list the scanline walk ever holds.
+// Time O(bytes), space O(bytes).
 void strokes(Canvas& canvas, Rng& rng) {
     const char* joins[3] = {"miter", "round", "bevel"};
     const char* caps[3] = {"butt", "round", "square"};
@@ -130,6 +139,7 @@ void strokes(Canvas& canvas, Rng& rng) {
 // Clips are built by the same scanline walk, into a coverage mask rather than
 // onto pixels -- a second emit callback with its own indexing, so it is worth
 // exercising nested.
+// Time O(1), space O(1).
 void clipped(Canvas& canvas, Rng& rng) {
     for (int i = 0; i < 10; ++i) {
         canvas.save();
@@ -154,6 +164,7 @@ void clipped(Canvas& canvas, Rng& rng) {
 // Filled and stroked text. Glyph coverage goes up a gamma ramp that shape
 // coverage does not, and the ramp is applied inside the emit callback, so it
 // has to survive being called from a band.
+// Time O(bytes), space O(bytes).
 void text(Canvas& canvas, Rng& rng) {
     const char* words[6] = {"Rasterizer", "parity",          "AVWjgq",
                             "0123456789", "Hamburgefonstiv", "the quick brown fox"};
@@ -173,6 +184,7 @@ void text(Canvas& canvas, Rng& rng) {
 
 } // namespace
 
+// Time O(points + bytes), space O(bytes).
 static void scene(Canvas& canvas) {
     canvas.clear(Color{12, 14, 18});
 
@@ -199,6 +211,7 @@ static void scene(Canvas& canvas) {
     canvas.restore();
 }
 
+// Time O(items + bytes + T), space O(bytes + S) (including scene()).
 int main(int argc, char** argv) {
     // raster_parity [out.ppm] [repeats]
     //

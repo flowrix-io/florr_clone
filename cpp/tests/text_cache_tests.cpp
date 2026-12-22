@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 
 #include "render_rig.h"   // fontsReady(): no run draws a pixel without the font
@@ -34,6 +37,7 @@ struct Shot {
     std::vector<std::uint8_t> rgba;
 };
 
+// Time O(1), space O(1).
 ui::TextStyle tallyStyle() {
     ui::TextStyle style;
     style.size = 12.0;
@@ -46,6 +50,7 @@ ui::TextStyle tallyStyle() {
 
 /// Draws one run at `angle` radians about (x, y), either through the cache or
 /// straight at the rasterizer.
+/// Time O(bytes + pixels + points), space O(bytes + pixels + points).
 Shot render(const std::string& s, double angle, bool cached) {
     Canvas canvas = Canvas::createVirtual(kWidth, kHeight);
     const ui::TextStyle style = tallyStyle();
@@ -69,6 +74,7 @@ struct Diff {
     std::size_t inkPixels = 0;
 };
 
+// Time O(items), space O(1).
 Diff compare(const Shot& a, const Shot& b) {
     Diff d;
     const std::size_t count = std::min(a.rgba.size(), b.rgba.size());
@@ -89,6 +95,7 @@ Diff compare(const Shot& a, const Shot& b) {
 
 } // namespace
 
+// Time O(T), space O(S) (including fontsReady() and clearTextCache()).
 TEST(text_cache_bakes_a_rotated_run_where_the_rasterizer_would_put_it) {
     CHECK(fontsReady());
     ui::clearTextCache();
@@ -113,6 +120,7 @@ TEST(text_cache_bakes_a_rotated_run_where_the_rasterizer_would_put_it) {
     }
 }
 
+// Time O(n), space O(bytes + pixels + points).
 TEST(text_cache_reuses_one_entry_for_a_repeated_rotated_run) {
     CHECK(fontsReady());
     ui::clearTextCache();
@@ -127,6 +135,7 @@ TEST(text_cache_reuses_one_entry_for_a_repeated_rotated_run) {
     CHECK(bytes > 0);
 }
 
+// Time O(n), space O(bytes + pixels).
 TEST(text_cache_still_declines_a_sheared_transform) {
     CHECK(fontsReady());
     ui::clearTextCache();

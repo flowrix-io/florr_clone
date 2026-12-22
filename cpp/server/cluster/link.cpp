@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "server/cluster/link.h"
 
 #include <algorithm>
@@ -9,24 +10,29 @@ namespace flix::cluster {
 
 namespace {
 
+// Time O(1), space O(1).
 void writeRealm(ByteWriter& w, Realm realm) {
     w.u8(static_cast<std::uint8_t>(realm));
 }
+// Time O(1), space O(1).
 Realm readRealm(ByteReader& r) {
     return realmFromByte(r.u8());
 }
 
 /// A point that has to survive the trip exactly: position() is an f32 pair.
+/// Time O(1), space O(1).
 void writePoint(ByteWriter& w, Vec2 p) {
     w.f64(p.x);
     w.f64(p.y);
 }
+// Time O(1), space O(1).
 Vec2 readPoint(ByteReader& r) {
     const double x = r.f64();
     const double y = r.f64();
     return {x, y};
 }
 
+// Time O(bytes), space O(1).
 void hmacSha256(const std::string& key, const std::string& message, std::uint8_t digest[32]) {
     std::uint8_t block[64] = {};
     if (key.size() > sizeof block) {
@@ -50,6 +56,7 @@ void hmacSha256(const std::string& key, const std::string& message, std::uint8_t
     second.finish(digest);
 }
 
+// Time O(items), space O(1).
 void frameNonce(std::uint64_t counter, std::uint8_t nonce[12]) {
     std::fill(nonce, nonce + 4, std::uint8_t{0});
     for (int i = 0; i < 8; ++i)
@@ -58,6 +65,7 @@ void frameNonce(std::uint64_t counter, std::uint8_t nonce[12]) {
 
 } // namespace
 
+// Time O(bytes), space O(bytes).
 std::string linkProof(const std::string& secret, const char* who, const std::string& nonce,
                       const std::string& otherNonce) {
     std::uint8_t digest[32];
@@ -65,6 +73,7 @@ std::string linkProof(const std::string& secret, const char* who, const std::str
     return crypto::toHex(digest, sizeof digest);
 }
 
+// Time O(bytes), space O(bytes).
 void LinkCipher::start(const std::string& secret, const std::string& serverNonce,
                        const std::string& gatewayNonce, bool gateway) {
     const std::string both = '|' + serverNonce + '|' + gatewayNonce;
@@ -74,6 +83,7 @@ void LinkCipher::start(const std::string& secret, const std::string& serverNonce
     started_ = true;
 }
 
+// Time O(bytes + items), space O(bytes).
 ByteWriter LinkCipher::seal(const ByteWriter& message) {
     if (!started_) return message;
     std::uint8_t nonce[12];
@@ -85,6 +95,7 @@ ByteWriter LinkCipher::seal(const ByteWriter& message) {
     return sealed;
 }
 
+// Time O(items + bytes), space O(items + bytes).
 bool LinkCipher::open(const std::byte* data, std::size_t size, std::vector<std::byte>& out) {
     if (!started_) {
         out.assign(data, data + size);
@@ -102,6 +113,7 @@ bool LinkCipher::open(const std::byte* data, std::size_t size, std::vector<std::
     return true;
 }
 
+// Time O(1), space O(1).
 Where whereHandled(net::ClientMessage id) {
     switch (id) {
         case net::ClientMessage::Input:
@@ -158,11 +170,13 @@ Where whereHandled(net::ClientMessage id) {
     }
 }
 
+// Time O(1), space O(1).
 bool awaitsGateway(net::ClientMessage id) {
     // The market's admin tools sell from the bag too.
     return whereHandled(id) == Where::Fenced || id == net::ClientMessage::AdminTools;
 }
 
+// Time O(bytes), space O(bytes).
 void Greeting::write(ByteWriter& w) const {
     w.u32(linkVersion);
     w.u16(protocol);
@@ -178,6 +192,7 @@ void Greeting::write(ByteWriter& w) const {
     w.u16(port);
 }
 
+// Time O(bytes), space O(bytes).
 Greeting Greeting::read(ByteReader& r) {
     Greeting g;
     g.linkVersion = r.u32();
@@ -197,6 +212,7 @@ Greeting Greeting::read(ByteReader& r) {
     return g;
 }
 
+// Time O(bytes), space O(bytes).
 std::string Greeting::digest() const {
     ByteWriter w;
     write(w);
@@ -205,6 +221,7 @@ std::string Greeting::digest() const {
     return crypto::toHex(digest, sizeof digest);
 }
 
+// Time O(1), space O(1).
 std::string Greeting::refusal() const {
     if (linkVersion != kLinkVersion || protocol != net::kProtocolVersion) {
         return "it is another build: update both to the same one";
@@ -214,6 +231,7 @@ std::string Greeting::refusal() const {
     return {};
 }
 
+// Time O(bytes), space O(bytes).
 void ClientInfo::write(ByteWriter& w) const {
     w.str(userId);
     w.str(username);
@@ -227,6 +245,7 @@ void ClientInfo::write(ByteWriter& w) const {
     w.str(elsewhere);
 }
 
+// Time O(bytes), space O(bytes).
 ClientInfo ClientInfo::read(ByteReader& r) {
     ClientInfo c;
     c.userId = r.str();
@@ -242,6 +261,7 @@ ClientInfo ClientInfo::read(ByteReader& r) {
     return c;
 }
 
+// Time O(items^2 + bytes), space O(bytes).
 void FlowerState::write(ByteWriter& w) const {
     w.u8(static_cast<std::uint8_t>(how));
     writeRealm(w, realm);
@@ -286,6 +306,7 @@ void FlowerState::write(ByteWriter& w) const {
     w.f64(corruptionHarmlessLeft);
 }
 
+// Time O(slots * items + bytes), space O(bytes) (amortized).
 FlowerState FlowerState::read(ByteReader& r) {
     FlowerState s;
     s.how = static_cast<How>(std::min<std::uint8_t>(r.u8(), static_cast<std::uint8_t>(How::Walk)));
@@ -334,6 +355,7 @@ FlowerState FlowerState::read(ByteReader& r) {
     return s;
 }
 
+// Time O(1), space O(1).
 void ClientState::write(ByteWriter& w) const {
     w.boolean(playing);
     w.boolean(dead);
@@ -348,6 +370,7 @@ void ClientState::write(ByteWriter& w) const {
     w.f64(traderWait);
 }
 
+// Time O(1), space O(1).
 ClientState ClientState::read(ByteReader& r) {
     ClientState s;
     s.playing = r.boolean();
@@ -364,6 +387,7 @@ ClientState ClientState::read(ByteReader& r) {
     return s;
 }
 
+// Time O(members + bytes), space O(bytes).
 void SquadState::write(ByteWriter& w) const {
     w.str(id);
     w.boolean(isPublic);
@@ -373,6 +397,7 @@ void SquadState::write(ByteWriter& w) const {
         w.u32(member);
 }
 
+// Time O(items + bytes), space O(bytes) (amortized).
 SquadState SquadState::read(ByteReader& r) {
     SquadState s;
     s.id = r.str();
@@ -384,6 +409,7 @@ SquadState SquadState::read(ByteReader& r) {
     return s;
 }
 
+// Time O(items + clocks * bytes), space O(bytes).
 void ServerStats::write(ByteWriter& w) const {
     w.f64(tickMillis);
     w.u8(static_cast<std::uint8_t>(realms.size()));
@@ -402,6 +428,7 @@ void ServerStats::write(ByteWriter& w) const {
     }
 }
 
+// Time O(items + clocks * bytes), space O(bytes) (amortized).
 ServerStats ServerStats::read(ByteReader& r) {
     ServerStats s;
     s.tickMillis = r.f64();

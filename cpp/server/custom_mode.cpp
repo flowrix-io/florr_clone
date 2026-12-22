@@ -40,6 +40,9 @@
 // apart from the main game's accounts. Nothing there is announced to the main
 // game, and no kill or pickup is announced at all.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -75,10 +78,12 @@ constexpr int kCustomStarterPetals = kLoadoutActiveSlots;
 /// A reply's designs are packed under this, like the skin catalogue's.
 constexpr std::size_t kCreationFrameBudget = net::kMaxFrameBytes - 64 * 1024;
 
+// Time O(1), space O(1).
 std::uint8_t designKind(SkinKind kind) {
     return kind == SkinKind::Petal ? net::kCreationDesignPetal : net::kCreationDesignMob;
 }
 
+// Time O(T), space O(S) (including writeCustomSkin()).
 void writeEntry(ByteWriter& w, std::uint8_t kind, std::uint16_t index, const CustomSkin* skin,
                 bool retired) {
     w.u8(kind);
@@ -90,6 +95,7 @@ void writeEntry(ByteWriter& w, std::uint8_t kind, std::uint16_t index, const Cus
     if (skin != nullptr) writeCustomSkin(w, *skin);
 }
 
+// Time O(1), space O(1).
 bool isDesign(const CustomSkin& skin) {
     return !skin.id.empty() && !skin.shapes.empty() &&
            (skin.kind == SkinKind::Petal || skin.kind == SkinKind::Mob);
@@ -101,6 +107,7 @@ bool isDesign(const CustomSkin& skin) {
 /// fills the bar with ten different ones. False, and the record untouched,
 /// when no design is published.
 /// Every Petal design that is not retired, by petal index.
+/// Time O(items), space O(items) (amortized).
 std::vector<std::uint16_t> livePetalDesigns() {
     const ContentRegistry& registry = content();
     std::vector<std::uint16_t> designs;
@@ -113,6 +120,7 @@ std::vector<std::uint16_t> livePetalDesigns() {
     return designs;
 }
 
+// Time O(1), space O(1).
 Rarity rollCustomPetalDropTier(Rng& rng) {
     double total = 0.0;
     for (const double w : kCustomPetalDropTierWeights)
@@ -125,6 +133,7 @@ Rarity rollCustomPetalDropTier(Rng& rng) {
     return Rarity::Apex;
 }
 
+// Time O(items + slots * bytes), space O(slots + items + bytes).
 bool wearRandomDesigns(PlayerRecord& record, int count, Rng& rng) {
     const ContentRegistry& registry = content();
     const std::vector<std::uint16_t> designs = livePetalDesigns();
@@ -148,6 +157,7 @@ bool wearRandomDesigns(PlayerRecord& record, int count, Rng& rng) {
 // The designs
 // ---------------------------------------------------------------------------
 
+// Time O(items + bytes + T), space O(items + bytes + S).
 bool GameServer::putCreationDesign(const CustomSkin& skin, std::string* problemOut) {
     if (!isDesign(skin)) return false;
     const Json entry = creationEntry(skin.kind, skin.name, skin.shapes, skin.stats);
@@ -183,6 +193,7 @@ bool GameServer::putCreationDesign(const CustomSkin& skin, std::string* problemO
     return true;
 }
 
+// Time O(n log n + T), space O(keys + log items + S) (amortized).
 void GameServer::loadCreationDesigns() {
     const Json& table = database_.storedTable("customSkins");
     if (!table.isObject()) return;
@@ -194,6 +205,7 @@ void GameServer::loadCreationDesigns() {
     // Petals first -- a mob's drop rows name them, though DropTables resolves
     // whenever either moves -- then oldest first, ties to the id: the same
     // catalogue numbers its designs the same way every start.
+    // Callback time O(bytes), space O(1).
     std::sort(designs.begin(), designs.end(), [](const CustomSkin& a, const CustomSkin& b) {
         if (a.kind != b.kind) return a.kind == SkinKind::Petal;
         if (a.createdAt != b.createdAt) return a.createdAt < b.createdAt;
@@ -213,6 +225,7 @@ void GameServer::loadCreationDesigns() {
     }
 }
 
+// Time O(T), space O(S) (including creationPetalIndex() and retireCreationPetal()).
 void GameServer::retireCreationDesign(const std::string& skinId) {
     const std::uint16_t petal = content().creationPetalIndex(skinId);
     if (petal != kInvalidIndex) {
@@ -226,6 +239,7 @@ void GameServer::retireCreationDesign(const std::string& skinId) {
     }
 }
 
+// Time O(T), space O(S) (including writeEntry() and each()).
 void GameServer::broadcastCreationDesign(std::uint8_t kind, std::uint16_t index,
                                          const CustomSkin* skin) {
     const bool retired = kind == net::kCreationDesignPetal ? content().petal(index).creationRetired
@@ -236,12 +250,14 @@ void GameServer::broadcastCreationDesign(std::uint8_t kind, std::uint16_t index,
     writeEntry(w, kind, index, skin, skin == nullptr || retired);
     // Every connection past its Welcome, signed in or not: each was sent
     // the whole list then (sendCreationDesigns), and this keeps it current.
+    // Callback time O(bytes + frames), space O(bytes).
     listener_.each([&](net::Connection& connection) {
         const Session* session = sessionFor(connection.id());
         if (session != nullptr && session->stage != SessionStage::Greeting) connection.send(w);
     });
 }
 
+// Time O(items + T), space O(S).
 void GameServer::sendCreationDesigns(net::Connection& connection) {
     const ContentRegistry& registry = content();
     if (registry.mobCount() <= registry.fileMobCount() &&
@@ -253,17 +269,20 @@ void GameServer::sendCreationDesigns(net::Connection& connection) {
     ByteWriter w;
     std::size_t countAt = 0;
     std::uint16_t count = 0;
+    // Callback time O(1), space O(1).
     const auto begin = [&] {
         w = ByteWriter();
         w.u8(static_cast<std::uint8_t>(net::ServerMessage::CreationDesigns));
         countAt = w.reserveU16();
         count = 0;
     };
+    // Callback time O(bytes + frames), space O(bytes).
     const auto flush = [&] {
         if (count == 0) return;
         w.patchU16(countAt, count);
         connection.send(w);
     };
+    // Callback time O(log fields + width + T), space O(width + S).
     const auto add = [&](std::uint8_t kind, std::uint16_t index, const std::string& skinId,
                          bool retired) {
         CustomSkin skin;
@@ -299,6 +318,7 @@ void GameServer::sendCreationDesigns(net::Connection& connection) {
 // The progress
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including findOpenSpawn()).
 Vec2 GameServer::customSpawnPoint() {
     const Rect bounds = terrain_->realmBounds(kCustomRealm);
     // A random point of the square, then the open ground nearest it: the
@@ -309,6 +329,7 @@ Vec2 GameServer::customSpawnPoint() {
     return terrain_->findOpenSpawn(rng_, around, 3.0 * kTileSize, kCustomRealm);
 }
 
+// Time O(bytes), space O(1).
 bool GameServer::hearsCustomNews(const Session& session) const {
     if (!session.authenticated()) return false;
     if (session.playing()) {
@@ -320,6 +341,7 @@ bool GameServer::hearsCustomNews(const Session& session) const {
     return session.titlePick == kCustomSpawnChoice;
 }
 
+// Time O(sessions + T), space O(S).
 void GameServer::announceToCustom(const std::string& line) {
     for (auto& entry : sessions_) {
         if (!hearsCustomNews(entry.second)) continue;
@@ -328,6 +350,7 @@ void GameServer::announceToCustom(const std::string& line) {
     }
 }
 
+// Time O(items + slots * bytes), space O(bytes + slots + items) (expected).
 std::unique_ptr<PlayerRecord> GameServer::takeCustomRun(const Session& session) {
     std::unique_ptr<PlayerRecord> run;
     const auto held = customRuns_.find(session.userId);
@@ -351,6 +374,7 @@ std::unique_ptr<PlayerRecord> GameServer::takeCustomRun(const Session& session) 
     return run;
 }
 
+// Time O(bytes), space O(1) (expected).
 void GameServer::stashCustomRun(Session& session) {
     if (!session.customRun) return;
     session.customRun = false;
@@ -364,6 +388,7 @@ void GameServer::stashCustomRun(Session& session) {
     customRuns_[session.userId] = std::move(session.arena);
 }
 
+// Time O(players + T), space O(S).
 void GameServer::runCustomPetalDrops(double nowMillis) {
     bool anyoneIn = false;
     for (const RealmPoint& player : humanPlayers_) {
@@ -390,6 +415,7 @@ void GameServer::runCustomPetalDrops(double nowMillis) {
     }
 }
 
+// Time O(n^3 + T), space O(S).
 int GameServer::takeCustomUniversals(std::uint16_t petalIndex, const std::string& keeperId,
                                      UniversalTaken how) {
     if (petalIndex >= content().petalCount()) return 0;
@@ -397,6 +423,7 @@ int GameServer::takeCustomUniversals(std::uint16_t petalIndex, const std::string
     const bool forged = how == UniversalTaken::Forged;
 
     // Takes it out of one run; how many went, the refund already paid.
+    // Callback time O(n^2), space O(bytes).
     const auto strip = [&](PlayerRecord& run, int& refund) {
         refund = 0;
         const std::int64_t lost = stripUniversal(run, petalIndex);
@@ -409,6 +436,7 @@ int GameServer::takeCustomUniversals(std::uint16_t petalIndex, const std::string
         }
         return lost;
     };
+    // Callback time O(bytes), space O(bytes).
     const auto told = [&](int refund) {
         return forged ? "Another player forged the Universal " + name +
                             " in the Custom mode. You received " + std::to_string(refund) + " Apex " +
@@ -455,7 +483,9 @@ int GameServer::takeCustomUniversals(std::uint16_t petalIndex, const std::string
     return static_cast<int>(std::min<std::int64_t>(taken, kMaxStackCount));
 }
 
+// Time O(sessions + players + T), space O(S).
 std::string GameServer::customUniversalHolderName(std::uint16_t petalIndex) const {
+    // Callback time O(slots * bytes + log fields), space O(bytes).
     const auto named = [&](const std::string& userId, const PlayerRecord& run) -> std::string {
         if (!holdsUniversal(run, petalIndex) || !tracksUniversals(userId)) return {};
         const Account* account = database_.findUserById(userId);
@@ -475,6 +505,7 @@ std::string GameServer::customUniversalHolderName(std::uint16_t petalIndex) cons
     return {};
 }
 
+// Time O(n^2 + T), space O(n + S) (amortized).
 void GameServer::settleCustomDeath(Session& victim) {
     if (!victim.customRun || !victim.arena) return;
     PlayerRecord& run = *victim.arena;
@@ -488,6 +519,7 @@ void GameServer::settleCustomDeath(Session& victim) {
         int slot = -1; ///< the loadout slot it is worn in, -1 for the bag
     };
     std::vector<Held> held;
+    // Callback time O(drops + bytes), space O(bytes) (amortized).
     forEachBagStack(run.inventory, [&](Rarity rarity, const std::string& key, int count) {
         const std::uint16_t petal = petalIndexFromInventoryKey(key);
         if (petal == kInvalidIndex || petal == basic) return;
@@ -504,6 +536,7 @@ void GameServer::settleCustomDeath(Session& victim) {
     }
     // Highest rarity first; on a tie the bag goes before the ring, so a
     // spare is lost before the petal a flower fights with.
+    // Callback time O(1), space O(1).
     std::stable_sort(held.begin(), held.end(), [](const Held& a, const Held& b) {
         if (a.rarity != b.rarity) return rarityIndex(a.rarity) > rarityIndex(b.rarity);
         return (a.slot < 0) && (b.slot >= 0);

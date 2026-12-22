@@ -7,6 +7,8 @@
 // file sits beside the settings file, which in a browser means localStorage
 // (client/web/persist.h).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <array>
 #include <string>
 #include <vector>
@@ -54,15 +56,18 @@ struct SkinDraft {
 };
 
 /// The draft as the file holds it.
+/// Time O(log fields + bytes + T), space O(bytes + S).
 std::string skinDraftText(const SkinDraft&);
 
 /// Reads one back, every shape clamped as any untrusted one is. False, with
 /// `out` untouched, for text that is not a draft: an empty file, as a first
 /// run has, or a damaged one.
+/// Time O(log fields + bytes + T), space O(bytes + S) (including parse() and readBoard()).
 bool parseSkinDraft(const std::string& text, SkinDraft& out);
 
 /// Replaces the file at `path`, in one write: the browser's storage behind it
 /// re-encodes the whole file per write.
+/// Time O(bytes), space O(1).
 bool writeSkinDraftFile(const std::string& path, const std::string& text);
 
 } // namespace flix

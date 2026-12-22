@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "shared/game/stats.h"
 
 #include <algorithm>
@@ -16,11 +18,13 @@ constexpr double kPetalRadiusPerSize = 10.0;
 constexpr double kAdminCombatMultiplier = 25.0;
 
 // Scale the bonus above 1. Leave switches and direction changes like Yin Yang alone.
+// Time O(1), space O(1).
 double scaledMultiplier(double value, double scale) {
     if (value <= 0.0) return value;
     return 1.0 + (value - 1.0) * scale;
 }
 
+// Time O(1), space O(1).
 void applyReflection(PetalStats& stats, const PetalConfig& petal, Rarity grade, double strength) {
     const auto& reflection = petal.projectileReflection;
     if (!reflection.present) return;
@@ -41,6 +45,7 @@ void applyReflection(PetalStats& stats, const PetalConfig& petal, Rarity grade, 
     if (reduction > 0.0) stats.reloadMillis = std::max(1.0, stats.reloadMillis - reduction);
 }
 
+// Time O(1), space O(1).
 void applyDurabilityAndReload(PetalStats& stats, const PetalConfig& petal, Rarity tier) {
     if (petal.id == "yggdrasil") {
         stats.damage = 1.0;
@@ -62,6 +67,7 @@ void applyDurabilityAndReload(PetalStats& stats, const PetalConfig& petal, Rarit
     }
 }
 
+// Time O(bytes), space O(1).
 void applyUtility(PetalStats& stats, const PetalConfig& petal, Rarity tier, double heal) {
     stats.knockback = petal.knockback;
     if (petal.id == "jelly") {
@@ -99,6 +105,7 @@ void applyUtility(PetalStats& stats, const PetalConfig& petal, Rarity tier, doub
     stats.damageIntervalMillis = petal.damageIntervalMillis;
 }
 
+// Time O(rarityCounts), space O(1).
 int pieceCount(const PetalConfig& petal, Rarity grade) {
     const Rarity tier = ladderRarity(grade);
     const auto index = static_cast<std::size_t>(rarityIndex(tier));
@@ -119,6 +126,7 @@ int pieceCount(const PetalConfig& petal, Rarity grade) {
     return count;
 }
 
+// Time O(rarityCounts), space O(1).
 void splitSlotStats(PetalStats& stats, const PetalConfig& petal, Rarity grade) {
     stats.count = pieceCount(petal, grade);
     // Damage and poison belong to the whole slot. Health is per piece until
@@ -135,6 +143,7 @@ void splitSlotStats(PetalStats& stats, const PetalConfig& petal, Rarity grade) {
     stats.breakable = petal.breakable;
 }
 
+// Time O(1), space O(1).
 void applyFlowerModifiers(PetalStats& stats, const PetalConfig& petal, Rarity tier) {
     const double modifier = petalModifierScale(tier);
     stats.cameraZoom = scaledMultiplier(petal.cameraZoom, petalZoomScale(tier));
@@ -160,6 +169,7 @@ void applyFlowerModifiers(PetalStats& stats, const PetalConfig& petal, Rarity ti
     stats.modifiers.evasion = petalEvasionScale(petal.modifiers.evasion, tier);
 }
 
+// Time O(1), space O(1).
 void applyPetalOverrides(PetalStats& stats, const PetalConfig& petal, Rarity tier, double stat) {
     const std::size_t ti = static_cast<std::size_t>(rarityIndex(tier));
     if (petal.id == "clover") {
@@ -208,6 +218,7 @@ void applyPetalOverrides(PetalStats& stats, const PetalConfig& petal, Rarity tie
     }
 }
 
+// Time O(buffs), space O(1).
 void applyRarityBuffs(PetalStats& stats, const PetalConfig& petal, Rarity grade) {
     if (petalBurrows(petal) && rarityIndex(grade) < rarityIndex(Rarity::Apex)) {
         stats.minReloadMillis = stats.burrowMillis + kShovelSurfaceMillis;
@@ -228,6 +239,7 @@ void applyRarityBuffs(PetalStats& stats, const PetalConfig& petal, Rarity grade)
     }
 }
 
+// Time O(1), space O(1).
 void applyAdminBoost(PetalStats& stats, const PetalConfig& petal) {
     constexpr double boost = 10.0;
     stats.damage *= kAdminCombatMultiplier;
@@ -303,6 +315,7 @@ void applyAdminBoost(PetalStats& stats, const PetalConfig& petal) {
 
 } // namespace
 
+// Time O(1), space O(1).
 MobStats buildMobStats(const MobConfig& mob, Rarity rarity, StatScaling scaling) {
     const int tier = ladderIndex(clampRarity(rarityIndex(rarity)));
     const std::size_t t = static_cast<std::size_t>(tier);
@@ -341,6 +354,7 @@ MobStats buildMobStats(const MobConfig& mob, Rarity rarity, StatScaling scaling)
     return stats;
 }
 
+// Time O(rarityCounts + buffs + T), space O(S) (including stat overrides).
 PetalStats buildPetalStats(const PetalConfig& petal, Rarity rarity, StatScaling scaling) {
     const Rarity grade = clampRarity(rarityIndex(rarity));
     const Rarity tier = ladderRarity(grade);

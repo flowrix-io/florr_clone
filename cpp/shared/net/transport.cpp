@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "shared/net/transport.h"
 #include "shared/net/protocol.h"
 #include "shared/net/websocket.h"
@@ -43,17 +45,20 @@ constexpr double kHandshakeMillis = 15000.0;
 constexpr std::size_t kWireChunk = 64 * 1024;
 
 /// The clock arrivals are stamped on. Only ever compared with itself.
+/// Time O(1), space O(1).
 double steadyMillis() {
     using clock = std::chrono::steady_clock;
     return std::chrono::duration<double, std::milli>(clock::now().time_since_epoch()).count();
 }
 
 #ifndef __EMSCRIPTEN__
+// Time O(1), space O(1).
 bool setNonBlocking(int fd) {
     const int flags = ::fcntl(fd, F_GETFL, 0);
     return flags >= 0 && ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
 }
 
+// Time O(1), space O(1).
 void setNoDelay(int fd) {
     // Snapshots are small and latency-critical; Nagle would hold a partial
     // one back waiting for company it will not get.
@@ -61,6 +66,7 @@ void setNoDelay(int fd) {
     ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
 }
 
+// Time O(bytes), space O(bytes).
 std::string describePeer(const sockaddr_storage& addr) {
     char host[INET6_ADDRSTRLEN] = {0};
     std::uint16_t port = 0;
@@ -76,6 +82,7 @@ std::string describePeer(const sockaddr_storage& addr) {
     return std::string(host) + ":" + std::to_string(port);
 }
 
+// Time O(1), space O(1).
 bool wouldBlock() {
     return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
 }
@@ -95,14 +102,17 @@ constexpr std::size_t kWebSendHighWater = 256 * 1024;
 // Connection
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 Connection::Connection(int fd, ConnectionId id, std::string peer)
     : fd_(fd), id_(id), peer_(std::move(peer)) {
 }
 
+// Time O(1), space O(1).
 Connection::~Connection() {
     shutdownNow();
 }
 
+// Time O(1), space O(1).
 void Connection::shutdownNow() {
     sink_ = nullptr;
     if (fd_ < 0) return;
@@ -114,22 +124,26 @@ void Connection::shutdownNow() {
     fd_ = -1;
 }
 
+// Time O(1), space O(1).
 void Connection::closeGracefully() {
     if (closing_) return;
     closing_ = true;
     closingSinceMillis_ = steadyMillis();
 }
 
+// Time O(1), space O(1).
 bool Connection::wantsWrite() const {
     if (wireOutSent_ < wireOut_.size()) return true;
     // Framing queued during a handshake waits for the WebSocket to open.
     return ready() && outboundSent_ < outbound_.size();
 }
 
+// Time O(1), space O(1).
 bool Connection::ready() const {
     return wire_ == Wire::Raw || wire_ == Wire::WebSocket;
 }
 
+// Time O(items * bytes), space O(bytes) (amortized).
 void Connection::beginClientHandshake(const std::string& path) {
     wsClient_ = true;
     wsKey_ = ws::newKey();
@@ -139,11 +153,14 @@ void Connection::beginClientHandshake(const std::string& path) {
     wireOut_.insert(wireOut_.end(), bytes, bytes + request.size());
 }
 
+// Time O(bytes + frames), space O(bytes) (per batch).
 bool Connection::unwrap(std::string& errorOut) {
+    // Callback time O(items), space O(1) (amortized).
     const auto put = [this](const std::string& text) {
         const auto* bytes = reinterpret_cast<const std::byte*>(text.data());
         wireOut_.insert(wireOut_.end(), bytes, bytes + text.size());
     };
+    // Callback time O(bytes), space O(1).
     const auto lower = [](std::string s) {
         for (char& c : s)
             c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
@@ -264,6 +281,7 @@ bool Connection::unwrap(std::string& errorOut) {
     }
 }
 
+// Time O(bytes + frames), space O(bytes) (per batch).
 void Connection::wrap() {
     if (wire_ != Wire::WebSocket) return;
     while (outboundSent_ < outbound_.size()) {
@@ -275,6 +293,7 @@ void Connection::wrap() {
     compactOutbound();
 }
 
+// Time O(items), space O(1).
 void Connection::discardInbound() {
     wireIn_.clear();
     inbound_.clear();
@@ -283,6 +302,7 @@ void Connection::discardInbound() {
     streamFramed_ = streamRead_;
 }
 
+// Time O(bytes + items), space O(bytes).
 void Connection::markFailed(const std::string& reason) {
     failure_ = reason.empty() ? "write failed" : reason;
     // Nothing queued can reach a dead socket, and nothing queued from here on
@@ -293,6 +313,7 @@ void Connection::markFailed(const std::string& reason) {
     closing_ = true;
 }
 
+// Time O(bytes + frames), space O(bytes) (per batch).
 void Connection::send(const std::byte* data, std::size_t size) {
     if (!open() || closing_) return;
     const std::uint32_t length = static_cast<std::uint32_t>(size);
@@ -302,6 +323,7 @@ void Connection::send(const std::byte* data, std::size_t size) {
     if (size) std::memcpy(outbound_.data() + at + kFrameHeaderBytes, data, size);
 }
 
+// Time O(bytes + T), space O(S).
 void Connection::drainToSink() {
     // Taken out first: the sink hands the frame on to another connection, and
     // nothing it does may find these bytes still queued.
@@ -319,12 +341,14 @@ void Connection::drainToSink() {
     streamWritten_ += queued.size();
 }
 
+// Time O(bytes + frames), space O(bytes) (per batch).
 void Connection::send(const ByteWriter& message) {
     send(message.data(), message.size());
 }
 
 #ifdef __EMSCRIPTEN__
 
+// Time O(bytes + frames), space O(bytes) (per batch).
 bool Connection::readAvailable(std::string& errorOut) {
     // Read into a scratch buffer and appended, rather than read into a
     // resized inbound_: resizing zero-fills the whole chunk, and the server
@@ -350,6 +374,7 @@ bool Connection::readAvailable(std::string& errorOut) {
     }
 }
 
+// Time O(bytes + frames), space O(bytes) (per batch).
 bool Connection::writeAvailable(std::string& errorOut) {
     while (outboundSent_ < outbound_.size()) {
         // The transport's own queue is the EAGAIN here: past the high water
@@ -372,12 +397,14 @@ bool Connection::writeAvailable(std::string& errorOut) {
     return true;
 }
 
+// Time O(1), space O(1).
 std::size_t Connection::transportBuffered() const {
     return fd_ >= 0 ? web::buffered(fd_) : 0;
 }
 
 #else
 
+// Time O(bytes + frames), space O(bytes) (per batch).
 bool Connection::readAvailable(std::string& errorOut) {
     // Plain framing straight in; anything else is unwrapped first.
     const bool raw = wire_ == Wire::Raw;
@@ -411,6 +438,7 @@ bool Connection::readAvailable(std::string& errorOut) {
     return alive;
 }
 
+// Time O(bytes + frames), space O(bytes) (per batch).
 bool Connection::writeWire(std::string& errorOut) {
     while (wireOutSent_ < wireOut_.size()) {
         const ssize_t n = ::send(fd_, wireOut_.data() + wireOutSent_, wireOut_.size() - wireOutSent_,
@@ -438,6 +466,7 @@ bool Connection::writeWire(std::string& errorOut) {
     return true;
 }
 
+// Time O(bytes + frames), space O(bytes) (per batch).
 bool Connection::writeAvailable(std::string& errorOut) {
     if (wire_ != Wire::Raw) {
         wrap();
@@ -468,21 +497,25 @@ bool Connection::writeAvailable(std::string& errorOut) {
 
 /// What is wrapped for a WebSocket and not yet taken by the kernel: the
 /// backlog cap counts it, as the web backend's counts what Node holds.
+/// Time O(1), space O(1).
 std::size_t Connection::transportBuffered() const {
     return wireOut_.size() - wireOutSent_;
 }
 
 #endif // __EMSCRIPTEN__
 
+// Time O(1), space O(1) (amortized).
 void Connection::noteArrival(std::size_t bytes, double atMillis) {
     streamRead_ += bytes;
     arrivals_.push_back(Arrival{streamRead_, atMillis});
 }
 
+// Time O(1), space O(1).
 double Connection::frameAgeMillis() const {
     return std::max(0.0, steadyMillis() - frameArrivedMillis_);
 }
 
+// Time O(items), space O(1).
 void Connection::compactOutbound() {
     if (outboundSent_ == outbound_.size()) {
         outbound_.clear();
@@ -494,6 +527,7 @@ void Connection::compactOutbound() {
     }
 }
 
+// Time O(bytes + frames), space O(bytes) (per batch).
 bool Connection::nextFrame(std::vector<std::byte>& out) {
     const std::size_t available = inbound_.size() - inboundConsumed_;
     if (available < kFrameHeaderBytes) return false;
@@ -541,13 +575,16 @@ bool Connection::nextFrame(std::vector<std::byte>& out) {
 // Listener
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 Listener::Listener() = default;
+// Time O(connections), space O(1).
 Listener::~Listener() {
     stop();
 }
 
 #ifdef __EMSCRIPTEN__
 
+// Time O(bytes), space O(bytes).
 bool Listener::start(std::uint16_t port, std::string& errorOut) {
     stop();
     listenFd_ = web::listen(port, bindHost, certPath, keyPath, webRoot);
@@ -561,6 +598,7 @@ bool Listener::start(std::uint16_t port, std::string& errorOut) {
     return true;
 }
 
+// Time O(1), space O(1).
 void Listener::stop() {
     connections_.clear();
     if (listenFd_ >= 0) {
@@ -569,6 +607,7 @@ void Listener::stop() {
     }
 }
 
+// Time O(pending + T), space O(pending + S) (including connection callbacks).
 void Listener::acceptPending(TransportHandler& handler) {
     while (true) {
         const int channel = web::accept(listenFd_);
@@ -587,6 +626,7 @@ void Listener::acceptPending(TransportHandler& handler) {
 
 #else
 
+// Time O(bytes + connections), space O(bytes).
 bool Listener::start(std::uint16_t port, std::string& errorOut) {
     stop();
 
@@ -629,6 +669,7 @@ bool Listener::start(std::uint16_t port, std::string& errorOut) {
     return true;
 }
 
+// Time O(connections), space O(1).
 void Listener::stop() {
     connections_.clear();
     if (listenFd_ >= 0) {
@@ -637,6 +678,7 @@ void Listener::stop() {
     }
 }
 
+// Time O(pending + T), space O(pending + S) (including connection callbacks).
 void Listener::acceptPending(TransportHandler& handler) {
     while (true) {
         sockaddr_storage addr{};
@@ -673,11 +715,13 @@ void Listener::acceptPending(TransportHandler& handler) {
 
 #endif // __EMSCRIPTEN__
 
+// Time O(1), space O(1).
 std::string Listener::lateError() const {
     return listenFd_ >= 0 && web::state(listenFd_) == web::State::Closed ? web::error(listenFd_)
                                                                          : std::string();
 }
 
+// Time O(connections), space O(1) (amortized).
 Connection& Listener::adopt(ConnectionId id, std::string peer,
                             std::function<void(const std::byte*, std::size_t)> sink) {
     abandon(id);
@@ -690,6 +734,7 @@ Connection& Listener::adopt(ConnectionId id, std::string peer,
     return ref;
 }
 
+// Time O(connections), space O(1).
 void Listener::abandon(ConnectionId id) {
     for (auto& c : connections_) {
         if (c->id() == id && c->adopted()) c->shutdownNow();
@@ -697,6 +742,7 @@ void Listener::abandon(ConnectionId id) {
     sweepClosed();
 }
 
+// Time O(connections), space O(1).
 std::unique_ptr<Connection> Listener::release(ConnectionId id) {
     for (auto it = connections_.begin(); it != connections_.end(); ++it) {
         if ((*it)->id() != id || (*it)->adopted()) continue;
@@ -707,6 +753,7 @@ std::unique_ptr<Connection> Listener::release(ConnectionId id) {
     return nullptr;
 }
 
+// Time O(1), space O(1) (amortized).
 Connection& Listener::take(std::unique_ptr<Connection> connection) {
     connection->id_ = nextId_++;
     connection->announced_ = true;
@@ -715,12 +762,15 @@ Connection& Listener::take(std::unique_ptr<Connection> connection) {
     return ref;
 }
 
+// Time O(connections), space O(1).
 void Listener::sweepClosed() {
     connections_.erase(std::remove_if(connections_.begin(), connections_.end(),
+                                      // Callback time O(1), space O(1).
                                       [](const std::unique_ptr<Connection>& c) { return !c->open(); }),
                        connections_.end());
 }
 
+// Time O(connections + bytes + T), space O(connections + buffers + S) (including callbacks).
 void Listener::pollAdopted(TransportHandler& handler) {
     bool any = false;
     for (std::size_t i = 0; i < connections_.size(); ++i) {
@@ -736,6 +786,7 @@ void Listener::pollAdopted(TransportHandler& handler) {
     if (any) sweepClosed();
 }
 
+// Time O(connections), space O(1).
 Connection* Listener::find(ConnectionId id) {
     for (auto& c : connections_) {
         if (c->id() == id) return c.get();
@@ -743,6 +794,7 @@ Connection* Listener::find(ConnectionId id) {
     return nullptr;
 }
 
+// Time O(connections + T), space O(S) (including callbacks).
 void Listener::each(const std::function<void(Connection&)>& fn) {
     // Index rather than iterate: a callback may queue a close, and while that
     // does not remove entries here, keeping this index-based makes it safe if
@@ -751,16 +803,19 @@ void Listener::each(const std::function<void(Connection&)>& fn) {
         fn(*connections_[i]);
 }
 
+// Time O(connections), space O(1).
 void Listener::close(ConnectionId id) {
     if (Connection* c = find(id)) c->closeGracefully();
 }
 
+// Time O(T), space O(S) (including onDisconnect()).
 void Listener::drop(Connection& c, TransportHandler& handler, const std::string& reason) {
     // One the handler never heard of is not its to hear the end of.
     if (c.announced_) handler.onDisconnect(c, reason);
     c.shutdownNow();
 }
 
+// Time O(connections + T), space O(S) (including drop()).
 void Listener::dropFailed(TransportHandler& handler) {
     // Index rather than iterate, as in each(): onDisconnect is the owner's
     // code, and nothing about this loop should depend on what it does.
@@ -770,6 +825,7 @@ void Listener::dropFailed(TransportHandler& handler) {
     }
 }
 
+// Time O(bytes + frames + T), space O(bytes + S) (including message dispatch).
 bool Listener::service(Connection& c, bool readable, bool writable, TransportHandler& handler,
                        int& delivered, std::string& error) {
     if (writable && c.wantsWrite() && beforeWrite) beforeWrite();
@@ -831,6 +887,7 @@ bool Listener::service(Connection& c, bool readable, bool writable, TransportHan
 
 #ifdef __EMSCRIPTEN__
 
+// Time O(connections + bytes + T), space O(connections + buffers + S) (including callbacks).
 int Listener::poll(TransportHandler& handler, int timeoutMillis) {
     pollAdopted(handler);
     // A listener that was never started may still hold connections it took.
@@ -863,6 +920,7 @@ int Listener::poll(TransportHandler& handler, int timeoutMillis) {
 
 #else
 
+// Time O(connections + bytes + T), space O(connections + buffers + S) (including callbacks).
 int Listener::poll(TransportHandler& handler, int timeoutMillis) {
     pollAdopted(handler);
     // A listener that was never started may still hold connections it took.
@@ -918,6 +976,7 @@ int Listener::poll(TransportHandler& handler, int timeoutMillis) {
 
 #endif // __EMSCRIPTEN__
 
+// Time O(connections + bytes + T), space O(buffers + S) (including writes).
 void Listener::flush() {
     // A write that fails here is NOT the end of the connection's bookkeeping,
     // and closing the socket on the spot is how it once became exactly that.
@@ -955,17 +1014,21 @@ void Listener::flush() {
 // Dialer
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 Dialer::Dialer() = default;
+// Time O(1), space O(1).
 Dialer::~Dialer() {
     disconnect();
 }
 
+// Time O(bytes), space O(bytes).
 std::string Dialer::wsPath() const {
     return serverLink ? std::string(ws::kLinkPath) : webSocketPath;
 }
 
 #ifdef __EMSCRIPTEN__
 
+// Time O(bytes), space O(bytes).
 bool Dialer::connect(const std::string& host, std::uint16_t port, std::string& errorOut) {
     disconnect();
 
@@ -987,6 +1050,7 @@ bool Dialer::connect(const std::string& host, std::uint16_t port, std::string& e
     return true;
 }
 
+// Time O(bytes + frames + T), space O(bytes + S) (including callbacks).
 int Dialer::poll(TransportHandler& handler, int timeoutMillis) {
     if (!connection_ || !connection_->open()) return 0;
     if (failReported(handler)) return 0;
@@ -1041,6 +1105,7 @@ int Dialer::poll(TransportHandler& handler, int timeoutMillis) {
 
 #else
 
+// Time O(items + bytes), space O(bytes).
 bool Dialer::connect(const std::string& host, std::uint16_t port, std::string& errorOut) {
     disconnect();
 
@@ -1100,6 +1165,7 @@ bool Dialer::connect(const std::string& host, std::uint16_t port, std::string& e
     return true;
 }
 
+// Time O(bytes + frames + T), space O(bytes + S) (including callbacks).
 int Dialer::poll(TransportHandler& handler, int timeoutMillis) {
     if (!connection_ || !connection_->open()) return 0;
     if (failReported(handler)) return 0;
@@ -1170,6 +1236,7 @@ int Dialer::poll(TransportHandler& handler, int timeoutMillis) {
 
 #endif // __EMSCRIPTEN__
 
+// Time O(1), space O(1).
 void Dialer::disconnect() {
     connection_.reset();
     state_ = State::Idle;
@@ -1177,10 +1244,12 @@ void Dialer::disconnect() {
     upgrading_ = false;
 }
 
+// Time O(bytes + frames), space O(bytes).
 void Dialer::send(const ByteWriter& message) {
     if (connection_) connection_->send(message);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including onDisconnect()).
 void Dialer::fail(const std::string& reason, TransportHandler* handler) {
     if (handler && connection_ && announced_) handler->onDisconnect(*connection_, reason);
     upgrading_ = false;
@@ -1189,6 +1258,7 @@ void Dialer::fail(const std::string& reason, TransportHandler* handler) {
     error_ = reason;
 }
 
+// Time O(bytes + frames), space O(bytes).
 void Dialer::flush() {
     if (!connection_ || !connection_->open() || state_ != State::Connected) return;
     if (connection_->failed()) return;
@@ -1201,6 +1271,7 @@ void Dialer::flush() {
     if (!connection_->writeAvailable(error)) connection_->markFailed(error);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including fail()).
 bool Dialer::failReported(TransportHandler& handler) {
     if (!connection_ || !connection_->failed()) return false;
     // Copied: fail() destroys the connection that holds it.

@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/ui/draw.h"
 
 #include "client/ui/text.h"
@@ -16,6 +17,7 @@ namespace flix::ui {
 
 namespace {
 
+// Time O(1), space O(1).
 Color toColor(std::uint32_t rgb, double alpha) {
     return Color{
         static_cast<std::uint8_t>((rgb >> 16) & 0xFF),
@@ -26,6 +28,7 @@ Color toColor(std::uint32_t rgb, double alpha) {
 }
 
 /// Where the pen starts, given an alignment and the text's measured width.
+/// Time O(1), space O(1).
 double originX(double x, double width, Align align) {
     switch (align) {
         case Align::Centre:
@@ -39,6 +42,7 @@ double originX(double x, double width, Align align) {
 
 /// The baseline for a requested vertical anchor. Canvas names these after the
 /// em box; ascent is positive and descent is negative, as the font stores them.
+/// Time O(1), space O(1).
 double baselineY(double y, double size, Baseline baseline) {
     switch (baseline) {
         case Baseline::Top:
@@ -56,6 +60,7 @@ double baselineY(double y, double size, Baseline baseline) {
 /// then stroke it CENTRED, exactly as `drawGardnButton` does. The stroke sits
 /// half outside `r`, which is why nothing here insets first -- a control that
 /// shrank to fit its own outline would no longer line up with the browser's.
+/// Time O(1), space O(1).
 void strokedBox(Canvas& canvas, Rect r, double radius, std::uint32_t fill, double fillAlpha,
                 std::uint32_t outline, double outlineWidth, double outlineAlpha) {
     if (r.w <= 0 || r.h <= 0) return;
@@ -77,14 +82,17 @@ void strokedBox(Canvas& canvas, Rect r, double radius, std::uint32_t fill, doubl
 
 } // namespace
 
+// Time O(1), space O(1).
 void setFill(Canvas& canvas, std::uint32_t rgb, double alpha) {
     canvas.setFillStyle(toColor(rgb, alpha));
 }
 
+// Time O(1), space O(1).
 void setStroke(Canvas& canvas, std::uint32_t rgb, double alpha) {
     canvas.setStrokeStyle(toColor(rgb, alpha));
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels) (including rendered text).
 void paintRun(Canvas& canvas, const std::string& s, double penX, double baseline,
               const TextStyle& style, double strokeAlpha, double fillAlpha, bool fillFirst) {
     if (s.empty() || !Fonts::ready()) return;
@@ -114,10 +122,12 @@ void paintRun(Canvas& canvas, const std::string& s, double penX, double baseline
 #endif
 }
 
+// Time O(bytes), space O(bytes) (including measurement).
 Vec2 textPen(const std::string& s, double x, double y, const TextStyle& style) {
     return {originX(x, measure(s, style.size), style.align), baselineY(y, style.size, style.baseline)};
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels) (including rendered text).
 void text(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& style) {
     if (s.empty() || !Fonts::ready()) return;
     const Vec2 pen = textPen(s, x, y, style);
@@ -130,6 +140,7 @@ void text(Canvas& canvas, const std::string& s, double x, double y, const TextSt
     paintRun(canvas, s, pen.x, pen.y, style);
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels) (including rendered text).
 void textAtAlpha(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& style,
                  double alpha) {
     canvas.setGlobalAlpha(static_cast<float>(alpha));
@@ -137,10 +148,12 @@ void textAtAlpha(Canvas& canvas, const std::string& s, double x, double y, const
     canvas.setGlobalAlpha(1.0f);
 }
 
+// Time O(bytes), space O(bytes) (including measurement).
 double textWidth(Canvas&, const std::string& s, double size) {
     return measure(s, size);
 }
 
+// Time O(1), space O(1).
 void plate(Canvas& canvas, Rect r, std::uint32_t fill, double radius, std::uint32_t outline,
            double outlineWidth, double alpha) {
     if (r.w <= 0 || r.h <= 0) return;
@@ -166,6 +179,7 @@ void plate(Canvas& canvas, Rect r, std::uint32_t fill, double radius, std::uint3
     }
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels) (including rendered text).
 void button(Canvas& canvas, Rect r, const std::string& label, bool hovered, bool pressed,
             const ButtonStyle& style) {
     TextCaptureScope off(false);
@@ -204,6 +218,7 @@ void button(Canvas& canvas, Rect r, const std::string& label, bool hovered, bool
     text(canvas, label, r.x + r.w * 0.5, r.y + r.h * 0.5, ts);
 }
 
+// Time O(1), space O(1).
 void disc(Canvas& canvas, Vec2 centre, double radius, std::uint32_t fill, std::uint32_t outline,
           double outlineWidth, double alpha) {
     if (radius <= 0) return;
@@ -228,6 +243,7 @@ constexpr double kHealthLineFadeIn = 20.0;
 
 } // namespace
 
+// Time O(items), space O(1).
 void healthBar(Canvas& canvas, const HealthBar& bar) {
     /// One layer of the bar, as the rounded rect it covers.
     struct Shape {
@@ -249,10 +265,12 @@ void healthBar(Canvas& canvas, const HealthBar& bar) {
     const double startX = bar.x + thickness * 0.5;
     const double midY = bar.y + thickness * 0.5;
     const double length = std::max(0.0, bar.width - thickness);
+    // Callback time O(1), space O(1).
     const auto fade = [](double share) { return std::min(share * kHealthLineFadeIn, 1.0); };
     // One of rysteria's round-capped strokes, as the capsule it covers. Filled
     // rather than stroked: the same pixels, with no line cap or stroke
     // transform for the web canvas to carry.
+    // Callback time O(1), space O(1).
     const auto stroke = [&](double from, double run, double width, std::uint32_t colour, double alpha) {
         return Shape{
             from - width * 0.5, midY - width * 0.5, run + width, width, width * 0.5, colour, alpha};
@@ -271,11 +289,13 @@ void healthBar(Canvas& canvas, const HealthBar& bar) {
     };
     constexpr std::size_t kShapes = sizeof(shapes) / sizeof(shapes[0]);
 
+    // Callback time O(1), space O(1).
     const auto addShape = [](Path2D& path, const Shape& shape) {
         path.roundRect(static_cast<float>(shape.x), static_cast<float>(shape.y),
                        static_cast<float>(shape.w), static_cast<float>(shape.h),
                        static_cast<float>(shape.r));
     };
+    // Callback time O(1), space O(1).
     const auto fillShape = [&](const Shape& shape, double alpha) {
         canvas.setGlobalAlpha(static_cast<float>(alpha));
         Path2D path;
@@ -300,6 +320,7 @@ void healthBar(Canvas& canvas, const HealthBar& bar) {
     // it is. A shape still fading in is see-through on purpose and cuts
     // nothing out of what is under it: that has to show through.
     const Shape& plate = shapes[0];
+    // Callback time O(1), space O(1).
     const auto clipOut = [&](const Shape& shape) {
         Path2D outside;
         outside.rect(static_cast<float>(plate.x - 1.0), static_cast<float>(plate.y - 1.0),
@@ -336,6 +357,7 @@ void healthBar(Canvas& canvas, const HealthBar& bar) {
     }
 }
 
+// Time O(bytes), space O(bytes).
 void selectionHighlight(Canvas& canvas, const TextRun& run, const TextSelection& selection, Rect band) {
     if (selection.empty()) return;
     const double left = std::max(xOfIndex(run, selection.begin()), band.x);
@@ -346,11 +368,13 @@ void selectionHighlight(Canvas& canvas, const TextRun& run, const TextSelection&
                     static_cast<float>(right - left), static_cast<float>(band.h));
 }
 
+// Time O(1), space O(1).
 Rect inputFieldBand(Rect r) {
     return {r.x + kInputFrameWidth, r.y + kInputFrameWidth, r.w - kInputFrameWidth * 2,
             r.h - kInputFrameWidth * 2};
 }
 
+// Time O(1), space O(1).
 double inputTextSize(Rect r) {
     return std::max(kInputTextSize, r.h * 0.4);
 }
@@ -378,6 +402,7 @@ constexpr double kChatInputRadius = 4.0;
 constexpr double kChatPrefixInset = 6.5;
 constexpr double kChatPrefixGap = 7.0;
 
+// Time O(bytes), space O(bytes).
 InputLayout inputLayout(Rect r, InputLook look, const InputPrefix* prefix) {
     switch (look) {
         case InputLook::Chat: {
@@ -405,6 +430,7 @@ InputLayout inputLayout(Rect r, InputLook look, const InputPrefix* prefix) {
 
 } // namespace
 
+// Time O(bytes), space O(bytes).
 TextRun inputFieldRun(Rect r, const std::string& value, const TextFieldState& state, InputLook look,
                       const InputPrefix* prefix) {
     const InputLayout layout = inputLayout(r, look, prefix);
@@ -416,6 +442,7 @@ TextRun inputFieldRun(Rect r, const std::string& value, const TextFieldState& st
     return run;
 }
 
+// Time O(bytes), space O(bytes).
 Rect inputPrefixBounds(Rect r, InputLook look, const InputPrefix* prefix) {
     if (look != InputLook::Chat || prefix == nullptr || prefix->text.empty()) return {};
     const double right =
@@ -423,6 +450,7 @@ Rect inputPrefixBounds(Rect r, InputLook look, const InputPrefix* prefix) {
     return {r.x, r.y, right - r.x, r.h};
 }
 
+// Time O(1), space O(1).
 Rect inputFieldPlate(Canvas& canvas, Rect r) {
     setFill(canvas, kInputFrame);
     canvas.fillRect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
@@ -434,6 +462,7 @@ Rect inputFieldPlate(Canvas& canvas, Rect r) {
     return band;
 }
 
+// Time O(bytes + pixels), space O(bytes + pixels).
 void inputField(Canvas& canvas, Rect r, const std::string& value, const std::string& placeholder,
                 bool focused, double timeSeconds, const TextFieldState* state, bool masked,
                 InputLook look, const InputPrefix* prefix) {
@@ -591,6 +620,7 @@ namespace {
 
 /// The device box `extent` covers under `m`, clipped to the frame. False when
 /// nothing of it is on the frame.
+/// Time O(1), space O(1).
 bool layerBoxFor(const Canvas& frame, const std::array<float, 6>& m, Rect extent, LayerBox& box) {
     const std::array<Vec2, 4> corners = {Vec2{extent.x, extent.y}, Vec2{extent.right(), extent.y},
                                          Vec2{extent.x, extent.bottom()},
@@ -615,6 +645,7 @@ bool layerBoxFor(const Canvas& frame, const std::array<float, 6>& m, Rect extent
 
 } // namespace
 
+// Time O(1), space O(1).
 bool beginLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect extent, LayerBox& box) {
     const std::array<float, 6> m = frame.currentTransform();
     if (!layerBoxFor(frame, m, extent, box)) return false;
@@ -637,11 +668,13 @@ bool beginLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect extent, Laye
 }
 
 /// Lays what beginLayer readied onto the frame at `alpha`, pixel for pixel.
+/// Time O(1), space O(1).
 void endLayer(Canvas& frame, Canvas& layer, const LayerBox& box, double alpha) {
     layer.restore();
     blitLayer(frame, layer, box, alpha);
 }
 
+// Time O(1), space O(1).
 LayerStart beginKeptLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect extent, LayerBox& box,
                           std::uint64_t contentKey, std::uint64_t& paintedKey) {
     const std::array<float, 6> m = frame.currentTransform();
@@ -650,6 +683,7 @@ LayerStart beginKeptLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect ex
     // The layer paints in the frame's units less the box's corner, so the
     // transform's subpixel part and the box are both part of the picture.
     std::uint64_t key = contentKey;
+    // Callback time O(1), space O(1).
     const auto fold = [&key](std::int64_t v) {
         key = (key ^ static_cast<std::uint64_t>(v)) * 1099511628211ull;
         key ^= key >> 29;
@@ -669,6 +703,7 @@ LayerStart beginKeptLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect ex
     return LayerStart::Paint;
 }
 
+// Time O(1), space O(1).
 void blitLayer(Canvas& frame, Canvas& layer, const LayerBox& box, double alpha) {
     const auto w = static_cast<float>(box.w);
     const auto h = static_cast<float>(box.h);

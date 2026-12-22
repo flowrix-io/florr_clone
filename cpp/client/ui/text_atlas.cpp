@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/ui/text_atlas.h"
 
 // Browser build only; see the header.
@@ -50,6 +51,7 @@ constexpr std::size_t kMaxWaiting = 1024;
 /// the same one whose metrics the build compiled in (face_metrics.h) for
 /// `measure()`, so a layout measured against the face still fits what the
 /// browser draws.
+/// Time O(bytes), space O(bytes).
 std::string fontSpec(double size) {
     char buf[64];
     std::snprintf(buf, sizeof buf, "bold %.3fpx Ubuntu, sans-serif", size);
@@ -61,6 +63,7 @@ std::string fontSpec(double size) {
 // finished loading since the last call, which makes every bake so far suspect.
 // 1 otherwise.
 // clang-format off
+// Time O(1), space O(1).
 EM_JS(int, text_atlas_fonts, (), {
   const fs = typeof document !== 'undefined' ? document.fonts : null;
   if (!fs) return 1;
@@ -75,6 +78,7 @@ EM_JS(int, text_atlas_fonts, (), {
 // clang-format on
 // Whether the faces `font` needs for `text` are loaded; asks for them if not.
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(int, text_atlas_font_ready, (const char* font, const char* text), {
   try {
     const f = UTF8ToString(font), t = UTF8ToString(text);
@@ -94,6 +98,7 @@ EM_JS(int, text_atlas_font_ready, (const char* font, const char* text), {
 // pair at 100px than its advances say and "(j" 8.5px, so a box built from the
 // advances alone crops the end of a long run.
 // clang-format off
+// Time O(bytes), space O(bytes).
 EM_JS(void, text_atlas_measure, (const char* font, const char* text, float* out), {
   let x = Module.textAtlasMeasure;
   if (!x) {
@@ -146,11 +151,13 @@ struct Atlas {
     int bakedLastFrame = 0;
 };
 
+// Time O(1), space O(1).
 Atlas& atlas() {
     static Atlas instance;
     return instance;
 }
 
+// Time O(entries), space O(1).
 void clear(Atlas& a) {
     a.cells.clear();
     a.shelves.clear();
@@ -164,6 +171,7 @@ void clear(Atlas& a) {
 }
 
 /// A free w x h rectangle, or false when the atlas is full.
+/// Time O(items), space O(1).
 bool allocate(Atlas& a, int w, int h, int& x, int& y) {
     const int height = (h + kShelfStep - 1) / kShelfStep * kShelfStep;
     // The first shelf the run fits, no more than a quarter taller than the
@@ -186,6 +194,7 @@ bool allocate(Atlas& a, int w, int h, int& x, int& y) {
 
 enum class Baked { Done, Skip, Full };
 
+// Time O(bytes + shelves + pixels), space O(bytes + pixels).
 Baked bake(Atlas& a, const Key& key, const Waiting& run) {
     const std::string font = fontSpec(run.deviceSize);
     if (!text_atlas_font_ready(font.c_str(), run.text.c_str())) return Baked::Skip;
@@ -250,6 +259,7 @@ Baked bake(Atlas& a, const Key& key, const Waiting& run) {
 /// -- the stroke is scoped -- and something drawn afterwards may lean on them.
 /// The state is only recorded, so this costs the page nothing unless a later
 /// call reads it.
+/// Time O(1), space O(1).
 void leaveLiveState(Canvas& canvas, const TextStyle& style, double fillAlpha) {
     canvas.setFont(fontSpec(style.size));
     canvas.setTextAlign("left");
@@ -259,6 +269,7 @@ void leaveLiveState(Canvas& canvas, const TextStyle& style, double fillAlpha) {
 
 } // namespace
 
+// Time O(bytes + pixels), space O(bytes) (including glyph rendering).
 void paintRunLive(Canvas& canvas, const std::string& s, double penX, double baseline,
                   const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
                   bool fillFirst) {
@@ -269,6 +280,7 @@ void paintRunLive(Canvas& canvas, const std::string& s, double penX, double base
     canvas.setTextAlign("left");
     canvas.setTextBaseline("alphabetic");
 
+    // Callback time O(1), space O(1).
     const auto strokePass = [&] {
         if (strokeWidth <= 0) return;
         // Scoped exactly as the outline path is: leaking a join and a cap out
@@ -283,6 +295,7 @@ void paintRunLive(Canvas& canvas, const std::string& s, double penX, double base
         canvas.strokeText(s, static_cast<float>(penX), static_cast<float>(baseline));
         canvas.restore();
     };
+    // Callback time O(1), space O(1).
     const auto fillPass = [&] {
         setFill(canvas, style.fill, fillAlpha);
         canvas.fillText(s, static_cast<float>(penX), static_cast<float>(baseline));
@@ -296,6 +309,7 @@ void paintRunLive(Canvas& canvas, const std::string& s, double penX, double base
     }
 }
 
+// Time O(bytes + pixels), space O(bytes) (including glyph rendering).
 bool paintRunFromAtlas(Canvas& canvas, const std::string& s, double penX, double baseline,
                        const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
                        bool fillFirst) {
@@ -376,6 +390,7 @@ bool paintRunFromAtlas(Canvas& canvas, const std::string& s, double penX, double
     return true;
 }
 
+// Time O(entries + bytes + pixels), space O(bytes + pixels) (including cache resets).
 void prepareTextAtlas() {
     Atlas& a = atlas();
     ++a.frame;
@@ -411,6 +426,7 @@ void prepareTextAtlas() {
     }
 }
 
+// Time O(entries), space O(1).
 void resetTextAtlas() {
     Atlas& a = atlas();
     a.canvas.reset();
@@ -420,6 +436,7 @@ void resetTextAtlas() {
     a.bakedLastFrame = 0;
 }
 
+// Time O(1), space O(1).
 TextAtlasStats textAtlasStats() {
     const Atlas& a = atlas();
     TextAtlasStats stats;

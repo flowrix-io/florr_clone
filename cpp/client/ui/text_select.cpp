@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "client/ui/text_select.h"
 
 #include <algorithm>
@@ -13,8 +15,10 @@ namespace {
 bool gCapturing = false;
 
 /// FNV-1a, which is all the mixing a key over a label and a coordinate needs.
+/// Time O(bytes), space O(1).
 std::uint64_t hashOf(const std::string& text, double penX, double size) {
     std::uint64_t h = 1469598103934665603ull;
+    // Callback time O(1), space O(1).
     const auto eat = [&h](unsigned char byte) {
         h ^= byte;
         h *= 1099511628211ull;
@@ -36,6 +40,7 @@ std::uint64_t hashOf(const std::string& text, double penX, double size) {
 /// Selected text is conventionally shown in the SELECTION's colours, and it has
 /// to be: these runs sit on eight different panel colours, and a translucent
 /// wash that reads on the settings grey disappears on the inventory blue.
+/// Time O(1), space O(1).
 TextStyle selectedStyle(double size) {
     TextStyle style;
     style.size = size;
@@ -48,10 +53,12 @@ TextStyle selectedStyle(double size) {
 
 } // namespace
 
+// Time O(bytes), space O(bytes).
 double CapturedRun::width() const {
     return measure(text, size);
 }
 
+// Time O(bytes), space O(bytes).
 Rect CapturedRun::band() const {
     const double top = baselineY - ascent(size);
     // descent() is negative, so this is below the baseline.
@@ -59,22 +66,27 @@ Rect CapturedRun::band() const {
     return {penX, top, width(), std::max(1.0, bottom - top)};
 }
 
+// Time O(1), space O(1).
 bool capturingText() {
     return gCapturing;
 }
 
+// Time O(1), space O(1).
 TextCaptureScope::TextCaptureScope(bool on) : was_(gCapturing) {
     gCapturing = on;
 }
+// Time O(1), space O(1).
 TextCaptureScope::~TextCaptureScope() {
     gCapturing = was_;
 }
 
+// Time O(1), space O(1).
 TextSelect& TextSelect::instance() {
     static TextSelect layer;
     return layer;
 }
 
+// Time O(bands + items * bytes), space O(bands + bytes) (amortized).
 void TextSelect::beginFrame() {
     previousBands_.clear();
     previousBands_.reserve(runs_.size());
@@ -86,6 +98,7 @@ void TextSelect::beginFrame() {
     focused_ = FocusedField{};
 }
 
+// Time O(items * bytes), space O(bytes) (expected, amortized).
 void TextSelect::record(const std::string& text, double penX, double baselineY, double size) {
     if (text.empty()) return;
     // Nothing but blanks is not text a player can want; it would also make an
@@ -118,10 +131,12 @@ void TextSelect::record(const std::string& text, double penX, double baselineY, 
     runs_.push_back(std::move(run));
 }
 
+// Time O(1), space O(1).
 void TextSelect::setFocusedField(const FocusedField& field) {
     focused_ = field;
 }
 
+// Time O(items * bytes), space O(bytes).
 TextPoint TextSelect::resolve(Vec2 point) const {
     if (runs_.empty()) return {};
 
@@ -154,6 +169,7 @@ TextPoint TextSelect::resolve(Vec2 point) const {
     return {best->key, indexAtX(run, point.x)};
 }
 
+// Time O(1), space O(1) (expected).
 bool TextSelect::ordered(std::size_t& from, std::size_t& to) const {
     const auto a = byKey_.find(anchor_.run);
     const auto b = byKey_.find(caret_.run);
@@ -163,6 +179,7 @@ bool TextSelect::ordered(std::size_t& from, std::size_t& to) const {
     return true;
 }
 
+// Time O(items * bytes), space O(bytes).
 bool TextSelect::overText(Vec2 point) const {
     for (const CapturedRun& run : runs_) {
         if (run.band().contains(point)) return true;
@@ -170,6 +187,7 @@ bool TextSelect::overText(Vec2 point) const {
     return false;
 }
 
+// Time O(bands), space O(1).
 bool TextSelect::overTextLastFrame(Vec2 point) const {
     for (const Rect& band : previousBands_) {
         if (band.contains(point)) return true;
@@ -177,24 +195,28 @@ bool TextSelect::overTextLastFrame(Vec2 point) const {
     return false;
 }
 
+// Time O(1), space O(1).
 bool TextSelect::hasSelection() const {
     std::size_t from = 0, to = 0;
     if (!anchor_.valid() || !caret_.valid() || !ordered(from, to)) return false;
     return from != to || anchor_.offset != caret_.offset;
 }
 
+// Time O(1), space O(1).
 void TextSelect::clear() {
     anchor_ = {};
     caret_ = {};
     dragging_ = false;
 }
 
+// Time O(1), space O(1).
 void TextSelect::select(TextPoint anchor, TextPoint caret) {
     anchor_ = anchor;
     caret_ = caret;
     dragging_ = false;
 }
 
+// Time O(1), space O(1).
 void TextSelect::selectAll() {
     if (runs_.empty()) return;
     anchor_ = {runs_.front().key, 0};
@@ -202,6 +224,7 @@ void TextSelect::selectAll() {
     dragging_ = false;
 }
 
+// Time O(items * bytes), space O(bytes).
 void TextSelect::trackMouse(Window& window, bool blocked) {
     if (blocked) {
         dragging_ = false;
@@ -244,6 +267,7 @@ void TextSelect::trackMouse(Window& window, bool blocked) {
     dragging_ = true;
 }
 
+// Time O(items * bytes), space O(bytes).
 std::string TextSelect::selectedText() const {
     std::size_t from = 0, to = 0;
     if (!hasSelection() || !ordered(from, to)) return {};
@@ -274,6 +298,7 @@ std::string TextSelect::selectedText() const {
     return out;
 }
 
+// Time O(items * bytes + T), space O(bytes + S).
 void TextSelect::paint(Canvas& canvas) const {
     std::size_t from = 0, to = 0;
     if (!hasSelection() || !ordered(from, to)) return;

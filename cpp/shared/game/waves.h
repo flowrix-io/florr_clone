@@ -28,6 +28,9 @@
 // This file is the rules, with no server in them: GameServer (server/waves.cpp)
 // owns the rift, the flowers and the mobs.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -78,8 +81,10 @@ inline constexpr std::array<WaveBiomeInfo, kWaveBiomeCount> kWaveBiomes{{
 }};
 
 /// Which biome an admin's word names, or false.
+/// Time O(bytes), space O(1).
 bool waveBiomeNamed(const std::string& word, WaveBiome& out);
 
+// Time O(1), space O(1).
 inline const WaveBiomeInfo& waveBiomeInfo(WaveBiome biome) {
     const auto index = static_cast<std::size_t>(biome);
     return kWaveBiomes[index < kWaveBiomes.size() ? index : 0];
@@ -120,6 +125,7 @@ inline constexpr double kWaveApexChance = 0.001;
 /// operator's spawn on the disc have it too.
 inline constexpr double kWaveEternalHealthScale = 10.0;
 inline constexpr double kWaveApexHealthScale = 50.0;
+// Time O(1), space O(1).
 inline constexpr double waveHealthScale(Rarity rarity) {
     return rarity == Rarity::Apex      ? kWaveApexHealthScale
            : rarity == Rarity::Eternal ? kWaveEternalHealthScale
@@ -143,13 +149,16 @@ inline constexpr double kWaveReviveDistance = 200.0;
 
 /// How long a wave is, and its red clock if it needs one, in real seconds:
 /// CalculateWaveLength, 60 up to wave 10 and growing slowly after.
+/// Time O(1), space O(1).
 double waveLength(int wave);
 
 /// How far the disc reaches during `wave`: flooooio's 1500 at wave 1, 50 more
 /// each wave, 8000 at most (from wave 131).
+/// Time O(1), space O(1).
 double waveRadius(int wave);
 
 /// Every mob id the biome's waves can hold, in its table's order.
+/// Time O(rules), space O(rules) (amortized).
 std::vector<const char*> waveMobIds(WaveBiome biome);
 
 /// The rarity a mob of this wave rolls: pickRandomRarity up to ultra (flooooio
@@ -157,6 +166,7 @@ std::vector<const char*> waveMobIds(WaveBiome biome);
 /// spawning by this wave, mythic included from kWaveMythicEndsAfter; then
 /// supers from kWaveSuperFrom, and eternals and apexes from kWaveEternalFrom and
 /// kWaveApexFrom. Draws one number below kWaveSuperFrom, as it always has.
+/// Time O(1), space O(1).
 Rarity rollWaveRarity(int wave, Rng& rng);
 
 struct WaveMob {
@@ -171,6 +181,7 @@ class WaveSpawner {
     /// special wave (one mob family in a swarm, on a 1000 point bonus).
     /// `forcedGroup` picks the special wave, for a test; kOrdinaryWave rules
     /// one out instead.
+    /// Time O(1), space O(1).
     void next(WaveBiome biome, int wave, Rng& rng, int forcedGroup = -1);
 
     /// A `forcedGroup` asking for an ordinary wave, never a special one: for a
@@ -178,22 +189,28 @@ class WaveSpawner {
     static constexpr int kOrdinaryWave = -2;
 
     /// One step of the wave: the mobs to place now, into `out`.
+    /// Time O(n + T), space O(queued) (amortized).
     void step(WaveBiome biome, int wave, Rng& rng, std::vector<WaveMob>& out);
 
+    // Time O(1), space O(1).
     int points() const { return points_; }
+    // Time O(1), space O(1).
     bool special() const { return group_ >= 0; }
     /// Every mob of this wave has been handed out. Until then, an empty disc only
     /// means the wave has barely started.
+    /// Time O(1), space O(1).
     bool finished() const { return points_ == 0 && queue_.empty(); }
     /// Gives up whatever of the wave has not come out yet. The red clock spawns
     /// nothing more, so what a full disc held back would never arrive, and a
     /// wave waiting on it could not end early however clear its disc got.
+    /// Time O(queued), space O(1).
     void forfeit() {
         points_ = 0;
         queue_.clear();
     }
     /// How many times flooooio's pace this wave spawns at; 1 until its budget
     /// would not be spent within kWaveSpawnWindow of the wave.
+    /// Time O(1), space O(1).
     double pace() const { return pace_; }
 
   private:

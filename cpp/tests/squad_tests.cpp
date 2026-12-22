@@ -5,6 +5,8 @@
 // function over a damage tally. The command surface over them is covered end to
 // end there.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include <string>
@@ -17,15 +19,19 @@ using namespace flix;
 
 namespace {
 
+// Time O(1), space O(1).
 SquadMemberId human(net::ConnectionId id) { return SquadMemberId::ofSession(id); }
+// Time O(1), space O(1).
 SquadMemberId bot(Entity body) { return SquadMemberId::ofBot(body); }
 
 /// A body id that is not a connection id, so a test cannot pass by confusing
 /// the two.
+/// Time O(1), space O(1).
 Entity body(std::uint32_t n) { return static_cast<Entity>(1000 + n); }
 
 } // namespace
 
+// Time O(bytes + T), space O(S).
 TEST(a_squad_holds_one_leader_and_at_most_four) {
     Rng rng(1);
     SquadRoster roster;
@@ -51,6 +57,7 @@ TEST(a_squad_holds_one_leader_and_at_most_four) {
     CHECK(roster.invite(human(1), human(5), 0) == "Squad is full (max 4 players).");
 }
 
+// Time O(T), space O(S) (including create() and invite()).
 TEST(only_the_leader_invites_and_only_once_per_target) {
     Rng rng(2);
     SquadRoster roster;
@@ -71,6 +78,7 @@ TEST(only_the_leader_invites_and_only_once_per_target) {
                                                          "invite.");
 }
 
+// Time O(T), space O(S) (including create() and invite()).
 TEST(an_invitation_lapses_after_thirty_seconds) {
     Rng rng(3);
     SquadRoster roster;
@@ -89,6 +97,7 @@ TEST(an_invitation_lapses_after_thirty_seconds) {
     CHECK(roster.accept(human(3), kSquadInviteMillis + 1, joined) == "No pending invite.");
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(the_leader_leaving_promotes_the_next_member) {
     Rng rng(4);
     SquadRoster roster;
@@ -112,6 +121,7 @@ TEST(the_leader_leaving_promotes_the_next_member) {
     CHECK(!roster.leave(human(2)).wasMember);
 }
 
+// Time O(T), space O(S) (including create() and addBot()).
 TEST(a_bot_led_squad_is_always_public) {
     Rng rng(5);
     SquadRoster roster;
@@ -130,6 +140,7 @@ TEST(a_bot_led_squad_is_always_public) {
     CHECK(mine->isPublic);
 }
 
+// Time O(bytes + T), space O(S).
 TEST(a_public_squad_is_joinable_until_it_is_full) {
     Rng rng(6);
     SquadRoster roster;
@@ -163,6 +174,7 @@ namespace {
 /// A squad of `members`, as the loot rules read one. Every member is a signed
 /// in player: the connection is derived from the body so each one is distinct
 /// and non-zero, which is what tells a person from a bot in SquadBody.
+/// Time O(squads * members), space O(squads * members) (expected, amortized).
 SquadEntityIndex indexOf(const std::vector<std::vector<Entity>>& squads) {
     SquadEntityIndex index;
     for (const std::vector<Entity>& members : squads) {
@@ -179,6 +191,7 @@ SquadEntityIndex indexOf(const std::vector<std::vector<Entity>>& squads) {
 
 /// The same, with the LAST member a bot: a body in the squad with no account
 /// behind it.
+/// Time O(members), space O(members) (expected, amortized).
 SquadEntityIndex indexWithBot(const std::vector<Entity>& members) {
     SquadEntityIndex index;
     std::vector<SquadBody> bodies;
@@ -192,12 +205,14 @@ SquadEntityIndex indexWithBot(const std::vector<Entity>& members) {
     return index;
 }
 
+// Time O(recipients), space O(1).
 bool paid(const std::vector<Entity>& recipients, Entity who) {
     return std::find(recipients.begin(), recipients.end(), who) != recipients.end();
 }
 
 } // namespace
 
+// Time O(T), space O(S) (including selectLootRecipients() and paid()).
 TEST(unsquadded_contributors_rank_by_damage_and_are_capped) {
     const std::vector<Bounty::Share> tally = {
         {body(1), 50}, {body(2), 40}, {body(3), 30}, {body(4), 20}, {body(5), 10},
@@ -214,6 +229,7 @@ TEST(unsquadded_contributors_rank_by_damage_and_are_capped) {
     CHECK(paidOut.size() == 5);
 }
 
+// Time O(T), space O(S) (including indexOf() and selectLootRecipients()).
 TEST(a_squad_ranks_as_one_contender_and_cannot_fill_every_slot) {
     // Four squadmates chipping in against one solo player who out-damaged all
     // of them. Ranked separately they take every slot on an ordinary mob and
@@ -232,6 +248,7 @@ TEST(a_squad_ranks_as_one_contender_and_cannot_fill_every_slot) {
     CHECK(paid(paidOut, body(4)) || paid(paidOut, body(3)));
 }
 
+// Time O(T), space O(S) (including indexOf() and selectLootRecipients()).
 TEST(a_squad_is_paid_as_one_and_a_passenger_dilutes_it) {
     // The whole point of a party: body(3) never touched the mob and is paid
     // anyway, because its squad earned the slot as one contender.
@@ -269,6 +286,7 @@ TEST(a_squad_is_paid_as_one_and_a_passenger_dilutes_it) {
     CHECK(duo.front() == body(1));    // 90/2 beats 35
 }
 
+// Time O(T), space O(S) (including indexOf() and selectLootRecipients()).
 TEST(the_cap_is_spent_in_players_not_in_squads) {
     // Two full squads on an ordinary mob. Capping CONTENDERS and expanding
     // afterwards -- the bug this rule exists to have fixed -- pays all eight.
@@ -282,6 +300,7 @@ TEST(the_cap_is_spent_in_players_not_in_squads) {
     CHECK(paidOut.size() == 4);
 }
 
+// Time O(T), space O(S) (including indexWithBot() and selectLootRecipients()).
 TEST(a_bot_squadmate_pools_its_damage_but_is_paid_no_free_share) {
     // The party a quiet server actually has: one player and the bots they
     // invited. The bots do the killing, and the PLAYER is paid for it --
@@ -308,6 +327,7 @@ TEST(a_bot_squadmate_pools_its_damage_but_is_paid_no_free_share) {
     CHECK(paid(idle, body(9)));
 }
 
+// Time O(T), space O(S) (including indexOf() and selectLootRecipients()).
 TEST(a_squads_passengers_are_cut_first_when_the_cap_falls_inside_it) {
     // The cap is spent in PLAYERS, so it can land in the middle of a squad.
     // Three solo players ahead of a squad of four leaves one slot for it, and
@@ -333,6 +353,7 @@ TEST(a_squads_passengers_are_cut_first_when_the_cap_falls_inside_it) {
     CHECK(paid(paidOut, body(4)));
 }
 
+// Time O(T), space O(S) (including selectLootRecipients() and paid()).
 TEST(a_contender_under_five_percent_of_the_mobs_health_is_paid_nothing) {
     // A 1000-health mob: the floor is 50 damage.
     const double floor = lootDamageFloor(1000.0, Rarity::Common);
@@ -360,6 +381,7 @@ TEST(a_contender_under_five_percent_of_the_mobs_health_is_paid_nothing) {
     CHECK(lootDamageFloor(1000.0, Rarity::Eternal) == 50.0);
 }
 
+// Time O(T), space O(S) (including selectLootRecipients() and paid()).
 TEST(an_apex_pays_anyone_who_did_three_quarters_of_a_percent_of_its_health) {
     const double floor = lootDamageFloor(100000.0, Rarity::Apex);
     CHECK(floor == 750.0);
@@ -372,6 +394,7 @@ TEST(an_apex_pays_anyone_who_did_three_quarters_of_a_percent_of_its_health) {
     CHECK(!paid(paidOut, body(3)));
 }
 
+// Time O(T), space O(S) (including selectLootRecipients() and paid()).
 TEST(an_apex_pays_thirty_five_players) {
     CHECK_EQ(lootSlotsForRarity(Rarity::Eternal), 25);
     CHECK_EQ(lootSlotsForRarity(Rarity::Apex), 35);
@@ -387,6 +410,7 @@ TEST(an_apex_pays_thirty_five_players) {
     CHECK(!paid(paidOut, body(36)));
 }
 
+// Time O(T), space O(S) (including indexOf() and selectLootRecipients()).
 TEST(a_squad_clears_the_floor_on_its_average_over_the_whole_membership) {
     const double floor = lootDamageFloor(1000.0, Rarity::Common);
 

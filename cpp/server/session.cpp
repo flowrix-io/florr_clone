@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "server/session.h"
 
 #include <algorithm>
@@ -34,6 +35,7 @@ constexpr std::size_t kMaxChatLength = 200;
 
 } // namespace
 
+// Time O(1), space O(1).
 void refillAllowances(Session& session, double nowMillis) {
     if (session.lastRefillMillis == 0) {
         session.lastRefillMillis = nowMillis;
@@ -57,18 +59,21 @@ void refillAllowances(Session& session, double nowMillis) {
         std::min(kMaxCommandAllowance, session.commandAllowance + elapsed * kCommandRefillPerSecond);
 }
 
+// Time O(1), space O(1).
 bool claimChatCooldown(Session& session, double nowMillis) {
     if (nowMillis < session.nextChatMillis) return false;
     session.nextChatMillis = nowMillis + kChatCooldownMillis;
     return true;
 }
 
+// Time O(1), space O(1).
 bool spend(double& allowance, double cost) {
     if (allowance < cost) return false;
     allowance -= cost;
     return true;
 }
 
+// Time O(bytes), space O(bytes).
 std::string sanitizeChat(const std::string& text) {
     std::string out;
     out.reserve(std::min(text.size(), kMaxChatLength));
@@ -89,6 +94,7 @@ std::string sanitizeChat(const std::string& text) {
     return out.substr(first, last - first + 1);
 }
 
+// Time O(bytes), space O(bytes).
 std::string sanitizePlayerName(const std::string& name) {
     // Twenty characters is the browser build's cap (`playerName.slice(0, 20)`),
     // measured the same way it measures: in code units, not glyphs. A cut that

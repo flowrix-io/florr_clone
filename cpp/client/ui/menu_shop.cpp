@@ -23,6 +23,9 @@
 // derives them from the clock, and the server derives the same ten to price
 // what is clicked. This panel only draws them and names which one was pressed.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -329,6 +332,7 @@ struct ShopState {
     bool rollPending = false;
 };
 
+// Time O(1), space O(1) (expected).
 ShopState& stateFor(const ShopPanel* panel) {
     static std::unordered_map<const ShopPanel*, ShopState> states;
     return states[panel];
@@ -341,10 +345,12 @@ ShopState& stateFor(const ShopPanel* panel) {
 /// florr's text box is the run plus 2 * int(2 * size * 0.12) -- the outline's
 /// reach either side, in whole pixels -- which every content-sized widget on
 /// the window measures with.
+/// Time O(1), space O(1).
 double textPad(double size) {
     return 2.0 * std::floor(2.0 * size * kTextStrokeRatio);
 }
 
+// Time O(1), space O(1).
 TextStyle shopText(double size, Align align = Align::Centre, std::uint32_t fill = kPaper) {
     TextStyle style;
     style.size = size;
@@ -356,6 +362,7 @@ TextStyle shopText(double size, Align align = Align::Centre, std::uint32_t fill 
 }
 
 /// A flat rect, for the scrim -- which covers the window and nothing else.
+/// Time O(1), space O(1).
 void fillWindowRect(Canvas& canvas, Rect r, std::uint32_t rgb, double alpha) {
     setFill(canvas, rgb, alpha);
     canvas.fillRect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
@@ -368,7 +375,9 @@ void fillWindowRect(Canvas& canvas, Rect r, std::uint32_t rgb, double alpha) {
 /// currency against a neutral ground, and the artwork's own white where it
 /// sits INSIDE something already gold -- a gold star on a gold pill is a
 /// silhouette of nothing.
+/// Time O(bytes + iterations), space O(bytes).
 const SvgDocument* starDocument(bool gold) {
+    // Callback time O(bytes + iterations), space O(bytes).
     const auto compile = [](bool asGold) {
         const int index = menuIconIndex("currency_star");
         if (index < 0) return SvgDocument::fromString(std::string());
@@ -391,6 +400,7 @@ const SvgDocument* starDocument(bool gold) {
 
 /// The star icon in a `size` square whose top-left corner is (x, y). White by
 /// default, as florr draws it on its yellow buttons and its balance.
+/// Time O(bytes + iterations), space O(bytes).
 void drawStarIcon(Canvas& canvas, double x, double y, double size, bool gold = false) {
     if (const SvgDocument* doc = starDocument(gold)) {
         doc->renderFitted(canvas, static_cast<float>(x), static_cast<float>(y),
@@ -405,6 +415,7 @@ void drawStarIcon(Canvas& canvas, double x, double y, double size, bool gold = f
 
 /// A star-and-number row centred in `button`: the star in an `iconBox` square
 /// with the glyph `star` wide in its middle, then the number at `size`.
+/// Time O(bytes + iterations + pixels), space O(bytes + pixels).
 void drawStarRow(Canvas& canvas, Rect button, const std::string& number, double iconBox, double star,
                  double size) {
     const double row = iconBox + measure(number, size) + textPad(size);
@@ -417,6 +428,7 @@ void drawStarRow(Canvas& canvas, Rect button, const std::string& number, double 
 
 /// The kill coin, in a `size` square whose top-left corner is (x, y): a copper
 /// disc on its own border shade with a K on it.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void drawCoinIcon(Canvas& canvas, double x, double y, double size) {
     const Vec2 centre{x + size * 0.5, y + size * 0.5};
     disc(canvas, centre, size * 0.5 - 1.0, kCoinFace, borderOf(kCoinFace), std::max(1.5, size * 0.1));
@@ -424,6 +436,7 @@ void drawCoinIcon(Canvas& canvas, double x, double y, double size) {
 }
 
 /// drawStarRow with the coin in place of the star.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void drawCoinRow(Canvas& canvas, Rect button, const std::string& label, double iconBox, double coin,
                  double size) {
     const double row = iconBox + measure(label, size) + textPad(size);
@@ -441,6 +454,7 @@ void drawCoinRow(Canvas& canvas, Rect button, const std::string& label, double i
 /// Prices, abbreviated. Not florr's formatter, which spells out every price
 /// that is not a round thousand: florr's prices are round by construction and
 /// this server's are not, and a ten-digit price will not fit a 100-wide button.
+/// Time O(bytes), space O(bytes).
 std::string formatPrice(double price) {
     char buffer[32];
     double value = price;
@@ -477,6 +491,7 @@ std::string formatPrice(double price) {
 
 /// Greedy word wrap for a dialog's message. A single word wider than the limit
 /// keeps its own line and overflows, rather than being broken mid-word.
+/// Time O(bytes^2), space O(bytes) (amortized).
 std::vector<std::string> wrapMessage(const std::string& body, double size, double maxWidth) {
     std::vector<std::string> lines;
     std::string line;
@@ -503,9 +518,11 @@ std::vector<std::string> wrapMessage(const std::string& body, double size, doubl
 
 /// The line under "Today's offers:", florr's `:time`: the seconds rounded up,
 /// then the largest whole unit -- 5 h 23 m is "5 hours".
+/// Time O(bytes), space O(bytes).
 std::string rotationCaption(std::int64_t secondsLeft) {
     const std::int64_t s = std::max<std::int64_t>(0, secondsLeft);
     if (s == 0) return "Store will change immediately";
+    // Callback time O(bytes), space O(bytes).
     const auto unit = [](std::int64_t n, const char* one, const char* many) {
         return std::to_string(n) + " " + (n == 1 ? one : many);
     };
@@ -522,8 +539,10 @@ std::string rotationCaption(std::int64_t secondsLeft) {
 }
 
 /// The same line while the store is locked: how long the lock still holds.
+/// Time O(bytes), space O(bytes).
 std::string lockCaption(std::int64_t secondsLeft) {
     const std::int64_t s = std::max<std::int64_t>(0, secondsLeft);
+    // Callback time O(bytes), space O(bytes).
     const auto unit = [](std::int64_t n, const char* one, const char* many) {
         return std::to_string(n) + " " + (n == 1 ? one : many);
     };
@@ -539,6 +558,7 @@ std::string lockCaption(std::int64_t secondsLeft) {
 
 /// The discount tag, centred on `corner` and tipped clockwise: a black rounded
 /// rect with the saving on it, stuck over the tile's top-right corner.
+/// Time O(bytes + pixels), space O(bytes + pixels).
 void drawDiscountBadge(Canvas& canvas, Vec2 corner, int percent) {
     const std::string label = "-" + std::to_string(percent) + "%";
     const double width = measure(label, kBadgeSize) + textPad(kBadgeSize) + kBadgeExtra;
@@ -553,8 +573,10 @@ void drawDiscountBadge(Canvas& canvas, Vec2 corner, int percent) {
 /// The dialog eases, a frame of `dt` seconds on. The scrim follows the box's
 /// target on its own; the stage runs first on the way in and last on the way
 /// out, and the box only grows while it is complete.
+/// Time O(1), space O(1).
 void stepDialog(ShopState& state, double dt) {
     const double ms = dt * 1000.0;
+    // Callback time O(1), space O(1).
     const auto ease = [ms](double& x, double target, double rate) {
         x += (target - x) * (1.0 - std::exp(-rate * ms));
     };
@@ -576,13 +598,16 @@ void stepDialog(ShopState& state, double dt) {
 
 } // namespace
 
+// Time O(1), space O(1).
 double ShopPanel::preferredWidth() {
     return kWindowWidth;
 }
+// Time O(1), space O(1).
 double ShopPanel::preferredHeight() {
     return kWindowHeight;
 }
 
+// Time O(lines + items), space O(1).
 void ShopPanel::reset() {
     mode_ = Mode::Shop;
     tab_ = Tab::Offers;
@@ -609,6 +634,7 @@ void ShopPanel::reset() {
     state.rollPending = false;
 }
 
+// Time O(n^2 + T), space O(bytes + items + S) (amortized).
 bool ShopPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Profile& profile = ctx.net.profile();
@@ -622,9 +648,11 @@ bool ShopPanel::render(MenuContext& ctx) {
     const bool held = live && ctx.window.mouseDown(MouseButton::Left);
     if (live && ctx.pressed()) state.pressedAt = mouse;
     /// A click on `r`: released over it, from a press that began on it.
+    /// Callback time O(1), space O(1).
     const auto clicked = [&](Rect r) {
         return live && ctx.released() && r.contains(mouse) && r.contains(state.pressedAt);
     };
+    // Callback time O(1), space O(1).
     const auto pressing = [&](Rect r) {
         return held && r.contains(mouse) && r.contains(state.pressedAt);
     };
@@ -681,6 +709,7 @@ bool ShopPanel::render(MenuContext& ctx) {
                              ? ctx.net.view().self().stars
                              : profile.stars;
 
+    // Callback time O(1), space O(1).
     const auto at = [&](double x, double y) { return Vec2{panel.x + x, panel.y + y}; };
 
     // --- window -------------------------------------------------------------
@@ -770,6 +799,7 @@ bool ShopPanel::render(MenuContext& ctx) {
 
     // Where the account's store stands. Asked for once each opening, and kept
     // in step afterwards by the answer every Lock and Unlock press gets back.
+    // Callback time O(log fields + T), space O(S).
     const auto sendShop = [&](const char* action) {
         Json q = Json::object();
         q["kind"] = "shop";
@@ -795,6 +825,7 @@ bool ShopPanel::render(MenuContext& ctx) {
         sendShop("status");
     }
     const Json& watches = lockReply["watches"];
+    // Callback time O(items * log fields + items * bytes), space O(bytes).
     const auto watched = [&](std::uint16_t petal, int tier) {
         if (!watches.isArray()) return false;
         const std::string& id = content().petal(petal).id;
@@ -1141,6 +1172,7 @@ bool ShopPanel::render(MenuContext& ctx) {
 
             // What is chosen is ringed in ink: white is lost on the top tier's
             // white plate.
+            // Callback time O(1), space O(1).
             const auto ring = [&](Rect r, double grow) {
                 setStroke(canvas, kInk);
                 canvas.setLineWidth(3.0f);
@@ -1211,6 +1243,7 @@ bool ShopPanel::render(MenuContext& ctx) {
             const std::size_t count = watches.isArray() ? watches.size() : 0;
             text(canvas, std::to_string(count) + " / " + std::to_string(kMaxShopWatches) + " picked",
                  left, footerY + kDialogButtonHeight * 0.5, shopText(kDialogLineSize, Align::Left));
+            // Callback time O(bytes + pixels), space O(bytes + pixels).
             const auto footerButton = [&](Rect r, const char* label, std::uint32_t face, bool usable) {
                 const bool hot = usable && answering && r.contains(mouse);
                 if (hot) cursor = CursorShape::Hand;
@@ -1319,20 +1352,24 @@ bool ShopPanel::render(MenuContext& ctx) {
 
     // --- actions ------------------------------------------------------------
     // What the box says is left in place: it is still drawn on its way out.
+    // Callback time O(1), space O(1).
     const auto closeModal = [&state] {
         state.modal = ShopState::Modal::None;
         state.watchField.blur();
     };
+    // Callback time O(bytes + frames), space O(bytes).
     const auto resolveModal = [&](bool confirmed) {
         if (confirmed && state.modal == ShopState::Modal::Confirm && state.pendingPetal != kNoPetal) {
             ctx.net.requestBuyPetal(state.pendingPetal, state.pendingRarity, state.pendingSlot);
         }
         closeModal();
     };
+    // Callback time O(bytes^2), space O(bytes).
     const auto alert = [&](const std::string& message) {
         state.modal = ShopState::Modal::Alert;
         state.lines = wrapMessage(message, kDialogLineSize, 260.0);
     };
+    // Callback time O(bytes^2 + frames), space O(bytes).
     const auto submitCode = [&] {
         const std::string code = trimmed(state.code);
         if (code.empty()) {

@@ -1,6 +1,9 @@
 // Signing in and out: registration (guests included), login, resuming a saved
 // session, password and username changes, logout, and the one-session rule.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <cstdio>
@@ -21,6 +24,7 @@ namespace {
 /// Every petal copy the account holds, by ladder rung: the bag, plus the worn
 /// loadout -- which, live, is out of the bag (playerTree puts it back only when
 /// the row is written). What the daily petal's odds are read from. Read only.
+/// Time O(n^2), space O(bytes).
 DailyRewardTotals dailyRewardTotals(const PlayerRecord& record) {
     DailyRewardTotals totals{};
     constexpr char kPetalPrefix[] = "petal_";
@@ -44,6 +48,7 @@ DailyRewardTotals dailyRewardTotals(const PlayerRecord& record) {
 /// out as UsernameTaken, which the client reads as "that account exists, log
 /// in instead" -- so a name the format rules refused sent an auto-login rig
 /// off to sign in to an account that was never made.
+/// Time O(1), space O(1).
 net::AuthStatus refusalStatus(CreateStatus status) {
     switch (status) {
         case CreateStatus::UsernameInvalid:
@@ -62,6 +67,7 @@ net::AuthStatus refusalStatus(CreateStatus status) {
 
 } // namespace
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendAuthResult(net::Connection& connection, net::AuthStatus status,
                                 const std::string& token, const std::string& username,
                                 const std::string& reason) {
@@ -74,6 +80,7 @@ void GameServer::sendAuthResult(net::Connection& connection, net::AuthStatus sta
     connection.send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 bool GameServer::spendLoginBudget(Session& session, net::Connection& connection) {
     if (spend(session.loginAttemptsAllowed)) return true;
     sendAuthResult(connection, net::AuthStatus::RateLimited, "", "",
@@ -81,6 +88,7 @@ bool GameServer::spendLoginBudget(Session& session, net::Connection& connection)
     return false;
 }
 
+// Time O(bytes + items + T), space O(bytes + S).
 void GameServer::signInAs(Session& session, const std::string& userId, const std::string& username,
                           const std::string& token) {
     // A socket still in the world leaves it first, its body saved into the
@@ -107,6 +115,7 @@ void GameServer::signInAs(Session& session, const std::string& userId, const std
     session.stage = SessionStage::Authenticated;
 }
 
+// Time O(T), space O(S) (including sendAuthResult() and sendDailyStreak()).
 void GameServer::welcomeSignedIn(Session& session, net::Connection& connection) {
     sendAuthResult(connection, net::AuthStatus::Ok, session.token, session.username, "");
     sendDailyStreak(session, connection);
@@ -125,6 +134,7 @@ void GameServer::welcomeSignedIn(Session& session, net::Connection& connection) 
     adoptParkedSession(session, connection);
 }
 
+// Time O(T), space O(S) (including spendLoginBudget() and accountAddressHash()).
 void GameServer::handleRegister(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string username = reader.str();
     const std::string password = reader.str();
@@ -169,6 +179,7 @@ void GameServer::handleRegister(Session& session, net::Connection& connection, B
     beginNewAccount(session, connection, *result.account);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::handleRegisterGuest(Session& session, net::Connection& connection) {
     // A guest IS an account -- a row in the file, a starter kit, a name on the
     // leaderboard -- so it is held to everything Register is, the per-socket
@@ -196,6 +207,7 @@ void GameServer::handleRegisterGuest(Session& session, net::Connection& connecti
     beginNewAccount(session, connection, *result.account);
 }
 
+// Time O(bytes + T), space O(S).
 bool GameServer::spendRegistration(const Session& session, net::Connection& connection,
                                    const std::string& addressHash) {
     // The session budget each caller spends first bounds one SOCKET; it does
@@ -206,6 +218,7 @@ bool GameServer::spendRegistration(const Session& session, net::Connection& conn
     const std::string address = addressKey(session.clientAddress);
     const LimitVerdict verdict = accountLimits_.spendRegistration(
         address,
+        // Callback time O(T), space O(1) (including creatorStanding()).
         [&] {
             const Database::CreatorStanding made =
                 database_.creatorStanding(addressHash, kIdleWindowMillis, kStandingWindowMillis);
@@ -226,6 +239,7 @@ bool GameServer::spendRegistration(const Session& session, net::Connection& conn
     return false;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::beginNewAccount(Session& session, net::Connection& connection,
                                  const Account& account) {
     // Copied: signing in saves the socket's old body, and `account` is a row
@@ -236,6 +250,7 @@ void GameServer::beginNewAccount(Session& session, net::Connection& connection,
     welcomeSignedIn(session, connection);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::handleLogin(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string username = reader.str();
     const std::string password = reader.str();
@@ -271,6 +286,7 @@ void GameServer::handleLogin(Session& session, net::Connection& connection, Byte
     welcomeSignedIn(session, connection);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::handleResume(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string token = reader.str();
     if (!reader.ok()) return;
@@ -293,6 +309,7 @@ void GameServer::handleResume(Session& session, net::Connection& connection, Byt
     welcomeSignedIn(session, connection);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendChangePasswordResult(net::Connection& connection, bool ok,
                                           const std::string& token, const std::string& reason) {
     ByteWriter w;
@@ -303,6 +320,7 @@ void GameServer::sendChangePasswordResult(net::Connection& connection, bool ok,
     connection.send(w);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::handleChangePassword(Session& session, net::Connection& connection,
                                       ByteReader& reader) {
     const std::string current = reader.str();
@@ -395,6 +413,7 @@ void GameServer::handleChangePassword(Session& session, net::Connection& connect
     if (proven) sendProfile(session, connection);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::sendSetUsernameResult(net::Connection& connection, bool ok,
                                        const std::string& username, const std::string& reason) {
     ByteWriter w;
@@ -405,6 +424,7 @@ void GameServer::sendSetUsernameResult(net::Connection& connection, bool ok,
     connection.send(w);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::handleSetUsername(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string requested = trimmed(reader.str());
     if (!reader.ok()) return;
@@ -443,6 +463,7 @@ void GameServer::handleSetUsername(Session& session, net::Connection& connection
     carryAccountRename(session.userId, oldName, newName);
 }
 
+// Time O(n^2 + T), space O(n + S) (expected, amortized).
 void GameServer::carryAccountRename(const std::string& userId, const std::string& oldName,
                                     const std::string& newName) {
     // The guild records name their members, and their leader, by account.
@@ -524,6 +545,7 @@ void GameServer::carryAccountRename(const std::string& userId, const std::string
     }
 }
 
+// Time O(T), space O(S) (including findUserById() and sendProfile()).
 void GameServer::handleSetProfileHidden(Session& session, net::Connection& connection,
                                         ByteReader& reader) {
     const bool hidden = reader.u8() != 0;
@@ -545,6 +567,7 @@ void GameServer::handleSetProfileHidden(Session& session, net::Connection& conne
     sendProfile(session, connection);
 }
 
+// Time O(sessions * bytes + T), space O(bytes + S).
 void GameServer::handleLogout(Session& session) {
     // An anonymous socket has no account to log out of.
     if (!session.authenticated()) return;
@@ -576,6 +599,7 @@ void GameServer::handleLogout(Session& session) {
     database_.maybeSave(monotonicMillis());
 }
 
+// Time O(sessions * bytes + T), space O(bytes + S).
 void GameServer::replaceOtherSessions(const Session& incoming, const std::string& userId) {
     // Two live connections on one account are two bodies playing one record:
     // each carries its own XP and stars and the later save wins, and one
@@ -621,6 +645,7 @@ void GameServer::replaceOtherSessions(const Session& incoming, const std::string
     }
 }
 
+// Time O(items + T), space O(S).
 void GameServer::signOut(Session& session) {
     // The squad first, while the session still has the name the squad knows
     // it by: a squad is keyed by connection, and an anonymous socket left in
@@ -661,6 +686,7 @@ void GameServer::signOut(Session& session) {
     session.stage = SessionStage::Anonymous;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::sendDailyStreak(Session& session, net::Connection& connection) {
     const DailyStreakResult streak = database_.processDailyStreak(session.userId);
 

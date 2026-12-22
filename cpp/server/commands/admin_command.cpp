@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/commands/admin_command.h"
 
 #include <string_view>
@@ -10,17 +12,20 @@
 namespace flix {
 using namespace command;
 
+// Time O(commandBytes + T), space O(commandBytes + S) (including the selected handler).
 void GameServer::runAdminCommand(Session& session, net::Connection& connection,
                                  const std::string& command) {
     AdminCommand(*this, session, connection, command).run();
 }
 
+// Time O(bytes^2), space O(bytes).
 GameServer::AdminCommand::AdminCommand(GameServer& game, Session& sender, net::Connection& peer,
                                        const std::string& input)
     : server(game), session(sender), connection(peer), command(input), words(splitWords(input)),
       verb(words.empty() ? "" : lowerCase(words.front())), rest(argumentOf(trimmed(input))) {
 }
 
+// Time O(commandBytes + T), space O(commandBytes + S) (including the selected handler).
 void GameServer::AdminCommand::run() {
     if (words.empty()) return;
 
@@ -150,17 +155,20 @@ void GameServer::AdminCommand::run() {
     if (route != routes.end()) (this->*route->second)();
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::AdminCommand::out(const std::string& text) {
     // Command arguments often contain angle brackets. Display them literally.
     server.sendSystem(connection, escapedMarkup(text));
 }
 
+// Time O(bytes + frames), space O(bytes).
 bool GameServer::AdminCommand::lacks(AdminPower power) {
     if (server.adminMay(session, power)) return false;
     out(adminTierRefusal(server.adminTier(session), power));
     return true;
 }
 
+// Time O(bytes), space O(bytes) (expected).
 void GameServer::AdminCommand::audit(const std::string& what) {
     std::string standing = "tier " + std::to_string(server.adminTier(session));
     if (!session.admin) {
@@ -171,6 +179,7 @@ void GameServer::AdminCommand::audit(const std::string& what) {
 }
 
 // For bulk edits, show who will be affected and wait for --confirm.
+// Time O(items * bytes + T), space O(bytes + S).
 bool GameServer::AdminCommand::targets(std::size_t from, const std::string& action,
                                        CommandAccounts& found, const Preview& detail) {
     std::string error;
@@ -197,6 +206,7 @@ bool GameServer::AdminCommand::targets(std::size_t from, const std::string& acti
     return false;
 }
 
+// Time O(lines + bytes + T), space O(bytes + S) (including out()).
 void GameServer::AdminCommand::outEach(const std::vector<std::string>& lines) {
     constexpr std::size_t kShown = 10;
     for (std::size_t i = 0; i < lines.size() && i < kShown; ++i)

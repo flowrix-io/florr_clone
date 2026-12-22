@@ -8,6 +8,8 @@
 // listens for that behind its own port (Door), and the one dialling asks
 // first (Probe). cpp/docs/ARCHITECTURE.md, "Sharding".
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <algorithm>
 #include <cstdio>
 
@@ -35,6 +37,7 @@ constexpr double kOpeningMillis = 250.0;
 /// How long the servers told to leave are waited for.
 constexpr double kDisbandMillis = 5000.0;
 
+// Time O(1), space O(1).
 ByteWriter begin(ToServer message) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(message));
@@ -47,6 +50,7 @@ ByteWriter begin(ToServer message) {
 // The door: where a server on its own is dialled
 // ---------------------------------------------------------------------------
 
+// Time O(entries * connections), space O(1).
 void GameServer::openDoor() {
     // Whoever was dialling is let go of with it.
     if (door_) {
@@ -58,6 +62,7 @@ void GameServer::openDoor() {
     door_ = std::make_unique<Door>(*this);
 }
 
+// Time O(log items), space O(1).
 bool GameServer::doorTakes(net::Connection& c) {
     // No key, or too many at once: nothing to say to it.
     if (!door_ || door_->diallers.size() >= Door::kMaxDiallers) {
@@ -68,10 +73,12 @@ bool GameServer::doorTakes(net::Connection& c) {
     return true;
 }
 
+// Time O(bytes + frames + items), space O(bytes).
 void GameServer::doorMessage(net::Connection& c, ByteReader& reader) {
     const auto found = door_->diallers.find(c.id());
     if (found == door_->diallers.end()) return;
     Door::Dialler& dialler = found->second;
+    // Callback time O(bytes + frames), space O(bytes).
     const auto refuse = [&](const std::string& why) {
         std::fprintf(stderr, "[cluster] refused a server from %s: %s\n", c.peer().c_str(), why.c_str());
         ByteWriter w = begin(ToServer::Refused);
@@ -126,6 +133,7 @@ void GameServer::doorMessage(net::Connection& c, ByteReader& reader) {
 // The probe: asking to join, from a server on its own
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes).
 cluster::Greeting GameServer::linkGreeting() const {
     cluster::Greeting g;
     g.linkVersion = cluster::kLinkVersion;
@@ -137,6 +145,7 @@ cluster::Greeting GameServer::linkGreeting() const {
     return g;
 }
 
+// Time O(bytes + frames), space O(bytes).
 void GameServer::probeOpened() {
     Probe& p = *probe_;
     p.greeting = linkGreeting();
@@ -148,6 +157,7 @@ void GameServer::probeOpened() {
     p.dialer.send(w);
 }
 
+// Time O(bytes + items + frames), space O(bytes + items).
 void GameServer::probeMessage(ByteReader& frame) {
     Probe& p = *probe_;
     std::vector<std::byte> plain;
@@ -179,6 +189,7 @@ void GameServer::probeMessage(ByteReader& frame) {
     }
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::probeEnded(std::string why) {
     const net::ConnectionId admin = probe_->admin;
     const Membership wanted = probe_->wanted;
@@ -209,6 +220,7 @@ void GameServer::probeEnded(std::string why) {
 // Once a tick, and becoming something else
 // ---------------------------------------------------------------------------
 
+// Time O(items + bytes + T), space O(bytes + S).
 void GameServer::serviceLinking() {
     const double now = monotonicMillis();
     if (probe_) {
@@ -238,6 +250,7 @@ void GameServer::serviceLinking() {
     flushNetwork();
 }
 
+// Time O(bytes + nodes * log fields), space O(bytes + depth).
 bool GameServer::relink(Membership membership, std::string& errorOut) {
     if (exitCode_ == kRelinkExit) {
         errorOut = "already being linked";
@@ -249,6 +262,7 @@ bool GameServer::relink(Membership membership, std::string& errorOut) {
     return true;
 }
 
+// Time O(bytes + T), space O(S).
 void GameServer::gwServiceDisband(double now) {
     Gateway& g = *gateway_;
     if (g.disbandAtMillis < 0) return;
@@ -266,6 +280,7 @@ void GameServer::gwServiceDisband(double now) {
     flushNetwork();
 }
 
+// Time O(servers + T), space O(S) (including gwSend()).
 void GameServer::gwUpdateServers(double restartDelayMillis) {
     ByteWriter w = begin(ToServer::Update);
     w.f64(restartDelayMillis);
@@ -274,6 +289,7 @@ void GameServer::gwUpdateServers(double restartDelayMillis) {
     }
 }
 
+// Time O(servers + names log names), space O(servers + log names) (amortized).
 std::vector<std::string> GameServer::serverNames() const {
     std::vector<std::string> names;
     if (gateway_) {
@@ -289,8 +305,10 @@ std::vector<std::string> GameServer::serverNames() const {
 // `/admin cluster`
 // ---------------------------------------------------------------------------
 
+// Time O(servers + bytes + T), space O(bytes + S).
 void GameServer::runClusterCommand(Session& session, net::Connection& connection,
                                    const std::vector<std::string>& words) {
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& s) { sendSystem(connection, escapedMarkup(s)); };
     const std::string sub = words.size() > 1 ? lowerCase(words[1]) : std::string();
     Membership& mine = config_.membership;

@@ -1,3 +1,4 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "client/net_client.h"
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 
 namespace flix {
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::setLoadoutSlot(int slot, std::uint16_t petalIndex, Rarity rarity) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::SetLoadout);
@@ -17,6 +19,7 @@ void NetClient::setLoadoutSlot(int slot, std::uint16_t petalIndex, Rarity rarity
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::swapLoadoutSlots(int a, int b) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::SwapLoadout);
@@ -25,12 +28,14 @@ void NetClient::swapLoadoutSlots(int a, int b) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::swapLoadoutRows() {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::SwapLoadoutRows);
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::saveLoadoutPreset(int preset) {
     if (preset < 0 || preset >= kLoadoutPresetCount) return;
     ByteWriter w;
@@ -39,6 +44,7 @@ void NetClient::saveLoadoutPreset(int preset) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::loadLoadoutPreset(int preset, bool autoSave) {
     if (preset < 0 || preset >= kLoadoutPresetCount) return;
     ByteWriter w;
@@ -48,6 +54,7 @@ void NetClient::loadLoadoutPreset(int preset, bool autoSave) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::usePetal(int slot) {
     if (slot < 0 || slot >= kLoadoutActiveSlots) return;
     ByteWriter w;
@@ -56,6 +63,7 @@ void NetClient::usePetal(int slot) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestCraft(std::uint16_t petalIndex, Rarity rarity, int count) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::Craft);
@@ -65,6 +73,7 @@ void NetClient::requestCraft(std::uint16_t petalIndex, Rarity rarity, int count)
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestOracleCraft(std::uint16_t petalIndex, Rarity rarity) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::OracleCraft);
@@ -73,10 +82,12 @@ void NetClient::requestOracleCraft(std::uint16_t petalIndex, Rarity rarity) {
     send(w);
 }
 
+// Time O(1), space O(1).
 double NetClient::oracleCooldownRemainingMillis() const {
     return std::max(0.0, oracleReadyAtMillis_ - renderClockMillis());
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestTrade(std::uint16_t petalIndex, Rarity rarity) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::Trade);
@@ -85,10 +96,12 @@ void NetClient::requestTrade(std::uint16_t petalIndex, Rarity rarity) {
     send(w);
 }
 
+// Time O(1), space O(1).
 double NetClient::traderCooldownRemainingMillis() const {
     return std::max(0.0, traderReadyAtMillis_ - renderClockMillis());
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestAssemble(Rarity rarity, std::uint8_t recipe, std::uint16_t count) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::Assemble);
@@ -98,6 +111,7 @@ void NetClient::requestAssemble(Rarity rarity, std::uint8_t recipe, std::uint16_
     send(w);
 }
 
+// Time O(stacks + bytes + frames), space O(bytes).
 void NetClient::requestAbsorb(const std::vector<AbsorbStack>& stacks) {
     if (stacks.empty()) return;
     const std::size_t count = std::min<std::size_t>(stacks.size(), kMaxAbsorbStacks);
@@ -112,6 +126,7 @@ void NetClient::requestAbsorb(const std::vector<AbsorbStack>& stacks) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestTitanForge(std::uint16_t petalIndex) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::TitanForge);
@@ -119,6 +134,7 @@ void NetClient::requestTitanForge(std::uint16_t petalIndex) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestTitanHolder(std::uint16_t petalIndex) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::TitanHolder);
@@ -126,11 +142,13 @@ void NetClient::requestTitanHolder(std::uint16_t petalIndex) {
     send(w);
 }
 
+// Time O(1), space O(1) (expected).
 const std::string* NetClient::titanHolder(std::uint16_t petalIndex) const {
     const auto found = titanHolders_.find(petalIndex);
     return found == titanHolders_.end() ? nullptr : &found->second;
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestUpgradeSkill(SkillId skill, int tier) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::UpgradeSkill);
@@ -139,12 +157,14 @@ void NetClient::requestUpgradeSkill(SkillId skill, int tier) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestResetSkills() {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::ResetSkills);
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestBuyPetal(std::uint16_t petalIndex, Rarity rarity, int offerSlot) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::BuyPetal);
@@ -155,12 +175,14 @@ void NetClient::requestBuyPetal(std::uint16_t petalIndex, Rarity rarity, int off
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestRollKillCoins() {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::RollKillCoins);
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestRedeemCode(const std::string& code) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::RedeemCode);
@@ -168,6 +190,7 @@ void NetClient::requestRedeemCode(const std::string& code) {
     send(w);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleCraftResult(ByteReader& reader) {
     CraftOutcome outcome;
     outcome.success = reader.boolean();
@@ -183,6 +206,7 @@ void NetClient::handleCraftResult(ByteReader& reader) {
     craftOutcome_ = std::move(outcome);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleOracleResult(ByteReader& reader) {
     OracleOutcome outcome;
     outcome.success = reader.boolean();
@@ -196,6 +220,7 @@ void NetClient::handleOracleResult(ByteReader& reader) {
     oracleOutcome_ = std::move(outcome);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleTradeResult(ByteReader& reader) {
     TradeOutcome outcome;
     outcome.success = reader.boolean();
@@ -208,6 +233,7 @@ void NetClient::handleTradeResult(ByteReader& reader) {
     tradeOutcome_ = std::move(outcome);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleTitanForgeResult(ByteReader& reader) {
     TitanForgeOutcome outcome;
     outcome.success = reader.boolean();
@@ -218,6 +244,7 @@ void NetClient::handleTitanForgeResult(ByteReader& reader) {
     titanForgeOutcome_ = std::move(outcome);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleAssembleResult(ByteReader& reader) {
     AssembleOutcome outcome;
     outcome.success = reader.boolean();
@@ -230,6 +257,7 @@ void NetClient::handleAssembleResult(ByteReader& reader) {
     assembleOutcome_ = std::move(outcome);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleAbsorbResult(ByteReader& reader) {
     AbsorbOutcome outcome;
     outcome.success = reader.boolean();
@@ -241,6 +269,7 @@ void NetClient::handleAbsorbResult(ByteReader& reader) {
     absorbOutcome_ = std::move(outcome);
 }
 
+// Time O(bytes), space O(bytes) (expected).
 void NetClient::handleTitanHolder(ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     std::string holder = reader.str();
@@ -248,6 +277,7 @@ void NetClient::handleTitanHolder(ByteReader& reader) {
     titanHolders_[petalIndex] = std::move(holder);
 }
 
+// Time O(bytes), space O(bytes).
 void NetClient::handleShopResult(ByteReader& reader) {
     ShopOutcome outcome;
     const auto kind = static_cast<net::ShopResultKind>(reader.u8());
@@ -263,6 +293,7 @@ void NetClient::handleShopResult(ByteReader& reader) {
     shopOutcome_ = std::move(outcome);
 }
 
+// Time O(items), space O(1).
 void NetClient::handleAchievements(ByteReader& reader) {
     const std::uint16_t count = reader.u16();
     std::vector<AchievementState> next(static_cast<std::size_t>(kAchievementCount));
@@ -282,6 +313,7 @@ void NetClient::handleAchievements(ByteReader& reader) {
     achievements_ = std::move(next);
 }
 
+// Time O(rows), space O(1).
 int NetClient::claimableAchievements() const {
     int count = 0;
     const std::size_t rows =
@@ -292,12 +324,14 @@ int NetClient::claimableAchievements() const {
     return count;
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::requestAchievements() {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::RequestAchievements);
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::claimAchievement(int index) {
     if (index < 0 || index >= kAchievementCount) return;
     ByteWriter w;
@@ -306,6 +340,7 @@ void NetClient::claimAchievement(int index) {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
 void NetClient::setNameStyle(int index) {
     if (index >= kAchievementCount) return;
     ByteWriter w;

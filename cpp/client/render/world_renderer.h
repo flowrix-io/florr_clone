@@ -3,6 +3,9 @@
 // as damage numbers and death animations here so they can finish after
 // the next snapshot removes their source.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -69,6 +72,7 @@ inline constexpr double kInvulnerableFadeSeconds = 0.5;
 /// and the HUD's corner bar both fade through this one function -- the HUD
 /// once kept a copy of its own, which went on fading toward the green
 /// ui::kHealth used to be and then jumped to the one it is.
+/// Time O(1), space O(1).
 std::uint32_t invulnerableFadeColor(double secondsSinceShield);
 
 /// One piece of an explosion's debris, one petal glint or one grain of a
@@ -192,14 +196,17 @@ struct DyingPetal {
 
 class WorldRenderer {
   public:
+    // Time O(1), space O(1).
     void setContent(const ContentRegistry* content) { content_ = content; }
     /// A dark map's lights (client/render/darkness.h), or null on a lit map.
     /// While set, nothing over the ground is drawn outside their outer discs:
     /// florr's first dark stage. Held, not copied -- the caller keeps the
     /// vector alive across draw().
+    /// Time O(1), space O(1).
     void setLightClip(const std::vector<LightDisc>* discs) { lightClip_ = discs; }
     /// The open rift, if any, drawn on the map it is on: a black portal on no
     /// map's element list, because a server opened it at run time.
+    /// Time O(1), space O(1).
     void setRift(bool open, Realm realm, Vec2 position, double radius) {
         rift_.open = open;
         rift_.realm = realm;
@@ -207,22 +214,30 @@ class WorldRenderer {
         rift_.radius = radius;
     }
     /// Which biome the waves disc is paved with, and how far it reaches.
+    /// Time O(1), space O(1).
     void setWaveBiome(WaveBiome biome) { waveBiome_ = biome; }
+    // Time O(1), space O(1).
     void setWaveRadius(double radius) { waveRadius_ = radius; }
     /// Also installs this renderer as the cache's RendererPainter, so the
     /// picture of a `$flower` or `$garbage` mob anywhere is
     /// drawRendererMobPicture's.
+    /// Time O(1), space O(1) (registering the painter).
     void setSprites(const SpriteCache* sprites);
+    // Time O(1), space O(1).
     ~WorldRenderer();
 
     /// Turns this frame's server events into effects. Drains `view.events()`.
+    /// Time O(events + T), space O(effects + S) (including effect updates).
     void ingestEvents(WorldView& view);
 
     /// Ages effects and retires expired ones.
+    /// Time O(effects + particles + events + T), space O(events + S).
+    /// Including ritual updates and expiring effects.
     void update(double dt);
 
     /// Forgets every target dummy's logged damage, so each reads DPS 0 until
     /// it is hit again.
+    /// Time O(items), space O(1).
     void clearDummyDps() { dummyDamage_.clear(); }
 
     /// The hit flash `netId` wears right now, premultiplied, for
@@ -232,12 +247,14 @@ class WorldRenderer {
     /// share of max health they took (share^0.5 -- florr's is steeper), and
     /// the flashes in flight are composited over one another oldest first,
     /// never past half strength (kHitFlashMaxAlpha).
+    /// Time O(hits), space O(1) (expected).
     Color hitTint(std::uint32_t netId) const;
 
     /// The same flash on the tile for the viewer's own loadout slot `slot`,
     /// struck whenever the petal in it is (see net::DamageFlashOnly) --
     /// including the blow that breaks it, which the petal itself is not left
     /// to show. Alpha zero for a slot nothing has hit, or out of range.
+    /// Time O(hits), space O(1).
     Color slotHitTint(int slot) const;
 
     /// How far, in screen (design) units, the world is pushed this frame by
@@ -253,10 +270,12 @@ class WorldRenderer {
     /// A sacrifice ritual on screen feeds the same pool, as florr's ritual
     /// does: from when it starts until its mob is out, a push every 100 ms of
     /// half the share of the ritual traced so far.
+    /// Time O(1), space O(1).
     Vec2 shakeOffset() const { return shakeOffset_; }
 
     /// `camera` pushed by this frame's shake: shakeOffset() turned into world
     /// units at the camera's zoom. What the world is drawn through.
+    /// Time O(1), space O(1).
     Camera shakenCamera(const Camera& camera) const;
 
     /// What the renderer actually needs: a set of entities to draw.
@@ -266,18 +285,21 @@ class WorldRenderer {
     /// being drawn this frame -- the same eased position the camera is pinned
     /// to, passed in rather than looked up so the body and the camera cannot
     /// disagree.
+    /// Time O(entities + T), space O(entities + S) (including layers, effects and entity drawing).
     void draw(Canvas&, const EntityMap&, const Camera&, Vec2 selfDrawn, double timeSeconds,
               double serverMillis = 0) const;
 
     /// The same, reading the entities out of a live view. Taking the map
     /// separately as well is what lets a tool or a replay render a scene it
     /// assembled itself, with no socket behind it.
+    /// Time O(entities + T), space O(entities + S) (including layers, effects and entity drawing).
     void draw(Canvas&, const WorldView&, const Camera&, Vec2 selfDrawn, double timeSeconds) const;
 
     /// Draws just the flower body, in the artwork's own local space (radius
     /// 25, centred on the origin, no rotation). Public for the HUD avatar
     /// (App::drawHudFlower), which draws the very same body the world does --
     /// a second, HUD-only copy of each skin is exactly how the two would drift.
+    /// Time O(T), space O(S) (including draw calls).
     void drawFlowerBody(Canvas&, const RemoteEntity&, double timeSeconds) const;
 
     /// A corpse's body in the same art space: dead eyes, the default colour,
@@ -286,6 +308,7 @@ class WorldRenderer {
     /// the face's curve control -- 15 smiles, 5 frowns. Public for the death
     /// card's flower and the HUD avatar of a dead flower, which are the
     /// corpse drawn somewhere else.
+    /// Time O(T), space O(S) (including draw calls).
     void drawDeadFlower(Canvas&, std::uint16_t equipFlags, double mouth, double timeSeconds,
                         const std::string& skinId = std::string()) const;
 
@@ -293,6 +316,7 @@ class WorldRenderer {
     /// -- centred on the origin with a body `radius` across, upright and
     /// looking where gardn's still face looks. Public for the mob gallery,
     /// whose digger is this flower and not the mob's SVG.
+    /// Time O(n^2), space O(bytes).
     void drawDiggerPicture(Canvas&, double radius, double timeSeconds) const;
 
     /// The still picture of a mob this renderer draws in code
@@ -300,28 +324,33 @@ class WorldRenderer {
     /// its ring round it, or a garbage pile -- the same code the world draws
     /// them with. Centred on the origin, upright, its body `radius` across,
     /// a face's eyes where gardn's still face looks.
+    /// Time O(T), space O(S) (including draw calls).
     void drawRendererMobPicture(Canvas&, std::uint16_t mobIndex, Rarity rarity, double radius,
                                 double timeSeconds) const;
 
     /// What every flower on screen has been heard saying, borrowed from
     /// NetClient. Optional: without it -- a tool, a test, a preview -- nobody
     /// speaks and no bubble is drawn.
+    /// Time O(1), space O(1).
     void setChatBubbles(const ChatBubbles* bubbles) { chatBubbles_ = bubbles; }
 
     /// The viewer's own authoritative state, for the one piece of furniture
     /// under a flower that is drawn from the snapshot's self block rather than
     /// from a replicated body: the mana bar. Optional -- a tool, a replay or a
     /// preview has no self and draws no bar.
+    /// Time O(1), space O(1).
     void setSelfState(const SelfState* self) { selfState_ = self; }
 
     /// The published skin catalog a wearer's id is resolved against, borrowed
     /// from NetClient. Optional: without it -- a tool, a test, a replay -- a
     /// flower wearing a custom skin falls back to the default body, which is
     /// also what a wearer of a skin that was taken down since draws.
+    /// Time O(1), space O(1).
     void setSkinCatalog(const std::vector<CustomSkin>* catalog) { skinCatalog_ = catalog; }
 
     /// Terrain is optional: a client that has not yet been sent the map draws a
     /// plain biome ground rather than nothing.
+    /// Time O(1), space O(1).
     void setTerrain(const Terrain* terrain) { terrain_ = terrain; }
 
     /// Every world map's art and annotations: the tile layers the world is
@@ -329,12 +358,14 @@ class WorldRenderer {
     /// tints. The renderer picks the map of whichever realm the view is in,
     /// frame by frame. Optional in the same way the terrain is: without it
     /// there is nothing to paint and the realm draws as void.
+    /// Time O(1), space O(1).
     void setWorldMaps(const WorldMaps* maps) { worldMaps_ = maps; }
 
     /// The admin arena's map (NetClient::adminArenaMap), and the count that
     /// moves each time it is rebuilt. The one map that changes while it is
     /// drawn, so every per-map cache is dropped when the count moves. Without
     /// it -- or while it has no layers -- the arena draws its bare grid.
+    /// Time O(1), space O(1).
     void setAdminArenaMap(const MapData* map, const std::uint32_t* revision) {
         adminArenaMap_ = map;
         adminArenaRevision_ = revision;
@@ -397,6 +428,7 @@ class WorldRenderer {
     Options options;
 
     /// Whether the entity is invisible or hidden by the viewer's options.
+    /// Time O(1), space O(1).
     bool hiddenInWorld(const RemoteEntity& entity) const;
 
     /// Cap on live effects. A crowded fight can generate hundreds of damage
@@ -423,6 +455,7 @@ class WorldRenderer {
         double projectilesMillis = 0;
         int itemCount = 0;
     };
+    // Time O(1), space O(1).
     const SectionTiming& sectionTiming() const { return timing_; }
 
     /// Drawing calls the world made, split the same way the timings are.
@@ -442,6 +475,7 @@ class WorldRenderer {
         int effects = 0;
         int bubbles = 0;
     };
+    // Time O(1), space O(1).
     const SectionOps& sectionOps() const { return ops_; }
 
     /// What the ground cost this frame, for the stats overlay's "Ground" line
@@ -455,6 +489,7 @@ class WorldRenderer {
         int holes = 0;         ///< chunks on screen with no bitmap yet
         int straightCells = 0; ///< cells painted straight into those holes
     };
+    // Time O(1), space O(1).
     TerrainFrameStats takeTerrainStats() const {
         const TerrainFrameStats taken = terrainStats_;
         terrainStats_ = TerrainFrameStats{};
@@ -466,6 +501,7 @@ class WorldRenderer {
     /// in a browser the tile paths are what cost and a blit is a texture
     /// copy, and in the software rasterizer it is the other way round. Tests
     /// switch it on natively to hold the cache to the direct path's picture.
+    /// Time O(1), space O(1).
     void setTerrainCache(bool on) {
         terrainCache_ = on;
         if (!on) dropTerrainChunks();
@@ -475,6 +511,7 @@ class WorldRenderer {
     /// holes (painted straight, which costs more than baking them). 0 keeps
     /// to the fixed allowance alone: the native default, so the tests' first
     /// frame still leaves chunks to the straight paint they compare against.
+    /// Time O(1), space O(1).
     void setChunkBakeMillis(double millis) { chunkBakeMillis_ = millis; }
     /// The web build's budget (its default).
     static constexpr double kChunkBakeMillisPerFrame = 6.0;
@@ -482,23 +519,28 @@ class WorldRenderer {
     /// on or off), or 0 when the zoom is still. While it runs the terrain is
     /// baked at that zoom and nowhere in between, so nothing baked during the
     /// ease is thrown away and nothing is baked again when it ends.
+    /// Time O(1), space O(1).
     void setZoomEasingTarget(double zoom) { zoomEasingTarget_ = zoom; }
     /// The camera zoom the player can switch to in one key press -- the other
     /// loadout row's, when it holds antennae this one does not (or the other
     /// way round) -- or 0 when that row would not change the zoom. The terrain
     /// at that zoom is baked ahead, a chunk at a time, so the switch finds it
     /// already there instead of baking a whole screen of it during the ease.
+    /// Time O(1), space O(1).
     void setAnticipatedZoom(double zoom) { anticipatedZoom_ = zoom; }
     /// Forgets every picture it keeps on a canvas -- the terrain chunks and the
     /// glitch surfaces -- and they are made again as they are next drawn. For
     /// when the page has lost their pixels: see App::dropCanvasCaches.
+    /// Time O(1), space O(1).
     void dropCanvasCaches();
 
     /// Chunks the terrain cache holds, and the bytes their bitmaps occupy.
+    /// Time O(1), space O(1).
     void terrainCacheStats(std::size_t& chunks, std::size_t& bytes) const;
 
     /// One flower's body, nothing else -- no plate, no ring. Public so a
     /// test can paint it alone onto a transparent canvas.
+    /// Time O(T), space O(S) (including draw calls).
     void drawFlower(Canvas&, const RemoteEntity&, const Camera&, Vec2 at, double timeSeconds) const;
 
   private:
@@ -512,6 +554,7 @@ class WorldRenderer {
     /// looks like and what it blocks are two answers to two questions, and the
     /// picture is the map file's. Outside the map, and in a cell every layer
     /// left empty, there is the black the frame was cleared to.
+    /// Time O(n^2 + T), space O(bytes + S).
     void drawTerrain(Canvas&, const Camera&, Realm realm) const;
     /// The visible cells [x0..x1] x [y0..y1] of `map`, through the chunk
     /// cache: the browser build's static-map-cache.ts, done at device
@@ -543,14 +586,18 @@ class WorldRenderer {
         /// always.
         std::function<bool(int x0, int y0, int x1, int y1)> ready;
     };
+    // Time O(chunks + holes * layers + T), space O(chunks + holes + S).
+    // Including tile painting and cache misses.
     bool drawTerrainChunks(Canvas&, const Camera&, const TerrainSource& source, int x0, int y0, int x1,
                            int y1) const;
     /// The annotations of a realm: its entry in the catalogue. Null for the
     /// arena, the maze, any realm nothing was staged for, and every realm
     /// while no catalogue is set.
+    /// Time O(1), space O(1).
     const MapData* mapFor(Realm realm) const;
     /// Resolves `map`'s art file names to compiled documents, once per map.
     /// Returns an empty span when there is nothing to paint with.
+    /// Time O(items + files * bytes), space O(files + bytes) (amortized).
     const std::vector<const SvgDocument*>& artFor(const MapData& map) const;
     /// An ENDLESS realm's ground (shared/game/generated_map.h): the world's
     /// 48x48 chunks on screen, painted from their Tiled documents through the
@@ -558,47 +605,65 @@ class WorldRenderer {
     /// straight when it is off.
     /// The ground `world` bakes, `reachTiles` each way from (0, 0): the whole
     /// endless realm, or the Custom mode's square (kCustomReachTiles).
+    /// Time O(n^2 + T), space O(n^2 + S) (expected, amortized).
     void drawEndlessTerrain(Canvas&, const Camera&, GeneratedWorld* world, int reachTiles) const;
     /// The maze realm: its biome's flat ground colour under rrolf-style walls,
     /// every corridor junction rounded by a quarter-circle fillet, and the
     /// void beyond its square left black. The maze has no map file and so no
     /// artwork of its own -- terrain.h's kBiomes is its whole palette.
+    /// Time O(rows * columns + items^2 + bytes), space O(bytes).
     void drawMaze(Canvas&, const Camera&) const;
     /// The arena realm: a grey gridded floor, carried on past the ring under
     /// flooooio's border, black beyond that.
+    /// Time O(columns + rows), space O(1).
     void drawArena(Canvas&, const Camera&) const;
     /// The waves realm: the biome's tile on a disc, black outside it.
+    /// Time O(rows * columns + bytes), space O(bytes).
     void drawWaves(Canvas&, const Camera&, double timeSeconds) const;
     /// Teleporters, off the realm's own map.
+    /// Time O(n^3), space O(1).
     void drawMapElements(Canvas&, const Camera&, Realm realm, double timeSeconds) const;
     /// florr's warp: one pad at a world position. `opening` runs 0 to 1 as a
     /// black portal's cracks grow out, and is 1 for anything already there.
+    /// Time O(branches * items), space O(1).
     void drawPortal(Canvas&, const Camera&, Vec2 centre, double worldRadius, std::uint32_t color,
                     std::uint32_t pad, double timeSeconds, double opening) const;
     /// The open rift, if this view is on its map.
+    /// Time O(branches * items), space O(1).
     void drawRift(Canvas&, const Camera&, double timeSeconds) const;
+    // Time O(items + T), space O(S) (expected, amortized).
     void drawEntity(Canvas&, const RemoteEntity&, const Camera&, Vec2 at, double timeSeconds) const;
     /// A web on the ground at `screen`, `radius` user units across, turned by
     /// `angle`. Queued; drawWebs strokes every queued web from one retained
     /// path in a single batch (world_renderer_ground.cpp).
+    /// Time O(1), space O(1) (amortized).
     void drawWeb(Canvas&, Vec2 screen, double radius, double angle) const;
+    // Time O(items), space O(1).
     void drawWebs(Canvas&, const Camera&) const;
     /// A radiation cloud is not drawn where the entity pass meets it: it is
     /// queued, and drawRadiation lays every queued cloud in one layer at the
     /// end of the ground-effect pass.
+    /// Time O(1), space O(1) (amortized).
     void queueRadiation(Vec2 screen, double radius) const;
+    // Time O(items), space O(1).
     void drawRadiation(Canvas&, const Camera&) const;
+    // Time O(1), space O(1).
     void drawDirtClods(Canvas&, Vec2 screen, double radius, std::uint32_t seed,
                        double timeSeconds) const;
+    // Time O(n^2), space O(bytes).
     void drawDefaultFlower(Canvas&, const RemoteEntity&, double timeSeconds) const;
+    // Time O(1), space O(1).
     void drawHitbox(Canvas&, const RemoteEntity&, const Camera&, Vec2 at) const;
+    // Time O(n^2 + T), space O(bytes + S).
     void drawEffects(Canvas&, const Camera&) const;
+    // Time O(items * points), space O(1).
     void drawLightning(Canvas&, const Camera&) const;
     /// Every sacrifice ritual in view: its star turns what lies under it grey,
     /// and its legendary-red pentagram, a fifth of the star's size, is traced
     /// over it. Run after the mob bodies and before the flowers and the mob
     /// the sacrifice summoned (net::SpawnSacrificed), so everything under the
     /// star but those is grey.
+    /// Time O(items + entities), space O(1) (expected, amortized).
     void drawSacrificeRituals(Canvas&, const EntityMap&, const Camera&) const;
 
     /// One loot drop: the shadow backdrop, the rarity plate, the petal and the
@@ -607,6 +672,7 @@ class WorldRenderer {
     /// still carries its resting tilt, seeded on its net id, and the shared
     /// idle pulse `timeSeconds` drives. The petal artwork itself stays frozen
     /// at frame zero, as the reference bakes it: only the plate breathes.
+    /// Time O(T), space O(S) (including drawItemTile()).
     void drawDrop(Canvas&, const Camera&, Vec2 at, std::uint16_t typeIndex, Rarity, double rotation,
                   double scale, double alpha, double timeSeconds) const;
 
@@ -651,22 +717,27 @@ class WorldRenderer {
 
     /// `clockSeconds` is the frame clock; a chasing mob's artwork is advanced
     /// at twice that rate, which is where the two names differ.
+    /// Time O(parts + T), space O(depth + S) (including nested drawing).
     void drawMobBody(Canvas&, const Camera&, const MobDraw&, double clockSeconds) const;
     /// A flower wearing a Disguise petal (RemoteEntity::disguised), drawn as
     /// the mob it passes for: that mob's body at its tier's size, and its
     /// plate. False, with nothing drawn, for a mob this content does not
     /// know -- the caller then draws the flower.
+    /// Time O(T), space O(S) (including drawMobBody() and drawMobLabel()).
     bool drawDisguisedFlower(Canvas&, const RemoteEntity&, const Camera&, Vec2 at,
                              double timeSeconds) const;
     /// The drawn radius of a disguised flower's mob, visual scale included;
     /// the flower's own radius when the mob is unknown.
+    /// Time O(1), space O(1).
     double disguiseRadius(const RemoteEntity&) const;
     /// The plate under a mob: florr's (0x10078cb60) -- the name above its bar,
     /// the tier below it, and (for a dummy) DPS under that. A pet's tier row
     /// also says "Summon"; an NPC's bar is its invulnerable one; a chain's
     /// body bead wears the bar alone.
+    /// Time O(items + bytes + pixels), space O(bytes + pixels) (expected).
     void drawMobLabel(Canvas&, const Camera&, const MobDraw&) const;
     /// The digger: a grey flower carrying a spinning cutter, never its SVG.
+    /// Time O(n^2), space O(bytes).
     void drawDiggerMob(Canvas&, const MobDraw&, double radius, double timeSeconds) const;
     /// A mob that carries an orbiting ring of petals: the glitch flower, whose
     /// ring is decoration, and the dandelion, whose ring is ammunition.
@@ -677,8 +748,10 @@ class WorldRenderer {
     /// `bodyShift` is the resolved `visualOffsetX/Y`, and moves the body only.
     /// A ring mob's DECORATIVE ring of petals about the origin, laid out off
     /// its drawn `radius`; nothing for an ammunition ring.
+    /// Time O(ticks + T), space O(S) (including drawPetal()).
     void drawDecorativeRing(Canvas&, const MobConfig&, Rarity rarity, double radius,
                             double timeSeconds) const;
+    // Time O(T), space O(S) (including draw calls).
     void drawPetalRingMob(Canvas&, const MobConfig&, const MobDraw&, double radius, double rotation,
                           bool mirrored, Vec2 bodyShift, double timeSeconds,
                           const MobMotion* motion = nullptr) const;
@@ -695,13 +768,16 @@ class WorldRenderer {
         bool mirrored = false;
         Vec2 bodyShift;
     };
+    // Time O(1), space O(1).
     bool poseMob(const MobDraw&, const MobConfig*, double zoom, double clockSeconds, MobPose&) const;
     /// The radius a glitch flower's tear has to cover: the ring, not just the
     /// body.
+    /// Time O(1), space O(1).
     double glitchFlowerReach(const MobConfig&, const MobPose&) const;
     /// The garbage mob (mobs.json `$garbage`): paintGarbagePile's pile,
     /// seeded on its net id, built from droppablePetals() and drawn with this
     /// renderer's petal artwork.
+    /// Time O(n^2), space O(bytes).
     void drawGarbagePile(Canvas&, std::uint32_t netId, double baseSize, double timeSeconds) const;
     /// The eased eye offset a flower-shaped mob looks along. Keyed by netId so
     /// each mob eases on its own.
@@ -711,102 +787,127 @@ class WorldRenderer {
     /// steerFacing), so its eyes would sit staring east forever. For those the
     /// look direction is recovered from how the BODY is travelling, which is
     /// the same heading the facing would have carried.
+    /// Time O(1), space O(1) (expected).
     Vec2 mobEye(const MobDraw& mob) const;
     /// The same idea for a PAINTED eye that looks in any direction -- the
     /// oracle's: a unit-ish vector in world space, eased toward the mob's
     /// facing with the flower eye's own time constant, so the pupil swings
     /// across the socket the way a flower's does rather than snapping. Kept
     /// on the MobEye beside the flower-face offset, which it never shares.
+    /// Time O(1), space O(1) (expected).
     Vec2 mobGaze(const MobDraw& mob) const;
     /// The mob's clock, the ground it has covered and how worked up it is,
     /// advanced to `clockSeconds` -- once a frame however often it is asked,
     /// like mobEye(). What a florr-ported painter animates from.
+    /// Time O(1), space O(1) (expected).
     MobMotion mobMotion(const MobDraw& mob, double clockSeconds) const;
     /// How far a stinger mob's loaded missile is out of its tail, 0 (just
     /// fired, nothing to draw) to 1 (loaded). Read off the MobPace that
     /// mobMotion() advanced this frame.
+    /// Time O(1), space O(1) (expected).
     double stingLoad(const MobDraw& mob, const MobConfig& config) const;
     /// A stinger mob's LOADED missile: the ammunition's own artwork at the
     /// size the server will fire it, on the tail where the shot leaves from.
     /// Drawn under the body, which is what makes it read as coming out of it.
     /// `grown` is the death pop's scale, 1 for a live mob.
+    /// Time O(ticks + T), space O(S) (including drawPetal()).
     void drawLoadedSting(Canvas&, const MobConfig&, const MobDraw&, Vec2 screen, double rotation,
                          double grown, double zoom, double clockSeconds) const;
     /// The petal types a garbage pile may be built from: the same rule the
     /// server's drop roll uses, so both clients pick the same artwork.
+    /// Time O(items * bytes), space O(bytes) (amortized).
     const std::vector<std::uint16_t>& droppablePetals() const;
 
     /// The spinning saw a worn cutter puts on the flower, in the caller's
     /// radius-25 art space. Drawn before the body so it reads as carried
     /// behind, and never as an orbiting petal -- a cutter takes no ring place.
+    /// Time O(n^2), space O(bytes).
     void drawCutterBlade(Canvas&, std::uint16_t equipFlags, double timeSeconds) const;
     /// An Undead flower's bandage, wrapped over the body in its radius-25 art
     /// space: the petal's own picture, upright, at florr's worn-centre scale.
+    /// Time O(n^2), space O(bytes).
     void drawUndeadWrap(Canvas&, double timeSeconds) const;
 
     /// The face, at an explicit mouth curve. A corpse is the one caller that
     /// needs a mouth the live attack/defend bits would never produce, and the
     /// digger the one that needs a body that is not flower yellow.
+    /// Time O(n^2), space O(bytes).
     void drawFace(Canvas&, std::uint8_t faceFlags, std::uint16_t equipFlags, double eyeX, double eyeY,
                   double mouth, double timeSeconds, std::uint32_t bodyColor = 0xFFE763u) const;
 
     /// Draws `body` (centred on the origin of the canvas it is handed) through
     /// the scanline tear. Shared by the Glitch cosmetic and the glitch flower.
+    /// Time O(T), space O(S).
     void drawGlitched(Canvas&, Vec2 screen, double radius, std::uint32_t seed, double timeSeconds,
                       const std::function<void(Canvas&)>& body) const;
 
     /// Name, health bar and level, all below the flower. Drawn BEFORE the body
     /// so a grown flower paints over its own plate rather than under it.
+    /// Time O(bytes + T), space O(bytes + S).
     void drawPlayerPlate(Canvas&, const RemoteEntity&, const Camera&, Vec2 at,
                          double timeSeconds) const;
     /// "@accountname" in green, centred just over the flower's head: every
     /// flower's, the viewer's own included. Nothing for a bot.
+    /// Time O(bytes + pixels), space O(bytes + pixels).
     void drawPlayerHandle(Canvas&, const RemoteEntity&, const Camera&, Vec2 at) const;
     /// A flower's health bar alone, at `opacity` of its usual strength: the
     /// plate's, and the one under the viewer's own flower.
+    /// Time O(items), space O(1).
     void drawFlowerHealthBar(Canvas&, const RemoteEntity&, const Camera&, Vec2 at, double timeSeconds,
                              double opacity) const;
     /// The viewer's own health bar, as far under the body as gardn hangs a
     /// flower's. Faded out while the flower is whole and unshielded.
+    /// Time O(items), space O(1).
     void drawSelfHealthBar(Canvas&, const RemoteEntity&, const Camera&, Vec2 at,
                            double timeSeconds) const;
     /// How much of the viewer's own health bar is showing, 0 to 1.
+    /// Time O(1), space O(1).
     double selfHealthBarOpacity(const RemoteEntity&) const;
     /// The mana bar, in that same slot, sliding down to make room while the
     /// health bar is in it.
     ///
     /// Only the viewer's own flower has one, because mana is not replicated
     /// for anybody else.
+    /// Time O(bytes), space O(bytes).
     void drawSelfManaBar(Canvas&, const RemoteEntity&, const Camera&, Vec2 at) const;
+    // Time O(T), space O(S) (including hitTint() and drawDeadFlower()).
     void drawCorpse(Canvas&, const RemoteEntity&, const Camera&, Vec2 at, double timeSeconds) const;
     /// Every live bubble, over the flower that said it. Drawn last of all, on
     /// top of the whole world: a line somebody is saying must not end up
     /// behind a mob that happens to be standing in front of them.
+    /// Time O(items + T), space O(S) (including textWidth() and text()).
     void drawChatBubbles(Canvas&, const EntityMap&, const Camera&, Vec2 selfDrawn) const;
+    // Time O(n^2), space O(bytes).
     void drawPetalSprite(Canvas&, const RemoteEntity&, const Camera&, Vec2 at,
                          double timeSeconds) const;
     /// The soft disc under an emissive petal. cpp_canvas has no radial
     /// gradient, so this is the same three-stop ramp painted as nested discs.
     /// `bands` buys smoothness with one filled disc each, which is why a glow
     /// the size of the screen asks for fewer of them.
+    /// Time O(1), space O(1).
     void drawPetalGlow(Canvas&, double radius, std::uint32_t rgb, int bands = 16) const;
 
     /// Green, or the invulnerability yellow fading back to green over the
     /// 500 ms after a spawn shield drops.
+    /// Time O(items), space O(1) (expected).
     std::uint32_t healthBarColor(const RemoteEntity&, double timeSeconds) const;
 
     /// How much bigger than the 25-unit artwork this flower draws. Petal size
     /// modifiers are the only thing that moves it, and the server folds them
     /// into the replicated body radius, so it is recovered by dividing that
     /// back out by what the flower's level alone would have asked for.
+    /// Time O(1), space O(1).
     double playerSizeMultiplier(const RemoteEntity&) const;
 
     /// The skin a flower is wearing, or null when it wears none, its id is
     /// unknown to this client, or no catalog is set.
+    /// Time O(items * bytes), space O(1).
     const CustomSkin* wornSkin(const RemoteEntity&) const;
     /// The same by id: null for an empty or unknown one.
+    /// Time O(items * bytes), space O(1).
     const CustomSkin* skinById(const std::string& id) const;
     /// A skin's shapes in the radius-25 art space, through the bitmap cache.
+    /// Time O(bytes + T), space O(1).
     void paintSkin(Canvas&, const CustomSkin&) const;
 
     const ContentRegistry* content_ = nullptr;
@@ -954,11 +1055,14 @@ class WorldRenderer {
 
     /// Folds a hit for `share` of the bar into the flash `hits` is yet to
     /// draw, or starts one.
+    /// Time O(hits), space O(1) (amortized).
     static void foldHit(std::vector<HitFlash>& hits, double share);
     /// Stamps the flashes no frame has drawn yet with this one's clock, and
     /// drops the ones that have run out.
+    /// Time O(hits), space O(1).
     void ageFlashes(std::vector<HitFlash>& hits) const;
     /// What `hits` composite to now: see hitTint().
+    /// Time O(hits), space O(1).
     Color compositeFlashes(const std::vector<HitFlash>& hits) const;
 
     /// The screen shake (see shakeOffset()): the decaying pool of hits on the
@@ -1033,7 +1137,9 @@ class WorldRenderer {
     mutable TerrainFrameStats terrainStats_;
     /// The op count at the last boundary, so each phase gets the difference.
     mutable int opMark_ = 0;
+    // Time O(1), space O(1).
     static int canvasOps();
+    // Time O(1), space O(1).
     void chargeOps(int& bucket) const;
 
     /// Mob damage numbers accumulate for 100 ms before one number is emitted,
@@ -1080,10 +1186,12 @@ class WorldRenderer {
     };
     /// Lays down this frame's bursting bodies and their tints. `onScreen` is
     /// the entity pass's own cull, so only what will be drawn takes a cell.
+    /// Time O(entities + items log items), space O(log items).
     void prepareGlitchAtlas(const EntityMap&, const Camera&, Vec2 selfDrawn, double timeSeconds,
                             const std::function<bool(Vec2, double)>& onScreen) const;
     /// Shelf-packs one body into the atlas and paints it there. False when the
     /// atlas is full, and the body then draws without the effect this frame.
+    /// Time O(1), space O(1).
     bool placeGlitchBody(std::uint32_t seed, int side, const std::function<void(Canvas&)>& body) const;
     mutable GlitchAtlas glitchAtlas_;
     /// This frame's cells, by the seed drawGlitched is called with.
@@ -1137,6 +1245,7 @@ class WorldRenderer {
     /// first when the budget is reached.
     mutable TerrainChunks terrainStale_;
     /// Empties all three generations.
+    /// Time O(1), space O(1).
     void dropTerrainChunks() const {
         terrainChunks_ = TerrainChunks{};
         terrainAhead_ = TerrainChunks{};

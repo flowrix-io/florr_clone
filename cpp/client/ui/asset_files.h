@@ -7,6 +7,7 @@
 // Kept apart from the panel (menu_assets.cpp) so every rule here can be tested
 // without a window, and so the panel is left with layout and input.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -29,59 +30,75 @@ struct Entry {
 /// The entries of the directory at `path`: folders first, then files, each
 /// group by name with case ignored. "." and ".." are left out. False, with
 /// `error` saying why, when the directory cannot be read.
+/// Time O(bytes^2 + items log items * bytes), space O(bytes + log items) (amortized).
 bool listDirectory(const std::string& path, std::vector<Entry>& out, std::string& error);
 
+// Time O(1), space O(1).
 bool isDirectory(const std::string& path);
+// Time O(1), space O(1).
 bool exists(const std::string& path);
 
 /// `dir` and `name` joined by one separator: joinPath("/", "data") is "/data"
 /// and joinPath(".", "data") is "data", so a path built by walking down from a
 /// root reads the way it would be typed.
+/// Time O(bytes), space O(bytes).
 std::string joinPath(const std::string& dir, const std::string& name);
 
 /// The directory `path` is in: "/data/mobs.json" -> "/data", "/data" -> "/",
 /// "data" -> ".", and the two roots, "/" and ".", are their own parents.
+/// Time O(iterations + bytes), space O(bytes).
 std::string parentPath(const std::string& path);
 
 /// The last component: "/data/mobs.json" -> "mobs.json".
+/// Time O(iterations + bytes), space O(bytes).
 std::string baseName(const std::string& path);
 
 /// A name's extension, lowercased and without its dot: "Map.TMJ" -> "tmj".
 /// Empty when it has none -- including a dot file such as ".florr-session".
+/// Time O(bytes + iterations), space O(bytes).
 std::string extensionOf(const std::string& name);
 
 /// Whether a new file may be called `name`: something to call it, no
 /// separator, and not one of the two directory names.
+/// Time O(bytes), space O(1).
 bool validFileName(const std::string& name);
 
 /// Reads all of `path`. A file larger than `limit` bytes is refused rather
 /// than read, with `error` giving its size.
+/// Time O(bytes), space O(bytes).
 bool readWhole(const std::string& path, std::string& out, std::size_t limit, std::string& error);
 
 /// Replaces the contents of `path` with `bytes`, creating the file if there
 /// is none.
+/// Time O(bytes), space O(bytes).
 bool writeWhole(const std::string& path, const std::string& bytes, std::string& error);
 
 /// Makes an empty file. Refuses one that is already there.
+/// Time O(bytes), space O(bytes).
 bool createFile(const std::string& path, std::string& error);
 
+// Time O(bytes), space O(bytes).
 bool removeFile(const std::string& path, std::string& error);
 
 /// Whether `bytes` read as text: valid UTF-8, no NUL, and no control
 /// characters but tab, newline, carriage return and form feed.
+/// Time O(bytes * items), space O(1).
 bool looksLikeText(const std::string& bytes);
 
 /// "512 B", "1.5 KB", "3.2 MB".
+/// Time O(bytes), space O(bytes).
 std::string formatSize(std::uint64_t bytes);
 
 /// One row of a hex dump, the sixteen bytes from `offset`:
 /// "00000010  48 65 6c 6c 6f 20 77 6f  72 6c 64 0a           Hello world."
 /// A short last row is padded so its text column lines up with the rest.
+/// Time O(bytes), space O(bytes).
 std::string hexRow(const std::string& bytes, std::size_t offset);
 
 /// What a script says about itself: its first comment, the text of the first
 /// line of it, as a header comment is written to be read. Empty when the file
 /// does not open with one.
+/// Time O(bytes^2 + bytes * items), space O(bytes).
 std::string scriptSummary(const std::string& source);
 
 // ---------------------------------------------------------------------------
@@ -90,9 +107,11 @@ std::string scriptSummary(const std::string& source);
 
 /// Where each line of `text` starts. Never empty: an empty text is one empty
 /// line, and every '\n' starts another.
+/// Time O(bytes), space O(bytes) (amortized).
 std::vector<std::size_t> lineStarts(const std::string& text);
 
 /// The line `offset` is on, counted from 0.
+/// Time O(log items), space O(1).
 std::size_t lineOf(const std::vector<std::size_t>& starts, std::size_t offset);
 
 // ---------------------------------------------------------------------------
@@ -101,6 +120,7 @@ std::size_t lineOf(const std::vector<std::size_t>& starts, std::size_t offset);
 
 /// Which colouring a file gets, by its extension.
 enum class Syntax : std::uint8_t { Plain, Json, Script, Markup };
+// Time O(bytes + iterations), space O(bytes).
 Syntax syntaxFor(const std::string& name);
 
 enum class Token : std::uint8_t {
@@ -125,6 +145,7 @@ struct Span {
 /// only what is on screen, so a block comment or a string that starts above it
 /// is coloured as plain text past its own first line -- a fair price for never
 /// reading the rest of a half-megabyte map to colour forty lines of it.
+/// Time O(bytes^2), space O(bytes).
 std::vector<Span> highlightLine(const std::string& line, Syntax syntax);
 
 // ---------------------------------------------------------------------------
@@ -143,19 +164,25 @@ class EditHistory {
   public:
     /// Starts over on `text`, which is what the file holds now: a fresh open,
     /// a revert, a save that reloaded.
+    /// Time O(bytes + items), space O(bytes).
     void reset(const std::string& text);
 
     /// Records whatever changed between the text as last seen and `text`.
     /// `before` and `after` are the selection either side of the change: an
     /// undo puts back the first, a redo the second.
+    /// Time O(bytes * items), space O(bytes) (amortized).
     void record(const std::string& text, const TextSelection& before, const TextSelection& after,
                 double timeSeconds);
 
+    // Time O(1), space O(1).
     bool canUndo() const { return !undo_.empty(); }
+    // Time O(1), space O(1).
     bool canRedo() const { return !redo_.empty(); }
 
     /// Takes back the latest step. False when there is none.
+    /// Time O(bytes + items), space O(bytes) (amortized).
     bool undo(std::string& text, TextSelection& selection);
+    // Time O(bytes + items), space O(bytes) (amortized).
     bool redo(std::string& text, TextSelection& selection);
 
     /// How long a pause ends a burst of typing.
@@ -173,6 +200,7 @@ class EditHistory {
         TextSelection after;
         double at = 0;
     };
+    // Time O(bytes * items), space O(1).
     void trim();
 
     std::string shadow_;

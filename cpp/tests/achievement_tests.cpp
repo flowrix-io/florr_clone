@@ -2,6 +2,10 @@
 // a record, and the claim end to end over loopback -- which pays a name style
 // (shared/game/name_styles.h), worn on the nameplate.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include <set>
@@ -19,16 +23,19 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Time O(iterations), space O(1).
 int indexOf(const char* id) {
     const int index = achievementIndex(id);
     CHECK(index >= 0);
     return index;
 }
 
+// Time O(iterations), space O(1).
 const AchievementDef& def(const char* id) { return kAchievements[indexOf(id)]; }
 
 } // namespace
 
+// Time O(n log n + T), space O(bytes + S).
 TEST(every_achievement_has_a_unique_id_a_target_and_a_real_mob) {
     std::set<std::string> ids;
     for (const AchievementDef& a : kAchievements) {
@@ -63,6 +70,7 @@ TEST(every_achievement_has_a_unique_id_a_target_and_a_real_mob) {
     CHECK_EQ(achievementIndex("no_such_achievement"), -1);
 }
 
+// Time O(items log items), space O(items).
 TEST(the_panel_lists_achievements_by_rarity_then_difficulty) {
     const std::vector<int>& order = achievementDisplayOrder();
     CHECK_EQ(static_cast<int>(order.size()), kAchievementCount);
@@ -77,6 +85,7 @@ TEST(the_panel_lists_achievements_by_rarity_then_difficulty) {
     CHECK(kAchievements[order.back()].rarity == Rarity::Universal);
 }
 
+// Time O(T), space O(S) (including achievementComplete() and def()).
 TEST(the_appended_achievements_read_off_the_record) {
     PlayerRecord record;
     CHECK(!achievementComplete(def("craft_ultra"), achievementStats(record)));
@@ -99,6 +108,7 @@ TEST(the_appended_achievements_read_off_the_record) {
     CHECK(!def("species_50").secret);
 }
 
+// Time O(log fields + T), space O(S) (amortized).
 TEST(achievement_progress_is_read_off_the_record) {
     PlayerRecord record;
     CHECK_EQ(achievementProgress(def("first_blood"), achievementStats(record)), 0.0);
@@ -146,6 +156,7 @@ TEST(achievement_progress_is_read_off_the_record) {
     CHECK_EQ(achievementProgress(def("stars_1000"), stats), 1000.0);
 }
 
+// Time O(log fields + bytes + T), space O(bytes + S).
 TEST(only_known_claims_count_toward_the_meta_achievements) {
     PlayerRecord record;
     record.extra[kAchievementsKey]["first_blood"] = 1.0;
@@ -158,6 +169,7 @@ TEST(only_known_claims_count_toward_the_meta_achievements) {
     CHECK_EQ(achievementProgress(def("half_done"), stats), 2.0);
 }
 
+// Time O(bytes), space O(bytes).
 TEST(every_achievement_pays_its_own_name_style) {
     // The table's shape is checked at compile time; this is what it says.
     for (int i = 0; i < kAchievementCount; ++i) {
@@ -170,6 +182,7 @@ TEST(every_achievement_pays_its_own_name_style) {
     CHECK_EQ(nameStyleByte(kAchievementCount), kNoNameStyle);
 }
 
+// Time O(log items + iterations), space O(1).
 TEST(a_name_style_steps_rather_than_eases) {
     // Animated colours land on a few steps a cycle, so the text atlas sees
     // the same coloured glyph again and bakes it.
@@ -190,6 +203,7 @@ TEST(a_name_style_steps_rather_than_eases) {
     CHECK_EQ(nameStyleColor(duo, 1.0, 0.0), duo.b);
 }
 
+// Time O(log fields + bytes + T), space O(bytes + S) (including wornNameStyle() and indexOf()).
 TEST(only_a_claimed_style_is_worn) {
     PlayerRecord record;
     CHECK_EQ(wornNameStyle(record), kNoNameStyle);
@@ -202,7 +216,9 @@ TEST(only_a_claimed_style_is_worn) {
     CHECK_EQ(wornNameStyle(record), kNoNameStyle);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_complete_achievement_is_claimed_once_and_unlocks_its_name_style) {
+    // Callback time O(T), space O(S) (including seedUser() and load()).
     Harness h("achievement-claim", [](const std::string& path) {
         seedUser(path, "hunter", "password7");
         Database db;
@@ -221,12 +237,14 @@ TEST(a_complete_achievement_is_claimed_once_and_unlocks_its_name_style) {
     CHECK(loginAs(h, client, "hunter", "password7"));
 
     // Sign-in sends the progress unasked.
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.achievements().size() == static_cast<std::size_t>(kAchievementCount);
     }));
     const int firstBlood = indexOf("first_blood");
     const int second = indexOf("level_10");
     const int bees = indexOf("bee_100");
+    // Callback time O(1), space O(1).
     const auto row = [&](int i) { return client.achievements()[static_cast<std::size_t>(i)]; };
     CHECK(client.claimableAchievements() >= 2);
     CHECK_EQ(row(firstBlood).progress, 1.0);
@@ -246,6 +264,7 @@ TEST(a_complete_achievement_is_claimed_once_and_unlocks_its_name_style) {
 
     // The first claim pays no stars, and its style goes straight on.
     client.claimAchievement(firstBlood);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return row(firstBlood).claimed; }));
     const PlayerRecord* after = h.server.database().findProgress(session->userId);
     if (after == nullptr) { CHECK(false); return; }
@@ -256,6 +275,7 @@ TEST(a_complete_achievement_is_claimed_once_and_unlocks_its_name_style) {
 
     // A second claim unlocks its style but leaves the worn one on.
     client.claimAchievement(second);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return row(second).claimed; }));
     CHECK(row(firstBlood).styleWorn);
     CHECK(!row(second).styleWorn);
@@ -277,9 +297,11 @@ TEST(a_complete_achievement_is_claimed_once_and_unlocks_its_name_style) {
     CHECK(!row(bees).styleWorn);
     // ...one that is can, and can come off again.
     client.setNameStyle(second);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return row(second).styleWorn; }));
     CHECK(!row(firstBlood).styleWorn);
     client.setNameStyle(-1);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !row(second).styleWorn; }));
     const PlayerRecord* bare = h.server.database().findProgress(session->userId);
     if (bare == nullptr) { CHECK(false); return; }
@@ -287,7 +309,9 @@ TEST(a_complete_achievement_is_claimed_once_and_unlocks_its_name_style) {
     CHECK(!bare->extra.contains(kNameStyleKey));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_worn_name_style_shows_on_the_flower_and_survives_a_respawn) {
+    // Callback time O(T), space O(S) (including seedUser() and load()).
     Harness h("achievement-style-in-world", [](const std::string& path) {
         seedUser(path, "walker", "password7");
         Database db;
@@ -303,13 +327,16 @@ TEST(a_worn_name_style_shows_on_the_flower_and_survives_a_respawn) {
     NetClient client;
     CHECK(loginAs(h, client, "walker", "password7"));
     client.joinGame(1920, 1080);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return client.achievements().size() == static_cast<std::size_t>(kAchievementCount);
     }));
 
     Session* session = GameServerPeer::sessionOf(h.server, "walker");
     if (session == nullptr) { CHECK(false); return; }
+    // Callback time O(1), space O(1) (expected).
     const auto drawn = [&]() -> std::uint8_t {
         const auto& entities = client.view().entities();
         const auto self = entities.find(client.view().self().netId);
@@ -321,6 +348,7 @@ TEST(a_worn_name_style_shows_on_the_flower_and_survives_a_respawn) {
     // the server holds and on the plate the client draws.
     const int level10 = indexOf("level_10");
     client.claimAchievement(level10);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return drawn() == nameStyleByte(level10); }));
     const PlayerVisuals* visuals = h.server.world().tryGet<PlayerVisuals>(session->entity);
     CHECK(visuals != nullptr && visuals->nameStyle == nameStyleByte(level10));
@@ -335,6 +363,7 @@ TEST(a_worn_name_style_shows_on_the_flower_and_survives_a_respawn) {
 
     // Taken off, the plate goes plain again -- on both flowers.
     client.setNameStyle(-1);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return drawn() == kNoNameStyle; }));
     if (session->splitOther != NULL_ENTITY) {
         const PlayerVisuals* twin = h.server.world().tryGet<PlayerVisuals>(session->splitOther);

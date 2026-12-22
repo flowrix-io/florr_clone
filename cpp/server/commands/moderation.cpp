@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/game_server_internal.h"
 #include "server/commands/arguments.h"
 #include "server/text.h"
@@ -18,9 +20,11 @@ constexpr const char* kTermCommands =
     "/mod terms unallow <word>, /mod terms check <text> (what the filter says of a line)";
 } // namespace
 
+// Time O(strings * bytes + rows * bytes + T), space O(bytes + strings + S) (amortized).
 void GameServer::runModCommand(Session& session, net::Connection& connection,
                                const std::string& command) {
     // Escaped, as the admin console's answers are: they quote what was typed.
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, escapedMarkup(text)); };
     const std::vector<std::string> words = splitWords(command);
     const std::string verb = words.empty() ? std::string() : lowerCase(words[0]);
@@ -72,11 +76,14 @@ void GameServer::runModCommand(Session& session, net::Connection& connection,
     out(kModCommands);
 }
 
+// Time O(items * bytes + T), space O(bytes + items + S) (amortized).
 void GameServer::runChatTermsCommand(Session& session, net::Connection& connection,
                                      const std::vector<std::string>& words, const std::string& rest) {
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, escapedMarkup(text)); };
     const std::string sub = words.size() >= 2 ? lowerCase(words[1]) : std::string();
     const ChatTerms& terms = database_.chatTerms();
+    // Callback time O(names * bytes), space O(bytes).
     const auto listed = [](const std::vector<std::string>& names) {
         std::string line;
         for (const std::string& name : names)

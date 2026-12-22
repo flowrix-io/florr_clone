@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/app.h"
 
 #include <algorithm>
@@ -15,6 +18,7 @@
 namespace flix {
 using namespace flix::ui;
 
+// Time O(bytes), space O(bytes).
 std::string arenaScoreLabel(double score) {
     char buffer[32];
     if (score >= 1e6) {
@@ -27,6 +31,7 @@ std::string arenaScoreLabel(double score) {
     }
     return std::to_string(static_cast<long long>(std::floor(score)));
 }
+// Time O(n^2 + T), space O(n + S) (including text() and arenaScoreLabel()).
 void App::drawArenaLeaderboard(Canvas& canvas) {
     // Every flower in the ring, best score first. Only arena players are ever
     // streamed to an arena client, so the entity table IS the roster.
@@ -43,6 +48,7 @@ void App::drawArenaLeaderboard(Canvas& canvas) {
     }
     if (rows.empty()) return;
     std::stable_sort(rows.begin(), rows.end(),
+                     // Callback time O(1), space O(1).
                      [](const Row& a, const Row& b) { return a.score > b.score; });
     const std::size_t shown = std::min<std::size_t>(rows.size(), 10);
     const double maxScore = std::max(1.0, rows.front().score);

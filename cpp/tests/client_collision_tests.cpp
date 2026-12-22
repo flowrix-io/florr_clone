@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include "client/net_client.h"
@@ -52,12 +55,15 @@ using flix::testsupport::stageDataDir;
 /// CENTRE cell is solid is refused for the overworld (Terrain::setTiles keeps
 /// its nearest-open-tile rescue for other realms), and the middle of a map is
 /// on its main diagonal.
+/// Time O(T), space O(S).
 bool onMapDiagonal(int tx, int ty) { return tx == ty + 1; }
 
 /// Solid border only. The diagonal tiles are painted by `diagonalAt`, and
 /// nothing else blocks, so everything either side of the diagonal wall is open
 /// ground a body can be driven across.
+/// Time O(1), space O(1).
 std::function<bool(int, int)> borderOnly(int cols, int rows) {
+    // Callback time O(1), space O(1).
     return [cols, rows](int x, int y) {
         return x == 0 || y == 0 || x == cols - 1 || y == rows - 1;
     };
@@ -65,12 +71,14 @@ std::function<bool(int, int)> borderOnly(int cols, int rows) {
 
 /// Signed distance from the wall face (the line x = y + kTileSize) to a point,
 /// positive on the OPEN side -- the upper-right half of the map.
+/// Time O(1), space O(1).
 double fromWall(Vec2 p) { return (p.x - p.y - kTileSize) / std::sqrt(2.0); }
 
 /// The two-map fixture world: `slope` is the overworld, `cellar` a second realm
 /// of a different size, and both are cut in half by the diagonal wall. The pad
 /// in the middle of cell (3, 8) -- open ground well below the diagonal -- leads
 /// to the second map, which is how the realm-change test gets there.
+/// Time O(T), space O(S) (including fixtureMap() and fixtureDoor()).
 std::string stageSlopeWorld(const std::string& name) {
     const int wide = 16;
     const int small = 12;
@@ -96,6 +104,7 @@ std::string stageSlopeWorld(const std::string& name) {
 /// its annotations, and for its collision shapes.
 struct LocalMaps {
     WorldMaps maps;
+    // Time O(bytes + T), space O(S).
     bool load(const std::string& dir) {
         std::string error;
         const bool ok = maps.load(dir, nullptr, error);
@@ -107,6 +116,7 @@ struct LocalMaps {
 /// Every point of a grid over the diagonal-tiled cells, at a spacing fine
 /// enough to fall either side of the shape boundary inside each of them. The
 /// cells are `(row + 1, row)`, which is where onMapDiagonal() paints them.
+/// Time O(rows), space O(rows) (amortized).
 std::vector<Vec2> diagonalProbePoints(int fromRow, int toRow) {
     std::vector<Vec2> points;
     for (int row = fromRow; row <= toRow; ++row) {
@@ -123,6 +133,7 @@ std::vector<Vec2> diagonalProbePoints(int fromRow, int toRow) {
 
 }   // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_client_collides_against_the_same_shapes_the_server_enforces) {
     const std::string dir = stageSlopeWorld("clientshapes");
     CHECK(!dir.empty());
@@ -137,6 +148,7 @@ TEST(a_client_collides_against_the_same_shapes_the_server_enforces) {
     CHECK(loginNew(h, client, "slider", "password1"));
     client.setWorldMaps(&local.maps);
     client.joinGame(1280, 720, "slope", "slider");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     const Realm realm = client.view().realm();
@@ -235,6 +247,7 @@ TEST(a_client_collides_against_the_same_shapes_the_server_enforces) {
     removeDataDir(dir);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_client_with_no_local_map_collides_with_whole_cells) {
     // The conservative fallback. A client whose data directory has no map for
     // the realm it is dropped into still has the wire's grid, so it treats a
@@ -250,6 +263,7 @@ TEST(a_client_with_no_local_map_collides_with_whole_cells) {
     NetClient client;                 // no setWorldMaps(): nothing staged here
     CHECK(loginNew(h, client, "blind", "password2"));
     client.joinGame(1280, 720, "slope", "blind");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     const Realm realm = client.view().realm();
@@ -280,6 +294,7 @@ TEST(a_client_with_no_local_map_collides_with_whole_cells) {
     removeDataDir(dir);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_realm_change_rebuilds_the_clients_collision_shapes) {
     const std::string dir = stageSlopeWorld("clientrealm");
     CHECK(!dir.empty());
@@ -294,6 +309,7 @@ TEST(a_realm_change_rebuilds_the_clients_collision_shapes) {
     CHECK(loginNew(h, client, "traveller", "password3"));
     client.setWorldMaps(&local.maps);
     client.joinGame(1280, 720, "slope", "traveller");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
     const MapElement* pad = nullptr;
@@ -313,10 +329,12 @@ TEST(a_realm_change_rebuilds_the_clients_collision_shapes) {
     if (body == NULL_ENTITY) { removeDataDir(dir); return; }
 
     world.get<Transform>(body).position = pad->centre();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return world.get<Transform>(body).realm != Realm::Overworld;
     }, 200));
     const Realm cellar = world.get<Transform>(body).realm;
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().realm() == cellar; }));
 
     const Terrain& server = h.server.terrain();

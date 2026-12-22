@@ -49,6 +49,9 @@
 // walks back. A wall in the way leaves it stuck; one trapped in plain sight
 // is flagged for the petal system to retire. A sandstorm keeps its own leash.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -171,6 +174,7 @@ inline constexpr double kGardnHopPeakSpeed = 150.0;
 /// velocity the mob's current acceleration settles at, in units a second --
 /// with gardn's time constant, whatever `dt` is. Exactly gardn's per-tick
 /// update at a 1/20 s step.
+/// Time O(1), space O(1).
 Vec2 gardnStep(Vec2 velocity, Vec2 terminal, double dt);
 
 // -- the crab ----------------------------------------------------------------
@@ -203,6 +207,7 @@ inline constexpr double kCrabChargeScale = 2.2 / 1.25;
 /// phase clock in `ai`, returns the velocity the crab wants and writes where it
 /// faces into `facing`: the flower while sidling, the locked heading while
 /// charging.
+/// Time O(1), space O(1).
 Vec2 steerCrab(MobAi& ai, Vec2 toTarget, double ownRadius, double strafeSpeed, double nowMillis,
                Vec2& facing);
 
@@ -224,11 +229,13 @@ inline constexpr double kMobJumpMillis = 250.0;
 /// once the last jump has landed and `pauseMillis` has passed, returns the
 /// velocity it wants and writes where it faces into `facing`: the locked
 /// heading in the air, the target on the ground.
+/// Time O(1), space O(1).
 Vec2 steerJump(MobAi& ai, Vec2 toTarget, double distance, double pauseMillis, double slow,
                double nowMillis, double dt, Vec2& facing);
 
 /// The velocity that carries a jump in the air through this tick, booking it
 /// off `ai.jumpRemaining`; zero on the ground. `slow` scales it.
+/// Time O(1), space O(1).
 Vec2 jumpFlight(MobAi& ai, double distance, double slow, double nowMillis, double dt);
 
 // -- the centipede crawl -----------------------------------------------------
@@ -289,6 +296,7 @@ inline constexpr double kWallProbeDistance = 24.0;
 /// `heading` turned off whatever wall lies kWallProbeDistance ahead of `at`,
 /// mirror-fashion: the part of it into the wall is turned round, the part
 /// along it kept. Unchanged when nothing is ahead or it already points away.
+/// Time O(T), space O(S) (including resolveWall()).
 double turnOffWalls(const Terrain& terrain, Vec2 at, Realm realm, double heading);
 
 // -- the bee cruise ----------------------------------------------------------
@@ -356,6 +364,7 @@ struct BeeCruiseDrive {
 /// stated speed (thrust settling exactly at the ceiling) was a 2:1 surge and
 /// sag every one and a half seconds, and at twice a bee's speed it read as
 /// the mob lurching rather than cruising.
+/// Time O(1), space O(1).
 BeeCruiseDrive beeCruiseDrive(double speed, double cruiseSpeed);
 
 /// One fixed step of the bee cruise, for any cruiser: the base heading is
@@ -369,6 +378,7 @@ BeeCruiseDrive beeCruiseDrive(double speed, double cruiseSpeed);
 /// and an NPC's cruise (NpcSystem) both step through here, so an oracle and a
 /// bee cannot come to fly differently.
 /// `movementScale` raises the global ceiling for controlled Universal mobs.
+/// Time O(1), space O(1).
 Vec2 stepBeeCruise(BeeCruise& cruise, double speed, double ceiling, double nowMillis, double dt,
                    Rng& rng, double movementScale = 1.0);
 
@@ -613,6 +623,7 @@ inline constexpr double kSummonArriveDistance = 100.0;
 /// `maxTurn` is the turn allowed this step, i.e. a rate multiplied by dt. A
 /// travel vector of no length holds the current angle rather than snapping to
 /// zero, which is what keeps a stopped mob facing where it was going.
+/// Time O(1), space O(1).
 double steerFacing(double current, Vec2 travel, bool hideRotation, bool reversed, double maxTurn);
 
 // ---------------------------------------------------------------------------
@@ -628,6 +639,7 @@ double steerFacing(double current, Vec2 travel, bool hideRotation, bool reversed
 /// asymmetry is deliberate and is the reason the reference's shooters are
 /// dangerous without being untouchable: a flower that walks in reaches them,
 /// because the mob holding its ground is the whole of the rule.
+/// Time O(1), space O(1).
 double shooterStandoff(double shotReach, double ownRadius, double targetRadius);
 
 /// Whether a shot fired now could still reach `gap` away: the shot has only to
@@ -637,6 +649,7 @@ double shooterStandoff(double shotReach, double ownRadius, double targetRadius);
 /// acquired inside and so far past the weapon, and firing anyway is a mob
 /// visibly shooting at something it cannot hit, on a cadence that is then
 /// unavailable for the shot it could.
+/// Time O(1), space O(1).
 bool shotCanReach(double gap, double shotReach, double targetRadius);
 
 // ---------------------------------------------------------------------------
@@ -649,6 +662,7 @@ class MobAiSystem {
     /// be handed that same World. `seed` fixes the AI's own rolls -- the
     /// wanders, a storm's headings, a web's angle -- so a test gets the same
     /// walk twice.
+    /// Time O(1), space O(1).
     explicit MobAiSystem(World& world, std::uint64_t seed = 0xA1B2C3D4E5F60717ull);
 
     /// Mints the wire id a projectile is broadcast under. Unset, a volley still
@@ -669,6 +683,7 @@ class MobAiSystem {
     ///
     /// A volley, a web and a dropped shot all land as deferred commands:
     /// nothing this pass creates exists until `commands` is flushed.
+    /// Time O(n + T), space O(mobs + S) (expected).
     void run(World& world, const Terrain& terrain, const SpatialGrid& grid,
              const std::vector<ViewBox>& views, double nowMillis, double dt, CommandBuffer& commands);
 
@@ -683,6 +698,7 @@ class MobAiSystem {
     /// Deliberately NOT gated on being seen: the seeds are real bodies, and a
     /// ring left un-carried would be a hitbox sitting where the mob used to
     /// be.
+    /// Time O(n^2 + T), space O(seeds + rings + S).
     void tickPetalRings(World& world, CommandBuffer& commands, double nowMillis = 0);
 
     /// Pulls every chain segment back to its spacing behind the one ahead of
@@ -697,6 +713,7 @@ class MobAiSystem {
     /// Reads the chains run() repaired this tick, so it belongs to the same
     /// tick as that run(). `views` is the list run() was given; a chain whose
     /// head is unseen is not placed.
+    /// Time O(T), space O(S) (including followChains()).
     void placeChains(World& world, const Terrain& terrain, const std::vector<ViewBox>& views);
 
     /// Per-run counters. Reset at the top of every run(), so they describe the
@@ -710,6 +727,7 @@ class MobAiSystem {
         std::uint64_t attacks = 0;     ///< contact attacks intended
         std::uint64_t promotions = 0;  ///< segments promoted to chain heads
     };
+    // Time O(1), space O(1).
     const Stats& stats() const { return stats_; }
 
   private:
@@ -784,6 +802,7 @@ class MobAiSystem {
 
         /// This drive as the mob runs it while disguised: one speed for every
         /// gait, and the disguise's say over whether it turns.
+        /// Time O(1), space O(1).
         Drive disguised() const {
             Drive out = *this;
             out.speed = disguiseSpeed;
@@ -801,24 +820,29 @@ class MobAiSystem {
         Realm realm = Realm::Overworld;
     };
 
+    // Time O(items), space O(items).
     Drive driveFor(std::uint16_t configIndex, Rarity rarity);
     /// driveFor, as `self` runs it this tick: disguised, while its MobAi says
     /// it still is, then scaled for a controlled Universal encounter.
+    /// Time O(items), space O(items).
     Drive driveOf(World& world, Entity self, const MobType& type);
 
     /// Adds the behaviour components this mob's TYPE calls for and it was not
     /// born with. Structural, so it runs before any component pointer is taken.
+    /// Time O(1), space O(1).
     void equipBehaviour(World& world, Entity self, const Drive& drive, double nowMillis);
 
     /// Lays a web where the mob stands when its WebClock is due. The web is a
     /// create(), so it lands as a deferred command like a volley. Called after
     /// the mob has steered, from both the wild and the pet pass, so it lays
     /// from where this tick's movement decision was made.
+    /// Time O(T), space O(S).
     void layWeb(World& world, Entity self, double nowMillis, CommandBuffer& commands);
 
     /// Drops the mob's `dropProjectile` petal at its tail when its DropClock
     /// is due: a shot born at a standstill that lies where it fell for the
     /// spec's lifetime. Called beside layWeb, for the same reasons.
+    /// Time O(T), space O(S).
     void dropProjectile(World& world, Entity self, double nowMillis, CommandBuffer& commands);
 
     /// A `recover` mob's mending: starts it once health falls under the line,
@@ -826,6 +850,7 @@ class MobAiSystem {
     /// Every tick, seen or not -- a heal that paused whenever nobody was
     /// looking would take as long as the players' wandering says rather than
     /// as long as the config does.
+    /// Time O(1), space O(1).
     void recover(World& world, Entity self, const Drive& drive, double nowMillis, double dt);
 
     /// Whether this mob runs its brain on this tick: whenever some flower's
@@ -836,6 +861,7 @@ class MobAiSystem {
     /// sent the bots at it. And the waves disc: a wave ends when its disc is
     /// clear and its hunters spawn spread over the whole disc, so every mob
     /// on it has to walk in whether anyone can see it yet or not.
+    /// Time O(views), space O(1).
     bool stepsThisTick(Vec2 position, double radius, Realm realm, Rarity rarity,
                        const std::vector<ViewBox>& views) const;
 
@@ -843,8 +869,10 @@ class MobAiSystem {
     /// velocity is dropped, because the movement phase integrates
     /// Motion::velocity and a mob that went unseen mid-chase would otherwise
     /// carry on along that heading.
+    /// Time O(1), space O(1).
     void holdUnseen(World& world, Entity self);
 
+    // Time O(T), space O(S) (including steerSandstorm() and steerAggressive()).
     void steerMob(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
                   Transform& transform, Motion& motion, const Body& body, const MobType& type,
                   MobAi& ai, const Drive& drive, double nowMillis, double dt, CommandBuffer& commands);
@@ -853,38 +881,47 @@ class MobAiSystem {
     /// its own store and its own friction -- and returns the heading facing
     /// should follow. `slow` is what a web or a pincer leaves of the mob's
     /// speed this tick.
+    /// Time O(T), space O(S) (including crawl() and roam()).
     Vec2 steerIdle(World& world, const Terrain& terrain, Entity self, const Transform& transform,
                    Motion& motion, MobAi& ai, const Drive& drive, double slow, double nowMillis,
                    double dt);
+    // Time O(1), space O(1).
     void driftPassive(World& world, Entity self, Motion& motion, MobAi& ai, const Drive& drive,
                       double slow, double nowMillis, double dt);
+    // Time O(1), space O(1).
     Vec2 wanderToPoint(WanderTarget& wander, Vec2 from, double speed, double nowMillis,
                        double movementScale);
     /// One tick of a `centipede_ai` head's crawl at `speed` (already slowed).
     /// Bends the heading, turns it off a wall ahead, and returns the velocity;
     /// the heading is left in `ai.wanderAngle`.
+    /// Time O(T), space O(S) (including turnOffWalls()).
     Vec2 crawl(const Terrain& terrain, const Transform& transform, MobAi& ai, const Drive& drive,
                double speed, double dt);
     /// One tick of a `digger_ai` mob's roam at `speed` (already slowed):
     /// re-picks the heading on its clock, turns it off a wall ahead, and
     /// writes the velocity -- through gardn's integrator for a gardn mover.
     /// The heading is left in `ai.wanderAngle`.
+    /// Time O(T), space O(S) (including turnOffWalls()).
     void roam(const Terrain& terrain, const Transform& transform, Motion& motion, MobAi& ai,
               const Drive& drive, double speed, double nowMillis, double dt);
     /// Whether a `digger_ai` mob is low enough to run rather than fight.
+    /// Time O(1), space O(1).
     static bool runsLow(World& world, Entity self, const Drive& drive);
 
     /// Weather. Blows toward a point re-picked on its own fast clock, and from
     /// kSandstormSuckRarity up drags the players around it in as it goes.
+    /// Time O(entities + cells + entries), space O(hits).
     Vec2 steerSandstorm(World& world, const SpatialGrid& grid, Entity self, const MobType& type,
                         const Transform& transform, MobAi& ai, double speed, double nowMillis,
                         double dt);
     /// Drags every player within kSandstormSuckRange toward `from`, which is
     /// where the storm ends this tick rather than where it started it.
+    /// Time O(entities + cells + entries), space O(hits).
     void suckPlayers(World& world, const SpatialGrid& grid, Vec2 from, Realm realm, double dt);
     /// True when the mob spent this tick walking back to whatever spawned it,
     /// with `desired` holding that walk. Crossing the retreat radius is also
     /// what makes it drop the target it was dragged out on.
+    /// Time O(1), space O(1).
     bool walkHome(World& world, Entity self, const Transform& transform, MobAi& ai, double chaseSpeed,
                   double nowMillis, Vec2& desired, CommandBuffer& commands);
     /// True when the mob has something to chase, with `desired` holding this
@@ -894,6 +931,7 @@ class MobAiSystem {
     /// every mob but a stinger shooter -- that one turns its back on its
     /// target to shoot, and retraces the swing afterwards. It arrives already
     /// stepped for this tick, which is why this branch needs `dt`.
+    /// Time O(entities + T), space O(S).
     bool steerAggressive(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
                          const MobType& type, const Transform& transform, const Body& body, MobAi& ai,
                          const Drive& drive, double chaseSpeed, double nowMillis, double dt,
@@ -901,6 +939,7 @@ class MobAiSystem {
     /// A mending mob's answer to `ai.target`: straight away from it at
     /// `chaseSpeed`, with no attack. Reports `desired` as steerAggressive does;
     /// false when the target has no position, with the target cleared.
+    /// Time O(1), space O(1).
     bool fleeTarget(World& world, const Transform& transform, MobAi& ai, double chaseSpeed,
                     Vec2& desired);
     /// The chase itself, once `ai.target` is settled: closes on it at
@@ -908,6 +947,7 @@ class MobAiSystem {
     /// and reports `desired` and `facing` as steerAggressive does. False when
     /// the target has no position, with the target cleared. Shared by the wild
     /// mob and the pet, which differ only in how they pick what to chase.
+    /// Time O(T), space O(S) (including stampAttack() and fireVolley()).
     bool pursueTarget(World& world, Entity self, const MobType& type, const Transform& transform,
                       const Body& body, MobAi& ai, const Drive& drive, double chaseSpeed,
                       double nowMillis, double dt, Vec2& desired, Vec2& facing,
@@ -916,6 +956,7 @@ class MobAiSystem {
     /// `bearing`, wild or on a leash: winds the rear round while a volley is
     /// due, fires once it has come round, and recovers otherwise. Returns
     /// where to point this tick. `travel` is what fireVolley hands the shot.
+    /// Time O(T), space O(S) (including fireVolley()).
     Vec2 stingerVolley(World& world, Entity self, const MobType& type, MobAi& ai, const Drive& drive,
                        const Transform& transform, double bearing, Vec2 travel, double nowMillis,
                        double dt, CommandBuffer& commands);
@@ -927,12 +968,14 @@ class MobAiSystem {
     /// kind, above its tier; PlayerVisuals::fools) is seen by that hostile mob
     /// only as a neutral one would see it: when its aggro is raised. Null
     /// `selfType` is a scan nothing fools.
+    /// Time O(n log n + T), space O(log candidates + S) (including segmentBlocked()).
     Entity acquireTarget(World& world, const Terrain& terrain, Entity self, Vec2 from, Realm realm,
                          double range, bool raisedOnly = false, const MobType* selfType = nullptr);
     /// Whether a hostile mob `self` of `selfType` must let go of `target`
     /// because the target's disguise fools it: true unless the flower provoked
     /// it (is on `self`'s chain's damage ledger) or glows (a bulb), the two
     /// things a neutral mob would still hold it for.
+    /// Time O(entities * contributors), space O(1).
     bool disguisedFrom(World& world, Entity self, const MobType& selfType, Entity target);
     /// The PET a wild mob settles for when no flower is to be had. Distinct
     /// from acquirePetPrey() below, which is the wild mob a pet goes after.
@@ -941,17 +984,20 @@ class MobAiSystem {
     /// broadphase: a player fields one or two summons, so the list is shorter
     /// than a single grid cell, and a world with no pets in it must not cost a
     /// query per hostile mob per tick.
+    /// Time O(n log n + T), space O(log candidates + S) (including segmentBlocked()).
     Entity acquirePetTarget(const Terrain& terrain, Entity self, Vec2 from, Realm realm, double range);
     /// The nearest contributor on `self`'s bounty ledger standing in `realm`
     /// within `radius` of `from`. The ledger outlives a teleport, so a
     /// contributor who left for another map is skipped however close its
     /// numbers look.
+    /// Time O(contributors), space O(1).
     Entity nearestAttacker(World& world, Entity self, Vec2 from, Realm realm, double radius) const;
     /// Whether `ai.target` is still worth chasing: gardn's lose clause. A
     /// NEUTRAL mob keeps what it has until it dies (or walks five viewports
     /// off); a HOSTILE one lets go past kMobTargetLeashScale times the circle
     /// it noticed the target in, or after kMobSightGraceMillis behind a wall.
     /// Writes the wall clock into `ai`, hence not const on it.
+    /// Time O(T), space O(S) (including segmentBlocked()).
     bool holdTarget(World& world, const Terrain& terrain, Entity self, Vec2 from, Realm realm,
                     MobAi& ai, double range, double nowMillis) const;
 
@@ -965,41 +1011,50 @@ class MobAiSystem {
     /// direct hits alone and is otherwise purely cosmetic. What a ledger
     /// cannot say is WHEN, so the growth in it since this mob last thought is
     /// what stands in for the call.
+    /// Time O(entities * contributors), space O(1) (expected).
     Entity freshProvoker(World& world, Entity self, Vec2 from, Realm realm);
 
     /// `self` and, when it heads a chain, every segment behind it: hurting any
     /// part of a centipede provokes the whole animal, so the whole animal's
     /// damage is one ledger.
+    /// Time O(1), space O(1) (expected, amortized).
     void collectChain(World& world, Entity self, std::vector<Entity>& out) const;
+    // Time O(entries), space O(1).
     void stampAttack(World& world, Entity self, MobAi& ai, double nowMillis, const Drive& drive);
     /// `shooterVelocity` is the velocity the shooter is about to travel at,
     /// not the one it is still carrying. The wild-mob path computes its
     /// `desired` vector and only writes it to Motion after this returns, so
     /// reading Motion here would inherit the PREVIOUS tick's travel -- and on
     /// the tick a mob acquires a target and fires, that is zero.
+    /// Time O(commands + T), space O(S).
     void fireVolley(World& world, Entity shooter, const MobType& type, MobAi& ai, const Drive& drive,
                     Vec2 from, double aimAngle, Vec2 shooterVelocity, double nowMillis,
                     CommandBuffer& commands);
 
     // -- pets ---------------------------------------------------------------
 
+    // Time O(entities + pets + T), space O(pets + S).
     void steerPets(World& world, const Terrain& terrain, const SpatialGrid& grid, double nowMillis,
                    double dt, CommandBuffer& commands);
     /// A sandstorm pet's leash: shadows the owner and comes home past
     /// kSandstormPetLeash. Its own rules, apart from every other pet's.
+    /// Time O(T), space O(S) (including segmentBlocked() and teleportPetToOwner()).
     Vec2 steerSandstormPet(World& world, const Terrain& terrain, Transform& transform, MobAi& ai,
                            Entity owner, Vec2 ownerPosition, double speed, double slow);
     /// True while a pet is off its owner's screen and walking back, with
     /// `desired` holding the walk. Also where a trapped pet is flagged.
+    /// Time O(T), space O(S) (including segmentBlocked()).
     bool walkToOwner(World& world, const Terrain& terrain, Entity self, const Transform& transform,
                      MobAi& ai, Vec2 ownerPosition, double returnSpeed, double nowMillis,
                      Vec2& desired);
     /// A pet's volley at `ai.target` from where it stands, without closing on
     /// it: the ownerless pet's and the cursor-driven one's. Returns where a
     /// stinger shooter has to point this tick, or zero to face its travel.
+    /// Time O(T), space O(S) (including fireVolley() and stingerVolley()).
     Vec2 volleyInPlace(World& world, Entity self, const MobType& type, MobAi& ai, const Drive& drive,
                        const Transform& transform, Vec2 travel, double nowMillis, double dt,
                        CommandBuffer& commands);
+    // Time O(T), space O(S) (including acquirePetPrey() and volleyInPlace()).
     void steerPet(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
                   Transform& transform, Motion& motion, const Body& body, const MobType& type,
                   MobAi& ai, Entity owner, bool ownerAlive, const Drive& drive, double nowMillis,
@@ -1008,19 +1063,25 @@ class MobAiSystem {
     /// the pet's sight, the one nearest the owner -- the one it holds winning
     /// ties within kPetRetargetMargin. Ownerless, the nearest to the pet
     /// within `range`.
+    /// Time O(n log n + T), space O(log candidates + S) (including query() and segmentBlocked()).
     Entity acquirePetPrey(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
                           Vec2 from, Realm realm, MobAi& ai, bool hasOwner, Vec2 ownerPosition,
                           double range);
     /// Pops a sandstorm pet onto a clear, visible ring position around its
     /// owner. False when nothing was clear and the pet stayed where it was.
+    /// Time O(T), space O(S) (including blocked() and segmentBlocked()).
     bool teleportPetToOwner(const Terrain& terrain, Transform& transform, Vec2 ownerPosition);
 
+    // Time O(pets + entities + segments), space O(1) (expected, amortized).
     void repairChains(World& world);
+    // Time O(entities * items + segments + T), space O(S) (including stepsThisTick() and placeFollower()).
     void followChains(World& world, const Terrain& terrain, const std::vector<ViewBox>& views);
+    // Time O(T), space O(S) (including resolveCircle() and driveFor()).
     void placeFollower(World& world, const Terrain& terrain, Entity self, Entity ahead);
     /// Keeps every nest's brood list (Spawner::children) to the escorts still
     /// standing, and releases a dying nest's. Spawning them is not this
     /// system's: SpawnSystem::runNests does it, later in the tick.
+    /// Time O(mobs + entities * children), space O(children).
     void pruneBroods(World& world);
 
     /// One seed, launched from the seat at `aim` and at the size it was
@@ -1029,6 +1090,7 @@ class MobAiSystem {
     ///
     /// Split out of the walk above so that the shot is assembled where the
     /// registry lookup already is and the walk stays a bookkeeping loop.
+    /// Time O(T), space O(S).
     void fireRingPetal(World& world, Entity self, const PetalRingSpec& spec, const MobType& type,
                        Vec2 from, double orbit, double seedRadius, Realm realm, double aim,
                        CommandBuffer& commands);

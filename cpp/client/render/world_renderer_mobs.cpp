@@ -2,6 +2,9 @@
 // body itself, with the mobs that need more than their art (diggers, garbage
 // piles, petal rings, a loaded sting).
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "client/render/world_renderer_internal.h"
 
 #include <algorithm>
@@ -52,6 +55,7 @@ constexpr std::uint32_t kDiggerBodyColor = 0x999999u;
 /// Two staggered rings: the `behind` one goes down before the face and shows
 /// only past the rim, the other lies over the rim and leaves the face clear.
 /// The leaf petal's colours, so the two read as the same plant.
+/// Time O(items), space O(1).
 void paintLeafCover(Canvas& canvas, int count, bool behind) {
     if (count <= 0) return;
     constexpr std::uint32_t kLeafFill = 0x39B54Au;
@@ -96,6 +100,7 @@ void paintLeafCover(Canvas& canvas, int count, bool behind) {
 
 } // namespace
 
+// Time O(1), space O(1) (expected).
 Vec2 WorldRenderer::mobEye(const MobDraw& mob) const {
     const MobConfig* config = content_ ? &content_->mob(mob.typeIndex) : nullptr;
     const bool upright = config != nullptr && config->hideRotation;
@@ -139,6 +144,7 @@ Vec2 WorldRenderer::mobEye(const MobDraw& mob) const {
     return state.offset;
 }
 
+// Time O(1), space O(1) (expected).
 Vec2 WorldRenderer::mobGaze(const MobDraw& mob) const {
     MobEye& state = mobEyes_[mob.netId];
     const Vec2 target{std::cos(mob.angle), std::sin(mob.angle)};
@@ -156,6 +162,7 @@ Vec2 WorldRenderer::mobGaze(const MobDraw& mob) const {
     return state.gaze;
 }
 
+// Time O(1), space O(1) (expected).
 MobMotion WorldRenderer::mobMotion(const MobDraw& mob, double clockSeconds) const {
     const auto entry = mobPaces_.emplace(mob.netId, MobPace{});
     MobPace& pace = entry.first->second;
@@ -210,6 +217,7 @@ MobMotion WorldRenderer::mobMotion(const MobDraw& mob, double clockSeconds) cons
     return motion;
 }
 
+// Time O(1), space O(1) (expected).
 double WorldRenderer::stingLoad(const MobDraw& mob, const MobConfig& config) const {
     const auto pace = mobPaces_.find(mob.netId);
     if (pace == mobPaces_.end() || !pace->second.unloaded) return 1.0;
@@ -223,6 +231,7 @@ double WorldRenderer::stingLoad(const MobDraw& mob, const MobConfig& config) con
     return t * t * (3.0 - 2.0 * t);
 }
 
+// Time O(ticks + T), space O(S) (including drawPetal()).
 void WorldRenderer::drawLoadedSting(Canvas& canvas, const MobConfig& config, const MobDraw& mob,
                                     Vec2 screen, double rotation, double grown, double zoom,
                                     double clockSeconds) const {
@@ -254,6 +263,7 @@ void WorldRenderer::drawLoadedSting(Canvas& canvas, const MobConfig& config, con
     }
 }
 
+// Time O(items * bytes), space O(bytes) (amortized).
 const std::vector<std::uint16_t>& WorldRenderer::droppablePetals() const {
     if (!droppablePetals_.empty() || !content_) return droppablePetals_;
     for (std::uint16_t i = 0; i < content_->petalCount(); ++i) {
@@ -277,6 +287,7 @@ const std::vector<std::uint16_t>& WorldRenderer::droppablePetals() const {
     return droppablePetals_;
 }
 
+// Time O(n^2), space O(bytes).
 void WorldRenderer::drawGarbagePile(Canvas& canvas, std::uint32_t netId, double baseSize,
                                     double timeSeconds) const {
     if (!sprites_ || !content_) return;
@@ -284,6 +295,7 @@ void WorldRenderer::drawGarbagePile(Canvas& canvas, std::uint32_t netId, double 
     // droppable petals and their artwork -- is this renderer's.
     paintGarbagePile(
         canvas, netId, baseSize, droppablePetals(),
+        // Callback time O(n^2), space O(bytes).
         [&](Canvas& target, std::uint16_t index, double x, double y, double size, double rotation) {
             const PetalConfig& config = content_->petal(index);
             sprites_->drawPetal(target, index, Rarity::Common, x, y,
@@ -291,6 +303,7 @@ void WorldRenderer::drawGarbagePile(Canvas& canvas, std::uint32_t netId, double 
         });
 }
 
+// Time O(n^2), space O(bytes).
 void WorldRenderer::drawDiggerMob(Canvas& canvas, const MobDraw& mob, double radius,
                                   double timeSeconds) const {
     const double scale = radius / kFlowerArtRadius;
@@ -307,6 +320,7 @@ void WorldRenderer::drawDiggerMob(Canvas& canvas, const MobDraw& mob, double rad
     canvas.restore();
 }
 
+// Time O(n^2), space O(bytes).
 void WorldRenderer::drawDiggerPicture(Canvas& canvas, double radius, double timeSeconds) const {
     const double scale = radius / kFlowerArtRadius;
     canvas.save();
@@ -317,6 +331,7 @@ void WorldRenderer::drawDiggerPicture(Canvas& canvas, double radius, double time
     canvas.restore();
 }
 
+// Time O(T), space O(S) (including draw calls).
 void WorldRenderer::drawRendererMobPicture(Canvas& canvas, std::uint16_t mobIndex, Rarity rarity,
                                            double radius, double timeSeconds) const {
     if (!content_ || mobIndex >= content_->mobCount()) return;
@@ -356,6 +371,7 @@ void WorldRenderer::drawRendererMobPicture(Canvas& canvas, std::uint16_t mobInde
     }
 }
 
+// Time O(T), space O(S) (including draw calls).
 void WorldRenderer::drawPetalRingMob(Canvas& canvas, const MobConfig& config, const MobDraw& mob,
                                      double radius, double rotation, bool mirrored, Vec2 bodyShift,
                                      double timeSeconds, const MobMotion* motion) const {
@@ -400,6 +416,7 @@ void WorldRenderer::drawPetalRingMob(Canvas& canvas, const MobConfig& config, co
     drawDecorativeRing(canvas, config, mob.rarity, radius, timeSeconds);
 }
 
+// Time O(ticks + T), space O(S) (including drawPetal()).
 void WorldRenderer::drawDecorativeRing(Canvas& canvas, const MobConfig& config, Rarity rarity,
                                        double radius, double timeSeconds) const {
     const std::uint16_t index = config.petalRing.petalIndex;
@@ -451,6 +468,7 @@ void WorldRenderer::drawDecorativeRing(Canvas& canvas, const MobConfig& config, 
     }
 }
 
+// Time O(1), space O(1).
 bool WorldRenderer::poseMob(const MobDraw& mob, const MobConfig* config, double zoom,
                             double clockSeconds, MobPose& pose) const {
     // A mob that has locked on beats its wings twice as fast, but only the two
@@ -497,6 +515,7 @@ bool WorldRenderer::poseMob(const MobDraw& mob, const MobConfig* config, double 
     return true;
 }
 
+// Time O(1), space O(1).
 double WorldRenderer::glitchFlowerReach(const MobConfig& config, const MobPose& pose) const {
     // The wrapper has to cover the RING, not just the body: it sizes its
     // buffer from the radius it is handed. The ring stays on the hitbox, so a
@@ -508,6 +527,7 @@ double WorldRenderer::glitchFlowerReach(const MobConfig& config, const MobPose& 
 /// (drawMobBody): it is under a pixel or two, and nothing can be made out.
 constexpr double kInvisibleMobDiameter = 1.5;
 
+// Time O(parts + T), space O(depth + S) (including nested drawing).
 void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobDraw& mob,
                                 double clockSeconds) const {
     // Mob Animation FPS: the clock the pose and the walk read moves on in
@@ -602,6 +622,7 @@ void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobD
         canvas.restore();
     } else if (config && config->petalRing.present) {
         const double radius = diameter * 0.5;
+        // Callback time O(T), space O(S) (including drawPetalRingMob()).
         const auto paint = [&](Canvas& target) {
             drawPetalRingMob(target, *config, mob, radius, rotation, mirrored, bodyShift, timeSeconds,
                              &motion);

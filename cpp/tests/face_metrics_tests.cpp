@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 #include "test_data.h"
 
@@ -23,12 +25,15 @@ using namespace flix;
 
 namespace {
 
+// Time O(bytes), space O(bytes).
 std::vector<std::uint8_t> stagedFace() {
     std::ifstream in(testsupport::dataDir() + "/Ubuntu-Bold.ttf", std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
+// Time O(bytes), space O(bytes).
 const Font& face() {
+    // Callback time O(bytes), space O(bytes).
     static const Font font = [] {
         Font f;
         f.setKerning(false);   // as client/ui/text.cpp loads it
@@ -38,12 +43,14 @@ const Font& face() {
     return font;
 }
 
+// Time O(1), space O(1).
 std::uint32_t bits(float value) {
     std::uint32_t out = 0;
     std::memcpy(&out, &value, sizeof out);
     return out;
 }
 
+// Time O(bytes), space O(bytes).
 std::string utf8(std::uint32_t c) {
     std::string s;
     if (c < 0x80) {
@@ -68,6 +75,7 @@ const float kSizes[] = {0.0f, -3.0f, 0.5f, 1.0f, 7.5f, 12.0f, 14.0f, 16.5f, 23.4
 
 /// Every codepoint the face maps, and a spread of ones it does not: controls,
 /// DEL, the C1 block, an arrow, emoji, the last plane.
+/// Time O(bytes), space O(bytes) (amortized).
 std::vector<std::uint32_t> probeCodepoints() {
     std::vector<std::uint32_t> out = face().mappedCodepoints();
     for (std::uint32_t c : {0x00u, 0x01u, 0x09u, 0x0Au, 0x1Fu, 0x7Fu, 0x80u, 0x9Fu, 0x2190u, 0x2660u,
@@ -79,6 +87,7 @@ std::vector<std::uint32_t> probeCodepoints() {
 
 /// Strings mixing mapped and unmapped characters with raw bytes, so the
 /// decoder's handling of malformed input is compared too.
+/// Time O(items * bytes), space O(bytes) (amortized).
 std::vector<std::string> probeStrings() {
     const std::vector<std::uint32_t> pool = probeCodepoints();
     std::mt19937 rng(20261017);
@@ -100,6 +109,7 @@ std::vector<std::string> probeStrings() {
 
 } // namespace
 
+// Time O(items + bytes), space O(items + bytes).
 TEST(face_metrics_table_is_of_the_staged_face) {
     const std::vector<std::uint8_t> bytes = stagedFace();
     CHECK(!bytes.empty());
@@ -111,6 +121,7 @@ TEST(face_metrics_table_is_of_the_staged_face) {
     CHECK(!ui::face_metrics::describes(bytes.data(), bytes.size() - 1));
 }
 
+// Time O(n^2 log n), space O(bytes).
 TEST(face_metrics_measures_every_character_as_the_face_does) {
     int mismatches = 0;
     for (std::uint32_t c : probeCodepoints()) {
@@ -128,6 +139,7 @@ TEST(face_metrics_measures_every_character_as_the_face_does) {
     CHECK_EQ(mismatches, 0);
 }
 
+// Time O(n^2 log n), space O(bytes).
 TEST(face_metrics_measures_every_run_as_the_face_does) {
     int mismatches = 0;
     for (const std::string& s : probeStrings()) {
@@ -146,6 +158,7 @@ TEST(face_metrics_measures_every_run_as_the_face_does) {
     CHECK_EQ(mismatches, 0);
 }
 
+// Time O(bytes), space O(bytes).
 TEST(face_metrics_em_box_is_the_faces) {
     int mismatches = 0;
     for (int tenth = -20; tenth <= 4000; ++tenth) {
@@ -160,6 +173,7 @@ TEST(face_metrics_em_box_is_the_faces) {
     CHECK_EQ(mismatches, 0);
 }
 
+// Time O(bytes * log glyphs), space O(bytes).
 TEST(face_metrics_measures_a_run_too_long_for_exact_float_as_the_face_does) {
     // Past 2^24 font units the face's float sum starts to round, and the
     // table's integer sum would not; measure() switches to the face's own
@@ -171,6 +185,7 @@ TEST(face_metrics_measures_a_run_too_long_for_exact_float_as_the_face_does) {
     }
 }
 
+// Time O(n^3), space O(bytes).
 TEST(font_outlines_stay_inside_their_glyph_boxes) {
     // At one em to the pixel the outline Font decodes is in font units, so
     // its points and the glyf header's box meet with no rounding between

@@ -5,6 +5,9 @@
 // tested without a server. The handlers that answer the client and pay a claim
 // are GameServer's, in achievements.cpp.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <string>
 #include <unordered_map>
@@ -25,6 +28,7 @@ inline constexpr const char* kAchievementsKey = "achievements";
 inline constexpr const char* kBestCraftKey = "bestCraft";
 
 /// Notes a successful craft of `made` on the record, for CraftedAtRarity.
+/// Time O(log fields + bytes), space O(bytes).
 void recordCraft(PlayerRecord& record, Rarity made);
 
 /// Every figure an achievement goal reads, gathered in one pass over the
@@ -51,22 +55,27 @@ struct AchievementStats {
     int bestCrafted = -1;
 };
 
+// Time O(n^3 + T), space O(members + bytes + slots) (expected).
 AchievementStats achievementStats(const PlayerRecord& record);
 
 /// The goal's figure for `def`, capped at its target: what the panel's bar
 /// shows. Complete exactly when it equals `def.target`.
+/// Time O(bytes), space O(1) (expected).
 double achievementProgress(const AchievementDef& def, const AchievementStats& stats);
 
+// Time O(bytes), space O(1).
 inline bool achievementComplete(const AchievementDef& def, const AchievementStats& stats) {
     return achievementProgress(def, stats) >= def.target;
 }
 
 /// Whether the record already holds a claim of `def`. Read only.
+/// Time O(log fields + bytes), space O(bytes).
 bool achievementClaimed(const PlayerRecord& record, const AchievementDef& def);
 
 /// The name style the record wears, as the wire carries it
 /// (PlayerVisuals::nameStyle): kNoNameStyle unless the record names a style
 /// whose achievement it has claimed. Read only.
+/// Time O(log fields + bytes + iterations), space O(bytes).
 std::uint8_t wornNameStyle(const PlayerRecord& record);
 
 } // namespace flix

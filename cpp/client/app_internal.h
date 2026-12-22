@@ -16,6 +16,7 @@
 //
 // Nothing outside client/app*.cpp includes this.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cctype>
 #include <string>
 
@@ -54,6 +55,7 @@ inline constexpr int kDesignHeight = 1080;
 /// True while the pointer is over this client's window. Window gets the answer
 /// from DOM enter/leave callbacks in a page and SDL focus on the desktop; a
 /// bounds test against the last position cannot answer after the pointer left.
+/// Time O(1), space O(1).
 inline bool pointerInWindow(const Window& window) {
     return window.pointerInside();
 }
@@ -61,6 +63,7 @@ inline bool pointerInWindow(const Window& window) {
 /// "ant_hell" -> "Ant Hell": a map or biome id, which is a file stem rather
 /// than something anyone wrote to be read, as a label. Shared by the spawn
 /// picker's tabs (app_lobby.cpp) and the minimap's caption (app_minimap.cpp).
+/// Time O(bytes), space O(bytes) (amortized).
 inline std::string titleCaseId(const std::string& id) {
     std::string out;
     out.reserve(id.size());

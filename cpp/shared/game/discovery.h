@@ -10,6 +10,8 @@
 // Nothing of an area's shape travels: the client bakes the outlines from the
 // realm's seed, as it bakes the ground, and the server sends only keys.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -46,9 +48,11 @@ inline constexpr double kDiscoveryPersistMillis = 10000.0;
 /// three or four bytes where its keys written out in hex were about twenty.
 /// Duplicates are dropped and the order of `keys` does not matter; a key that
 /// no section could have (its biome byte 0 or past 64) is left out.
+/// Time O(n^2), space O(keys + zones + bytes) (amortized).
 std::string encodeDiscoveredAreas(std::vector<std::uint64_t> keys);
 /// Reads encodeDiscoveredAreas's string back. False, with `out` holding what
 /// was read before the fault, for anything else.
+/// Time O(bytes), space O(bytes) (amortized).
 bool decodeDiscoveredAreas(const std::string& text, std::vector<std::uint64_t>& out);
 
 } // namespace flix

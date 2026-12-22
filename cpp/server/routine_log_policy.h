@@ -3,6 +3,7 @@
 // Never use this policy for authentication, moderation, admin commands,
 // database edits, permission changes or economy/ownership audit records.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <array>
 #include <string_view>
 
@@ -12,6 +13,7 @@ namespace flix {
 inline constexpr bool kRoutineLogExclusionsEnabled = false;
 inline constexpr std::array<std::string_view, 1> kRoutineLogExcludedAccounts{"a19kisme"};
 
+// Time O(items), space O(1).
 inline bool shouldLogRoutineActivity(std::string_view accountUsername) {
     if (!kRoutineLogExclusionsEnabled) return true;
     for (const auto excluded : kRoutineLogExcludedAccounts) {

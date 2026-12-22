@@ -1,6 +1,8 @@
 // Scheduled restarts, with their warnings in chat, and the self-update that
 // schedules one once a new build is installed.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -19,6 +21,7 @@ namespace {
 constexpr std::array<double, 4> kRestartWarnings = {600000.0, 300000.0, 60000.0, 10000.0};
 
 /// "daily" is the only reason with a friendlier name than itself.
+/// Time O(bytes), space O(bytes).
 std::string restartReasonText(const std::string& reason) {
     return reason == "daily" ? "daily maintenance" : reason;
 }
@@ -27,6 +30,7 @@ std::string restartReasonText(const std::string& reason) {
 /// the same reason /guild-info's bullet was: there is one font in this build
 /// and it cannot draw that glyph, so the sign would arrive as a hole in the
 /// sentence. The words are the reference's, unchanged.
+/// Time O(bytes), space O(bytes).
 std::string restartWarning(double millis, const std::string& reason) {
     if (millis >= 60000.0) {
         const long minutes = std::lround(millis / 60000.0);
@@ -40,6 +44,7 @@ std::string restartWarning(double millis, const std::string& reason) {
 
 } // namespace
 
+// Time O(iterations + bytes), space O(bytes).
 bool GameServer::scheduleRestart(double delayMillis, const std::string& reason) {
     // A restart that has already announced itself and closed the door is not
     // one anybody can reschedule.
@@ -60,12 +65,14 @@ bool GameServer::scheduleRestart(double delayMillis, const std::string& reason) 
     return true;
 }
 
+// Time O(1), space O(1).
 bool GameServer::cancelScheduledRestart() {
     if (restart_.firing || !restart_.pending) return false;
     restart_ = ScheduledRestart{};
     return true;
 }
 
+// Time O(bytes), space O(bytes).
 bool GameServer::scheduledRestartInfo(double& remainingMillis, std::string& reason) const {
     if (!restart_.pending && !restart_.firing) return false;
     remainingMillis = std::max(0.0, restart_.atMillis - clockMillis_);
@@ -73,6 +80,7 @@ bool GameServer::scheduledRestartInfo(double& remainingMillis, std::string& reas
     return true;
 }
 
+// Time O(sessions + T), space O(S) (when a restart is due).
 void GameServer::serviceScheduledRestart(double nowMillis) {
     if (restart_.firing) {
         // The gap between the last word and the exit exists so the socket
@@ -109,6 +117,7 @@ void GameServer::serviceScheduledRestart(double nowMillis) {
     std::printf("[restart] scheduled restart triggered (reason: %s)\n", restart_.reason.c_str());
 }
 
+// Time O(strings + bytes + T), space O(bytes + S).
 void GameServer::serviceAutoUpdate() {
     net::Connection* requester = updateRequester_ != 0 ? listener_.find(updateRequester_) : nullptr;
 

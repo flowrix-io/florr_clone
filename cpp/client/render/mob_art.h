@@ -60,6 +60,8 @@
 // function of the attributes it is given, which is what lets the world, the
 // bestiary and a contact sheet all call it and get the same picture.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -202,6 +204,7 @@ inline constexpr double kGaitRadiansPerUnitWalked = 0.015 * 4.0;
 /// reason: `image` is the one field that says what a mob LOOKS like, so a mob
 /// drawn by code should say so there rather than in a table somewhere else
 /// that a new mob has to be added to twice.
+/// Time O(bytes), space O(bytes).
 MobArt mobArtFor(const std::string& image);
 
 /// What a summon's body is painted in: gardn's FLOWER_COLORS[kYellow], the
@@ -306,11 +309,13 @@ struct MobMotion {
 
 /// True for the arts whose picture the world renderer paints
 /// (SpriteCache::RendererPainter) rather than paintMobArt.
+/// Time O(1), space O(1).
 inline bool rendererDrawn(MobArt art) {
     return art == MobArt::Flower || art == MobArt::Garbage;
 }
 
 /// Paints `art` about the origin. `None` draws nothing.
+/// Time O(n^2), space O(bytes).
 void paintMobArt(Canvas&, MobArt art, const MobArtAttributes&);
 
 /// Draws one petal of a garbage pile: petal type `petal`, centred on (x, y)
@@ -330,12 +335,14 @@ using GarbagePetalPainter =
 /// it is shoved. A picture passes 0 and gets the same pile every time.
 /// `petals` is the droppable-petal list (WorldRenderer::droppablePetals);
 /// empty draws nothing.
+/// Time O(pixels), space O(1).
 void paintGarbagePile(Canvas&, std::uint32_t seed, double diameter,
                       const std::vector<std::uint16_t>& petals, const GarbagePetalPainter& paintPetal);
 
 /// The outline every gardn body wears: its own fill at 0.8 HSV value, which
 /// for an opaque colour is the channels scaled. Also what a petal's
 /// `rarityFills` repaint derives its strokes from.
+/// Time O(1), space O(1).
 std::uint32_t outlineOf(std::uint32_t rgb);
 
 /// How far a flower's pupils travel from the middle of their eyes, across and
@@ -349,6 +356,7 @@ inline constexpr double kFlowerEyeTravelY = 4.4;
 /// the white pupils `eyeX`, `eyeY` off the sockets' middles and clipped to
 /// them, and a hairline rim over the pupils' edge. The one drawing of them --
 /// every flower the world renderer draws, and the trader, come through here.
+/// Time O(1), space O(1).
 void paintFlowerEyes(Canvas&, double eyeX, double eyeY);
 
 } // namespace flix

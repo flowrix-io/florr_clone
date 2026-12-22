@@ -18,6 +18,7 @@
 // copies (a manifest entry with `copies`), whose broods take their tier from
 // the mob the party walked in through.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <string>
 
 #include "shared/game/rarity.h"
@@ -47,17 +48,20 @@ inline constexpr std::uint32_t kPrestigeYellow = 0xFFD43Bu;
 
 /// A mob rolled at `rolled` for an ordinary band, as it stands in that band's
 /// prestige twin: one tier up, and never past super.
+/// Time O(1), space O(1).
 inline constexpr Rarity prestigeRarity(Rarity rolled) {
     const int raised = rarityIndex(rolled) + kPrestigeRarityStep;
     return raised > rarityIndex(kPrestigeRarityCap) ? kPrestigeRarityCap : static_cast<Rarity>(raised);
 }
 
 /// True for a tier that can never stand in a prestige realm.
+/// Time O(1), space O(1).
 inline constexpr bool barredFromPrestige(Rarity rarity) {
     return rarityIndex(rarity) > rarityIndex(kPrestigeRarityCap);
 }
 
 /// `prestige_garden` -> `garden`; anything else unchanged.
+/// Time O(bytes), space O(bytes).
 inline std::string stripPrestigePrefix(const std::string& id) {
     const std::string prefix = kPrestigeMapPrefix;
     return id.rfind(prefix, 0) == 0 ? id.substr(prefix.size()) : id;

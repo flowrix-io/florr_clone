@@ -37,6 +37,9 @@
 // outright without a database lookup for kBlockMillis. It is a RATE test, so
 // a crowd of people behind one NAT, each refused once, never trips it.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -177,10 +180,12 @@ struct AddressStanding {
 /// forged and neither is believed: the answer is the peer itself, which puts
 /// the request in loopback's own bucket rather than in one a client chose.
 /// With both set (the usual `proxy_set_header` pair), they always agree.
+/// Time O(items + bytes + T), space O(bytes + S) (amortized).
 std::string clientAddress(const std::string& peer, const net::ForwardedHeaders& headers);
 
 /// Whether `address` (bare, no port) is in one of Cloudflare's published edge
 /// ranges (https://www.cloudflare.com/ips/).
+/// Time O(n^2), space O(bytes + n).
 bool isCloudflareAddress(const std::string& address);
 
 /// Whether a socket from `peer` came through a proxy this server trusts (a
@@ -188,6 +193,7 @@ bool isCloudflareAddress(const std::string& address);
 /// to the port: one that does carries the proxy's forwarding headers. A
 /// client that came that way is never sent to a server's own port, which is
 /// reachable only straight (cluster/gateway.cpp gwRedirectTarget).
+/// Time O(n^2), space O(bytes + n).
 bool cameThroughProxy(const std::string& peer, const net::ForwardedHeaders& headers);
 
 /// The key an address is limited under.
@@ -197,17 +203,21 @@ bool cameThroughProxy(const std::string& peer, const net::ForwardedHeaders& head
 /// gets one key however its address is spelled. IPv6 keys on the /64 prefix:
 /// a residential allocation is 2^64 addresses, so limiting the full address is
 /// no limit.
+/// Time O(n^2), space O(bytes + n).
 std::string addressKey(const std::string& peer);
 
 class AccountLimiter {
   public:
     /// Says once, on stderr, when this build is not enforcing anything.
+    /// Time O(1), space O(1).
     AccountLimiter();
 
     /// Whether a spend costs anything. False in a development build; a test
     /// that exercises the limits themselves turns it back on, which is also
     /// what makes those tests say out loud that they are about enforcement.
+    /// Time O(1), space O(1).
     bool enforced() const { return enforced_; }
+    // Time O(1), space O(1).
     void setEnforced(bool on) { enforced_ = on; }
 
     /// Spend one account creation's budget -- a registration or a guest.
@@ -221,15 +231,18 @@ class AccountLimiter {
     /// Nothing is consumed unless every limit agrees. A failed attempt (name
     /// taken, weak password) still costs its token: otherwise probing which
     /// names exist is free.
+    /// Time O(n^2 + T), space O(n + S) (including sweepCreators() and denied()).
     LimitVerdict spendRegistration(const std::string& key,
                                    const std::function<AddressStanding()>& standing, double nowMillis);
 
     /// Spend one login attempt's budget. A password guess costs the guesser
     /// nothing and costs this server a bcrypt verify.
+    /// Time O(n^2), space O(strings + log items + bytes).
     LimitVerdict spendLoginAttempt(const std::string& key, double nowMillis);
 
     /// Hand back a login token after the credentials turned out to be right,
     /// so a busy legitimate player is never held back by this.
+    /// Time O(bytes), space O(1) (expected).
     void refundLoginAttempt(const std::string& key);
 
     /// A log line for a refused attempt, or empty when one was written too
@@ -239,9 +252,11 @@ class AccountLimiter {
     /// turns a registration flood into a disk flood. One line per window says
     /// the same thing -- that an attack is happening, and where from -- and
     /// carries how many refusals it stands for.
+    /// Time O(bytes), space O(bytes).
     std::string refusalLogLine(const std::string& address, LimitScope scope, double nowMillis);
 
     /// Test hook: forget everything.
+    /// Time O(strings + buckets), space O(1).
     void reset(double nowMillis);
 
   private:
@@ -263,13 +278,17 @@ class AccountLimiter {
         double blockedUntilMillis = 0;
     };
 
+    // Time O(n^2), space O(strings + log items) (expected).
     Bucket& bucketFor(std::unordered_map<std::string, Bucket>& table, const std::string& key,
                       double burst, double refillPerSecond, double nowMillis);
+    // Time O(n^2), space O(strings + log items) (expected, amortized).
     void sweep(std::unordered_map<std::string, Bucket>& table, double burst, double refillPerSecond,
                double nowMillis);
+    // Time O(n^2), space O(strings + log items) (expected, amortized).
     void sweepCreators(double nowMillis);
     /// Records a refusal against `creator`, and blocks it when that is one
     /// too many. Returns true when this strike is the one that blocked it.
+    /// Time O(1), space O(1).
     bool strike(Creator& creator, double nowMillis);
 
     bool enforced_ = kAccountLimitsEnforcedByDefault;

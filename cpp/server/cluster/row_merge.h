@@ -12,6 +12,8 @@
 //
 // cpp/docs/ARCHITECTURE.md, "Sharding".
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <string>
 
 #include "shared/core/json.h"
@@ -19,10 +21,12 @@
 namespace flix {
 
 /// What turns `from` into `to`, or null when nothing differs.
+/// Time O(T), space O(S) (including difference()).
 Json rowDifference(const Json& from, const Json& to);
 
 /// Applies a difference. An amount that would take a count below zero leaves
 /// it at zero: whatever the other side spent meanwhile is spent.
+/// Time O(bytes + nodes * log fields), space O(depth + bytes) (including copied values).
 void applyRowDifference(Json& row, const Json& difference);
 
 } // namespace flix

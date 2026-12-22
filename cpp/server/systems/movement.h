@@ -14,6 +14,9 @@
 // stops it -- except a carrot's (Projectile::bouncesOffWalls), which meets
 // walls as a body does and comes back off them.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -204,13 +207,16 @@ struct StepOutcome {
 /// for it, and only a bouncing shot collides with terrain at all. The few
 /// other moves that opt in -- a mob's knockback being spent, a loose petal's
 /// contact push, a coasting moon -- say so where they are made.
+/// Time O(steps + T), space O(S).
 StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec2 velocity,
                         double radius, double dt, bool collideTerrain = true,
                         bool refuseWallCrossing = false);
 
 /// Total, non-throwing sanitisers. Every one of them maps NaN to a safe value,
 /// which is why they are written as failed `>` tests rather than `<=` ones.
+/// Time O(1), space O(1).
 double sanitizeCollisionRadius(double radius);
+// Time O(1), space O(1).
 Vec2 sanitizeMovementVelocity(Vec2 velocity);
 
 /// Whether a shove leaves this mob where it stands.
@@ -220,6 +226,7 @@ Vec2 sanitizeMovementVelocity(Vec2 velocity);
 /// nest, a rock, a cactus, the target dummy. Nothing would ever walk one of
 /// them back, so a ring that nudged a nest would leave it wherever the fight
 /// ended, and in time inside a wall.
+/// Time O(1), space O(1).
 bool anchoredAgainstKnockback(World& world, const ContentRegistry& registry, Entity e);
 
 // ---------------------------------------------------------------------------
@@ -251,12 +258,15 @@ class MovementSystem {
     std::function<bool(Entity)> takesTeleporters;
 
     /// Convenience entry point used by focused tests.
+    /// Time O(bodies + cells + candidates + T), space O(bodies + cells + S) (including collision checks).
     void run(World& world, const Terrain& terrain, double nowMillis, double dt);
 
     /// TypeScript advances flowers and their post-movement petal pipeline
     /// before mob AI. The server loop calls these two phases separately to
     /// preserve that ordering while this class still owns all integration.
+    /// Time O(players + anchors + T), space O(players + S) (including terrain and teleporter checks).
     void runPlayerPhase(World& world, const Terrain& terrain, double nowMillis, double dt);
+    // Time O(bodies + cells + candidates + T), space O(bodies + cells + S) (including collision checks).
     void runWorldPhase(World& world, const Terrain& terrain, double nowMillis, double dt);
 
     /// Replicator::viewportReach: how far past the drawn screen a flower's
@@ -267,8 +277,10 @@ class MovementSystem {
     /// SpatialGrid::sizeToRealms). Until then every map realm but the
     /// overworld is ONE cell, and each mob's neighbour query returns every mob
     /// in its biome: separation goes quadratic in a biome's population.
+    /// Time O(realms + rows), space O(rows).
     void sizeToRealms(const Terrain& terrain) { separationGrid_.sizeToRealms(terrain); }
     /// Only tests read it: how they check that sizing reached this grid.
+    /// Time O(1), space O(1).
     const SpatialGrid& separationGrid() const { return separationGrid_; }
 
   private:
@@ -279,6 +291,7 @@ class MovementSystem {
     /// the World changes -- a cached archetype list belongs to the world it
     /// was built against, and reusing it against another reads freed storage.
     struct Queries {
+        // Time O(1), space O(1).
         explicit Queries(World& world);
 
         Query<PlayerTag, Transform, Motion, Body, PlayerInput> players;
@@ -379,65 +392,85 @@ class MovementSystem {
     /// is not in this pass.
     static constexpr std::uint32_t kNoSeparationEntry = 0xFFFFFFFFu;
 
+    // Time O(1), space O(1).
     void bind(World& world);
     /// Spends whatever a bubble threw a moon with: its velocity decays under
     /// the friction a flower's does with no input asking for any, and the
     /// body is stepped through the walls as a flower is. That shared decay is
     /// what lets popImpulse aim a pop at the moon with the flower's numbers.
     /// Run at the head of the player phase, where a flower spends ITS pop.
+    /// Time O(entities + T), space O(S).
     void coastRingAnchors(World& world, const Terrain& terrain, double dt);
+    // Time O(players + T), space O(S).
     void movePlayers(World& world, const Terrain& terrain, double nowMillis, double dt);
     /// The teleporter pads: the suction well, the dwell and the jump.
     ///
     /// Part of the player pipeline rather than a system of its own because it
     /// is the last thing the reference does to a flower's position, after
     /// everything else that tick has had its say.
+    /// Time O(players + T), space O(S).
     void stepTeleporters(World& world, double nowMillis, double dt);
     /// Puts a flower back outside every NPC body it has walked into. NPCs are
     /// solid to flowers, and they do not give way: the flower is moved, the
     /// NPC stays on its mark.
+    /// Time O(items + T), space O(S) (including resolveCircle()).
     void pushOutOfNpcs(const Terrain& terrain, Transform& transform, double radius,
                        bool phase = false) const;
     /// Rebuilds npcDiscs_. NPCs do not move between the two movement phases
     /// of one tick, but either phase may be the first to run in a test.
+    /// Time O(bodies), space O(bodies).
     void collectNpcDiscs();
     /// Rebuilds looseDiscs_ from the live transforms, and writes it back.
+    /// Time O(bodies), space O(bodies).
     void collectLooseDiscs(World& world);
+    // Time O(bodies), space O(1).
     void storeLooseDiscs(World& world) const;
     /// A flower walking into a loose petal: half the overlap is taken back
     /// this tick (softLooseContact in movement.cpp), the petal giving way by
     /// the flower's mass over both and no further than the walls let it, and
     /// the flower by the rest. Soft like a mob, not flush like an NPC.
+    /// Time O(items + T), space O(S) (including softLooseContact()).
     void shoveLooseBodies(const Terrain& terrain, Transform& transform, const Body& body,
                           bool phase = false);
     /// The loose petals against everything the world phase moved, just as
     /// softly: mobs (by mass, a stationary one never giving way), NPCs (which
     /// never do), and each other (by mass). Runs after separation, so it sees
     /// the mobs where they finally stand this tick.
+    /// Time O(items * candidates + items^2 + T), space O(S).
     void collideLooseBodies(World& world, const Terrain& terrain);
+    // Time O(mobs + T), space O(S).
     void moveMobs(World& world, const Terrain& terrain, double nowMillis, double dt);
     /// Whether this mob goes through walls where it stands: a Universal
     /// encounter anywhere on Hel (movement.cpp).
+    /// Time O(1), space O(1).
     bool universalPhasesWalls(const World& world, const Terrain& terrain, Entity e,
                               const Transform& transform) const;
+    // Time O(projectiles + T), space O(S).
     void moveProjectiles(World& world, const Terrain& terrain, double dt);
 
     /// Pushes overlapping mobs apart. Runs once everything has moved, so a
     /// shove is never undone by the mover it was computed against.
+    /// Time O(mobs + cells + candidates), space O(mobs + candidates).
+    /// Quadratic time if every mob overlaps.
     void separateMobs(World& world, const Terrain& terrain);
     /// Flattens the eligible mobs into `separationSet_` and files them in
     /// `separationGrid_`.
+    /// Time O(n^2), space O(S).
     void buildSeparationSet(World& world);
     /// The seen gate (observers.h): false for a mob no flower's streamed box
     /// reaches. Such a mob neither moves nor collides this tick.
+    /// Time O(views), space O(1).
     bool mobSeen(World& world, Entity e, Vec2 position, double radius, Realm realm) const;
 
     /// Collected lazily: a tick with no seeking projectile pays nothing.
+    /// Time O(targets), space O(1).
     void collectSeekTargets();
+    // Time O(targets), space O(1).
     Entity findSeekTarget(Entity self, const Projectile& projectile, Team team, Vec2 position,
                           double heading) const;
     /// The one-shot launch correction. Returns the velocity the shot leaves
     /// with, which is `velocity` itself when nothing was in the cone.
+    /// Time O(targets), space O(1).
     Vec2 aimAtLaunch(World& world, Entity self, Vec2 position, const Projectile& projectile,
                      Vec2 velocity);
 

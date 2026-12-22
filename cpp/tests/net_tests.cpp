@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "test.h"
 
 #include "shared/net/bytebuffer.h"
@@ -22,6 +24,7 @@ using namespace flix::net;
 // ByteWriter / ByteReader
 // ---------------------------------------------------------------------------
 
+// Time O(bytes), space O(bytes).
 TEST(bytebuffer_round_trips_every_scalar) {
     ByteWriter w;
     w.u8(0xAB);
@@ -56,6 +59,7 @@ TEST(bytebuffer_round_trips_every_scalar) {
     CHECK_EQ(r.remaining(), std::size_t(0));
 }
 
+// Time O(1), space O(1).
 TEST(varint_round_trips_and_spends_bytes_by_magnitude) {
     const std::uint32_t values[] = {0, 1, 127, 128, 16383, 16384, 2097151, 2097152,
                                     268435455, 268435456, 0xFFFFFFFFu};
@@ -71,6 +75,7 @@ TEST(varint_round_trips_and_spends_bytes_by_magnitude) {
     }
 }
 
+// Time O(1), space O(1).
 TEST(an_overlong_varint_fails_the_reader) {
     // Five continuation bytes: a sixth would be needed, and no u32 has one.
     const std::uint8_t endless[] = {0x80, 0x80, 0x80, 0x80, 0x80, 0x01};
@@ -89,6 +94,7 @@ TEST(an_overlong_varint_fails_the_reader) {
     CHECK(!r3.ok());
 }
 
+// Time O(1), space O(1).
 TEST(reading_past_the_end_fails_softly) {
     ByteWriter w;
     w.u16(7);
@@ -102,6 +108,7 @@ TEST(reading_past_the_end_fails_softly) {
     CHECK_EQ(r.remaining(), std::size_t(0));
 }
 
+// Time O(bytes), space O(bytes).
 TEST(truncated_string_length_does_not_overrun) {
     ByteWriter w;
     w.u16(5000);          // claims 5000 bytes follow
@@ -111,6 +118,7 @@ TEST(truncated_string_length_does_not_overrun) {
     CHECK(!r.ok());
 }
 
+// Time O(1), space O(1).
 TEST(quantised_angles_survive_the_round_trip) {
     for (int i = -720; i <= 720; i += 7) {
         const double radians = i * kPi / 180.0;
@@ -123,6 +131,7 @@ TEST(quantised_angles_survive_the_round_trip) {
     }
 }
 
+// Time O(1), space O(1).
 TEST(unit_ratios_clamp_and_round_trip) {
     ByteWriter w;
     w.unitByte(0.0); w.unitByte(1.0); w.unitByte(0.5);
@@ -137,6 +146,7 @@ TEST(unit_ratios_clamp_and_round_trip) {
     CHECK_NEAR(r.unitShort(), 0.3333, 1.0 / 65535.0);
 }
 
+// Time O(1), space O(1).
 TEST(positions_keep_sub_pixel_accuracy_at_the_world_edge) {
     ByteWriter w;
     w.position({59999.75, -59999.75});
@@ -147,6 +157,7 @@ TEST(positions_keep_sub_pixel_accuracy_at_the_world_edge) {
     CHECK_NEAR(back.y, -59999.75, 0.01);
 }
 
+// Time O(1), space O(1).
 TEST(reserved_counts_can_be_patched_after_the_fact) {
     ByteWriter w;
     const std::size_t countAt = w.reserveU16();
@@ -160,6 +171,7 @@ TEST(reserved_counts_can_be_patched_after_the_fact) {
     CHECK(r.ok());
 }
 
+// Time O(1), space O(1).
 TEST(input_frames_round_trip_through_the_wire) {
     InputFrame sent;
     sent.sequence = 123456;
@@ -184,6 +196,7 @@ TEST(input_frames_round_trip_through_the_wire) {
     CHECK(r.ok());
 }
 
+// Time O(bytes), space O(1).
 TEST(content_hash_detects_a_changed_config) {
     const std::uint32_t a = contentHash("{\"bee\":{\"damage\":50}}");
     const std::uint32_t b = contentHash("{\"bee\":{\"damage\":51}}");
@@ -205,18 +218,22 @@ struct Recorder : TransportHandler {
     std::vector<std::string> disconnects;
     std::vector<ConnectionId> ids;
 
+    // Time O(1), space O(1) (amortized).
     void onConnect(Connection& c) override {
         connects.push_back(c.peer());
         ids.push_back(c.id());
     }
+    // Time O(T), space O(S).
     void onMessage(Connection& c, ByteReader& r) override {
         messages.push_back(r.str());
     }
+    // Time O(T), space O(S).
     void onDisconnect(Connection& c, const std::string& reason) override {
         disconnects.push_back(reason);
     }
 };
 
+// Time O(bytes), space O(bytes).
 ByteWriter textFrame(const std::string& s) {
     ByteWriter w;
     w.str(s);
@@ -225,6 +242,7 @@ ByteWriter textFrame(const std::string& s) {
 
 /// Pumps both ends until `done` holds or the budget runs out. Returns whether
 /// the condition was reached, so a hung test fails rather than blocking CI.
+/// Time O(T), space O(S) (including poll() and flush()).
 template <class F>
 bool pump(Listener& server, Recorder& serverSide, Dialer& client, Recorder& clientSide, F done) {
     for (int i = 0; i < 400; ++i) {
@@ -239,6 +257,7 @@ bool pump(Listener& server, Recorder& serverSide, Dialer& client, Recorder& clie
 
 /// Binds an ephemeral port by trying a range; a fixed port would collide with
 /// a previous run's socket still in TIME_WAIT.
+/// Time O(bytes + connections), space O(bytes).
 bool startOnFreePort(Listener& listener, std::uint16_t& portOut) {
     std::string error;
     for (std::uint16_t port = 47800; port < 47860; ++port) {
@@ -249,6 +268,7 @@ bool startOnFreePort(Listener& listener, std::uint16_t& portOut) {
 
 } // namespace
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(transport_delivers_messages_both_directions) {
     Listener server;
     std::uint16_t port = 0;
@@ -260,19 +280,24 @@ TEST(transport_delivers_messages_both_directions) {
     CHECK(client.connect("127.0.0.1", port, error));
 
     CHECK(pump(server, serverSide, client, clientSide,
+               // Callback time O(1), space O(1).
                [&] { return client.connected() && serverSide.connects.size() == 1; }));
 
     client.send(textFrame("hello from client"));
     CHECK(pump(server, serverSide, client, clientSide,
+               // Callback time O(1), space O(1).
                [&] { return serverSide.messages.size() == 1; }));
     CHECK_EQ(serverSide.messages[0], std::string("hello from client"));
 
+    // Callback time O(bytes + frames), space O(bytes).
     server.each([](Connection& c) { c.send(textFrame("hello from server")); });
     CHECK(pump(server, serverSide, client, clientSide,
+               // Callback time O(1), space O(1).
                [&] { return clientSide.messages.size() == 1; }));
     CHECK_EQ(clientSide.messages[0], std::string("hello from server"));
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(transport_preserves_message_boundaries_under_batching) {
     Listener server;
     std::uint16_t port = 0;
@@ -282,6 +307,7 @@ TEST(transport_preserves_message_boundaries_under_batching) {
     Dialer client;
     std::string error;
     CHECK(client.connect("127.0.0.1", port, error));
+    // Callback time O(1), space O(1).
     CHECK(pump(server, serverSide, client, clientSide, [&] { return client.connected(); }));
 
     // Queue many frames at once: they coalesce into one TCP write, and the
@@ -290,6 +316,7 @@ TEST(transport_preserves_message_boundaries_under_batching) {
     for (int i = 0; i < kCount; ++i) client.send(textFrame("msg-" + std::to_string(i)));
 
     CHECK(pump(server, serverSide, client, clientSide,
+               // Callback time O(1), space O(1).
                [&] { return serverSide.messages.size() >= std::size_t(kCount); }));
     CHECK_EQ(serverSide.messages.size(), std::size_t(kCount));
     for (int i = 0; i < kCount; ++i) {
@@ -297,6 +324,7 @@ TEST(transport_preserves_message_boundaries_under_batching) {
     }
 }
 
+// Time O(T), space O(S) (including startOnFreePort() and connect()).
 TEST(transport_reassembles_a_frame_split_across_reads) {
     Listener server;
     std::uint16_t port = 0;
@@ -306,6 +334,7 @@ TEST(transport_reassembles_a_frame_split_across_reads) {
     Dialer client;
     std::string error;
     CHECK(client.connect("127.0.0.1", port, error));
+    // Callback time O(1), space O(1).
     CHECK(pump(server, serverSide, client, clientSide, [&] { return client.connected(); }));
 
     // Far larger than one read chunk, so it necessarily arrives in pieces.
@@ -313,10 +342,12 @@ TEST(transport_reassembles_a_frame_split_across_reads) {
     client.send(textFrame(big));
 
     CHECK(pump(server, serverSide, client, clientSide,
+               // Callback time O(1), space O(1).
                [&] { return serverSide.messages.size() == 1; }));
     CHECK_EQ(serverSide.messages[0].size(), std::size_t(60000));
 }
 
+// Time O(T), space O(S) (including startOnFreePort() and connect()).
 TEST(transport_reports_disconnect_when_the_peer_goes_away) {
     Listener server;
     std::uint16_t port = 0;
@@ -328,6 +359,7 @@ TEST(transport_reports_disconnect_when_the_peer_goes_away) {
         std::string error;
         CHECK(client.connect("127.0.0.1", port, error));
         CHECK(pump(server, serverSide, client, clientSide,
+                   // Callback time O(1), space O(1).
                    [&] { return serverSide.connects.size() == 1; }));
     }   // client destructor closes the socket
 
@@ -336,6 +368,7 @@ TEST(transport_reports_disconnect_when_the_peer_goes_away) {
     CHECK_EQ(server.connectionCount(), std::size_t(0));
 }
 
+// Time O(T), space O(S) (including connect() and poll()).
 TEST(dialer_fails_cleanly_against_a_dead_port) {
     Recorder clientSide;
     Dialer client;
@@ -350,6 +383,7 @@ TEST(dialer_fails_cleanly_against_a_dead_port) {
     CHECK(!client.connected());
 }
 
+// Time O(T), space O(S) (including startOnFreePort() and poll()).
 TEST(oversized_length_prefix_is_refused) {
     Listener server;
     std::uint16_t port = 0;
@@ -385,6 +419,7 @@ TEST(oversized_length_prefix_is_refused) {
 namespace {
 
 /// A raw client socket on `port`, accepted by `server` before it returns.
+/// Time O(T), space O(S) (including poll()).
 int rawPeer(Listener& server, Recorder& serverSide, std::uint16_t port) {
     const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
@@ -402,9 +437,11 @@ int rawPeer(Listener& server, Recorder& serverSide, std::uint16_t port) {
 
 /// More than loopback's buffers hold, so a peer that never reads leaves the
 /// connection with output queued for as long as the test runs.
+/// Time O(T), space O(S) (including each() and flush()).
 void queueMoreThanThePeerWillRead(Listener& server) {
     server.maxPendingBytes = 256u << 20;
     const std::string chunk(60000, 'x');
+    // Callback time O(bytes + frames), space O(bytes).
     server.each([&](Connection& c) {
         for (int i = 0; i < 600; ++i) c.send(textFrame(chunk));
     });
@@ -417,6 +454,7 @@ void queueMoreThanThePeerWillRead(Listener& server) {
 // waits for its output to drain -- and a peer that never reads never lets it,
 // so the connection stayed, appending every read to a buffer the refused
 // prefix would never let it frame.
+// Time O(bytes + T), space O(S).
 TEST(an_oversized_prefix_is_refused_with_output_still_queued) {
     Listener server;
     std::uint16_t port = 0;
@@ -441,6 +479,7 @@ TEST(an_oversized_prefix_is_refused_with_output_still_queued) {
 
 // Once the server is done with a connection, nothing more it says reaches
 // the handler -- a replaced session's socket must not act while it drains.
+// Time O(T), space O(S) (including startOnFreePort() and rawPeer()).
 TEST(a_closing_connection_is_not_listened_to) {
     Listener server;
     std::uint16_t port = 0;
@@ -450,6 +489,7 @@ TEST(a_closing_connection_is_not_listened_to) {
     CHECK(fd >= 0);
 
     queueMoreThanThePeerWillRead(server);
+    // Callback time O(1), space O(1).
     server.each([](Connection& c) { c.closeGracefully(); });
 
     const ByteWriter said = textFrame("after the close");
@@ -465,6 +505,7 @@ TEST(a_closing_connection_is_not_listened_to) {
 // A frame is as old as the read that COMPLETED it, which is what the ping
 // readout is timed from (NetClient::handlePong): a frame whose last bytes came
 // well after its first must not be dated by the first.
+// Time O(bytes + items + T), space O(bytes + items + S) (amortized).
 TEST(a_frame_is_dated_by_the_read_that_completed_it) {
     Listener server;
     std::uint16_t port = 0;
@@ -472,6 +513,7 @@ TEST(a_frame_is_dated_by_the_read_that_completed_it) {
 
     struct AgeRecorder : Recorder {
         std::vector<double> ages;
+        // Time O(T), space O(S).
         void onMessage(Connection& c, ByteReader& r) override {
             Recorder::onMessage(c, r);
             ages.push_back(c.frameAgeMillis());
@@ -525,6 +567,7 @@ TEST(a_frame_is_dated_by_the_read_that_completed_it) {
 // with bytes it never read, which the kernel answers with a reset, and the
 // first send() after a reset fails.
 
+// Time O(T), space O(S) (including startOnFreePort() and poll()).
 TEST(listener_reports_a_connection_whose_flush_found_it_dead) {
     Listener server;
     std::uint16_t port = 0;
@@ -564,6 +607,7 @@ TEST(listener_reports_a_connection_whose_flush_found_it_dead) {
     CHECK_EQ(server.connectionCount(), std::size_t(0));
 }
 
+// Time O(T), space O(S) (including connect() and poll()).
 TEST(dialer_reports_a_connection_whose_flush_found_it_dead) {
     // A bare listening socket for the far end, so it can close with unread
     // bytes -- a Listener reads everything it is sent before it closes.
@@ -610,6 +654,7 @@ TEST(dialer_reports_a_connection_whose_flush_found_it_dead) {
 
 #include "shared/net/websocket.h"
 
+// Time O(items * bytes), space O(bytes).
 TEST(websocket_sha1_base64_and_accept_are_the_rfcs) {
     CHECK_EQ(ws::base64(ws::sha1("abc")), std::string("qZk+NkcGgWq6PiVxeFDCbJzQ2J0="));
     CHECK_EQ(ws::base64(ws::sha1("")), std::string("2jmj7l5rSw0yVb/vlWAYkK/YBwk="));
@@ -620,6 +665,7 @@ TEST(websocket_sha1_base64_and_accept_are_the_rfcs) {
     CHECK_EQ(ws::acceptFor("dGhlIHNhbXBsZSBub25jZQ=="), std::string("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
 }
 
+// Time O(items + bytes), space O(items + bytes).
 TEST(websocket_frames_round_trip_masked_and_not_at_every_length_form) {
     for (const std::size_t size : {std::size_t{0}, std::size_t{5}, std::size_t{125}, std::size_t{126},
                                    std::size_t{65535}, std::size_t{65536}, std::size_t{200000}}) {
@@ -642,6 +688,7 @@ TEST(websocket_frames_round_trip_masked_and_not_at_every_length_form) {
     }
 }
 
+// Time O(paths + bytes + T), space O(bytes + S).
 TEST(a_game_port_takes_a_plain_client_and_a_link_websocket_side_by_side) {
     Listener server;
     server.webSockets = true;
@@ -650,10 +697,12 @@ TEST(a_game_port_takes_a_plain_client_and_a_link_websocket_side_by_side) {
 
     struct Paths : Recorder {
         std::vector<std::string> paths;
+        // Time O(1), space O(1) (amortized).
         void onConnect(Connection& c) override {
             Recorder::onConnect(c);
             paths.push_back(c.path());
         }
+        // Time O(bytes + frames), space O(bytes) (amortized).
         void onMessage(Connection& c, ByteReader& r) override {
             const std::string text = r.str();
             messages.push_back(text);
@@ -667,6 +716,7 @@ TEST(a_game_port_takes_a_plain_client_and_a_link_websocket_side_by_side) {
     CHECK(plain.connect("127.0.0.1", port, error));
     CHECK(link.connect("127.0.0.1", port, error));
     plain.send(textFrame("from a client"));
+    // Callback time O(T), space O(S) (including poll() and flush()).
     const auto pumpAll = [&](auto done) {
         for (int i = 0; i < 400; ++i) {
             server.poll(serverSide, 2);
@@ -680,12 +730,14 @@ TEST(a_game_port_takes_a_plain_client_and_a_link_websocket_side_by_side) {
         return false;
     };
     // The link is announced to its own end only once the upgrade is answered.
+    // Callback time O(1), space O(1).
     CHECK(pumpAll([&] { return link.connected() && linkSide.connects.size() == 1; }));
     // More than one WebSocket frame carries, so the stream crosses in several
     // and its frames straddle them.
     const std::string big(60000, 'y');
     link.send(textFrame("from a server"));
     for (int i = 0; i < 3; ++i) link.send(textFrame(big));
+    // Callback time O(1), space O(1).
     CHECK(pumpAll([&] { return plainSide.messages.size() == 1 && linkSide.messages.size() == 4; }));
     CHECK_EQ(serverSide.paths.size(), std::size_t{2});
     CHECK(std::find(serverSide.paths.begin(), serverSide.paths.end(), std::string("/link")) !=
@@ -698,9 +750,11 @@ TEST(a_game_port_takes_a_plain_client_and_a_link_websocket_side_by_side) {
     }
     // Its end is reported like any other's.
     link.disconnect();
+    // Callback time O(1), space O(1).
     CHECK(pumpAll([&] { return serverSide.disconnects.size() == 1; }));
 }
 
+// Time O(T), space O(S) (including startOnFreePort() and connect()).
 TEST(a_link_dialled_at_a_port_that_is_no_websocket_fails) {
     // A listener that takes only the plain framing reads the upgrade as a
     // length prefix, and refuses it.
@@ -712,6 +766,7 @@ TEST(a_link_dialled_at_a_port_that_is_no_websocket_fails) {
     link.serverLink = true;
     std::string error;
     CHECK(link.connect("127.0.0.1", port, error));
+    // Callback time O(1), space O(1).
     CHECK(pump(server, serverSide, link, clientSide, [&] { return link.state() == Dialer::State::Failed; }));
     CHECK(clientSide.connects.empty());
 }

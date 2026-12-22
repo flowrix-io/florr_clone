@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 #include "shared/game/petal_effects.h"
 
@@ -37,6 +40,7 @@ struct Arena {
     ContentRegistry noContent;
     Query<Transform, Body> collidable{world};
 
+    // Time O(1), space O(1).
     Entity actor(Vec2 at, double radius, double health, Team team, double mass = 1.0) {
         const Entity e = world.create();
         world.add<Transform>(e, Transform{at, 0.0});
@@ -47,6 +51,7 @@ struct Arena {
         return e;
     }
 
+    // Time O(1), space O(1).
     Entity player(Vec2 at) {
         const Entity e = actor(at, 20.0, 100.0, Team::Players);
         world.add<PlayerTag>(e);
@@ -54,6 +59,7 @@ struct Arena {
         return e;
     }
 
+    // Time O(1), space O(1).
     Entity mob(Vec2 at, double health, double xp = 0.0, double radius = 20.0) {
         const Entity e = actor(at, radius, health, Team::Hostiles);
         world.add<MobTag>(e);
@@ -65,39 +71,48 @@ struct Arena {
 
     // The server rebuilds the broadphase at the top of every tick; a test that
     // forgets to would see combat find nothing and pass for the wrong reason.
+    // Time O(entities + T), space O(S).
     void rebuildGrid() {
         grid.clear();
+        // Callback time O(cells + newSlots), space O(S) (including insert()).
         collidable.each([&](Entity e, Transform& transform, Body& body) {
             grid.insert(e, Realm::Overworld, transform.position, body.radius);
         });
     }
 
+    // Time O(T), space O(S) (including rebuildGrid() and run()).
     void step(double nowMillis, const ContentRegistry& content, double dt = net::kTickSeconds) {
         rebuildGrid();
         combat.run(world, grid, content, nowMillis, dt, commands, events);
     }
+    // Time O(T), space O(S).
     void step(double nowMillis) { step(nowMillis, noContent); }
 
     /// One tick against the grid GameServer builds, which files every body
     /// EXCEPT the projectiles: combat has to find those in its own index.
+    /// Time O(bodies + T), space O(S).
     void stepWithServerGrid(double nowMillis) {
         grid.clear();
         Query<Transform, Body> bodies{world};
         bodies.without<ProjectileTag>();
+        // Callback time O(cells + newSlots), space O(S) (including insert()).
         bodies.each([&](Entity e, Transform& transform, Body& body) {
             grid.insert(e, Realm::Overworld, transform.position, body.radius);
         });
         combat.run(world, grid, noContent, nowMillis, net::kTickSeconds, commands, events);
     }
 
+    // Time O(1), space O(1).
     double health(Entity e) { return world.get<Health>(e).current; }
 };
 
+// Time O(1), space O(1).
 double slowFactorOf(World& world, Entity e) {
     const Afflictions* afflictions = world.tryGet<Afflictions>(e);
     return afflictions != nullptr ? afflictions->slowFactor : 1.0;
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_shield_is_extra_hp_that_runs_down_before_health) {
     Arena arena;
     const Entity player = arena.player({0, 0});
@@ -119,6 +134,7 @@ TEST(a_shield_is_extra_hp_that_runs_down_before_health) {
     CHECK_NEAR(arena.health(player), 82.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shield_shrinks_like_gardns_and_is_gone_below_half_a_point) {
     Arena arena;
     const Entity player = arena.player({0, 0});
@@ -136,6 +152,7 @@ TEST(a_shield_shrinks_like_gardns_and_is_gone_below_half_a_point) {
     CHECK_NEAR(arena.world.get<ShieldState>(player).amount, 0.0, 1e-12);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_direct_player_hit_grants_the_post_hit_window) {
     Arena arena;
     const Entity player = arena.player({0, 0});
@@ -151,6 +168,7 @@ TEST(a_direct_player_hit_grants_the_post_hit_window) {
     CHECK_NEAR(arena.health(player), 80.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(the_post_hit_window_is_not_replicated_as_invulnerability) {
     Arena arena;
     const Entity player = arena.player({0, 0});
@@ -167,6 +185,7 @@ TEST(the_post_hit_window_is_not_replicated_as_invulnerability) {
     CHECK((computeEntityState(arena.world, player, 1010.0) & net::StateInvulnerable) != 0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sponge_queues_a_direct_hit_and_repays_it_after_invulnerability) {
     Arena arena;
     const Entity player = arena.player({0, 0});
@@ -229,7 +248,9 @@ struct Fixture {
     std::uint16_t clip = kInvalidIndex;
 };
 
+// Time O(T), space O(S).
 const Fixture& fixture() {
+    // Callback time O(T), space O(S) (including loadFixtureContent() and tempDir()).
     static const Fixture state = [] {
         Fixture f;
         // `poison` is per MILLISECOND in the JSON, so 0.01 is 10/second.
@@ -308,6 +329,7 @@ const Fixture& fixture() {
 // applyDamage: the single path
 // ---------------------------------------------------------------------------
 
+// Time O(events + T), space O(events + S) (including beginTick() and applyDamage()).
 TEST(a_damage_event_carries_the_share_of_max_health_the_hit_took) {
     // The client's hit flash is as bright as the hit was big against the
     // whole bar, so the event says that as well as the number.
@@ -332,6 +354,7 @@ TEST(a_damage_event_carries_the_share_of_max_health_the_hit_took) {
     }
 }
 
+// Time O(T), space O(S) (including beginTick() and applyDamage()).
 TEST(a_struck_petal_is_reported_to_flash_and_never_to_be_numbered) {
     // A petal has no number over it, but it is struck like any body -- the
     // bite it pays for its own swing, a flower's petal in PVP -- and flashes.
@@ -350,6 +373,7 @@ TEST(a_struck_petal_is_reported_to_flash_and_never_to_be_numbered) {
     a.world.add<Faction>(petal, Faction{Team::Players, false});
     a.world.add<NetId>(petal, NetId{21});
 
+    // Callback time O(events), space O(events) (amortized).
     const auto eventsFor = [&](std::uint32_t netId) {
         std::vector<WireEvent> out;
         for (const WireEvent& event : a.events.events()) {
@@ -407,6 +431,7 @@ TEST(a_struck_petal_is_reported_to_flash_and_never_to_be_numbered) {
     CHECK_EQ(eventsFor(22).size(), std::size_t(1));
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(damage_reduces_health_and_death_marks_dead_exactly_once) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -439,6 +464,7 @@ TEST(damage_reduces_health_and_death_marks_dead_exactly_once) {
     CHECK(!a.combat.deaths()[0].wasPlayer);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(an_invulnerable_target_takes_nothing_until_protection_lapses) {
     Arena a;
     const Entity mob = a.mob({1000, 1000}, 100.0);
@@ -458,6 +484,7 @@ TEST(an_invulnerable_target_takes_nothing_until_protection_lapses) {
     CHECK_NEAR(a.health(player), 50.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(non_finite_and_zero_damage_are_refused_but_negative_damage_heals_mobs) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -474,6 +501,7 @@ TEST(non_finite_and_zero_damage_are_refused_but_negative_damage_heals_mobs) {
     CHECK(!a.world.has<Dead>(mob));
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_target_with_no_health_component_cannot_be_damaged) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -492,6 +520,7 @@ namespace {
 /// A leech: a head plus `count` bodies, joined both ways and all drawing on the
 /// head's pool. Built by hand rather than spawned so the test says what the
 /// damage path is promised, without a content registry in the way.
+/// Time O(items), space O(items) (amortized).
 std::vector<Entity> sharedChain(Arena& a, int count, double health) {
     std::vector<Entity> chain;
     chain.push_back(a.mob({1000, 1000}, health, 7.0));
@@ -513,6 +542,7 @@ std::vector<Entity> sharedChain(Arena& a, int count, double health) {
 
 } // namespace
 
+// Time O(entities + items + T), space O(S) (including sharedChain() and applyDamage()).
 TEST(a_leech_spends_one_health_pool_however_many_bodies_are_hit) {
     Arena a;
     const std::vector<Entity> chain = sharedChain(a, 9, 100.0);
@@ -544,6 +574,7 @@ TEST(a_leech_spends_one_health_pool_however_many_bodies_are_hit) {
     }
 }
 
+// Time O(entities + deaths + T), space O(S) (including sharedChain() and applyDamage()).
 TEST(emptying_a_leechs_pool_kills_every_body_at_once) {
     Arena a;
     const std::vector<Entity> chain = sharedChain(a, 9, 100.0);
@@ -575,6 +606,7 @@ TEST(emptying_a_leechs_pool_kills_every_body_at_once) {
     CHECK_EQ(a.combat.deaths().size(), chain.size());
 }
 
+// Time O(items + T), space O(S).
 TEST(a_status_thrown_at_any_leech_body_lands_on_the_animal) {
     Arena a;
     const std::vector<Entity> chain = sharedChain(a, 4, 100.0);
@@ -601,6 +633,7 @@ TEST(a_status_thrown_at_any_leech_body_lands_on_the_animal) {
     CHECK_NEAR(hit.applied, 19.0, 1e-9);
 }
 
+// Time O(entities + T), space O(S) (including sharedChain() and applyDamage()).
 TEST(a_centipede_keeps_a_pool_per_segment) {
     Arena a;
     const std::vector<Entity> chain = sharedChain(a, 4, 100.0);
@@ -618,6 +651,7 @@ TEST(a_centipede_keeps_a_pool_per_segment) {
     CHECK_EQ(a.combat.deaths().size(), std::size_t(1));
 }
 
+// Time O(items + T), space O(S) (including sharedChain() and applyDamage()).
 TEST(a_severed_leech_half_carries_the_pool_it_was_left_with) {
     Arena a;
     const std::vector<Entity> chain = sharedChain(a, 4, 100.0);
@@ -641,6 +675,7 @@ TEST(a_severed_leech_half_carries_the_pool_it_was_left_with) {
 // Factions
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(same_team_damage_is_refused_but_pvp_friendly_fire_lands) {
     Arena a;
     const Entity first = a.player({1000, 1000});
@@ -664,6 +699,7 @@ TEST(same_team_damage_is_refused_but_pvp_friendly_fire_lands) {
     CHECK(CombatSystem::canDamage(a.world, mobA, first));
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(nothing_can_damage_itself_or_what_it_owns) {
     Arena a;
     const Entity owner = a.player({1000, 1000});
@@ -692,6 +728,7 @@ TEST(nothing_can_damage_itself_or_what_it_owns) {
     CHECK_NEAR(a.health(owner), 100.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_hazard_with_no_faction_hurts_everything) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -706,6 +743,7 @@ TEST(a_hazard_with_no_faction_hurts_everything) {
 // Contact damage
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(contact_reaches_across_the_pet_gap_and_the_npc_slack) {
     // Two pairs meet without overlapping: a pet and a wild mob across the gap
     // separation keeps between mob bodies, and a flower and an NPC across the
@@ -733,6 +771,7 @@ TEST(contact_reaches_across_the_pet_gap_and_the_npc_slack) {
     CHECK(a.health(flower) < 100.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_bites_a_hostile_npc_every_tick_as_it_does_a_wild_mob) {
     // The target dummies are NPCs, not mobs. A pet on one used to be held to
     // its body's 500 ms window -- two bites a second where a wild mob takes
@@ -759,6 +798,7 @@ TEST(a_pet_bites_a_hostile_npc_every_tick_as_it_does_a_wild_mob) {
     CHECK(bites >= kTicks - 1);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hostile_npc_bites_back_a_pet_held_off_its_skin) {
     // The movement pass holds a pet off an NPC at the radii plus half the
     // collision buffer. The pet bites across that gap (its pet reach), and the
@@ -779,6 +819,7 @@ TEST(a_hostile_npc_bites_back_a_pet_held_off_its_skin) {
     CHECK(a.world.get<Health>(dummy).flashUntilMillis > 0.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(mob_contact_is_paced_by_the_flowers_post_hit_window_alone) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -809,6 +850,7 @@ TEST(mob_contact_is_paced_by_the_flowers_post_hit_window_alone) {
     CHECK_NEAR(a.health(player), 10.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disc_cuts_mob_contact_and_nothing_else) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -831,6 +873,7 @@ TEST(a_disc_cuts_mob_contact_and_nothing_else) {
     CHECK_NEAR(a.health(mob), before - 10.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bandage_holds_a_killing_blow_off_until_its_time_is_up) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -867,6 +910,7 @@ TEST(a_bandage_holds_a_killing_blow_off_until_its_time_is_up) {
     CHECK(!a.world.get<Unrevivable>(player).active(3000.0 + 30000.0));
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(without_a_bandage_a_killing_blow_kills) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -876,6 +920,7 @@ TEST(without_a_bandage_a_killing_blow_kills) {
     CHECK(!a.world.has<Undead>(player));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_undead_flower_hits_with_what_its_bandage_leaves_of_its_body) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -886,6 +931,7 @@ TEST(an_undead_flower_hits_with_what_its_bandage_leaves_of_its_body) {
     CHECK_NEAR(a.health(mob), 990.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_that_rises_undead_stands_through_its_killing_blow_then_dies_to_its_killer) {
     // The mummy beetle (user, 2026-10-21): struck to 0 it is Undead for its
     // tier's time, holding at 1 HP, and dies when the time is up -- to the
@@ -915,6 +961,7 @@ TEST(a_mob_that_rises_undead_stands_through_its_killing_blow_then_dies_to_its_ki
     CHECK(recorded);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_mob_that_does_not_rise_undead_dies_to_its_killing_blow) {
     Arena a;
     const Entity player = a.player({5000, 5000});
@@ -923,6 +970,7 @@ TEST(a_mob_that_does_not_rise_undead_dies_to_its_killing_blow) {
     CHECK(!a.world.has<Undead>(mob));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(contact_damage_needs_an_actual_overlap) {
     Arena a;
     const Entity player = a.player({1000, 1000});          // radius 20
@@ -940,6 +988,7 @@ TEST(contact_damage_needs_an_actual_overlap) {
     CHECK_NEAR(a.health(player), 90.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dead_body_stops_dealing_contact_damage_in_the_same_tick) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -956,6 +1005,7 @@ TEST(a_dead_body_stops_dealing_contact_damage_in_the_same_tick) {
 // Knockback
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 TEST(knockback_replaces_the_pending_displacement_and_is_scaled_by_mass) {
     Arena a;
     const Entity light = a.actor({1000, 1000}, 10.0, 100.0, Team::Hostiles, 1.0);
@@ -979,6 +1029,7 @@ TEST(knockback_replaces_the_pending_displacement_and_is_scaled_by_mass) {
     CHECK_NEAR(a.world.get<Knockback>(other).impulse.x, 0.0, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(a_weaker_hit_in_the_same_tick_does_not_erase_a_jellys_shove) {
     // A lentil pulls the whole ring onto one mob, so a jelly and a plain petal
     // (knockback 5) land in the same tick. Whichever came second used to
@@ -995,6 +1046,7 @@ TEST(a_weaker_hit_in_the_same_tick_does_not_erase_a_jellys_shove) {
     CHECK_NEAR(a.world.get<Knockback>(mob).impulse.y, 700.0, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(a_carrot_bounces_off_a_mob_like_off_a_wall) {
     // Head-on into a mob to its right: straight back.
     Vec2 v = bounceOffBody(Vec2{600, 0}, Vec2{20, 0});
@@ -1013,6 +1065,7 @@ TEST(a_carrot_bounces_off_a_mob_like_off_a_wall) {
     CHECK_NEAR(v.y, -500.0, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(knockback_preserves_the_typescript_magnitude_and_skips_static_entities) {
     Arena a;
     const Entity mover = a.actor({1000, 1000}, 10.0, 100.0, Team::Hostiles, 0.001);
@@ -1040,6 +1093,7 @@ TEST(knockback_preserves_the_typescript_magnitude_and_skips_static_entities) {
 constexpr double kBouncedX = 1000.0 + 20.0 * 0.5;
 constexpr double kBounceSpeed = kGardnBounceKick + 2.0 * kGardnBounceMinClosing;
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_contact_hit_pushes_the_victim_away_from_the_attacker) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1055,6 +1109,7 @@ TEST(a_contact_hit_pushes_the_victim_away_from_the_attacker) {
     CHECK_NEAR(a.world.get<Motion>(player).velocity.y, 0.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_running_into_a_mob_is_bounced_back_off_it) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1068,6 +1123,7 @@ TEST(a_flower_running_into_a_mob_is_bounced_back_off_it) {
     CHECK_NEAR(a.world.get<Motion>(player).velocity.x, 300.0 + kGardnBounceKick, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_contact_knocks_an_invulnerable_player_back) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1083,6 +1139,7 @@ TEST(a_mob_contact_knocks_an_invulnerable_player_back) {
     CHECK_NEAR(a.world.get<Motion>(player).velocity.x, kBounceSpeed, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(only_the_first_mob_contact_lands_per_player_per_tick) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1096,6 +1153,7 @@ TEST(only_the_first_mob_contact_lands_per_player_per_tick) {
     CHECK_NEAR(a.health(player), 90.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_mobs_touch_marks_the_flower_even_while_invulnerable) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -1121,6 +1179,7 @@ TEST(a_glitch_mobs_touch_marks_the_flower_even_while_invulnerable) {
     CHECK(a.world.get<PlayerVisuals>(player).glitched);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_ordinary_mobs_touch_leaves_no_mark) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -1140,6 +1199,7 @@ TEST(an_ordinary_mobs_touch_leaves_no_mark) {
 // Afflictions
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(poison_ticks_over_time_and_then_expires) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1161,6 +1221,7 @@ TEST(poison_ticks_over_time_and_then_expires) {
     CHECK(!a.world.get<Afflictions>(mob).poisoned(1040.0));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_poison_kill_still_credits_its_source) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1176,6 +1237,7 @@ TEST(a_poison_kill_still_credits_its_source) {
     CHECK_NEAR(a.world.get<PlayerProgress>(player).totalXp, 100.0, 1e-9);
 }
 
+// Time O(items + stacks), space O(stacks).
 TEST(a_player_keeps_one_poison_on_a_mob_and_different_players_add_up) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1201,6 +1263,7 @@ TEST(a_player_keeps_one_poison_on_a_mob_and_different_players_add_up) {
     CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), std::size_t{2});
 }
 
+// Time O(items + stacks), space O(stacks).
 TEST(a_players_two_bodies_share_one_poison_on_a_mob) {
     Arena a;
     const Entity first = a.player({1000, 1000});
@@ -1216,6 +1279,7 @@ TEST(a_players_two_bodies_share_one_poison_on_a_mob) {
     CHECK_EQ(a.world.get<Afflictions>(mob).poisonSource, second);
 }
 
+// Time O(1), space O(1).
 TEST(a_stronger_slow_replaces_a_weaker_one_but_not_the_other_way) {
     Arena a;
     const Entity mob = a.mob({1000, 1000}, 100.0);
@@ -1238,6 +1302,7 @@ TEST(a_stronger_slow_replaces_a_weaker_one_but_not_the_other_way) {
     CHECK(!a.world.has<Afflictions>(fresh));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_expired_slow_is_cleared_by_the_tick) {
     Arena a;
     const Entity mob = a.mob({1000, 1000}, 100.0);
@@ -1250,6 +1315,7 @@ TEST(an_expired_slow_is_cleared_by_the_tick) {
     CHECK(!a.world.get<Afflictions>(mob).slowed(200.0));
 }
 
+// Time O(1), space O(1).
 TEST(stall_power_thins_a_slow_landed_on_a_higher_tier_mob) {
     Arena a;
     const Entity mob = a.mob({1000, 1000}, 100.0);
@@ -1270,6 +1336,7 @@ TEST(stall_power_thins_a_slow_landed_on_a_higher_tier_mob) {
 // Bounty
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(each_ranked_contributor_receives_the_mobs_full_xp) {
     Arena a;
     const Entity first = a.player({1000, 1000});
@@ -1285,6 +1352,7 @@ TEST(each_ranked_contributor_receives_the_mobs_full_xp) {
     CHECK_NEAR(a.world.get<PlayerProgress>(second).totalXp, 120.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_squad_is_paid_the_mobs_xp_including_the_members_who_missed_it) {
     // The XP half of the same rule the drops use, through the real kill path:
     // one squadmate lands every hit, and the mob's full XP reaches the other
@@ -1316,6 +1384,7 @@ TEST(a_squad_is_paid_the_mobs_xp_including_the_members_who_missed_it) {
     CHECK_NEAR(a.world.get<PlayerProgress>(absentee).totalXp, 120.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_mob_killed_by_another_mob_pays_nobody) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1328,6 +1397,7 @@ TEST(a_mob_killed_by_another_mob_pays_nobody) {
     CHECK_NEAR(a.world.get<PlayerProgress>(player).totalXp, 0.0, 1e-12);
 }
 
+// Time O(T), space O(S) (including applyDamage() and levelFromTotalXp()).
 TEST(crossing_an_xp_threshold_raises_the_level_on_the_spot) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1340,6 +1410,7 @@ TEST(crossing_an_xp_threshold_raises_the_level_on_the_spot) {
     CHECK(progress.level > 1);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_pets_kill_credits_its_owner) {
     Arena a;
     const Entity owner = a.player({1000, 1000});
@@ -1357,6 +1428,7 @@ TEST(a_pets_kill_credits_its_owner) {
     CHECK_NEAR(a.world.get<PlayerProgress>(owner).totalXp, 80.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_players_death_is_reported_and_pays_no_bounty) {
     Arena a;
     const Entity mob = a.mob({1000, 1000}, 100.0);
@@ -1381,6 +1453,7 @@ TEST(a_players_death_is_reported_and_pays_no_bounty) {
 
 namespace {
 
+// Time O(1), space O(1).
 Entity spawnShot(Arena& a, Vec2 at, Vec2 velocity, double damage, double range,
                  Entity owner, Entity creditTo) {
     const Entity e = a.world.create();
@@ -1403,6 +1476,7 @@ Entity spawnShot(Arena& a, Vec2 at, Vec2 velocity, double damage, double range,
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_hits_the_nearest_target_once_and_expires) {
     Arena a;
     const Entity player = a.player({500, 1000});
@@ -1420,6 +1494,7 @@ TEST(a_projectile_hits_the_nearest_target_once_and_expires) {
     CHECK_NEAR(a.health(near), 75.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shot_that_flies_on_through_a_body_flashes_for_what_it_cost) {
     // A shot's pool is its penetration, and every body it passes through
     // takes some of it. One that survives the hit flashes for the share it
@@ -1457,6 +1532,7 @@ TEST(a_shot_that_flies_on_through_a_body_flashes_for_what_it_cost) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_fast_projectile_cannot_step_over_a_body_between_ticks) {
     Arena a;
     const Entity player = a.player({500, 2000});
@@ -1475,6 +1551,7 @@ TEST(a_fast_projectile_cannot_step_over_a_body_between_ticks) {
     CHECK(a.world.has<Dead>(shot));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_still_misses_what_its_path_went_wide_of) {
     Arena a;
     const Entity player = a.player({500, 2000});
@@ -1491,6 +1568,7 @@ TEST(a_projectile_still_misses_what_its_path_went_wide_of) {
     CHECK(!a.world.has<Dead>(shot));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_expires_when_its_range_runs_out) {
     Arena a;
     const Entity player = a.player({500, 1000});
@@ -1505,6 +1583,7 @@ TEST(a_projectile_expires_when_its_range_runs_out) {
     CHECK_NEAR(a.health(mob), 100.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_passes_through_its_own_side) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1521,6 +1600,7 @@ TEST(a_projectile_passes_through_its_own_side) {
     CHECK_NEAR(a.world.get<Projectile>(shot).remainingDistance, 500.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_shot_credits_nobody_and_still_kills) {
     Arena a;
     const Entity mob = a.mob({1000, 1000}, 100.0);
@@ -1549,6 +1629,7 @@ namespace {
 
 /// A shot that penetrates: the same body as spawnShot, plus the health pool
 /// and the per-victim ledger that the two firing paths give a real one.
+/// Time O(1), space O(1).
 Entity spawnDurableShot(Arena& a, Vec2 at, Vec2 velocity, double damage, double range,
                         Entity owner, Entity creditTo, double health,
                         Team team = Team::Players) {
@@ -1561,6 +1642,7 @@ Entity spawnDurableShot(Arena& a, Vec2 at, Vec2 velocity, double damage, double 
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shot_penetrates_a_line_of_mobs_until_its_pool_runs_out) {
     Arena a;
     const Entity player = a.player({500, 1000});
@@ -1581,6 +1663,7 @@ TEST(a_shot_penetrates_a_line_of_mobs_until_its_pool_runs_out) {
     CHECK(a.world.has<Dead>(shot));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shot_passing_through_a_body_trades_health_for_damage_every_tick) {
     Arena a;
     const Entity player = a.player({500, 1000});
@@ -1606,6 +1689,7 @@ TEST(a_shot_passing_through_a_body_trades_health_for_damage_every_tick) {
     CHECK_NEAR(a.health(shot), 98.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shot_from_a_throttled_petal_waits_out_its_own_ledger) {
     Arena a;
     const Entity player = a.player({500, 1000});
@@ -1629,6 +1713,7 @@ TEST(a_shot_from_a_throttled_petal_waits_out_its_own_ledger) {
     CHECK_NEAR(a.health(mob), 450.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shot_is_spent_whole_on_a_flower) {
     Arena a;
     const Entity mob = a.mob({500, 1000}, 100.0);
@@ -1644,6 +1729,7 @@ TEST(a_shot_is_spent_whole_on_a_flower) {
     CHECK(a.world.has<Dead>(shot));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_mobs_shot_marks_the_flower_it_hits) {
     Arena a;
     const Entity mob = a.mob({500, 1000}, 100.0);
@@ -1658,6 +1744,7 @@ TEST(a_glitch_mobs_shot_marks_the_flower_it_hits) {
     CHECK(a.world.get<PlayerVisuals>(player).glitched);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_shot_marks_an_invulnerable_flower_it_passes_through) {
     Arena a;
     const Entity mob = a.mob({500, 1000}, 100.0);
@@ -1675,6 +1762,7 @@ TEST(a_glitch_shot_marks_an_invulnerable_flower_it_passes_through) {
     CHECK(a.world.get<PlayerVisuals>(player).glitched);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_ordinary_shot_leaves_no_mark_and_a_friendly_glitch_shot_leaves_none_either) {
     Arena a;
     const Entity mob = a.mob({500, 1000}, 100.0);
@@ -1694,6 +1782,7 @@ TEST(an_ordinary_shot_leaves_no_mark_and_a_friendly_glitch_shot_leaves_none_eith
     CHECK(!a.world.get<PlayerVisuals>(player).glitched);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(opposing_shots_shoot_each_other_down) {
     Arena a;
     const Entity player = a.player({500, 1000});
@@ -1711,6 +1800,7 @@ TEST(opposing_shots_shoot_each_other_down) {
     CHECK(!a.world.has<Dead>(outgoing));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(shots_from_one_side_pass_through_each_other) {
     Arena a;
     const Entity player = a.player({500, 1000});
@@ -1726,6 +1816,7 @@ TEST(shots_from_one_side_pass_through_each_other) {
     CHECK(!a.world.has<Dead>(second));
 }
 
+// Time O(T), space O(S) (including stepWithServerGrid()).
 TEST(shots_are_found_when_the_servers_grid_leaves_them_out) {
     // The server's broadphase files no projectiles; combat files them itself.
     // Every exchange a shot takes part in has to survive that: a shot landing
@@ -1753,6 +1844,7 @@ TEST(shots_are_found_when_the_servers_grid_leaves_them_out) {
     CHECK(!a.world.has<Dead>(sibling));
 }
 
+// Time O(pairs + T), space O(S) (including stepWithServerGrid()).
 TEST(a_shot_is_found_in_its_own_realm_wherever_its_realms_others_are) {
     // Combat's shot index clamps each query to the box its own realm's shots
     // were filed in. A shot at every edge of that box is still found, and one
@@ -1783,6 +1875,7 @@ TEST(a_shot_is_found_in_its_own_realm_wherever_its_realms_others_are) {
     CHECK_NEAR(a.health(elsewhere), 10.0, 1e-9);
 }
 
+// Time O(entities + T), space O(S) (including stepWithServerGrid()).
 TEST(a_volley_skips_only_its_own_shots_however_they_are_interleaved_in_a_cell) {
     // The shot index steps over a flower's own shots a run at a time. Filed
     // one of ours, one of theirs, in turn, in a single cell, every run is one
@@ -1810,6 +1903,7 @@ TEST(a_volley_skips_only_its_own_shots_however_they_are_interleaved_in_a_cell) {
     for (const Entity shot : ours) CHECK_NEAR(a.health(shot), 97.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including stepWithServerGrid()).
 TEST(a_flowers_volley_skips_another_flowers_only_when_none_of_its_shots_can_be_hit) {
     // A shot steps over another flower's shots when canDamage() refuses every
     // pairing of the two flowers' sides. Bob has two here, filed in one cell:
@@ -1835,6 +1929,7 @@ TEST(a_flowers_volley_skips_another_flowers_only_when_none_of_its_shots_can_be_h
     CHECK_NEAR(a.health(fromAlice), 99.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including stepWithServerGrid()).
 TEST(two_duellists_shots_still_shoot_each_other_down) {
     // The shortcut that turns away a flower's own shots before any lookup must
     // not turn away ANOTHER flower's: in the arena two players' volleys trade
@@ -1856,6 +1951,7 @@ TEST(two_duellists_shots_still_shoot_each_other_down) {
     CHECK(a.world.has<Dead>(fromBob));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shot_shoves_the_mob_it_hits_along_its_own_momentum) {
     Arena a;
     const Entity player = a.player({500, 1000});
@@ -1884,6 +1980,7 @@ TEST(a_shot_shoves_the_mob_it_hits_along_its_own_momentum) {
 // Ground effects
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_ground_effect_damages_and_slows_only_what_stands_in_it) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -1913,6 +2010,7 @@ TEST(a_ground_effect_damages_and_slows_only_what_stands_in_it) {
 
 /// A web as a spider lays it: owned by the mob, carrying its side, and
 /// flagged to catch flowers.
+/// Time O(1), space O(1).
 Entity mobWeb(Arena& a, Entity layer, Vec2 at, bool slowsFlowers = true) {
     const Entity field = a.world.create();
     a.world.add<GroundEffectTag>(field);
@@ -1928,6 +2026,7 @@ Entity mobWeb(Arena& a, Entity layer, Vec2 at, bool slowsFlowers = true) {
     return field;
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mobs_web_holds_a_flower_and_spares_its_own_side) {
     Arena a;
     const Entity spider = a.mob({3000, 3000}, 100.0);
@@ -1954,6 +2053,7 @@ TEST(a_mobs_web_holds_a_flower_and_spares_its_own_side) {
     CHECK(!a.world.get<Afflictions>(player).webbed(later));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_web_without_the_flag_still_never_holds_a_flower) {
     Arena a;
     const Entity spider = a.mob({3000, 3000}, 100.0);
@@ -1965,6 +2065,7 @@ TEST(a_web_without_the_flag_still_never_holds_a_flower) {
     CHECK(flower == nullptr || !flower->webbed(0.0));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mobs_web_keeps_its_side_after_the_spider_is_gone) {
     Arena a;
     const Entity spider = a.mob({3000, 3000}, 100.0);
@@ -1980,6 +2081,7 @@ TEST(a_mobs_web_keeps_its_side_after_the_spider_is_gone) {
     CHECK_NEAR(slowFactorOf(a.world, mob), 1.0, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_timed_ground_effect_expires_and_stops_applying) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -2002,6 +2104,7 @@ namespace {
 
 /// A uranium cloud as the petal system lays one, 100 across: a pulse of
 /// `pulse` to whatever stands in it, and a bite on the wearer at `ownerRate`.
+/// Time O(1), space O(1).
 Entity uraniumCloud(Arena& a, Entity owner, Vec2 at, double pulse, double ownerRate,
                     double lifetimeSeconds) {
     const Entity field = a.world.create();
@@ -2018,6 +2121,7 @@ Entity uraniumCloud(Arena& a, Entity owner, Vec2 at, double pulse, double ownerR
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_uranium_pulse_hits_each_mob_once_weaker_the_further_it_stands) {
     Arena a;
     // The wearer stands on its own petal and is never pulsed.
@@ -2052,6 +2156,7 @@ TEST(a_uranium_pulse_hits_each_mob_once_weaker_the_further_it_stands) {
     CHECK_NEAR(a.health(outside), 100.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_uranium_pulse_deals_a_rival_flower_a_quarter_of_a_mobs_share) {
     Arena a;
     const Entity player = a.player({5000, 5000});
@@ -2067,6 +2172,7 @@ TEST(a_uranium_pulse_deals_a_rival_flower_a_quarter_of_a_mobs_share) {
     CHECK_NEAR(a.health(rival), 98.75, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_uranium_cloud_poisons_its_wearer_wherever_it_stands) {
     Arena a;
     // Far outside the cloud: the bite is on the wearer, not on what is near.
@@ -2084,6 +2190,7 @@ TEST(a_uranium_cloud_poisons_its_wearer_wherever_it_stands) {
     CHECK_NEAR(a.health(player), 100.0 - 6.0 * net::kTickSeconds, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_uranium_cloud_never_weakens_a_stronger_bite_on_its_wearer) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -2103,6 +2210,7 @@ TEST(a_uranium_cloud_never_weakens_a_stronger_bite_on_its_wearer) {
     CHECK_NEAR(a.world.get<Afflictions>(player).poisonUntilMillis, 3000.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(pollen_hits_each_mob_at_most_once_per_half_second) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -2121,9 +2229,11 @@ TEST(pollen_hits_each_mob_at_most_once_per_half_second) {
     CHECK_NEAR(a.health(mob), 86.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(dropped_pollen_is_worn_down_by_the_mobs_it_bites_and_breaks) {
     Arena a;
     const Entity player = a.player({5000, 5000});
+    // Callback time O(1), space O(1).
     const auto puff = [&](double health) {
         const Entity field = a.world.create();
         a.world.add<GroundEffectTag>(field);
@@ -2134,6 +2244,7 @@ TEST(dropped_pollen_is_worn_down_by_the_mobs_it_bites_and_breaks) {
         a.world.add<Transform>(field, Transform{{1000, 1000}, 0.0});
         return field;
     };
+    // Callback time O(1), space O(1).
     const auto biter = [&](Vec2 at) {
         const Entity mob = a.mob(at, 100.0);
         a.world.add<ContactDamage>(mob, ContactDamage{10.0, 500.0});
@@ -2175,6 +2286,7 @@ TEST(dropped_pollen_is_worn_down_by_the_mobs_it_bites_and_breaks) {
 
 namespace {
 
+// Time O(1), space O(1).
 Entity equipPetal(Arena& a, Entity owner, std::uint16_t configIndex, Rarity rarity, Vec2 at) {
     const Entity e = a.world.create();
     a.world.add<PetalTag>(e);
@@ -2190,6 +2302,7 @@ Entity equipPetal(Arena& a, Entity owner, std::uint16_t configIndex, Rarity rari
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_contact_clock_bites_as_often_a_second_at_any_tick_rate) {
     // The first tick bites once, at its own time; every whole second of ticks
     // after it holds the rate exactly.
@@ -2205,6 +2318,7 @@ TEST(the_contact_clock_bites_as_often_a_second_at_any_tick_rate) {
     CHECK_EQ(bites, kContactBitesPerSecond * 3);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_contact_pace_goes_as_often_a_second_at_any_tick_rate) {
     ContactPaceClock clock;
     clock.advance();
@@ -2218,6 +2332,7 @@ TEST(the_contact_pace_goes_as_often_a_second_at_any_tick_rate) {
     CHECK_EQ(goes, kContactPacePerSecond * 3);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_contact_clock_puts_every_bite_on_its_own_even_beat) {
     // Two bites landing on one tick are not two at the same instant: each is
     // placed where it fell, a bite apart, all of them inside the tick -- which
@@ -2239,6 +2354,7 @@ TEST(the_contact_clock_puts_every_bite_on_its_own_even_beat) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_resting_on_a_mob_deals_the_same_damage_a_second_at_any_tick_rate) {
     // Unthrottled contact lands on the contact clock, not on every tick, so a
     // second of it is kContactBitesPerSecond bites -- each of them
@@ -2263,6 +2379,7 @@ TEST(a_petal_resting_on_a_mob_deals_the_same_damage_a_second_at_any_tick_rate) {
                1e-6);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_resting_on_a_flower_bites_on_every_other_bite_at_any_tick_rate) {
     // Paced by the flower's post-hit window, which is a bite and a half: every
     // other bite of the contact clock lands, whatever the tick rate.
@@ -2279,6 +2396,7 @@ TEST(a_mob_resting_on_a_flower_bites_on_every_other_bite_at_any_tick_rate) {
     CHECK_NEAR(a.health(player), 100000.0 - kContactBitesPerSecond / 2, 1e-6);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_triangle_hits_harder_for_every_other_triangle_worn) {
     // Each OTHER triangle on the active row adds half of the petal's own
     // damage: one hits for 10, two for 15 each, three for 20 each.
@@ -2306,6 +2424,7 @@ TEST(a_triangle_hits_harder_for_every_other_triangle_worn) {
     CHECK_NEAR(5.0 * triangleStackScale(10), 41.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_hits_with_its_config_stats_and_its_own_cooldown) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2331,6 +2450,7 @@ TEST(a_petal_hits_with_its_config_stats_and_its_own_cooldown) {
     CHECK_NEAR(a.health(mob), 180.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_lent_petal_enters_its_damage_under_the_crowns_wearer) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2342,6 +2462,7 @@ TEST(a_lent_petal_enters_its_damage_under_the_crowns_wearer) {
     const Entity mob = a.mob({1040, 1000}, 200.0, 60.0);
     const Entity petal = equipPetal(a, carrier, f.sting, Rarity::Common, {1025, 1000});
     a.world.get<PetalInstance>(petal).creditTo = champion;
+    // Callback time O(contributors), space O(1).
     const auto ledgerOf = [&](Entity player) {
         for (const Bounty::Share& share : a.world.get<Bounty>(mob).contributors()) {
             if (share.player == player) return share.damage;
@@ -2364,6 +2485,7 @@ TEST(a_lent_petal_enters_its_damage_under_the_crowns_wearer) {
     CHECK_NEAR(ledgerOf(carrier), 10.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_without_a_knockback_field_uses_the_game_default) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2389,11 +2511,13 @@ TEST(a_petal_without_a_knockback_field_uses_the_game_default) {
     CHECK(a.world.get<Knockback>(mob).impulse.x > 0.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_popped_bubble_mob_blasts_everything_near_its_skin) {
     const Fixture& f = fixture();
     CHECK(f.ok);
     if (!f.ok) return;
 
+    // Callback time O(1), space O(1).
     const auto pushOf = [](Arena& a, Entity e) {
         const Knockback* kb = a.world.tryGet<Knockback>(e);
         return kb != nullptr ? kb->impulse : Vec2{0, 0};
@@ -2464,6 +2588,7 @@ TEST(a_popped_bubble_mob_blasts_everything_near_its_skin) {
     CHECK_NEAR(pushOf(a, player).length(), 0.0, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(rarity_scales_a_petals_damage_off_the_config) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2479,6 +2604,7 @@ TEST(rarity_scales_a_petals_damage_off_the_config) {
     CHECK_NEAR(a.health(mob), 5000.0 - 90.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petals_damage_takes_the_talent_scale_and_not_the_loadout_one) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2514,6 +2640,7 @@ TEST(a_petals_damage_takes_the_talent_scale_and_not_the_loadout_one) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_lands_the_poison_and_slow_its_config_carries) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2545,6 +2672,7 @@ TEST(a_petal_lands_the_poison_and_slow_its_config_carries) {
     CHECK_NEAR(a.health(poisoned), 500.0 - 2.0 * bite - 10.0 * net::kTickSeconds, 1e-6);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_zero_damage_petal_still_lands_its_riders_and_still_pays_for_them) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2580,6 +2708,7 @@ TEST(a_zero_damage_petal_still_lands_its_riders_and_still_pays_for_them) {
 // Evasion
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_flower_that_dodges_takes_nothing_but_still_spends_the_attack) {
     Arena a;
     const Entity player = a.player({0, 0});
@@ -2610,6 +2739,7 @@ TEST(a_flower_that_dodges_takes_nothing_but_still_spends_the_attack) {
     CHECK_NEAR(a.health(player), 80.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dodged_petal_lands_no_rider_and_costs_the_petal_nothing) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2643,6 +2773,7 @@ TEST(a_dodged_petal_lands_no_rider_and_costs_the_petal_nothing) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dodged_swing_still_spends_a_damage_cooldown) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2665,6 +2796,7 @@ TEST(a_dodged_swing_still_spends_a_damage_cooldown) {
     CHECK_NEAR(a.health(mob), 190.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_fly_dodges_about_nine_hits_in_ten) {
     Arena a;
     const Entity player = a.player({0, 0});
@@ -2681,6 +2813,7 @@ TEST(a_fly_dodges_about_nine_hits_in_ten) {
     CHECK_NEAR(a.health(fly), 1e9 - (kHits - dodged), 1e-6);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dodged_shot_flies_past_without_spending_its_pool) {
     Arena a;
     const Entity player = a.player({0, 0});
@@ -2710,6 +2843,7 @@ TEST(a_dodged_shot_flies_past_without_spending_its_pool) {
 namespace {
 /// A worn salt. The arena's mobs carry no MobType and so count as common,
 /// which is the salt's own tier by default: the share lands unscaled.
+/// Time O(1), space O(1).
 void wearSalt(Arena& a, Entity player, double share = 0.25, Rarity tier = Rarity::Common) {
     PlayerModifiers modifiers;
     modifiers.damageReflection = share;
@@ -2717,6 +2851,7 @@ void wearSalt(Arena& a, Entity player, double share = 0.25, Rarity tier = Rarity
     a.world.add<PlayerModifiers>(player, modifiers);
 }
 
+// Time O(1), space O(1).
 Entity mobOfTier(Arena& a, Vec2 at, Rarity tier) {
     const Entity mob = a.mob(at, 1e6);
     MobType type;
@@ -2726,6 +2861,7 @@ Entity mobOfTier(Arena& a, Vec2 at, Rarity tier) {
 }
 } // namespace
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(salt_deals_a_share_of_what_a_hit_took_back_to_the_mob_behind_it) {
     Arena a;
     const Entity player = a.player({0, 0});
@@ -2767,6 +2903,7 @@ TEST(salt_deals_a_share_of_what_a_hit_took_back_to_the_mob_behind_it) {
     CHECK_NEAR(a.health(mob), 90.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_flower_without_salt_reflects_nothing) {
     Arena a;
     const Entity player = a.player({0, 0});
@@ -2778,6 +2915,7 @@ TEST(a_flower_without_salt_reflects_nothing) {
     CHECK_NEAR(a.health(mob), 100.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(salt_repays_a_killing_blow_and_a_repayment_can_kill) {
     Arena a;
     const Entity player = a.player({0, 0});
@@ -2798,6 +2936,7 @@ TEST(salt_repays_a_killing_blow_and_a_repayment_can_kill) {
     CHECK_NEAR(a.health(other), 100.0 - 80.0 * 0.25, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(salt_pays_the_actor_behind_a_shot_a_seed_or_a_pet_and_never_a_stray) {
     Arena a;
     const Entity player = a.player({0, 0});
@@ -2829,6 +2968,7 @@ TEST(salt_pays_the_actor_behind_a_shot_a_seed_or_a_pet_and_never_a_stray) {
     CHECK_NEAR(a.health(shot), 3.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(salt_repays_three_times_over_per_tier_the_attacker_is_below_it) {
     Arena a;
     const Entity player = a.player({0, 0});
@@ -2858,6 +2998,7 @@ TEST(salt_repays_three_times_over_per_tier_the_attacker_is_below_it) {
     CHECK_NEAR(1e6 - a.health(shooter), 30.0, 1e-6);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_duellists_salt_measures_the_petal_that_hit_it_and_pays_its_flower) {
     Arena a;
     const Entity player = a.player({0, 0});
@@ -2879,6 +3020,7 @@ TEST(a_duellists_salt_measures_the_petal_that_hit_it_and_pays_its_flower) {
     CHECK_NEAR(a.health(rival), 90.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(two_salted_duellists_do_not_bounce_one_blow_between_them) {
     Arena a;
     const Entity first = a.player({0, 0});
@@ -2893,6 +3035,7 @@ TEST(two_salted_duellists_do_not_bounce_one_blow_between_them) {
     CHECK_NEAR(a.health(second), 95.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_leaning_on_a_salted_flower_pays_for_every_bite) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -2912,6 +3055,7 @@ TEST(a_mob_leaning_on_a_salted_flower_pays_for_every_bite) {
     CHECK_NEAR(a.health(mob), 100.0 - 80.0 * 0.25, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_never_hits_its_own_flower) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2925,6 +3069,7 @@ TEST(a_petal_never_hits_its_own_flower) {
     CHECK_NEAR(a.health(player), 100.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_split_flowers_ring_pays_nothing_for_touching_its_other_half) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -2962,6 +3107,7 @@ TEST(a_split_flowers_ring_pays_nothing_for_touching_its_other_half) {
 // Events
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_poison_tick_narrates_itself_as_poison_and_a_direct_hit_as_a_hit) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3007,6 +3153,7 @@ TEST(a_poison_tick_narrates_itself_as_poison_and_a_direct_hit_as_a_hit) {
     CHECK_NEAR(amount, 5.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_hit_cooldown_list_is_pruned_rather_than_growing_without_bound) {
     Arena a;
     const Entity attacker = a.mob({1000, 1000}, 1000.0);
@@ -3028,6 +3175,7 @@ TEST(the_hit_cooldown_list_is_pruned_rather_than_growing_without_bound) {
 // Armour, and the bur that strips it
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(armor_blunts_physical_hits_but_not_electro_or_periodic_damage) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3054,6 +3202,7 @@ TEST(armor_blunts_physical_hits_but_not_electro_or_periodic_damage) {
     CHECK_NEAR(a.health(mob), 58.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(armor_heavier_than_the_swing_absorbs_it_without_locking_the_mob) {
     Arena a;
     const Entity one = a.player({1000, 1000});
@@ -3077,6 +3226,7 @@ TEST(armor_heavier_than_the_swing_absorbs_it_without_locking_the_mob) {
     CHECK_NEAR(a.health(mob), 70.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(negative_effective_armor_adds_to_every_hit) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3087,6 +3237,7 @@ TEST(negative_effective_armor_adds_to_every_hit) {
     CHECK_NEAR(a.health(mob), 85.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(no_mob_wears_armor_in_the_custom_mode) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3108,6 +3259,7 @@ TEST(no_mob_wears_armor_in_the_custom_mode) {
     CHECK_NEAR(CombatSystem::effectiveArmor(a.world, mob, 1100.0), 1.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_armor_strip_takes_the_deepest_and_grows_back) {
     Arena a;
     a.player({1000, 1000});   // the fight's other half; nothing below reads it
@@ -3135,6 +3287,7 @@ TEST(an_armor_strip_takes_the_deepest_and_grows_back) {
     CHECK_NEAR(a.world.get<Afflictions>(mob).armorShred, 0.0, 1e-12);
 }
 
+// Time O(1), space O(1).
 TEST(a_flower_has_no_armor_to_strip) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3142,6 +3295,7 @@ TEST(a_flower_has_no_armor_to_strip) {
     CHECK_NEAR(CombatSystem::effectiveArmor(a.world, player, 1000.0), 0.0, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bur_strips_armor_on_contact_even_when_armor_ate_its_damage) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3166,6 +3320,7 @@ TEST(a_bur_strips_armor_on_contact_even_when_armor_ate_its_damage) {
     CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * (5.0 - (1.0 - 1.5)), 1e-9);
 }
 
+// Time O(T), space O(S) (including fixture()).
 TEST(a_burs_strip_rides_the_plain_three_times_ladder) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3181,6 +3336,7 @@ TEST(a_burs_strip_rides_the_plain_three_times_ladder) {
     }
 }
 
+// Time O(T), space O(S) (including fixture()).
 TEST(mob_armor_triples_per_tier_and_flattens_above_ultra) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3199,6 +3355,7 @@ TEST(mob_armor_triples_per_tier_and_flattens_above_ultra) {
 // Root's stacking armour
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_root_stack_blunts_a_direct_hit_and_is_spent_doing_it) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3221,6 +3378,7 @@ TEST(a_root_stack_blunts_a_direct_hit_and_is_spent_doing_it) {
     CHECK_NEAR(a.health(player), 64.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_root_stack_is_spent_even_when_it_swallows_the_blow_whole) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3238,6 +3396,7 @@ TEST(a_root_stack_is_spent_even_when_it_swallows_the_blow_whole) {
     CHECK(a.world.get<Health>(player).hitCooldownUntilMillis > 1000.0);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_drip_neither_spends_a_root_stack_nor_is_blunted_by_one) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3258,6 +3417,7 @@ TEST(a_drip_neither_spends_a_root_stack_nor_is_blunted_by_one) {
     CHECK_EQ(a.world.get<ArmorStackState>(player).stacks, 2);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_mob_never_spends_a_root_stack) {
     // The component is a flower's. A mob carrying one -- which nothing puts
     // there -- must not get a second armour system behind Armor.
@@ -3271,6 +3431,7 @@ TEST(a_mob_never_spends_a_root_stack) {
     CHECK_EQ(a.world.get<ArmorStackState>(mob).stacks, 5);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(root_armour_lands_ahead_of_a_shell_shield_and_a_sponge) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3291,6 +3452,7 @@ TEST(root_armour_lands_ahead_of_a_shell_shield_and_a_sponge) {
     if (!stored.effects.empty()) CHECK_NEAR(stored.effects[0].remainingDamage, 13.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_root_stack_stated_as_zero_blunts_nothing) {
     // perStack is republished from the loadout every tick, so a zero here is
     // a flower whose root has just come off with the tick's write still to
@@ -3305,6 +3467,7 @@ TEST(a_root_stack_stated_as_zero_blunts_nothing) {
     CHECK_EQ(a.world.get<ArmorStackState>(player).stacks, 4);
 }
 
+// Time O(T), space O(S) (including fixture()).
 TEST(a_roots_stack_rides_the_plain_three_times_ladder) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3329,6 +3492,7 @@ TEST(a_roots_stack_rides_the_plain_three_times_ladder) {
 // Dandelion: the healing lockout
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including fixture()).
 TEST(a_dandelions_lockout_is_flat_across_the_rarity_ladder) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3349,6 +3513,7 @@ TEST(a_dandelions_lockout_is_flat_across_the_rarity_ladder) {
     CHECK_NEAR(f.registry.petalStats(f.plain, Rarity::Common).noHealDurationMillis, 0.0, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dandelion_hit_locks_healing_on_what_it_touches) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3371,6 +3536,7 @@ TEST(a_dandelion_hit_locks_healing_on_what_it_touches) {
 // Privet: extra poison, spent on the hit
 // ---------------------------------------------------------------------------
 
+// Time O(stacks + T), space O(S) (including applyPoison() and applyExtraPoison()).
 TEST(extra_poison_deals_the_wearers_own_live_poison_at_once_and_never_poisons) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3420,6 +3586,7 @@ TEST(extra_poison_deals_the_wearers_own_live_poison_at_once_and_never_poisons) {
     CHECK_NEAR(a.health(flower), 100.0 - 0.8, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_underground_flower_and_its_petals_neither_take_nor_deal_damage) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3452,6 +3619,7 @@ TEST(an_underground_flower_and_its_petals_neither_take_nor_deal_damage) {
     CHECK(a.health(player) < flowerBefore);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_newly_corrupted_flower_cannot_damage_other_players_but_they_can_damage_it) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3494,6 +3662,7 @@ TEST(a_newly_corrupted_flower_cannot_damage_other_players_but_they_can_damage_it
     CHECK(a.health(rival) < 100.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_privet_hit_deals_the_victims_poison_and_spends_the_petal) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3520,6 +3689,7 @@ TEST(a_privet_hit_deals_the_victims_poison_and_spends_the_petal) {
     CHECK(a.world.has<Dead>(petal) || a.health(petal) <= 0.0);
 }
 
+// Time O(T), space O(S) (including fixture()).
 TEST(a_privets_extra_poison_climbs_by_tier_its_pool_is_flat_and_its_reload_climbs) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3533,6 +3703,7 @@ TEST(a_privets_extra_poison_climbs_by_tier_its_pool_is_flat_and_its_reload_climb
         CHECK_NEAR(s.reloadMillis, config.cooldownMillis * std::pow(0.7, std::min(t, 8)), 1e-6);
     }
     // Small steps through super, then the big ones.
+    // Callback time O(1), space O(1).
     const auto at = [&](Rarity r) { return f.registry.petalStats(f.privet, r).extraPoisonMillis; };
     CHECK(at(Rarity::Super) < at(Rarity::Common) * 2.0);
     CHECK(at(Rarity::Eternal) > at(Rarity::Super) * 1.5);
@@ -3541,6 +3712,7 @@ TEST(a_privets_extra_poison_climbs_by_tier_its_pool_is_flat_and_its_reload_climb
     CHECK_NEAR(f.registry.petalStats(f.plain, Rarity::Common).extraPoisonMillis, 0.0, 1e-12);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_locked_mob_refuses_the_glitch_petals_negative_damage_heal) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -3565,6 +3737,7 @@ TEST(a_locked_mob_refuses_the_glitch_petals_negative_damage_heal) {
     CHECK_NEAR(a.health(mob), 80.0, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(the_longest_lockout_wins_and_never_comes_closer) {
     Arena a;
     const Entity mob = a.mob({1000, 1000}, 100.0);
@@ -3587,6 +3760,7 @@ TEST(the_longest_lockout_wins_and_never_comes_closer) {
     CHECK(!CombatSystem::healingBlocked(a.world, other, 1000.0));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dandelion_seed_carries_the_lockout_to_what_it_lands_on) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3613,6 +3787,7 @@ TEST(a_dandelion_seed_carries_the_lockout_to_what_it_lands_on) {
     CHECK(!CombatSystem::healingBlocked(a.world, player, 11001.0));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_summoning_shot_reports_where_it_landed_on_a_mob) {
     const Fixture& f = fixture();
     Arena a;
@@ -3643,6 +3818,7 @@ TEST(a_summoning_shot_reports_where_it_landed_on_a_mob) {
     CHECK(a.combat.shotLandings().empty());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(only_a_summoning_shot_landing_on_a_mob_is_reported) {
     const Fixture& f = fixture();
     Arena a;
@@ -3663,6 +3839,7 @@ TEST(only_a_summoning_shot_landing_on_a_mob_is_reported) {
     CHECK(a.combat.shotLandings().empty());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_yin_yang_landing_on_a_cpp_turns_it_into_a_cminus) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3671,6 +3848,7 @@ TEST(a_yin_yang_landing_on_a_cpp_turns_it_into_a_cminus) {
 
     Arena a;
     const Entity player = a.player({1000, 1000});
+    // Callback time O(1), space O(1).
     const auto mobOf = [&](Vec2 at, std::uint16_t type, double health) {
         const Entity e = a.mob(at, health);
         a.world.add<MobType>(e, MobType{type, Rarity::Rare});
@@ -3706,6 +3884,7 @@ TEST(a_yin_yang_landing_on_a_cpp_turns_it_into_a_cminus) {
     CHECK(a.combat.conversions().empty());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_divider_landing_on_a_mob_books_it_by_the_petals_tier) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -3714,6 +3893,7 @@ TEST(a_divider_landing_on_a_mob_books_it_by_the_petals_tier) {
 
     Arena a;
     const Entity player = a.player({1000, 1000});
+    // Callback time O(1), space O(1).
     const auto mobOf = [&](Vec2 at) {
         const Entity e = a.mob(at, 200.0);
         a.world.add<MobType>(e, MobType{f.grunt, Rarity::Rare});
@@ -3752,6 +3932,7 @@ TEST(a_divider_landing_on_a_mob_books_it_by_the_petals_tier) {
     const std::vector<MobDivision>& divisions = a.combat.divisions();
     CHECK_EQ(divisions.size(), std::size_t(4));
     if (divisions.size() != 4) return;
+    // Callback time O(mobs), space O(1).
     const auto piecesFor = [&](Entity mob) {
         for (const MobDivision& division : divisions) {
             if (division.mob == mob) return division.pieces;
@@ -3813,7 +3994,9 @@ struct RingFixture {
     std::uint16_t tightring = kInvalidIndex;
 };
 
+// Time O(T), space O(S).
 const RingFixture& ringFixture() {
+    // Callback time O(bytes + T), space O(bytes + S).
     static const RingFixture state = [] {
         RingFixture f;
         f.ok = test::loadFixtureContent(f.registry, testsupport::tempDir("flix_combat_ring_tests"),
@@ -3832,6 +4015,7 @@ const RingFixture& ringFixture() {
 
 /// A ring mob and its seeds, built the way SpawnSystem builds them: the seats
 /// resolved against this mob's own body, one entity per seat.
+/// Time O(items + slots + T), space O(slots + S) (including ringFixture()).
 Entity ringMob(Arena& a, std::uint16_t configIndex, Vec2 at, int seated, double radius = 20.0) {
     const Entity e = a.mob(at, 100.0, 0.0, radius);
     a.world.add<MobType>(e, MobType{configIndex, Rarity::Common, 1.0});
@@ -3867,10 +4051,12 @@ Entity ringMob(Arena& a, std::uint16_t configIndex, Vec2 at, int seated, double 
 }
 
 /// Where seed `index` of an 8-seed ring on a radius-20 body sits.
+/// Time O(1), space O(1).
 Vec2 seat(Vec2 mobAt, int index, int count = 8, double orbit = 80.0) {
     return mobAt + Vec2::fromAngle(index * kTau / count, orbit);
 }
 
+// Time O(1), space O(1).
 Entity seatEntity(Arena& a, Entity mob, int index) {
     const MobPetalRing& ring = a.world.get<MobPetalRing>(mob);
     return ring.seats[static_cast<std::size_t>(index)];
@@ -3878,6 +4064,7 @@ Entity seatEntity(Arena& a, Entity mob, int index) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_standing_on_a_seed_takes_the_mobs_damage) {
     const RingFixture& f = ringFixture();
     CHECK(f.ok);
@@ -3894,6 +4081,7 @@ TEST(a_flower_standing_on_a_seed_takes_the_mobs_damage) {
     CHECK(CombatSystem::healingBlocked(a.world, player, 1000.0));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_seed_is_broken_individually_and_its_seat_stays_empty) {
     const RingFixture& f = ringFixture();
     CHECK(f.ok);
@@ -3932,6 +4120,7 @@ TEST(a_seed_is_broken_individually_and_its_seat_stays_empty) {
     CHECK_NEAR(b.health(onSeed), 88.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_whole_animal_lands_one_contact_a_tick_however_many_seeds_it_wears) {
     const RingFixture& f = ringFixture();
     CHECK(f.ok);
@@ -3972,7 +4161,9 @@ struct RecoilFixture {
     std::uint16_t bead = kInvalidIndex;      ///< a centipede's body: a gardn chain
 };
 
+// Time O(T), space O(S).
 const RecoilFixture& recoilFixture() {
+    // Callback time O(T), space O(S) (including loadFixtureContent() and tempDir()).
     static const RecoilFixture state = [] {
         RecoilFixture f;
         f.ok = test::loadFixtureContent(f.registry, testsupport::tempDir("flix_combat_recoil_tests"),
@@ -3994,6 +4185,7 @@ const RecoilFixture& recoilFixture() {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_gardn_mob_recoils_off_a_flower_it_touches) {
     const RecoilFixture& f = recoilFixture();
     CHECK(f.ok);
@@ -4003,6 +4195,7 @@ TEST(a_gardn_mob_recoils_off_a_flower_it_touches) {
     // pursuer bumps and re-closes instead of burrowing into the flower's
     // centre. The mob's half goes into the velocity it carries, split by
     // gardn's masses: 1 for the flower, 1 + 30/25 for this body.
+    // Callback time O(T), space O(S) (including step()).
     const auto velocityAfterTouch = [&](std::uint16_t config) {
         Arena a;
         const Entity mob = a.mob({1000, 1000}, 100.0, 0.0, 30.0);
@@ -4023,6 +4216,7 @@ TEST(a_gardn_mob_recoils_off_a_flower_it_touches) {
     CHECK_NEAR(velocityAfterTouch(f.plodder).x, 300.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_reaches_a_flower_another_mob_bounced_into_it_this_tick) {
     const RecoilFixture& f = recoilFixture();
     CHECK(f.ok);
@@ -4047,6 +4241,7 @@ TEST(a_mob_reaches_a_flower_another_mob_bounced_into_it_this_tick) {
     CHECK(a.world.get<Motion>(walker).velocity.x > 0.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_bounces_off_a_gardn_mob_rather_than_walking_it_along) {
     const RecoilFixture& f = recoilFixture();
     CHECK(f.ok);
@@ -4069,6 +4264,7 @@ TEST(a_flower_bounces_off_a_gardn_mob_rather_than_walking_it_along) {
     CHECK_NEAR(a.world.get<Motion>(mob).velocity.x, -kGardnContactRecoil / 3.2, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_pushes_a_centipede_bead_off_it_and_the_pair_ends_just_touching) {
     const RecoilFixture& f = recoilFixture();
     CHECK(f.ok);
@@ -4080,6 +4276,7 @@ TEST(a_flower_pushes_a_centipede_bead_off_it_and_the_pair_ends_just_touching) {
     // mass, so the overlap is gone in one tick: 1 for the flower, 1 + 30/25
     // for this bead. Anything else that walks gives the flower its share and
     // keeps its own place.
+    // Callback time O(T), space O(S) (including step()).
     const auto after = [&](std::uint16_t config) {
         Arena a;
         const Entity mob = a.mob({1000, 1000}, 100.0, 0.0, 30.0);
@@ -4101,6 +4298,7 @@ TEST(a_flower_pushes_a_centipede_bead_off_it_and_the_pair_ends_just_touching) {
     CHECK(distance(plodder, plodderFlower) < 50.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_cannot_squish_a_flower_into_a_wall) {
     // A mob meets walls as a point, so it walks right up to a wall with the
     // flower it is chasing pinned in between. The flower's share of the
@@ -4160,6 +4358,7 @@ TEST(a_mob_cannot_squish_a_flower_into_a_wall) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sandstorm_passes_through_other_mobs_and_its_pet_hits_on_the_way) {
     // A sandstorm is wind: the separation pass neither pushes it nor lets it
     // push, wild or summoned (the config's no_mob_collision). A pet one still
@@ -4226,6 +4425,7 @@ TEST(a_sandstorm_passes_through_other_mobs_and_its_pet_hits_on_the_way) {
         CHECK(a.health(pet) < 1e9);
     }
 }
+// Time O(T), space O(S) (including loadContent() and dataDir()).
 TEST(sandstorms_pass_through_each_other_and_other_mobs) {
     // No collides_with_own_kind: a stick's storms overlap one another freely,
     // as they do a ladybug and a storm of the other team.
@@ -4243,6 +4443,7 @@ TEST(sandstorms_pass_through_each_other_and_other_mobs) {
 
     const Vec2 at{3000.0, 3000.0};
     const Entity owner = a.player({1000.0, 1000.0});
+    // Callback time O(1), space O(1).
     const auto petStorm = [&](Vec2 where) {
         const Entity pet = a.actor(where, 25.0, 1e9, Team::Players);
         a.world.add<MobTag>(pet);
@@ -4268,6 +4469,7 @@ TEST(sandstorms_pass_through_each_other_and_other_mobs) {
     CHECK_NEAR(distance(a.world.get<Transform>(wildLadybug).position, at + Vec2{0.0, 5.0}), 0.0, 1e-9);
     CHECK_NEAR(distance(a.world.get<Transform>(wildStorm).position, at + Vec2{0.0, -5.0}), 0.0, 1e-9);
 }
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_spinning_ring_is_decoration_and_bites_nobody) {
     const RingFixture& f = ringFixture();
     CHECK(f.ok);
@@ -4291,6 +4493,7 @@ TEST(a_spinning_ring_is_decoration_and_bites_nobody) {
     CHECK_NEAR(a.health(player), 100.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bald_ring_bites_nobody) {
     const RingFixture& f = ringFixture();
     CHECK(f.ok);
@@ -4303,6 +4506,7 @@ TEST(a_bald_ring_bites_nobody) {
     CHECK_NEAR(a.health(player), 100.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_hit_books_a_seed_against_a_mobs_ammunition_ring) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -4336,6 +4540,7 @@ TEST(a_hit_books_a_seed_against_a_mobs_ammunition_ring) {
 // Bone: armour the petal itself wears
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including fixture()).
 TEST(a_bones_armor_climbs_the_full_ladder_with_no_cap) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4352,6 +4557,7 @@ TEST(a_bones_armor_climbs_the_full_ladder_with_no_cap) {
     CHECK_NEAR(f.registry.petalStats(f.plain, Rarity::Mythic).petalArmor, 0.0, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bones_armor_blunts_the_bite_it_pays_for_every_hit) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4397,6 +4603,7 @@ TEST(a_bones_armor_blunts_the_bite_it_pays_for_every_hit) {
     CHECK_NEAR(a.health(mob), 5000.0 - kPetalContactExchanges * 14.0 * bites, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(an_apex_mob_bites_petals_and_pets_on_the_petal_ladder_and_flowers_in_full) {
     // Apex mob damage is fifty times eternal's; a petal or a pet takes the
     // plain 3x step instead (petalSideMobScale), a flower the whole of it.
@@ -4428,6 +4635,7 @@ TEST(an_apex_mob_bites_petals_and_pets_on_the_petal_ladder_and_flowers_in_full) 
     CHECK_NEAR(a.health(petal), 1e9 - 50.0, 1e-3);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_bones_armor_blunts_a_shot_but_not_a_drip) {
     Arena a;
     const Entity mob = a.mob({1000, 1000}, 100.0);
@@ -4453,6 +4661,7 @@ TEST(a_bones_armor_blunts_a_shot_but_not_a_drip) {
 // Claw: an opening strike
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dice_with_enough_luck_always_lands_its_multiplier) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4470,6 +4679,7 @@ TEST(a_dice_with_enough_luck_always_lands_its_multiplier) {
     CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * 5.0 * kDiceDamageScale, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_luck_talent_adds_its_points_to_a_dice_roll) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4493,6 +4703,7 @@ TEST(the_luck_talent_adds_its_points_to_a_dice_roll) {
     CHECK_NEAR(a.world.get<PlayerModifiers>(player).luck, modifiers.luck, 1e-12);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_poison_talent_scales_a_petals_poison_rate_and_nothing_else) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4518,6 +4729,7 @@ TEST(the_poison_talent_scales_a_petals_poison_rate_and_nothing_else) {
     CHECK_NEAR(a.health(mob), 500.0 - 2.0 * bite - 30.0 * net::kTickSeconds, 1e-6);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_poison_talent_scales_the_poison_a_petal_shot_leaves) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4538,10 +4750,12 @@ TEST(the_poison_talent_scales_the_poison_a_petal_shot_leaves) {
     CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 25.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bean_hits_harder_only_while_no_other_player_is_in_view) {
     const Fixture& f = fixture();
     CHECK(f.ok);
     if (f.bean == kInvalidIndex) return;
+    // Callback time O(T), space O(S) (including step()).
     const auto hitTaken = [&](auto setup) {
         Arena a;
         const Entity player = a.player({1000, 1000});
@@ -4551,28 +4765,35 @@ TEST(a_bean_hits_harder_only_while_no_other_player_is_in_view) {
         a.step(0.0, f.registry);
         return 500.0 - a.health(mob);
     };
+    // Callback time O(1), space O(1).
     const double alone = hitTaken([](Arena&, Entity) {});
     // The view is a rectangle centred on the flower, its edge included: a
     // player at the corner is in view, one a unit past the side is not.
     const double halfW = kViewportWidth * 0.5;
     const double halfH = kViewportHeight * 0.5;
+    // Callback time O(1), space O(1).
     const double company = hitTaken([&](Arena& a, Entity) { a.player({1000 + halfW, 1000 + halfH}); });
+    // Callback time O(1), space O(1).
     const double outOfView = hitTaken([&](Arena& a, Entity) { a.player({1001 + halfW, 1000}); });
     // The flower's own reported view, not the default one.
+    // Callback time O(1), space O(1).
     const double narrowView = hitTaken([&](Arena& a, Entity player) {
         a.world.add<PlayerLocation>(player, PlayerLocation{Vec2{400.0, 400.0}});
         a.player({1000, 1300});
     });
+    // Callback time O(1), space O(1).
     const double otherRealm = hitTaken([](Arena& a, Entity) {
         const Entity other = a.player({1000, 1100});
         a.world.get<Transform>(other).realm = Realm::Arena;
     });
     // Any other player counts, a PvP opponent too.
+    // Callback time O(1), space O(1).
     const double duellist = hitTaken([](Arena& a, Entity player) {
         const Entity other = a.player({1000, 1100});
         a.world.get<Faction>(other).friendlyFireEnabled = true;
         a.world.get<Faction>(player).friendlyFireEnabled = true;
     });
+    // Callback time O(1), space O(1).
     const double downed = hitTaken([](Arena& a, Entity) {
         const Entity other = a.player({1000, 1100});
         a.world.add<Dead>(other);
@@ -4586,6 +4807,7 @@ TEST(a_bean_hits_harder_only_while_no_other_player_is_in_view) {
     CHECK_NEAR(downed, alone, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_group_bonus_petal_hits_only_its_groups_mobs_harder) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4593,6 +4815,7 @@ TEST(a_group_bonus_petal_hits_only_its_groups_mobs_harder) {
 
     Arena a;
     const Entity player = a.player({1000, 1000});
+    // Callback time O(1), space O(1).
     const auto mobOf = [&](Vec2 at, std::uint16_t type) {
         const Entity e = a.mob(at, 500.0);
         a.world.add<MobType>(e, MobType{type, Rarity::Common});
@@ -4609,6 +4832,7 @@ TEST(a_group_bonus_petal_hits_only_its_groups_mobs_harder) {
     CHECK_NEAR(a.health(outsider), 500.0 - kPetalContactExchanges * 10.0, 1e-9);
 }
 
+// Time O(bytes + T), space O(S) (including loadFixtureContent() and tempDir()).
 TEST(a_bonus_group_no_mob_lists_refuses_the_load) {
     ContentRegistry registry;
     std::string error;
@@ -4620,6 +4844,7 @@ TEST(a_bonus_group_no_mob_lists_refuses_the_load) {
     CHECK(error.find("computr") != std::string::npos);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_claw_adds_its_bonus_only_while_the_victim_is_above_eighty_percent) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4647,6 +4872,7 @@ TEST(a_claw_adds_its_bonus_only_while_the_victim_is_above_eighty_percent) {
     CHECK_NEAR(b.health(worn), 395.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_claws_bonus_climbs_the_damage_ladder_and_takes_the_petal_talent) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4668,6 +4894,7 @@ TEST(a_claws_bonus_climbs_the_damage_ladder_and_takes_the_petal_talent) {
     CHECK_NEAR(a.health(mob), 1000.0 - (5.0 + 100.0) * 2.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_claw_opens_on_a_fresh_leech_off_its_shared_pool) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4688,6 +4915,7 @@ TEST(a_claw_opens_on_a_fresh_leech_off_its_shared_pool) {
 // Fang: lifesteal
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_fang_heals_its_flower_a_fraction_of_what_the_hit_took_off) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4713,6 +4941,7 @@ TEST(a_fang_heals_its_flower_a_fraction_of_what_the_hit_took_off) {
     CHECK_NEAR(a.health(player), 50.0 + swung * 0.35 + 4.0 * 0.35, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_fang_heals_nothing_through_armor_a_lockout_or_a_full_bar) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4754,6 +4983,7 @@ TEST(a_fang_heals_nothing_through_armor_a_lockout_or_a_full_bar) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_claw_and_a_fang_work_on_a_duellist_too) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -4790,6 +5020,7 @@ namespace {
 /// A cotton on `flower`'s ring, as the petal system spawns one: a petal the
 /// flower's loadout lists, marked to soak. No body, so nothing else in the
 /// arena reaches it except through the flower.
+/// Time O(1), space O(1) (amortized).
 Entity wearCotton(Arena& a, Entity flower, double health, std::uint8_t slot = 0) {
     if (!a.world.has<Loadout>(flower)) a.world.add<Loadout>(flower);
     const Entity e = a.world.create();
@@ -4816,6 +5047,7 @@ namespace {
 
 /// A nazar on `flower`'s ring, as the petal system spawns one: no health pool,
 /// a handful of charges.
+/// Time O(1), space O(1) (amortized).
 Entity wearNazar(Arena& a, Entity flower, std::uint8_t charges = kNazarCharges) {
     if (!a.world.has<Loadout>(flower)) a.world.add<Loadout>(flower);
     const Entity e = a.world.create();
@@ -4831,10 +5063,12 @@ Entity wearNazar(Arena& a, Entity flower, std::uint8_t charges = kNazarCharges) 
     return e;
 }
 
+// Time O(1), space O(1).
 int chargesOn(Arena& a, Entity nazar) { return a.world.get<PetalInstance>(nazar).charges; }
 
 } // namespace
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_nazar_lands_a_hit_at_two_percent_for_one_charge_until_it_has_none) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -4857,6 +5091,7 @@ TEST(a_nazar_lands_a_hit_at_two_percent_for_one_charge_until_it_has_none) {
     CHECK_EQ(chargesOn(a, nazar), 0);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_nazars_cut_lightens_what_the_shield_and_the_cotton_behind_it_catch) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -4870,6 +5105,7 @@ TEST(a_nazars_cut_lightens_what_the_shield_and_the_cotton_behind_it_catch) {
     CHECK_NEAR(a.health(player), 100.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_second_nazar_is_more_charges_and_not_a_deeper_cut) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -4888,6 +5124,7 @@ TEST(a_second_nazar_is_more_charges_and_not_a_deeper_cut) {
     CHECK_EQ(chargesOn(a, second), kNazarCharges - 1);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_nazar_pays_nothing_for_a_drip_or_for_a_hit_that_never_lands) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -4906,6 +5143,7 @@ TEST(a_nazar_pays_nothing_for_a_drip_or_for_a_hit_that_never_lands) {
     CHECK_EQ(chargesOn(a, nazar), kNazarCharges);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_cotton_takes_a_hit_in_its_flowers_place_and_the_overflow_passes) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -4925,6 +5163,7 @@ TEST(a_cotton_takes_a_hit_in_its_flowers_place_and_the_overflow_passes) {
     CHECK_NEAR(a.health(player), 82.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_cotton_that_catches_the_whole_hit_spares_the_flower_but_opens_its_window) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -4946,6 +5185,7 @@ TEST(a_cotton_that_catches_the_whole_hit_spares_the_flower_but_opens_its_window)
     CHECK_NEAR(a.health(cotton), 10.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_cotton_catches_drips_too_but_not_a_dodged_blow) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -4965,6 +5205,7 @@ TEST(a_cotton_catches_drips_too_but_not_a_dodged_blow) {
     CHECK_NEAR(a.health(cotton), 8.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_cotton_catches_what_the_shield_let_through) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -4976,6 +5217,7 @@ TEST(a_cotton_catches_what_the_shield_let_through) {
     CHECK_NEAR(a.health(player), 100.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_cotton_sits_behind_the_sponge_and_catches_its_repayment) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -4999,6 +5241,7 @@ TEST(a_cotton_sits_behind_the_sponge_and_catches_its_repayment) {
     CHECK_NEAR(a.health(player), 100.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(two_cottons_each_take_what_they_can_before_the_flower_does) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -5016,6 +5259,7 @@ TEST(two_cottons_each_take_what_they_can_before_the_flower_does) {
     CHECK_NEAR(a.health(player), 96.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_biting_a_flower_bites_its_cotton_first) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -5028,6 +5272,7 @@ TEST(a_mob_biting_a_flower_bites_its_cotton_first) {
     CHECK_NEAR(a.health(cotton), 15.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_bites_a_loose_petal_on_its_own_interval_and_the_petal_swings_at_nothing) {
     Arena arena;
     const Entity owner = arena.player({-1000, 0});
@@ -5062,6 +5307,7 @@ TEST(a_mob_bites_a_loose_petal_on_its_own_interval_and_the_petal_swings_at_nothi
     CHECK_NEAR(arena.health(wax), 986.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_moon_hits_the_mobs_pressed_against_it_and_pays_only_their_bites) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -5095,6 +5341,7 @@ TEST(a_moon_hits_the_mobs_pressed_against_it_and_pays_only_their_bites) {
     CHECK_NEAR(arena.health(rival), 100.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_colony_shares_a_hit_only_with_the_termites_in_reach_of_the_struck_one) {
     // Two common termites are connected within 100 units of each other, and a
     // hit reaches only the ones connected to the struck termite ITSELF: A-B
@@ -5108,6 +5355,7 @@ TEST(a_colony_shares_a_hit_only_with_the_termites_in_reach_of_the_struck_one) {
     // three times the usual size reaches no further than any other.
     Arena arena;
     const Entity player = arena.player({0, 0});
+    // Callback time O(1), space O(1).
     const auto termite = [&](Vec2 at, Rarity rarity, double radius = 20.0) {
         const Entity e = arena.mob(at, 100, 0.0, radius);
         MobType type;
@@ -5153,6 +5401,7 @@ TEST(a_colony_shares_a_hit_only_with_the_termites_in_reach_of_the_struck_one) {
     CHECK_NEAR(arena.health(a), 85.0, 1e-9);
 }
 
+// Time O(entities + T), space O(S) (including applyDamage()).
 TEST(a_colony_shares_every_hit_evenly_and_a_lone_termite_does_not) {
     // A termite in a dungeon takes a third of a 30-point hit and so do the
     // other two; the nest outside is credited for the whole swing. A mob
@@ -5215,6 +5464,7 @@ TEST(a_colony_shares_every_hit_evenly_and_a_lone_termite_does_not) {
 namespace {
 
 /// A wild mob's shot, parked where a petal will reach it.
+/// Time O(1), space O(1).
 Entity hostileShot(Arena& a, Entity mob, Vec2 at, double health) {
     const Entity e = a.world.create();
     a.world.add<ProjectileTag>(e);
@@ -5234,6 +5484,7 @@ Entity hostileShot(Arena& a, Entity mob, Vec2 at, double health) {
 }
 
 /// What one tick of a petal touching a fresh 10000-HP shot takes off it.
+/// Time O(T), space O(S) (including fixture() and step()).
 double shotLossFrom(std::uint16_t petal) {
     const Fixture& f = fixture();
     Arena a;
@@ -5247,6 +5498,7 @@ double shotLossFrom(std::uint16_t petal) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_in_another_flowers_volley_hits_only_the_shots_it_can_damage) {
     // The melee pass asks once per flower's shots whether a source can damage
     // any of them, and steps over the lot when it cannot. Bob's two shots sit
@@ -5272,6 +5524,7 @@ TEST(a_petal_in_another_flowers_volley_hits_only_the_shots_it_can_damage) {
     CHECK_NEAR(a.health(plain), 100.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_plank_hits_a_shot_twenty_times_as_hard_as_a_mob) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -5290,6 +5543,7 @@ TEST(a_plank_hits_a_shot_twenty_times_as_hard_as_a_mob) {
     CHECK(shotLossFrom(f.plain) < 18.0 * kPlankShotDamageScale);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_basil_and_a_mob_pass_through_each_other) {
     const Fixture& f = fixture();
     CHECK(f.ok);
@@ -5297,6 +5551,7 @@ TEST(a_basil_and_a_mob_pass_through_each_other) {
     CHECK(f.registry.petal(f.basil).ignoresMobs);
     // The flag rides the instance (petals.cpp sets it at spawn); this
     // hand-built one is given it the same way.
+    // Callback time O(1), space O(1).
     const auto wear = [&](Arena& a, Entity player, std::uint16_t config, Vec2 at) {
         const Entity petal = equipPetal(a, player, config, Rarity::Common, at);
         a.world.add<Health>(petal, Health{15.0, 15.0, 0.0, 0.0});
@@ -5341,6 +5596,7 @@ TEST(a_basil_and_a_mob_pass_through_each_other) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_tomato_grows_a_base_hit_a_second_up_to_fourteen) {
     CHECK_NEAR(tomatoGrowth(0.0), 1.0, 1e-12);
     CHECK_NEAR(tomatoGrowth(999.0), 1.0, 1e-12);
@@ -5361,6 +5617,7 @@ TEST(a_tomato_grows_a_base_hit_a_second_up_to_fourteen) {
     CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 5.0 * 6.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(a_relic_splits_a_hit_over_the_squads_other_wearers) {
     Arena a;
     const Entity hit = a.player({1000, 1000});
@@ -5395,6 +5652,7 @@ TEST(a_relic_splits_a_hit_over_the_squads_other_wearers) {
     CHECK_NEAR(a.health(wearer), 85.0, 1e-9);
 }
 
+// Time O(T), space O(S) (including applyDamage()).
 TEST(rubber_soaks_the_lightning_aimed_at_its_flower_and_nothing_else) {
     Arena a;
     const Entity player = a.player({1000, 1000});
@@ -5413,6 +5671,7 @@ TEST(rubber_soaks_the_lightning_aimed_at_its_flower_and_nothing_else) {
     CHECK_NEAR(a.health(rubber), 18.0, 1e-9);
 }
 
+// Time O(1), space O(1).
 TEST(rubber_scales_the_knockback_its_flower_takes) {
     Arena a;
     const Entity plain = a.player({1000, 1000});
@@ -5425,6 +5684,7 @@ TEST(rubber_scales_the_knockback_its_flower_takes) {
                2.5 * a.world.get<Knockback>(plain).impulse.x, 1e-9);
 }
 
+// Time O(T), space O(S) (including fixture() and applyDamage()).
 TEST(admin_glitch_full_heals_a_mob_but_respects_healing_lockouts) {
     const Fixture& f = fixture();
     Arena a;
@@ -5448,11 +5708,13 @@ constexpr double kPrismMirrorReturnedShares[kRarityCount] = {
 };
 
 /// 40 at common, on the 3x petal damage ladder.
+/// Time O(T), space O(S) (including shippedContent() and petalIndex()).
 double prismDamageCap(Rarity rarity) {
     const ContentRegistry& content = testsupport::shippedContent();
     return content.petalStats(content.petalIndex("prism_mirror"), rarity).reflectionDamageCap;
 }
 
+// Time O(T), space O(S) (including shippedContent() and petalIndex()).
 Entity equipPrismMirror(Arena& arena, Entity owner, Vec2 at,
                        Rarity rarity = Rarity::Common) {
     const ContentRegistry& content = testsupport::shippedContent();
@@ -5466,6 +5728,7 @@ Entity equipPrismMirror(Arena& arena, Entity owner, Vec2 at,
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_preserves_the_projectile_and_reverses_every_bearing_at_every_rarity) {
     const ContentRegistry& content = testsupport::shippedContent();
     const auto index = content.petalIndex("prism_mirror");
@@ -5514,6 +5777,7 @@ TEST(prism_mirror_preserves_the_projectile_and_reverses_every_bearing_at_every_r
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_return_can_kill_the_original_shooter_and_credits_its_player) {
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
@@ -5534,6 +5798,7 @@ TEST(prism_mirror_return_can_kill_the_original_shooter_and_credits_its_player) {
     CHECK(a.world.get<PlayerProgress>(owner).totalXp > 0.0);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_super_eternal_and_apex_return_their_damage_share_to_the_shooter) {
     const ContentRegistry& content = testsupport::shippedContent();
     for (const Rarity rarity : {Rarity::Super, Rarity::Eternal, Rarity::Apex}) {
@@ -5555,6 +5820,7 @@ TEST(prism_mirror_super_eternal_and_apex_return_their_damage_share_to_the_shoote
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_intercepts_fast_glitch_shots_before_the_flower_behind_it) {
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
@@ -5576,6 +5842,7 @@ TEST(prism_mirror_intercepts_fast_glitch_shots_before_the_flower_behind_it) {
     CHECK(a.world.get<Projectile>(shot).glitchInfecting);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_leaves_friendly_projectiles_untouched) {
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
@@ -5592,6 +5859,7 @@ TEST(prism_mirror_leaves_friendly_projectiles_untouched) {
     CHECK_NEAR(a.health(shot), 7.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_reverses_a_weaving_shots_actual_arrival_and_holds_the_return_line) {
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
@@ -5625,6 +5893,7 @@ TEST(prism_mirror_reverses_a_weaving_shots_actual_arrival_and_holds_the_return_l
     CHECK_NEAR(after.y, reflectedAt.y + velocity.y * 0.1, 1e-8);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_reflection_updates_projectile_team_and_position_caches_in_the_same_phase) {
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
@@ -5645,6 +5914,7 @@ TEST(prism_mirror_reflection_updates_projectile_team_and_position_caches_in_the_
     CHECK_NEAR(a.health(following), 97.7, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_reflects_contact_even_when_damage_is_temporarily_blocked) {
     const ContentRegistry& content = testsupport::shippedContent();
     for (const bool swept : {false, true}) {
@@ -5668,6 +5938,7 @@ TEST(prism_mirror_reflects_contact_even_when_damage_is_temporarily_blocked) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_distinguishes_a_swept_arrival_from_later_wall_bounce_contact) {
     const ContentRegistry& content = testsupport::shippedContent();
     for (const bool swept : {false, true}) {
@@ -5696,6 +5967,7 @@ TEST(prism_mirror_distinguishes_a_swept_arrival_from_later_wall_bounce_contact) 
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_melee_uses_its_reflection_percentage_without_extra_talent_scaling) {
     const ContentRegistry& content = testsupport::shippedContent();
     const struct { const char* id; Rarity rarity; } targets[] = {
@@ -5735,6 +6007,7 @@ TEST(prism_mirror_melee_uses_its_reflection_percentage_without_extra_talent_scal
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_body_hits_on_an_apex_hornet_stop_at_the_damage_cap_before_armor) {
     const ContentRegistry& content = testsupport::shippedContent();
     const auto hornetIndex = content.mobIndex("hornet");
@@ -5773,6 +6046,7 @@ TEST(prism_mirror_body_hits_on_an_apex_hornet_stop_at_the_damage_cap_before_armo
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_returned_shots_stop_at_the_damage_cap) {
     const ContentRegistry& content = testsupport::shippedContent();
     for (const Rarity rarity : {Rarity::Common, Rarity::Rare, Rarity::Apex}) {
@@ -5793,6 +6067,7 @@ TEST(prism_mirror_returned_shots_stop_at_the_damage_cap) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(glass_hits_every_mob_in_a_clump_but_each_one_only_once_a_second) {
     const ContentRegistry& content = testsupport::shippedContent();
     const auto index = content.petalIndex("glass");
@@ -5837,6 +6112,7 @@ TEST(glass_hits_every_mob_in_a_clump_but_each_one_only_once_a_second) {
     CHECK(a.world.get<HitCooldowns>(glass).entries.size() <= std::size_t(4));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_phases_through_mobs_without_recoil_or_knockback_like_glass) {
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
@@ -5865,6 +6141,7 @@ TEST(prism_mirror_phases_through_mobs_without_recoil_or_knockback_like_glass) {
     CHECK(!a.world.has<Dead>(mirror));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_copies_each_new_targets_live_damage_on_its_global_hit_interval) {
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
@@ -5894,6 +6171,7 @@ TEST(prism_mirror_copies_each_new_targets_live_damage_on_its_global_hit_interval
     CHECK(!a.world.has<Dead>(mirror));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_reflects_even_while_its_glass_like_melee_hit_is_recharging) {
     const ContentRegistry& content = testsupport::shippedContent();
     for (const bool swept : {false, true}) {
@@ -5919,6 +6197,7 @@ TEST(prism_mirror_reflects_even_while_its_glass_like_melee_hit_is_recharging) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_does_not_invent_damage_for_zero_or_missing_mob_body_attacks) {
     const ContentRegistry& content = testsupport::shippedContent();
     for (const bool hasContact : {false, true}) {
@@ -5941,6 +6220,7 @@ TEST(prism_mirror_does_not_invent_damage_for_zero_or_missing_mob_body_attacks) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_copies_actual_body_damage_before_normal_target_defenses) {
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
@@ -5962,6 +6242,7 @@ TEST(prism_mirror_copies_actual_body_damage_before_normal_target_defenses) {
     CHECK_NEAR(a.health(mob), 994.0, 1e-9);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(prism_mirror_does_not_copy_body_damage_from_other_players) {
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
@@ -5977,6 +6258,7 @@ TEST(prism_mirror_does_not_copy_body_damage_from_other_players) {
 }
 
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_projectiles_take_normal_plank_damage_and_apex_guardian_shots_keep_twenty_times) {
     const Fixture& f = fixture();
     CHECK(f.ok); if (!f.ok) return;

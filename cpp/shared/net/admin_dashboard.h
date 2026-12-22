@@ -26,6 +26,7 @@
 // reach either. kAdminDashboardPageSize rows is far under both whatever the
 // names hold.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
 #include <string>
 
@@ -116,12 +117,16 @@ struct AdminDashboardStack {
 };
 
 /// u32 connection, str username, str name, u8 realm, u8 flags.
+/// Time O(bytes), space O(bytes).
 void writeAdminDashboardPlayer(ByteWriter&, const AdminDashboardPlayer&);
 /// False when the reader ran off the end; `out` is then unspecified.
+/// Time O(bytes), space O(bytes).
 bool readAdminDashboardPlayer(ByteReader&, AdminDashboardPlayer& out);
 
 /// u16 itemType, u8 rarity, u32 count.
+/// Time O(1), space O(1).
 void writeAdminDashboardStack(ByteWriter&, const AdminDashboardStack&);
+// Time O(1), space O(1).
 bool readAdminDashboardStack(ByteReader&, AdminDashboardStack& out);
 
 } // namespace flix::net

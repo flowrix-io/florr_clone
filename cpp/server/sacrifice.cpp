@@ -14,6 +14,9 @@
 //     (net::EventKind::Summon). Ground below epic turns it away
 //     (groundTakesSacrifice), and then the petal stays on the bar.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 #include "server/game_server_internal.h"
 #include "server/routine_log_policy.h"
@@ -52,6 +55,7 @@ constexpr const char* kSacrificeTable = "sacrificeSpawn";
 
 } // namespace
 
+// Time O(bytes + log fields + T), space O(bytes + S).
 void GameServer::serviceSacrificeSpawn(double nowMillis) {
     const std::uint16_t petal = content().petalIndex(kSacrificePetalId);
     if (petal == kInvalidIndex) return;
@@ -92,16 +96,19 @@ void GameServer::serviceSacrificeSpawn(double nowMillis) {
     }
 }
 
+// Time O(1), space O(1).
 bool GameServer::sacrificeLying() const {
     return sacrificeDrop_ != NULL_ENTITY && world_.isAlive(sacrificeDrop_) &&
            world_.has<DropItem>(sacrificeDrop_);
 }
 
+// Time O(bytes), space O(bytes).
 std::string GameServer::sacrificeMapLabel(Realm hel) const {
     const MapData* map = worldMaps_.forRealm(hel);
     return map != nullptr && !map->displayName().empty() ? map->displayName() : "Hel";
 }
 
+// Time O(bytes + T), space O(bytes + S).
 Entity GameServer::placeSacrifice() {
     const std::uint16_t petal = content().petalIndex(kSacrificePetalId);
     if (petal == kInvalidIndex) return NULL_ENTITY;
@@ -124,6 +131,7 @@ Entity GameServer::placeSacrifice() {
     return sacrificeDrop_;
 }
 
+// Time O(bytes + T), space O(bytes + S).
 std::string GameServer::adminPlaceSacrifice() {
     // Hel's own placement, run now instead of when its clock says, and the
     // clock left alone. Still one on the ground at a time: a test that wants
@@ -143,6 +151,7 @@ std::string GameServer::adminPlaceSacrifice() {
            " at " + coordinates + ".";
 }
 
+// Time O(bytes + entities + T), space O(bytes + S).
 void GameServer::offerSacrifice(Session& session, Entity corpse) {
     // The ring's run is a scratch record with its own bar, and the ring is
     // no band anyway.
@@ -186,6 +195,7 @@ void GameServer::offerSacrifice(Session& session, Entity corpse) {
     if (plan.outcome == SpawnSystem::SacrificeOutcome::Summoned &&
         (plan.rarity == Rarity::Eternal || plan.rarity == Rarity::Apex)) {
         Query<SacrificeRitual, Transform> rituals{world_};
+        // Callback time O(1), space O(1).
         rituals.each([&](Entity, SacrificeRitual& ritual, Transform& at) {
             if (ritual.mob == NULL_ENTITY && ritual.rarity == plan.rarity && at.realm == realm) {
                 plan.outcome = SpawnSystem::SacrificeOutcome::Taken;
@@ -254,6 +264,7 @@ void GameServer::offerSacrifice(Session& session, Entity corpse) {
     if (connection != nullptr) sendProfile(session, *connection);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::announceSacrificeSummon(Entity mob, Realm realm) {
     // The admin arena's summons are no news for the rest of the game.
     if (realm == kAdminArenaRealm) return;
@@ -265,27 +276,33 @@ void GameServer::announceSacrificeSummon(Entity mob, Realm realm) {
     // -- that it was summoned "somewhere".
     const std::string line = rarityBoldTag(type.rarity) + "A " + rarityLabel(type.rarity) + " " + name +
                              " has been summoned";
+    // Callback time O(bytes), space O(bytes).
     announceByPlace(line + "!</b>", line + " somewhere!</b>", [&](const Session& session) {
         return session.playing() && !biome.empty() && biomeOfEntity(session.entity) == biome;
     });
 }
 
+// Time O(segments + seeds), space O(1).
 void GameServer::markSacrificed(Entity mob) {
     if (Replicated* replicated = world_.tryGet<Replicated>(mob)) {
         replicated->spawnFlags |= net::SpawnSacrificed;
     }
     Query<BodySegment, Replicated> segments{world_};
+    // Callback time O(1), space O(1).
     segments.each([&](Entity, BodySegment& link, Replicated& replicated) {
         if (link.chainHead == mob) replicated.spawnFlags |= net::SpawnSacrificed;
     });
     Query<MobRingPetal, Replicated> seeds{world_};
+    // Callback time O(1), space O(1).
     seeds.each([&](Entity, MobRingPetal& seed, Replicated& replicated) {
         if (seed.mob == mob) replicated.spawnFlags |= net::SpawnSacrificed;
     });
 }
 
+// Time O(n + T), space O(S).
 void GameServer::sweepSacrificeStars(const std::vector<Entity>& rituals, double nowMillis) {
     if (rituals.empty()) return;
+    // Callback time O(entities), space O(1).
     const auto inStar = [&](const Transform& at) {
         for (const Entity e : rituals) {
             const Transform& star = world_.get<Transform>(e);
@@ -304,6 +321,7 @@ void GameServer::sweepSacrificeStars(const std::vector<Entity>& rituals, double 
     std::vector<Entity> pets;
     Query<Pet, Transform> summons{world_};
     summons.without<Dead>();
+    // Callback time O(entities), space O(1) (amortized).
     summons.each([&](Entity pet, Pet&, Transform& at) {
         if (inStar(at)) pets.push_back(pet);
     });
@@ -321,6 +339,7 @@ void GameServer::sweepSacrificeStars(const std::vector<Entity>& rituals, double 
     std::vector<Egg> eggs;
     Query<PetalInstance, Transform> petals{world_};
     petals.without<Dead>();
+    // Callback time O(entities), space O(1) (amortized).
     petals.each([&](Entity, PetalInstance& instance, Transform& at) {
         if (!content().petal(instance.configIndex).hatchesPets()) return;
         if (inStar(at)) eggs.push_back({instance.owner, instance.slot});
@@ -331,6 +350,7 @@ void GameServer::sweepSacrificeStars(const std::vector<Entity>& rituals, double 
     }
 }
 
+// Time O(n^2 + T), space O(entities + bytes + S).
 void GameServer::serviceSacrificeRituals(double nowMillis) {
     Query<SacrificeRitual, Transform> rituals{world_};
     std::vector<Entity> list;

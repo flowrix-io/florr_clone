@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/game_server_internal.h"
 #include "server/commands/arguments.h"
 #include "server/text.h"
@@ -6,11 +8,14 @@
 namespace flix {
 using namespace command;
 
+// Time O(log fields + members * bytes + T), space O(bytes + members + S) (amortized).
 bool GameServer::handleChannelCommand(Session& session, net::Connection& connection,
                                       const std::string& verb, const std::string& argument) {
+    // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, text); };
 
     // Chat shortcuts share the same rate limit as ordinary messages.
+    // Callback time O(bytes + frames), space O(bytes).
     const auto canSend = [&]() {
         if (spend(session.chatAllowance)) return true;
         sendNotice(connection, net::NoticeSeverity::Warning, "You are sending messages too quickly.");

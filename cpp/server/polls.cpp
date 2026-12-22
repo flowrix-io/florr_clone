@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 #include "server/chat_moderation.h"
 #include "server/text.h"
@@ -6,6 +9,7 @@
 #include <cmath>
 #include <unordered_set>
 namespace flix {
+// Time O(n^2), space O(bytes).
 Json GameServer::pollSummary(const HostedPoll& poll) const {
     Json row = Json::object(), options = Json::array(), counts = Json::array();
     for (const auto& option : poll.options)
@@ -21,6 +25,7 @@ Json GameServer::pollSummary(const HostedPoll& poll) const {
     row["active"] = poll.active && clockMillis_ < poll.endsAtMillis;
     return row;
 }
+// Time O(n^2 + T), space O(bytes + S) (including sendAdminTools()).
 void GameServer::sendPollState(Session& s, net::Connection& peer, const std::string& message) {
     Json data = Json::object(), options = Json::array();
     for (const auto& option : poll_.options)
@@ -44,11 +49,13 @@ void GameServer::sendPollState(Session& s, net::Connection& peer, const std::str
     }
     sendAdminTools(s, peer, "poll", true, message, data);
 }
+// Time O(sessions * bytes + T), space O(S) (including find() and sendPollState()).
 void GameServer::broadcastPollState(const std::string& voter) {
     for (auto& [id, s] : sessions_)
         if (s.authenticated() && (voter.empty() || s.admin || s.userId == voter))
             if (auto* peer = listener_.find(id)) sendPollState(s, *peer);
 }
+// Time O(T), space O(S) (including pollSummary() and broadcastPollState()).
 void GameServer::expirePoll() {
     if (poll_.active && clockMillis_ >= poll_.endsAtMillis) {
         poll_.active = false;
@@ -57,6 +64,7 @@ void GameServer::expirePoll() {
         broadcastPollState();
     }
 }
+// Time O(n^2 + T), space O(n + S) (expected, amortized).
 void GameServer::runPollRequest(Session& s, net::Connection& peer, const Json& q) {
     expirePoll();
     const auto action = q["action"].asString();
@@ -120,6 +128,7 @@ void GameServer::runPollRequest(Session& s, net::Connection& peer, const Json& q
         broadcastPollState(s.userId);
         return;
     }
+    // Callback time O(T), space O(S) (including sendAdminTools()).
     const auto fail = [&](const std::string& message) {
         sendAdminTools(s, peer, "poll_creator", false, message);
     };
@@ -144,6 +153,7 @@ void GameServer::runPollRequest(Session& s, net::Connection& peer, const Json& q
         fail("Use a question up to 120 bytes, 2-6 choices, and a duration of 10-3600 seconds.");
         return;
     }
+    // Callback time O(T), space O(S) (including blockedWordIn() and escapedMarkup()).
     const auto clean = [&](const std::string& text) {
         return blockedWordIn(escapedMarkup(text), database_.chatTerms()).empty() &&
                !chatLineReversesText(escapedMarkup(text));

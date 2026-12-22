@@ -3,6 +3,8 @@
 // TEST(); main() runs them all and reports every failure rather than aborting
 // on the first, so one broken invariant does not hide the next.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <chrono>
 #include <cmath>
 #include <type_traits>
@@ -17,6 +19,7 @@
 /// How many simulation ticks `seconds` is at this build's tick rate, rounded
 /// to the nearest. A test that steps the world for a stretch of time says it
 /// in seconds through this, so it means the same at any net::kTicksPerSecond.
+/// Time O(1), space O(1).
 inline int ticksFor(double seconds) {
     return static_cast<int>(std::lround(seconds * flix::net::kTicksPerSecond));
 }
@@ -28,21 +31,25 @@ struct Case {
     std::function<void()> fn;
 };
 
+// Time O(1), space O(1).
 inline std::vector<Case>& cases() {
     static std::vector<Case> c;
     return c;
 }
 
+// Time O(1), space O(1).
 inline int& failures() {
     static int f = 0;
     return f;
 }
 
+// Time O(1), space O(1).
 inline std::string& currentCase() {
     static std::string s;
     return s;
 }
 
+// Time O(bytes), space O(1).
 inline void reportFailure(const char* file, int line, const std::string& what) {
     ++failures();
     std::printf("  FAIL %s\n    %s:%d: %s\n", currentCase().c_str(), file, line, what.c_str());
@@ -50,9 +57,11 @@ inline void reportFailure(const char* file, int line, const std::string& what) {
 }
 
 struct Registrar {
+    // Time O(1), space O(1) (amortized).
     Registrar(const char* name, std::function<void()> fn) { cases().push_back({name, std::move(fn)}); }
 };
 
+// Time O(tests + T), space O(S) (including test bodies).
 inline int runAll() {
     int ran = 0;
     int failed = 0;
@@ -117,9 +126,13 @@ inline int runAll() {
     } while (0)
 
 namespace testing {
+// Time O(bytes), space O(bytes).
 inline std::string show(const std::string& v) { return "\"" + v + "\""; }
+// Time O(bytes), space O(bytes).
 inline std::string show(const char* v) { return std::string("\"") + v + "\""; }
+// Time O(bytes), space O(bytes).
 inline std::string show(bool v) { return v ? "true" : "false"; }
+// Time O(1), space O(1).
 template <class T>
 inline std::string show(T v) {
     // Scoped enums have no to_string; print the underlying value so a failed

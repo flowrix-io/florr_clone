@@ -1,5 +1,7 @@
 #pragma once
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -21,13 +23,17 @@ namespace flix::ui {
 class Tutorial {
   public:
     // --tutorial shows the first card immediately, even after a completed run.
+    // Time O(1), space O(1).
     void beginGame(const ClientSettings&, double nowSeconds, bool force);
 
+    // Time O(1), space O(1).
     void endGame();
 
+    // Time O(1), space O(1).
     bool visible() const { return visible_; }
 
     // Handle card clicks before the world gets them.
+    // Time O(slots + T), space O(slots + S) (including layout()).
     void update(Window&, ClientSettings&, const Profile&, double nowSeconds);
 
     struct Gestures {
@@ -38,11 +44,14 @@ class Tutorial {
     };
 
     // Call before update so touch controls count on the same frame as a key press.
+    // Time O(1), space O(1).
     void noteGestures(const Gestures&);
 
     // Pass an empty rectangle when the crafting panel is closed.
+    // Time O(lines * pieces + bytes + T), space O(bytes + S).
     void draw(Canvas&, Rect highlightCard);
 
+    // Time O(1), space O(1).
     bool capturesMouse(Vec2 mouse) const;
 
   private:
@@ -72,13 +81,20 @@ class Tutorial {
         double alpha = 1.0;
     };
 
+    // Time O(bytes + T), space O(bytes + S).
     Layout measureCard(int viewWidth) const;
+    // Time O(T), space O(S) (including measureCard()).
     const Layout& layout(int viewWidth, double nowSeconds);
+    // Time O(1), space O(1).
     static Rect transformed(const Layout&, Rect);
 
+    // Time O(1), space O(1).
     void showStep(int index, double nowSeconds);
+    // Time O(1), space O(1).
     void advance(ClientSettings&, double nowSeconds);
+    // Time O(1), space O(1).
     void finish(ClientSettings&);
+    // Time O(1), space O(1).
     bool conditionMet() const;
 
     bool visible_ = false;

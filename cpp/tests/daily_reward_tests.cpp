@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include <array>
@@ -24,6 +27,7 @@ using namespace flix;
 namespace {
 
 /// Totals with `count` copies at each named tier and nothing anywhere else.
+/// Time O(tiers), space O(1).
 DailyRewardTotals holding(std::initializer_list<std::pair<Rarity, double>> tiers) {
     DailyRewardTotals totals{};
     for (const auto& [tier, count] : tiers) totals[static_cast<std::size_t>(rarityIndex(tier))] = count;
@@ -45,15 +49,18 @@ constexpr const char* kRewardPetals = R"({
     "forged":    {"name": "Forged",    "damage": 1, "health": 1, "size": 1, "minRarity": "universal"}
 })";
 
+// Time O(bytes + T), space O(bytes + S) (including FixtureContent() and tempDir()).
 test::FixtureContent rewardFixture() {
     return test::FixtureContent(testsupport::tempDir("flix_daily_reward_tests"), kRewardMobs,
                                 kRewardPetals);
 }
 
+// Time O(bytes), space O(bytes).
 std::uint16_t petalNamed(const char* id) { return content().petalIndex(id); }
 
 /// A pool that lets every petal through, so a fixture's roll is tested on the
 /// config rules alone.
+/// Time O(1), space O(1).
 DailyRewardPool everyPetal() { return DailyRewardPool(content().petalCount(), true); }
 
 } // namespace
@@ -62,6 +69,7 @@ DailyRewardPool everyPetal() { return DailyRewardPool(content().petalCount(), tr
 // The odds
 // ---------------------------------------------------------------------------
 
+// Time O(1), space O(1).
 TEST(daily_reward_luck_climbs_with_the_streak_and_stops_at_day_100) {
     CHECK_NEAR(dailyRewardLuck(0), 1.0, 1e-12);
     CHECK_NEAR(dailyRewardLuck(1), 1.02, 1e-12);
@@ -71,12 +79,14 @@ TEST(daily_reward_luck_climbs_with_the_streak_and_stops_at_day_100) {
     CHECK_NEAR(dailyRewardLuck(-3), 1.0, 1e-12);
 }
 
+// Time O(tiers), space O(1).
 TEST(daily_reward_best_is_the_highest_tier_held_and_common_for_nothing) {
     CHECK_EQ(dailyRewardBest(DailyRewardTotals{}), Rarity::Common);
     CHECK_EQ(dailyRewardBest(holding({{Rarity::Rare, 3}, {Rarity::Epic, 1}})), Rarity::Epic);
     CHECK_EQ(dailyRewardBest(holding({{Rarity::Mythic, 4}, {Rarity::Common, 9}})), Rarity::Mythic);
 }
 
+// Time O(tiers), space O(1).
 TEST(daily_reward_best_never_climbs_past_eternal) {
     // Apex is earned, not handed out for logging in: an account that holds
     // one rolls as one whose best is eternal.
@@ -89,6 +99,7 @@ TEST(daily_reward_best_never_climbs_past_eternal) {
     }
 }
 
+// Time O(tiers), space O(1).
 TEST(daily_reward_odds_for_a_veteran_with_four_apex) {
     // A real account: its apex are out of reach, and it holds so many
     // eternals and supers that both top chances are capped.
@@ -108,6 +119,7 @@ TEST(daily_reward_odds_for_a_veteran_with_four_apex) {
     CHECK_NEAR(odds.chance[2], 0.10, 1e-12);
 }
 
+// Time O(tiers), space O(1).
 TEST(daily_reward_odds_for_a_newer_account_with_four_mythics) {
     // Four of the best is all but out of reach, the tier below is not.
     const DailyRewardOdds odds =
@@ -118,6 +130,7 @@ TEST(daily_reward_odds_for_a_newer_account_with_four_mythics) {
     CHECK_NEAR(odds.chance[2], 1.0 - odds.chance[0] - odds.chance[1], 1e-12);
 }
 
+// Time O(tiers), space O(1).
 TEST(daily_reward_odds_cap_the_top_two_tiers_and_leave_the_third_ten_percent) {
     const DailyRewardOdds odds =
         dailyRewardOdds(holding({{Rarity::Legendary, 5000}, {Rarity::Mythic, 64}}), 100);
@@ -126,6 +139,7 @@ TEST(daily_reward_odds_cap_the_top_two_tiers_and_leave_the_third_ten_percent) {
     CHECK_NEAR(odds.chance[2], 0.10, 1e-12);
 }
 
+// Time O(tiers), space O(1).
 TEST(daily_reward_odds_floor_rungs_below_common_at_common) {
     const DailyRewardOdds uncommon = dailyRewardOdds(holding({{Rarity::Uncommon, 2}}), 1);
     CHECK_EQ(uncommon.tier[0], Rarity::Uncommon);
@@ -137,6 +151,7 @@ TEST(daily_reward_odds_floor_rungs_below_common_at_common) {
     CHECK_NEAR(empty.chance[0] + empty.chance[1] + empty.chance[2], 1.0, 1e-12);
 }
 
+// Time O(tiers), space O(1).
 TEST(daily_reward_odds_always_sum_to_one) {
     const std::array<double, 6> stocks{0, 1, 4, 64, 376, 2'000'000};
     for (const double best : stocks) {
@@ -156,6 +171,7 @@ TEST(daily_reward_odds_always_sum_to_one) {
 // What may be given
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including rewardFixture() and dailyRewardMayGive()).
 TEST(daily_reward_never_gives_what_has_a_source_of_its_own) {
     const test::FixtureContent fixture = rewardFixture();
     if (!fixture.loaded()) { CHECK(false); return; }
@@ -172,6 +188,7 @@ TEST(daily_reward_never_gives_what_has_a_source_of_its_own) {
     CHECK(!dailyRewardMayGive(kNoPetal, Rarity::Apex));
 }
 
+// Time O(T), space O(S) (including rewardFixture() and dailyRewardMayGive()).
 TEST(daily_reward_never_gives_a_petal_that_starts_above_your_best) {
     const test::FixtureContent fixture = rewardFixture();
     if (!fixture.loaded()) { CHECK(false); return; }
@@ -184,6 +201,7 @@ TEST(daily_reward_never_gives_a_petal_that_starts_above_your_best) {
 // The roll
 // ---------------------------------------------------------------------------
 
+// Time O(T), space O(S) (including rewardFixture() and holding()).
 TEST(daily_reward_one_account_one_day_always_draws_the_same_petal) {
     const test::FixtureContent fixture = rewardFixture();
     if (!fixture.loaded()) { CHECK(false); return; }
@@ -198,6 +216,7 @@ TEST(daily_reward_one_account_one_day_always_draws_the_same_petal) {
     }
 }
 
+// Time O(log items + T), space O(S).
 TEST(daily_reward_rolls_only_givable_petals_at_or_above_their_lowest_tier) {
     const test::FixtureContent fixture = rewardFixture();
     if (!fixture.loaded()) { CHECK(false); return; }
@@ -220,6 +239,7 @@ TEST(daily_reward_rolls_only_givable_petals_at_or_above_their_lowest_tier) {
     CHECK(lateSeen > 0);
 }
 
+// Time O(petals + log items + T), space O(S).
 TEST(daily_reward_tiers_land_at_the_odds_and_petals_evenly) {
     const test::FixtureContent fixture = rewardFixture();
     if (!fixture.loaded()) { CHECK(false); return; }
@@ -250,6 +270,7 @@ TEST(daily_reward_tiers_land_at_the_odds_and_petals_evenly) {
     for (const auto& [index, count] : petals) CHECK_NEAR(count / double(kDays), 1.0 / 3.0, 0.015);
 }
 
+// Time O(T), space O(S) (including rewardFixture() and petalNamed()).
 TEST(daily_reward_rolls_only_petals_in_the_pool) {
     const test::FixtureContent fixture = rewardFixture();
     if (!fixture.loaded()) { CHECK(false); return; }
@@ -264,6 +285,7 @@ TEST(daily_reward_rolls_only_petals_in_the_pool) {
     CHECK(!rollDailyRewardPetal(totals, 3, "user-4", 0, DailyRewardPool{}).given());
 }
 
+// Time O(items + bytes + T), space O(S).
 TEST(the_shipped_daily_pool_has_everyday_drops_and_no_admin_or_rare_petals) {
     const ContentRegistry& data = testsupport::shippedContent();
     DropTables drops;
@@ -283,6 +305,7 @@ TEST(the_shipped_daily_pool_has_everyday_drops_and_no_admin_or_rare_petals) {
     }
     CHECK(given > 20);
 
+    // Callback time O(bytes), space O(bytes).
     const auto in = [&](const char* id) {
         const std::uint16_t index = data.petalIndex(id);
         return index != kInvalidIndex && pool[index];
@@ -297,6 +320,7 @@ TEST(the_shipped_daily_pool_has_everyday_drops_and_no_admin_or_rare_petals) {
     }
 }
 
+// Time O(T), space O(S) (including rewardFixture() and dailyRewardSeed()).
 TEST(daily_reward_different_accounts_on_one_day_do_not_share_a_draw) {
     const test::FixtureContent fixture = rewardFixture();
     if (!fixture.loaded()) { CHECK(false); return; }
@@ -309,10 +333,12 @@ TEST(daily_reward_different_accounts_on_one_day_do_not_share_a_draw) {
 // End to end: a real sign-in grants it, says so, and a second one does not
 // ---------------------------------------------------------------------------
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(signing_in_on_a_new_day_grants_the_days_petal_and_tells_the_client) {
     using namespace testsupport;
     // Forty supers: super is the best tier held, so every grant lands on super
     // or the two rungs below it, and nothing above.
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("daily-reward-grant", [](const std::string& path) {
         seedUser(path, "streaker", "password7");
         seedStack(path, "streaker", "petal_basic", Rarity::Super, 40, DailyGift::Pending);
@@ -321,6 +347,7 @@ TEST(signing_in_on_a_new_day_grants_the_days_petal_and_tells_the_client) {
 
     NetClient client;
     CHECK(loginAs(h, client, "streaker", "password7"));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.dailyStreak().known; }));
     const DailyStreak streak = client.dailyStreak();
     CHECK(streak.newDay);
@@ -344,6 +371,7 @@ TEST(signing_in_on_a_new_day_grants_the_days_petal_and_tells_the_client) {
     // A second sign-in the same day is a reconnect: no petal, nothing granted.
     NetClient again;
     CHECK(loginAs(h, again, "streaker", "password7"));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&again}, [&] { return again.dailyStreak().known; }));
     CHECK(!again.dailyStreak().newDay);
     CHECK(again.dailyStreak().petalId.empty());

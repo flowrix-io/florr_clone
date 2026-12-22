@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/systems/npcs.h"
 
 #include <algorithm>
@@ -8,12 +11,14 @@
 
 namespace flix {
 
+// Time O(1), space O(1).
 void NpcSystem::bind(World& world) {
     if (boundWorld_ == &world) return;
     boundWorld_ = &world;
     npcs_.emplace(world);
 }
 
+// Time O(n^3 + T), space O(bytes + S) (including mobIndex()).
 void NpcSystem::loadSites(const WorldMaps& maps, const ContentRegistry& content,
                           std::vector<std::string>& warnings) {
     sites_.clear();
@@ -62,6 +67,7 @@ void NpcSystem::loadSites(const WorldMaps& maps, const ContentRegistry& content,
     sites_.insert(sites_.end(), fixedSites_.begin(), fixedSites_.end());
 }
 
+// Time O(1), space O(1) (amortized).
 void NpcSystem::addFixedSite(const Site& site) {
     Site fixed = site;
     fixed.entity = NULL_ENTITY;
@@ -69,6 +75,7 @@ void NpcSystem::addFixedSite(const Site& site) {
     sites_.push_back(fixed);
 }
 
+// Time O(1), space O(1).
 double NpcSystem::npcRadius(const ContentRegistry& content, std::uint16_t mobIndex, Rarity rarity) {
     if (mobIndex >= content.mobCount()) return kMobBaseRadius;
     const MobConfig& config = content.mob(mobIndex);
@@ -79,6 +86,7 @@ double NpcSystem::npcRadius(const ContentRegistry& content, std::uint16_t mobInd
     return (radius > 0.0 ? radius : kMobBaseRadius) * config.fixtureSizeScale(rarity);
 }
 
+// Time O(T), space O(S) (including zoneContains() and blocked()).
 Vec2 NpcSystem::pickRoamingSpot(const Terrain& terrain, const ContentRegistry& content,
                                 const Site& site) {
     // Open, dry ground, clear of walls for the body and -- for one that
@@ -103,6 +111,7 @@ Vec2 NpcSystem::pickRoamingSpot(const Terrain& terrain, const ContentRegistry& c
     return site.position;
 }
 
+// Time O(slots + T), space O(S) (including mobAllowedIn() and resolveCircle()).
 Entity NpcSystem::spawnNpc(World& world, const Terrain& terrain, const ContentRegistry& content,
                            std::uint16_t mobIndex, Rarity rarity, Vec2 at, Realm realm,
                            double nowMillis, std::optional<Team> side) {
@@ -192,10 +201,12 @@ Entity NpcSystem::spawnNpc(World& world, const Terrain& terrain, const ContentRe
     return e;
 }
 
+// Time O(entities + T), space O(S) (including loadSites() and placeMissing()).
 std::size_t NpcSystem::reset(World& world, const Terrain& terrain, const WorldMaps& maps,
                              const ContentRegistry& content, double nowMillis) {
     std::vector<Entity> removed;
     Query<NpcTag> all{world};
+    // Callback time O(1), space O(1) (amortized).
     all.each([&](Entity e, NpcTag&) { removed.push_back(e); });
     // Mutate only after iteration; reset gives no drops or kill credit.
     for (Entity e : removed)
@@ -206,6 +217,7 @@ std::size_t NpcSystem::reset(World& world, const Terrain& terrain, const WorldMa
     return removed.size();
 }
 
+// Time O(sites + T), space O(S) (including pickRoamingSpot() and spawnNpc()).
 void NpcSystem::placeMissing(World& world, const Terrain& terrain, const ContentRegistry& content,
                              double nowMillis) {
     for (Site& site : sites_) {
@@ -220,9 +232,11 @@ void NpcSystem::placeMissing(World& world, const Terrain& terrain, const Content
     }
 }
 
+// Time O(entities), space O(1).
 std::vector<RealmPoint> NpcSystem::marketGiftSites(World& world, double nowMillis) {
     bind(world);
     std::vector<RealmPoint> gifts;
+    // Callback time O(1), space O(1) (amortized).
     npcs_->each([&](Entity, NpcTag&, Npc& npc, Transform& at) {
         if (npc.service != NpcService::Market || nowMillis < npc.nextMarketGiftMillis) return;
         npc.nextMarketGiftMillis = nowMillis + 180000 + rng_.unit() * 180000;
@@ -231,12 +245,14 @@ std::vector<RealmPoint> NpcSystem::marketGiftSites(World& world, double nowMilli
     return gifts;
 }
 
+// Time O(entities + T), space O(S).
 void NpcSystem::run(World& world, const Terrain& terrain, const ContentRegistry& content,
                     const std::vector<RealmPoint>& players, double nowMillis) {
     bind(world);
     // Before the query walk, never inside it: a create relocates rows.
     placeMissing(world, terrain, content, nowMillis);
 
+    // Callback time O(players + T), space O(S) (including stepCollide()).
     npcs_->each([&](Entity e, NpcTag&, Npc& npc, Transform& transform) {
         // Neither moves nor turns: it stands where it was put down, facing
         // where it was put down facing.
@@ -305,11 +321,13 @@ void NpcSystem::run(World& world, const Terrain& terrain, const ContentRegistry&
     });
 }
 
+// Time O(entities), space O(1).
 Entity NpcSystem::findService(World& world, NpcService service, Vec2 at, Realm realm, double reach,
                               std::optional<Rarity> tier) {
     bind(world);
     Entity best = NULL_ENTITY;
     double bestGap = 0.0;
+    // Callback time O(1), space O(1).
     npcs_->each([&](Entity e, NpcTag&, Npc& npc, Transform& transform) {
         if (npc.service != service || transform.realm != realm) return;
         if (tier && npc.rarity != *tier) return;

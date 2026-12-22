@@ -1,3 +1,5 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/commands/admin_command.h"
 
 #include "server/game_server_internal.h"
@@ -8,22 +10,26 @@
 namespace flix {
 using namespace command;
 
+// Time O(T), space O(S) (including lacks() and runHostedArenaCommand()).
 void GameServer::AdminCommand::arena() {
     if (lacks(AdminPower::SpawnMobs)) return;
     server.runHostedArenaCommand(session, connection, rest);
 }
 
+// Time O(bytes + T), space O(bytes + S) (including lacks() and runStartWavesCommand()).
 void GameServer::AdminCommand::startWaves() {
     if (lacks(AdminPower::ManageWaves)) return;
     server.runStartWavesCommand(session, connection,
                                 std::vector<std::string>(words.begin() + 1, words.end()));
 }
 
+// Time O(T), space O(S) (including lacks() and runStopWavesCommand()).
 void GameServer::AdminCommand::stopWaves() {
     if (lacks(AdminPower::ManageWaves)) return;
     server.runStopWavesCommand(session, connection);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::control() {
     if (words.size() != 2) {
         out("Usage: control <username>  (steer another player's flower; release to stop)");
@@ -47,12 +53,14 @@ void GameServer::AdminCommand::control() {
     out(answer);
 }
 
+// Time O(T), space O(S) (including releaseFlower() and out()).
 void GameServer::AdminCommand::release() {
     std::string answer;
     server.releaseFlower(session, answer);
     out(answer);
 }
 
+// Time O(T), space O(S) (including out() and sendAdminHistory()).
 void GameServer::AdminCommand::history() {
     // The database flag, as the poll results are: a console lent for one
     // life is not shown what every other admin has done with theirs.
@@ -64,6 +72,7 @@ void GameServer::AdminCommand::history() {
     server.sendAdminHistory(session, connection, 0, rest, true);
 }
 
+// Time O(log fields + T), space O(S) (including out() and sendAdminTools()).
 void GameServer::AdminCommand::createPoll() {
     if (!session.admin) {
         out("Only full admins can create polls.");
@@ -75,6 +84,7 @@ void GameServer::AdminCommand::createPoll() {
                           "Create a timed poll for all online players.", data);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::announce() {
     // The database flag, as grant_admin and the editor check it, and not
     // the console: the Admin channel is the one line every connected

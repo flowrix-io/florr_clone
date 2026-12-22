@@ -2,6 +2,7 @@
 // What decides a text run's pixels, for the two caches that keep them: the
 // native raster cache (text_cache.cpp) and the browser build's atlas
 // (text_atlas.cpp). One definition, so the two bucket a run the same way.
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -54,6 +55,7 @@ struct Key {
     std::uint8_t bucketX = 0, bucketY = 0;
     bool roundJoin = false, fillFirst = false;
 
+    // Time O(bytes), space O(1).
     bool operator==(const Key& other) const {
         return text == other.text && sizeQ == other.sizeQ && userSizeQ == other.userSizeQ &&
                strokeQ == other.strokeQ && angleQ == other.angleQ && fill == other.fill &&
@@ -65,8 +67,10 @@ struct Key {
 };
 
 struct KeyHash {
+    // Time O(1), space O(1).
     std::size_t operator()(const Key& k) const {
         std::size_t h = std::hash<std::string>{}(k.text);
+        // Callback time O(1), space O(1).
         const auto mix = [&h](std::uint64_t v) {
             h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
         };
@@ -86,10 +90,12 @@ struct KeyHash {
     }
 };
 
+// Time O(1), space O(1).
 inline std::int32_t quantise16(double v) {
     return static_cast<std::int32_t>(std::lround(v * 16.0));
 }
 
+// Time O(1), space O(1).
 inline std::int16_t quantiseAlpha(double a) {
     return static_cast<std::int16_t>(std::lround(std::clamp(a, 0.0, 1.0) * 255.0));
 }
@@ -107,6 +113,7 @@ struct Placement {
 
 /// False for a transform a bake cannot stand in for, or a size outside the
 /// range worth baking.
+/// Time O(1), space O(1).
 inline bool place(const std::array<float, 6>& m, double penX, double baseline, double size,
                   Placement& out) {
     // A uniform scale, a rotation and a translation -- a similarity, in other
@@ -146,6 +153,7 @@ inline bool place(const std::array<float, 6>& m, double penX, double baseline, d
 // an over-estimate and never a crop. Returns false for any command the glyph
 // decoder does not emit, so an unexpected path falls back to direct drawing
 // rather than being baked against bounds this does not actually know.
+// Time O(segments * points), space O(1).
 inline bool glyphBounds(const Path2D& path, double& minX, double& minY, double& maxX, double& maxY) {
     minX = minY = 1e30;
     maxX = maxY = -1e30;
@@ -185,6 +193,7 @@ inline bool glyphBounds(const Path2D& path, double& minX, double& minY, double& 
 /// The box `glyphBounds` found, turned by `angle` about the pen. Rotating the
 /// four corners of an over-estimate is still an over-estimate, so this crops
 /// nothing.
+/// Time O(1), space O(1).
 inline void rotateBounds(double angle, double& minX, double& minY, double& maxX, double& maxY) {
     const double cs = std::cos(angle), sn = std::sin(angle);
     const double xs[4] = {minX, maxX, minX, maxX};

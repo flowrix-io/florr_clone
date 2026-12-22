@@ -1,5 +1,8 @@
 // An operator starts an event; one authority spends its global cooldown.
 // A gateway owns this row even when the chosen biome runs on another server.
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -22,12 +25,14 @@ constexpr const char* kUniversalSpawnTable = "universalSpawn";
 constexpr const char* kUniversalBypassTable = "universalBypassRequests";
 constexpr double kUniversalSpawnCooldown = 72.0 * 60.0 * 60.0 * 1000.0;
 
+// Time O(log fields), space O(1).
 double remainingCooldown(const Json& state, double now) {
     const double ready = state["readyAt"].asDouble();
     if (!std::isfinite(ready)) return kUniversalSpawnCooldown;
     return std::max(0.0, ready - now);
 }
 
+// Time O(bytes), space O(bytes).
 std::string cooldownLabel(double remaining) {
     const auto seconds =
         static_cast<long long>(std::ceil(std::min(remaining, kUniversalSpawnCooldown) / 1000.0));
@@ -37,6 +42,7 @@ std::string cooldownLabel(double remaining) {
 
 // IDs and display names use the same comparison: "hel_centipede" and
 // "Hel Centipede" both select the same mob, without fuzzy name matching.
+// Time O(bytes), space O(bytes).
 std::string mobChoiceKey(const std::string& text) {
     const std::string value = lowerCase(trimmed(text));
     std::string key;
@@ -54,6 +60,7 @@ std::string mobChoiceKey(const std::string& text) {
 }
 } // namespace
 
+// Time O(n^2 + T), space O(n + S) (amortized).
 std::string GameServer::adminUniversal(Session& session, const std::string& arguments) {
     // Chat at a shard goes through the gateway, which deliberately does not
     // route this command back. Never make a second authority from a replica.
@@ -222,6 +229,7 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
     return {};
 }
 
+// Time O(n + T), space O(nodes + bytes + S).
 void GameServer::completeUniversalSpawn(const std::string& request, bool placed, int slot) {
     if (shard_) return;
     // Copy before writing/sending: a database row reference never crosses a
@@ -266,12 +274,14 @@ void GameServer::completeUniversalSpawn(const std::string& request, bool placed,
     }
 }
 
+// Time O(T), space O(S) (including completeUniversalSpawn()).
 void GameServer::gwUniversalSpawnResult(int slot, ByteReader& reader) {
     const std::string request = reader.str();
     const bool placed = reader.boolean();
     if (reader.ok()) completeUniversalSpawn(request, placed, slot);
 }
 
+// Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::shUniversalSpawn(ByteReader& reader) {
     const std::string request = reader.str();
     const std::uint16_t mob = reader.u16();

@@ -10,6 +10,10 @@
 // test below holds one of those down, through the shipping path: a real
 // GameServer, real NetClients and the real protocol.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 #include "render_rig.h"
 
@@ -37,6 +41,7 @@ constexpr const char* kPassword = "password7";
 /// Accounts written straight into the database file before the server opens
 /// it: registering them would run into the per-address registration limit,
 /// which every loopback client shares.
+/// Time O(n^3 + T), space O(bytes + S).
 void seedUsers(const std::string& path, const std::vector<std::string>& names,
                const std::vector<std::string>& admins = {}) {
     Database db;
@@ -57,6 +62,7 @@ void seedUsers(const std::string& path, const std::vector<std::string>& names,
 /// Connects and signs in every client, then joins each one into the world
 /// under `plates[i]` with a `width` x `height` window, and waits until each
 /// has its body placed. Stepped together, so a crowd costs one wait.
+/// Time O(items + clients * bytes + T), space O(items + bytes + S).
 bool enterWorld(Harness& h, const std::vector<NetClient*>& clients,
                 const std::vector<std::string>& accounts, const std::vector<std::string>& plates,
                 int width = 1000, int height = 800, const std::string& door = {}) {
@@ -64,6 +70,7 @@ bool enterWorld(Harness& h, const std::vector<NetClient*>& clients,
         client->contentHash = content().contentHash();
         if (!client->connect("127.0.0.1", h.port)) return false;
     }
+    // Callback time O(clients), space O(1).
     if (!h.stepUntil(clients, [&] {
             for (NetClient* c : clients) {
                 if (c->status() != NetClient::Status::Ready) return false;
@@ -75,6 +82,7 @@ bool enterWorld(Harness& h, const std::vector<NetClient*>& clients,
     for (std::size_t i = 0; i < clients.size(); ++i) {
         clients[i]->requestLogin(accounts[i], kPassword);
     }
+    // Callback time O(clients), space O(1).
     if (!h.stepUntil(clients, [&] {
             for (NetClient* c : clients) {
                 if (c->status() != NetClient::Status::LoggedIn) return false;
@@ -86,6 +94,7 @@ bool enterWorld(Harness& h, const std::vector<NetClient*>& clients,
     for (std::size_t i = 0; i < clients.size(); ++i) {
         clients[i]->joinGame(width, height, door, plates[i]);
     }
+    // Callback time O(clients), space O(1).
     return h.stepUntil(clients, [&] {
         for (NetClient* c : clients) {
             if (c->status() != NetClient::Status::Playing || !c->selfPlaced()) return false;
@@ -94,9 +103,11 @@ bool enterWorld(Harness& h, const std::vector<NetClient*>& clients,
     });
 }
 
+// Time O(bodies), space O(1).
 Entity bodyWithNetId(World& world, std::uint32_t netId) {
     Entity found = NULL_ENTITY;
     Query<PlayerTag, NetId> bodies{world};
+    // Callback time O(1), space O(1).
     bodies.each([&](Entity e, PlayerTag&, NetId& id) {
         if (id.value == netId) found = e;
     });
@@ -105,18 +116,21 @@ Entity bodyWithNetId(World& world, std::uint32_t netId) {
 
 /// Every body the account owns -- both halves of a split flower. By account
 /// id, because the name on a body is its nameplate.
+/// Time O(bodies * bytes), space O(bytes).
 std::vector<Entity> bodiesOf(Harness& h, const std::string& username) {
     std::vector<Entity> found;
     const Account* account = h.server.database().findUser(username);
     if (account == nullptr) return found;
     const std::string id = account->id;
     Query<PlayerTag, PlayerAccount> bodies{h.server.world()};
+    // Callback time O(bytes), space O(1) (amortized).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& owner) {
         if (owner.userId == id) found.push_back(e);
     });
     return found;
 }
 
+// Time O(entities), space O(1).
 int selfFlagged(const NetClient& client) {
     int n = 0;
     for (const auto& entry : client.view().entities()) {
@@ -127,12 +141,14 @@ int selfFlagged(const NetClient& client) {
 
 /// Nothing in these tests is about dying unless it says so, and a mob that
 /// wanders up mid-test should not decide one.
+/// Time O(1), space O(1).
 void protect(World& world, Entity body) {
     if (Health* health = world.tryGet<Health>(body)) {
         health->invulnerableUntilMillis = std::numeric_limits<double>::infinity();
     }
 }
 
+// Time O(1), space O(1).
 void kill(World& world, Entity body) {
     Health& health = world.get<Health>(body);
     health.invulnerableUntilMillis = 0;
@@ -141,6 +157,7 @@ void kill(World& world, Entity body) {
 }
 
 /// An open point in the overworld that `accept` likes, nearest to `from`.
+/// Time O(columns * rows + T), space O(S) (including blocked()).
 template <class F>
 Vec2 openPointWhere(const Terrain& terrain, Vec2 from, F accept) {
     const Vec2 extent = terrain.realmExtent(Realm::Overworld);
@@ -164,17 +181,21 @@ Vec2 openPointWhere(const Terrain& terrain, Vec2 from, F accept) {
 
 /// Sends a console line and steps until something new lands in the sender's
 /// transcript.
+/// Time O(items + T), space O(items + S) (including sendChat() and stepUntil()).
 bool say(Harness& h, NetClient& client, const std::string& text,
          const std::vector<NetClient*>& clients) {
     const std::uint64_t before = client.chatSequence();
     client.sendChat(text);
+    // Callback time O(1), space O(1).
     return h.stepUntil(clients, [&] { return client.chatSequence() > before; }, 120);
 }
 
 /// The connection the dashboard lists `username` under, or 0.
+/// Time O(items + players * bytes + T), space O(items + S).
 net::ConnectionId listed(Harness& h, NetClient& admin, const std::string& username,
                          const std::vector<NetClient*>& clients) {
     admin.adminDashboardPlayers("", 0);
+    // Callback time O(1), space O(1).
     if (!h.stepUntil(clients, [&] { return !admin.adminDashboard().playersPending; })) return 0;
     for (const net::AdminDashboardPlayer& row : admin.adminDashboard().players) {
         if (row.username == username) return row.connection;
@@ -183,12 +204,15 @@ net::ConnectionId listed(Harness& h, NetClient& admin, const std::string& userna
 }
 
 /// Steps until a Control or Release answer lands, and reports it.
+/// Time O(items + T), space O(items + S) (including stepUntil()).
 bool answered(Harness& h, NetClient& admin, std::uint32_t before,
               const std::vector<NetClient*>& clients) {
+    // Callback time O(1), space O(1).
     return h.stepUntil(clients, [&] { return admin.adminDashboard().resultSeq != before; }, 120);
 }
 
 /// One input frame from a client, with a sequence the server has not seen.
+/// Time O(bytes + frames), space O(bytes).
 void steer(NetClient& client, std::uint32_t sequence, double strength, double angle,
            std::uint8_t flags = 0) {
     net::InputFrame frame;
@@ -201,6 +225,7 @@ void steer(NetClient& client, std::uint32_t sequence, double strength, double an
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_player_list_pages_in_account_order_and_searches_both_names) {
     // One more than a page, plus the admin: the list has to be cut, and the
     // cut has to land in the same place twice.
@@ -211,6 +236,7 @@ TEST(the_player_list_pages_in_account_order_and_searches_both_names) {
         std::snprintf(name, sizeof name, "p%03d", i);
         names.push_back(name);
     }
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-paging", [&](const std::string& path) { seedUsers(path, names, {"boss"}); },
               dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -225,11 +251,13 @@ TEST(the_player_list_pages_in_account_order_and_searches_both_names) {
     }
     CHECK(enterWorld(h, all, names, plates));
     NetClient& boss = clients[0];
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.isSkinAdmin(); }));
 
     // The first page: a whole page, the true total, and account order --
     // "boss" before "p000", and the names in sequence after it.
     boss.adminDashboardPlayers("", 0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !boss.adminDashboard().playersPending; }));
     const AdminDashboardState& d = boss.adminDashboard();
     CHECK_EQ(d.players.size(), static_cast<std::size_t>(net::kAdminDashboardPageSize));
@@ -241,6 +269,7 @@ TEST(the_player_list_pages_in_account_order_and_searches_both_names) {
 
     // Load more picks up exactly where the first page stopped.
     boss.adminDashboardPlayers("", static_cast<std::uint32_t>(d.players.size()));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !boss.adminDashboard().playersPending; }));
     CHECK_EQ(d.players.size(), names.size());
     if (d.players.size() == names.size()) {
@@ -250,10 +279,12 @@ TEST(the_player_list_pages_in_account_order_and_searches_both_names) {
 
     // Case-blind, on the account...
     boss.adminDashboardPlayers("P04", 0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !boss.adminDashboard().playersPending; }));
     CHECK_EQ(d.playersTotal, 10u);
     // ...and on the nameplate, which is what an admin reads off the screen.
     boss.adminDashboardPlayers("SUNFL", 0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !boss.adminDashboard().playersPending; }));
     CHECK_EQ(d.players.size(), 1u);
     if (d.players.size() == 1) {
@@ -262,7 +293,9 @@ TEST(the_player_list_pages_in_account_order_and_searches_both_names) {
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bag_is_read_by_connection_from_the_account_in_another_realm) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-bag", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor", "pirate"}, {"boss"});
     }, dataDir(), 0);
@@ -278,6 +311,7 @@ TEST(a_bag_is_read_by_connection_from_the_account_in_another_realm) {
     const net::ConnectionId pirateId = listed(h, boss, "pirate", all);
     CHECK(pirateId != 0);
     boss.adminDashboardInventory(pirateId, "pirate", 0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !boss.adminDashboard().bagPending; }));
     const AdminDashboardState& d = boss.adminDashboard();
     CHECK_EQ(d.bagUsername, std::string("pirate"));
@@ -293,16 +327,20 @@ TEST(a_bag_is_read_by_connection_from_the_account_in_another_realm) {
     // player's bag replaces it, and a connection that is gone says so.
     const net::ConnectionId visitorId = listed(h, boss, "visitor", all);
     boss.adminDashboardInventory(visitorId, "visitor", 0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !boss.adminDashboard().bagPending; }));
     CHECK_EQ(d.bagUsername, std::string("visitor"));
     pirate.disconnect();
     h.step(5, {&boss, &visitor});
     boss.adminDashboardInventory(pirateId, "pirate", 0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] { return !boss.adminDashboard().bagPending; }));
     CHECK(d.bagGone);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(control_by_connection_steers_the_target_and_release_hands_it_back) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-control", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor"}, {"boss"});
     }, dataDir(), 0);
@@ -333,6 +371,7 @@ TEST(control_by_connection_steers_the_target_and_release_hands_it_back) {
     boss.adminControl(target, "visitor");
     CHECK(answered(h, boss, seq, all));
     CHECK(boss.adminDashboard().resultOk);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.view().self().netId == visitorNet; }));
     CHECK(boss.controllingFlower());
     CHECK_EQ(boss.adminDashboard().control.username, std::string("visitor"));
@@ -360,6 +399,7 @@ TEST(control_by_connection_steers_the_target_and_release_hands_it_back) {
     boss.adminRelease();
     CHECK(answered(h, boss, seq, all));
     CHECK(boss.adminDashboard().resultOk);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.view().self().netId == bossNet; }));
     CHECK(!boss.controllingFlower());
     steer(visitor, 200, 1.0, -1.0);
@@ -369,7 +409,9 @@ TEST(control_by_connection_steers_the_target_and_release_hands_it_back) {
     CHECK(sawText(visitor, "Your flower is yours to steer again."));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_controllers_view_holds_one_self_and_no_ghosts) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-ghosts", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor"}, {"boss"});
     }, dataDir(), 0);
@@ -390,19 +432,23 @@ TEST(the_controllers_view_holds_one_self_and_no_ghosts) {
     // the old viewpoint still held after a switch is a ghost.
     const Vec2 from = world.get<Transform>(bossBody).position;
     world.get<Transform>(visitorBody).position =
+        // Callback time O(1), space O(1).
         openPointWhere(h.server.terrain(), from, [&](Vec2 p) {
             return std::max(std::abs(p.x - from.x), std::abs(p.y - from.y)) >= 4500;
         });
+    // Callback time O(1), space O(1) (expected).
     CHECK(h.stepUntil(all, [&] { return boss.view().entities().count(visitorNet) == 0; }));
     CHECK_EQ(selfFlagged(boss), 1);
 
     CHECK(say(h, boss, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.view().self().netId == visitorNet; }));
     h.step(10, all);
     CHECK_EQ(selfFlagged(boss), 1);
     CHECK_EQ(boss.view().entities().count(bossNet), std::size_t{0});
 
     CHECK(say(h, boss, "/admin release", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.view().self().netId == bossNet; }));
     h.step(10, all);
     CHECK_EQ(selfFlagged(boss), 1);
@@ -411,8 +457,10 @@ TEST(the_controllers_view_holds_one_self_and_no_ghosts) {
     // The target leaving is a change of viewpoint too, and its body must not
     // be held after it.
     CHECK(say(h, boss, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.view().self().netId == visitorNet; }));
     visitor.disconnect();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.view().self().netId == bossNet; }));
     h.step(10, {&boss});
     CHECK_EQ(selfFlagged(boss), 1);
@@ -421,7 +469,9 @@ TEST(the_controllers_view_holds_one_self_and_no_ghosts) {
     CHECK(!boss.controllingFlower());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(control_follows_the_targets_splitter_switch) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-split", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor"}, {"boss"});
     }, dataDir(), 0);
@@ -434,17 +484,21 @@ TEST(control_follows_the_targets_splitter_switch) {
     if (splitter == kInvalidIndex) { CHECK(false); return; }
 
     CHECK(say(h, boss, std::string("/admin give visitor ") + kSplitterPetalId + " common 1", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return visitor.profile().stackCount(splitter, Rarity::Common) > 0; }));
     visitor.setLoadoutSlot(0, splitter, Rarity::Common);
+    // Callback time O(bodies * bytes), space O(bytes).
     CHECK(h.stepUntil(all, [&] { return bodiesOf(h, "visitor").size() == 2; }));
     for (const Entity half : bodiesOf(h, "visitor")) protect(world, half);
 
     const std::uint32_t steered = visitor.view().self().netId;
     CHECK(say(h, boss, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.view().self().netId == steered; }));
 
     // Loaded on both halves, then the visitor switches. The control goes with
     // the switch: the admin is now steering the half the visitor moved into.
+    // Callback time O(bodies * bytes), space O(bytes).
     CHECK(h.stepUntil(all, [&] {
         for (const Entity half : bodiesOf(h, "visitor")) {
             if (world.get<Loadout>(half).slots[0].broken) return false;
@@ -452,10 +506,12 @@ TEST(control_follows_the_targets_splitter_switch) {
         return true;
     }, 700));
     visitor.usePetal(0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return visitor.view().self().netId != steered && visitor.view().self().netId != 0;
     }));
     const std::uint32_t active = visitor.view().self().netId;
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.view().self().netId == active; }));
     h.step(5, all);
     CHECK_EQ(selfFlagged(boss), 1);
@@ -472,7 +528,9 @@ TEST(control_follows_the_targets_splitter_switch) {
     CHECK_NEAR(world.get<PlayerInput>(activeBody).current.moveStrength, 1.0, 0.01);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(control_ends_when_either_flower_dies) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-death", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor"}, {"boss"});
     }, dataDir(), 0);
@@ -489,14 +547,18 @@ TEST(control_ends_when_either_flower_dies) {
 
     // The steered flower dies: the admin is back on their own.
     CHECK(say(h, boss, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.controllingFlower(); }));
     kill(world, visitorBody);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !boss.controllingFlower(); }));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.view().self().netId == bossNet; }));
     CHECK(sawText(boss, "Control ended: visitor's flower died."));
 
     // A fresh body, taken again -- and this time the admin's own flower dies.
     visitor.requestRespawn();
+    // Callback time O(bodies), space O(1).
     CHECK(h.stepUntil(all, [&] {
         const Entity body = bodyWithNetId(world, visitor.view().self().netId);
         return body != NULL_ENTITY && !world.has<Dead>(body);
@@ -504,8 +566,10 @@ TEST(control_ends_when_either_flower_dies) {
     visitorBody = bodyWithNetId(world, visitor.view().self().netId);
     protect(world, visitorBody);
     CHECK(say(h, boss, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.controllingFlower(); }));
     kill(world, bossBody);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !boss.controllingFlower() && boss.dead(); }));
     CHECK(sawText(boss, "Control ended: your flower died."));
     CHECK_EQ(boss.view().self().netId, bossNet);
@@ -515,7 +579,9 @@ TEST(control_ends_when_either_flower_dies) {
     CHECK_NEAR(world.get<PlayerInput>(visitorBody).current.moveStrength, 1.0, 0.01);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(control_ends_when_either_side_disconnects) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-disconnect", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor", "carol"}, {"boss"});
     }, dataDir(), 0);
@@ -531,14 +597,17 @@ TEST(control_ends_when_either_side_disconnects) {
 
     // The target goes.
     CHECK(say(h, boss, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.controllingFlower(); }));
     visitor.disconnect();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &carol}, [&] {
         return !boss.controllingFlower() && boss.view().self().netId == bossNet;
     }));
 
     // The admin goes: the flower they held answers its own player again.
     CHECK(say(h, boss, "/admin control carol", {&boss, &carol}));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &carol}, [&] { return boss.controllingFlower(); }));
     steer(carol, 300, 1.0, 0.0);
     h.step(2, {&boss, &carol});
@@ -551,10 +620,12 @@ TEST(control_ends_when_either_side_disconnects) {
     CHECK(sawText(carol, "Your flower is yours to steer again."));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(control_ends_when_the_target_takes_a_teleporter) {
     const std::string dir = twoMapDataDir("dashrealm");
     CHECK(!dir.empty());
     if (dir.empty()) return;
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-realm", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor"}, {"boss"});
     }, dir, 0);
@@ -579,12 +650,15 @@ TEST(control_ends_when_the_target_takes_a_teleporter) {
     }
 
     CHECK(say(h, boss, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.view().self().netId == visitor.view().self().netId; }));
     // Held on the pad until it fires.
     world.get<Transform>(visitorBody).position = pad->centre();
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return world.get<Transform>(visitorBody).realm != Realm::Overworld;
     }, 150));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return !boss.controllingFlower() && boss.view().self().netId == bossNet;
     }));
@@ -593,7 +667,9 @@ TEST(control_ends_when_the_target_takes_a_teleporter) {
     removeDataDir(dir);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_temporary_admin_cannot_take_a_full_admins_flower) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-lent", [](const std::string& path) {
         seedUsers(path, {"boss", "helper", "visitor"}, {"boss"});
     }, dataDir(), 0);
@@ -604,11 +680,13 @@ TEST(a_temporary_admin_cannot_take_a_full_admins_flower) {
     const std::uint32_t bossNet = boss.view().self().netId;
     const std::uint32_t helperNet = helper.view().self().netId;
     CHECK(say(h, boss, "/admin grant_admin helper", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.isSkinAdmin(); }));
 
     // mute's line: a grant lent for one life does not reach the admin who
     // lent it, and the refusal says so in mute's words.
     CHECK(say(h, helper, "/admin control boss", all));
+    // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil(all, [&] {
         return sawText(helper, "boss is a full admin and cannot be controlled.");
     }));
@@ -619,12 +697,15 @@ TEST(a_temporary_admin_cannot_take_a_full_admins_flower) {
 
     // Anybody else's flower the grant does reach.
     CHECK(say(h, helper, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return helper.view().self().netId == visitor.view().self().netId;
     }));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(revoking_a_temporary_grant_ends_the_control_it_held) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-revoke", [](const std::string& path) {
         seedUsers(path, {"boss", "helper", "visitor"}, {"boss"});
     }, dataDir(), 0);
@@ -636,11 +717,14 @@ TEST(revoking_a_temporary_grant_ends_the_control_it_held) {
     const std::uint32_t helperNet = helper.view().self().netId;
     const Entity visitorBody = bodyWithNetId(world, visitor.view().self().netId);
     CHECK(say(h, boss, "/admin grant_admin helper", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.isSkinAdmin(); }));
     CHECK(say(h, helper, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.controllingFlower(); }));
 
     CHECK(say(h, boss, "/admin revoke_admin helper", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return !helper.controllingFlower() && helper.view().self().netId == helperNet;
     }));
@@ -650,7 +734,9 @@ TEST(revoking_a_temporary_grant_ends_the_control_it_held) {
     CHECK_NEAR(world.get<PlayerInput>(visitorBody).current.moveStrength, 1.0, 0.01);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(each_side_keeps_its_own_viewport_claim) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-viewport", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor", "carol"}, {"boss"});
     }, dataDir(), 0);
@@ -672,6 +758,7 @@ TEST(each_side_keeps_its_own_viewport_claim) {
     for (const Entity body : {bossBody, visitorBody, carolBody}) protect(world, body);
 
     CHECK(say(h, boss, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.view().self().netId == visitor.view().self().netId; }));
     net::InputFrame small;
     small.sequence = 50;
@@ -695,6 +782,7 @@ TEST(each_side_keeps_its_own_viewport_claim) {
     // per axis -- 1280 x 720 for the admin's, 3200 x 1800 for the visitor's.
     // Carol stands where only the larger box reaches.
     const Vec2 at = world.get<Transform>(visitorBody).position;
+    // Callback time O(1), space O(1).
     const Vec2 spot = openPointWhere(h.server.terrain(), at, [&](Vec2 p) {
         const double dx = std::abs(p.x - at.x);
         const double dy = std::abs(p.y - at.y);
@@ -703,13 +791,16 @@ TEST(each_side_keeps_its_own_viewport_claim) {
         return outsideAdmin && insideVisitor;
     });
     world.get<Transform>(carolBody).position = spot;
+    // Callback time O(1), space O(1) (expected).
     CHECK(h.stepUntil(all, [&] { return visitor.view().entities().count(carolNet) == 1; }));
     h.step(5, all);
     CHECK_EQ(visitor.view().entities().count(carolNet), std::size_t{1});
     CHECK_EQ(boss.view().entities().count(carolNet), std::size_t{0});
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(release_with_nothing_to_release_changes_nothing) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-release", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor"}, {"boss"});
     }, dataDir(), 0);
@@ -737,7 +828,9 @@ TEST(release_with_nothing_to_release_changes_nothing) {
     CHECK_EQ(boss.view().entities().count(visitor.view().self().netId), std::size_t{1});
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(signing_in_as_another_account_ends_the_grant_and_the_control) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-switch", [](const std::string& path) {
         seedUsers(path, {"boss", "helper", "visitor", "other"}, {"boss"});
     }, dataDir(), 0);
@@ -748,8 +841,10 @@ TEST(signing_in_as_another_account_ends_the_grant_and_the_control) {
     World& world = h.server.world();
     const Entity visitorBody = bodyWithNetId(world, visitor.view().self().netId);
     CHECK(say(h, boss, "/admin grant_admin helper", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.isSkinAdmin(); }));
     CHECK(say(h, helper, "/admin control visitor", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.controllingFlower(); }));
 
     // The same socket signs in as somebody else. The grant was lent to the
@@ -759,6 +854,7 @@ TEST(signing_in_as_another_account_ends_the_grant_and_the_control) {
     // stood returned on the first tick whatever became of this login.
     helper.authAnswered = false;
     helper.requestLogin("other", kPassword);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.authAnswered; }));
     CHECK_EQ(static_cast<int>(helper.authStatus), static_cast<int>(net::AuthStatus::Ok));
     CHECK_EQ(helper.profile().username, std::string("other"));
@@ -774,12 +870,14 @@ TEST(signing_in_as_another_account_ends_the_grant_and_the_control) {
     CHECK_NEAR(world.get<PlayerInput>(visitorBody).current.moveStrength, 1.0, 0.01);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_announce_gate_its_byte_cap_and_its_chat_budget) {
     // The Admin channel is the one line every connected client raises a banner
     // for, so it is the server's own voice: the database flag may use it, a
     // console lent for one life may not, a player is not told it exists, and
     // what goes out is signed with the account that sent it rather than with
     // a name written into the server.
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-announce", [](const std::string& path) {
         seedUsers(path, {"boss", "helper", "player"}, {"boss"});
     }, dataDir(), 0);
@@ -788,6 +886,7 @@ TEST(the_announce_gate_its_byte_cap_and_its_chat_budget) {
     const std::vector<NetClient*> all{&boss, &helper, &player};
     CHECK(enterWorld(h, all, {"boss", "helper", "player"}, {"Boss", "Helper", "Player"}));
 
+    // Callback time O(bytes), space O(1).
     const auto adminLines = [](const NetClient& client) {
         int count = 0;
         for (const ChatLine& line : client.chat()) {
@@ -800,6 +899,7 @@ TEST(the_announce_gate_its_byte_cap_and_its_chat_budget) {
     CHECK(sawText(player, "Command does not exist."));
 
     CHECK(say(h, boss, "/admin grant_admin helper", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.isSkinAdmin(); }));
     CHECK(say(h, helper, "/admin announce hello", all));
     CHECK(sawText(helper, "Only a full admin can send announcements."));
@@ -809,6 +909,7 @@ TEST(the_announce_gate_its_byte_cap_and_its_chat_budget) {
     CHECK(player.adminAnnouncement().text.empty());
 
     boss.sendChat("/admin announce Doors open at noon");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return player.adminAnnouncement().text == "Doors open at noon"; }));
     CHECK_EQ(player.adminAnnouncement().author, std::string("boss"));
     CHECK(player.adminAnnouncement().sequence > 0);
@@ -820,6 +921,7 @@ TEST(the_announce_gate_its_byte_cap_and_its_chat_budget) {
     CHECK(sawText(boss, "Announcements can contain up to " + std::to_string(cap) + " bytes."));
     h.step(16, all); // A new broadcast must respect the talk cooldown.
     boss.sendChat("/admin announce " + std::string(cap, 'y'));
+    // Callback time O(bytes), space O(1).
     CHECK(h.stepUntil(all, [&] { return player.adminAnnouncement().text == std::string(cap, 'y'); }));
     CHECK(say(h, boss, "/admin announce", all));
     CHECK(sawText(boss, "Write a message after announce."));
@@ -845,6 +947,7 @@ TEST(the_announce_gate_its_byte_cap_and_its_chat_budget) {
     CHECK(adminLines(player) - beforeBurst < 6);
 }
 
+// Time O(T), space O(S) (including toggle()).
 TEST(closing_every_menu_closes_the_dashboard) {
     // App::leaveToTitle and App::showLoggedOut both call close(), and a
     // dashboard that outlived it went on eating every key on the next screen.
@@ -856,6 +959,7 @@ TEST(closing_every_menu_closes_the_dashboard) {
     CHECK(!menus.anyOpen());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_connection_that_is_another_account_now_is_refused_under_the_old_name) {
     // A connection id is not a person. Log Out keeps the socket, so the next
     // account to sign in on it inherits the id the panel picked the last one
@@ -864,6 +968,7 @@ TEST(a_connection_that_is_another_account_now_is_refused_under_the_old_name) {
     // name and handed over the new account's flower. The row's account name
     // rides with the id, and a connection that holds another is refused as
     // one that has left.
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-reused-id", [](const std::string& path) {
         seedUsers(path, {"boss", "alice", "bob"}, {"boss"});
     }, dataDir(), 0);
@@ -881,9 +986,11 @@ TEST(a_connection_that_is_another_account_now_is_refused_under_the_old_name) {
     h.step(3, all);
     target.authAnswered = false;
     target.requestLogin("bob", kPassword);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return target.authAnswered; }));
     CHECK_EQ(static_cast<int>(target.authStatus), static_cast<int>(net::AuthStatus::Ok));
     target.joinGame(1000, 800, {}, "Bob");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return target.status() == NetClient::Status::Playing && target.selfPlaced();
     }));
@@ -892,6 +999,7 @@ TEST(a_connection_that_is_another_account_now_is_refused_under_the_old_name) {
     // The id the panel holds, under the name it was picked as: neither bob's
     // bag nor bob's flower.
     boss.adminDashboardInventory(id, "alice", 0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !boss.adminDashboard().bagPending; }));
     CHECK(boss.adminDashboard().bagGone);
     CHECK(boss.adminDashboard().bag.empty());
@@ -911,10 +1019,12 @@ TEST(a_connection_that_is_another_account_now_is_refused_under_the_old_name) {
     boss.adminControl(id, "bob");
     CHECK(answered(h, boss, seq, all));
     CHECK(boss.adminDashboard().resultOk);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.controllingFlower(); }));
     CHECK_EQ(boss.adminDashboard().control.username, std::string("bob"));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_dashboard_state_lets_go_of_its_ids_when_the_connection_or_the_account_goes) {
     // The panel holds its pick across frames, and stays open through a drop
     // and the redial after it, so what it was given has to say when it stops
@@ -922,6 +1032,7 @@ TEST(the_dashboard_state_lets_go_of_its_ids_when_the_connection_or_the_account_g
     // generation the panel compares against, and lets go of its pick when it
     // moves. Here, the wipes themselves -- another account signed in on the
     // socket, and the socket dropped.
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-generation", [](const std::string& path) {
         seedUsers(path, {"boss", "deputy", "visitor"}, {"boss", "deputy"});
     }, dataDir(), 0);
@@ -936,6 +1047,7 @@ TEST(the_dashboard_state_lets_go_of_its_ids_when_the_connection_or_the_account_g
     // The same account again is not a change of anything...
     boss.authAnswered = false;
     boss.resumeSession(boss.sessionToken());
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.authAnswered; }));
     CHECK_EQ(boss.adminDashboard().generation, first);
 
@@ -943,6 +1055,7 @@ TEST(the_dashboard_state_lets_go_of_its_ids_when_the_connection_or_the_account_g
     CHECK(listed(h, boss, "visitor", all) != 0);
     boss.authAnswered = false;
     boss.requestLogin("deputy", kPassword);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.authAnswered; }));
     CHECK_EQ(static_cast<int>(boss.authStatus), static_cast<int>(net::AuthStatus::Ok));
     const std::uint32_t second = boss.adminDashboard().generation;
@@ -954,11 +1067,13 @@ TEST(the_dashboard_state_lets_go_of_its_ids_when_the_connection_or_the_account_g
     CHECK(listed(h, boss, "visitor", all) != 0);
     net::Connection unused(-1, 0, std::string());
     boss.onConnect(unused);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.status() == NetClient::Status::Failed; }));
     CHECK(boss.adminDashboard().generation != second);
     CHECK(boss.adminDashboard().players.empty());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(dashboard_requests_are_billed_like_the_console_commands_they_stand_in_for) {
     // The console's road to control spends from the command allowance; the
     // panel's binary road spent nothing. A temporary grantee could alternate
@@ -966,6 +1081,7 @@ TEST(dashboard_requests_are_billed_like_the_console_commands_they_stand_in_for) 
     // System lines in the target's chat -- a whole transcript replaced in one
     // burst -- and two in the server log. Every op is billed now, a page too,
     // and refused with the console's own notice once the budget is gone.
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("dash-billed", [](const std::string& path) {
         seedUsers(path, {"boss", "helper", "visitor"}, {"boss"});
     }, dataDir(), 0);
@@ -976,10 +1092,12 @@ TEST(dashboard_requests_are_billed_like_the_console_commands_they_stand_in_for) 
     World& world = h.server.world();
     for (NetClient* client : all) protect(world, bodyWithNetId(world, client->view().self().netId));
     CHECK(say(h, boss, "/admin grant_admin helper", all));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return helper.isSkinAdmin(); }));
     const net::ConnectionId id = listed(h, helper, "visitor", all);
     CHECK(id != 0);
 
+    // Callback time O(bytes^2), space O(1).
     const auto steeringNotices = [&] {
         int n = 0;
         for (const ChatLine& line : visitor.chat()) {
@@ -1008,18 +1126,22 @@ TEST(dashboard_requests_are_billed_like_the_console_commands_they_stand_in_for) 
     // A refused page is let go of, not left loading: its Load more row would
     // otherwise never ask again.
     helper.adminDashboardPlayers("", 0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !helper.adminDashboard().playersPending; }));
     CHECK(helper.adminDashboard().playersRefused);
 
     // And the budget comes back as the console's does, at two a second.
     h.step(ticksFor(60 / 30.0), all);
     helper.adminDashboardPlayers("", 0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !helper.adminDashboard().playersPending; }));
     CHECK(!helper.adminDashboard().playersRefused);
     CHECK(!helper.adminDashboard().players.empty());
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_cursor_drags_mobs_and_ignores_retired_remove_requests) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("admin-cursor", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor"}, {"boss"});
     }, dataDir(), 0);
@@ -1036,6 +1158,7 @@ TEST(admin_cursor_drags_mobs_and_ignores_retired_remove_requests) {
     world.get<Loadout>(owner).slots[0] = LoadoutSlot{content().petalIndex("cursor"), Rarity::Admin, 0, false};
     const Vec2 origin = world.get<Transform>(owner).position;
     const Realm realm = world.get<Transform>(owner).realm;
+    // Callback time O(1), space O(1).
     const auto makeTarget = [&](Vec2 at, Realm where) {
         const Entity e = world.create();
         Transform t;
@@ -1051,6 +1174,7 @@ TEST(admin_cursor_drags_mobs_and_ignores_retired_remove_requests) {
     const Entity elsewhere = makeTarget(origin + Vec2{200, 0},
         realm == Realm::Overworld ? Realm::Arena : Realm::Overworld);
     std::uint32_t seq = 0;
+    // Callback time O(n^2), space O(items + bytes + S) (including sendInput() and step()).
     const auto point = [&](double dist, std::uint8_t flags, double angle = 0.0) {
         net::InputFrame frame;
         frame.sequence = ++seq;
@@ -1111,6 +1235,7 @@ TEST(admin_cursor_drags_mobs_and_ignores_retired_remove_requests) {
     CHECK(say(h, boss, "/admin spawn_npc oracle common"));
     Entity oracle = NULL_ENTITY;
     Query<NpcTag, Transform> npcs{world};
+    // Callback time O(1), space O(1).
     npcs.each([&](Entity e, NpcTag&, Transform& t) {
         if (t.realm == realm && distanceSq(t.position, origin) < 100.0) oracle = e;
     });
@@ -1121,7 +1246,9 @@ TEST(admin_cursor_drags_mobs_and_ignores_retired_remove_requests) {
     CHECK(world.isAlive(owner));
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_cursor_drags_non_admin_players_with_finite_release_protection) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("cursor-player", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor", "helper"}, {"boss", "helper"});
     }, dataDir(), 0);
@@ -1138,6 +1265,7 @@ TEST(admin_cursor_drags_non_admin_players_with_finite_release_protection) {
     const Entity adminBody = admin->entity;
     const Realm realm = world.get<Transform>(owner->entity).realm;
     const Vec2 origin = openPointWhere(h.server.terrain(), world.get<Transform>(owner->entity).position,
+        // Callback time O(T), space O(S) (including blocked()).
         [&](Vec2 p) { return !h.server.terrain().blocked(p + Vec2{200, 0}, realm) &&
                             !h.server.terrain().blocked(p + Vec2{350, 0}, realm) &&
                             !h.server.terrain().blocked(p + Vec2{450, 0}, realm); });
@@ -1151,6 +1279,7 @@ TEST(admin_cursor_drags_non_admin_players_with_finite_release_protection) {
     protect(world, owner->entity);
     protect(world, adminBody);
     std::uint32_t sequence = 0;
+    // Callback time O(n^2), space O(items + bytes + S) (including sendInput() and step()).
     const auto point = [&](Vec2 position, bool held) {
         const Vec2 offset = position - world.get<Transform>(owner->entity).position;
         net::InputFrame input;
@@ -1239,7 +1368,9 @@ TEST(admin_cursor_drags_non_admin_players_with_finite_release_protection) {
     CHECK(world.get<Health>(player).invulnerableUntilMillis < h.clock);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_hover_kill_checks_cursor_authority_targets_and_key_edges) {
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("admin-hover-kill", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor"}, {"boss"});
     }, dataDir(), 0);
@@ -1256,6 +1387,7 @@ TEST(admin_hover_kill_checks_cursor_authority_targets_and_key_edges) {
     protect(world, player->entity);
     const Vec2 origin = world.get<Transform>(admin->entity).position;
     const Realm realm = world.get<Transform>(admin->entity).realm;
+    // Callback time O(1), space O(1).
     const auto makeMob = [&](Vec2 at, Realm where) {
         Entity e = world.create();
         world.add<Transform>(e, Transform{at, 0.0, where});
@@ -1271,6 +1403,7 @@ TEST(admin_hover_kill_checks_cursor_authority_targets_and_key_edges) {
     const Entity npc = makeMob(origin + Vec2{350, 0}, realm);
     world.add<NpcTag>(npc);
     std::uint32_t sequence = 0;
+    // Callback time O(n^2), space O(items + bytes + S) (including sendInput() and step()).
     const auto point = [&](double distance, std::uint8_t flags) {
         net::InputFrame input;
         input.sequence = ++sequence;
@@ -1322,11 +1455,14 @@ TEST(admin_hover_kill_checks_cursor_authority_targets_and_key_edges) {
     point(400, net::InputAdminKill);
     CHECK(world.has<Dead>(player->entity));
     CHECK_EQ(world.get<Health>(player->entity).current, 0.0);
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return visitor.dead(); }));
     CHECK_EQ(world.get<PlayerProgress>(admin->entity).totalXp, xp);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(owner_cursor_preempts_lower_grabs_and_can_drag_admins_but_not_owners) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("owner-cursor-priority", [](const std::string& path) {
         seedUser(path, "owner", kPassword, true, kOwnerAdminTier);
         seedUser(path, "peer", kPassword, true, kOwnerAdminTier);
@@ -1345,6 +1481,7 @@ TEST(owner_cursor_preempts_lower_grabs_and_can_drag_admins_but_not_owners) {
     if (!boss || !equal || !lower || !target) { CHECK(false); return; }
     const Realm realm = world.get<Transform>(boss->entity).realm;
     const Vec2 base = openPointWhere(h.server.terrain(), world.get<Transform>(boss->entity).position,
+        // Callback time O(T), space O(S) (including blocked()).
         [&](Vec2 p) { return !h.server.terrain().blocked(p + Vec2{200, 0}, realm) &&
                             !h.server.terrain().blocked(p + Vec2{300, 0}, realm); });
     world.get<Transform>(boss->entity).position = base;
@@ -1356,6 +1493,7 @@ TEST(owner_cursor_preempts_lower_grabs_and_can_drag_admins_but_not_owners) {
         world.get<Loadout>(session->entity).slots[0] =
             LoadoutSlot{content().petalIndex("cursor"), Rarity::Admin, 0, false};
     std::uint32_t ownerSeq = 0, peerSeq = 0, helperSeq = 0;
+    // Callback time O(n^2), space O(items + bytes + S) (including sendInput() and step()).
     const auto point = [&](NetClient& client, Session* session, std::uint32_t& sequence, Vec2 at, bool held) {
         const Vec2 delta = at - world.get<Transform>(session->entity).position;
         net::InputFrame input;
@@ -1431,15 +1569,19 @@ TEST(owner_cursor_preempts_lower_grabs_and_can_drag_admins_but_not_owners) {
 }
 
 namespace {
+// Time O(T), space O(S) (including stageDataDir() and fixtureMap()).
 std::string cursorWallWorld(const std::string& name) {
     return stageDataDir(name, {{"meadow", fixtureMap(12, 12,
         fixtureDoor("meadow", "Meadow", 4*kTileSize, 4*kTileSize, kTileSize, kTileSize, true),
+        // Callback time O(1), space O(1).
         {}, {}, [](int x, int y) { return x == 0 || y == 0 || x == 11 || y == 11 || x == 6; })}});
 }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_phase_toggle_and_cursor_teleport_validate_equipment_authority_and_edges) {
     const std::string dir = cursorWallWorld("cursor-teleport");
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("cursor-teleport", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor"}, {"boss"});
     }, dir, 0);
@@ -1457,6 +1599,7 @@ TEST(admin_phase_toggle_and_cursor_teleport_validate_equipment_authority_and_edg
     const Vec2 wall{6.5*kTileSize, 5.5*kTileSize};
     world.get<Transform>(flower).position = start;
     std::uint32_t sequence = 0;
+    // Callback time O(n^2), space O(items + bytes + S) (including sendInput() and step()).
     const auto point = [&](Vec2 at, std::uint8_t flags) {
         const Vec2 delta = at - world.get<Transform>(flower).position;
         net::InputFrame frame;
@@ -1507,8 +1650,10 @@ TEST(admin_phase_toggle_and_cursor_teleport_validate_equipment_authority_and_edg
     removeDataDir(dir);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_cursor_can_drag_players_through_walls_and_release_on_open_ground) {
     const std::string dir = cursorWallWorld("cursor-wall-drag");
+    // Callback time O(T), space O(S) (including seedUsers()).
     Harness h("cursor-wall-drag", [](const std::string& path) {
         seedUsers(path, {"boss", "visitor"}, {"boss"});
     }, dir, 0);
@@ -1529,6 +1674,7 @@ TEST(admin_cursor_can_drag_players_through_walls_and_release_on_open_ground) {
     protect(world, target->entity);
     world.get<Loadout>(admin->entity).slots[0] = LoadoutSlot{content().petalIndex("cursor"), Rarity::Admin, 0, false};
     std::uint32_t sequence = 0;
+    // Callback time O(n^2), space O(items + bytes + S) (including sendInput() and step()).
     const auto point = [&](Vec2 at, bool drag) {
         const Vec2 delta = at - world.get<Transform>(admin->entity).position;
         net::InputFrame frame;
@@ -1554,16 +1700,20 @@ TEST(admin_cursor_can_drag_players_through_walls_and_release_on_open_ground) {
     removeDataDir(dir);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(hosted_arena_editor_renders_live_server_grid) {
     using namespace flix::testsupport;
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("arena-gui-preview",[](const std::string& path){seedUser(path,"boss","password7",true);},dataDir(),0);
     if (!h.ready) { CHECK(false); return; }
     NetClient client;
     CHECK(loginAs(h,client,"boss","password7"));
     client.setWorldMaps(&h.server.worldMaps());
     client.joinGame(1000,800,kAdminArenaSpawnChoice,"Boss");
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client},[&]{return client.status()==NetClient::Status::Playing;}));
     CHECK(say(h,client,"/admin arena empty 16"));
+    // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client},[&]{return client.terrain().tileCols(kAdminArenaRealm)==16;}));
     CHECK(fontsReady());
     Canvas canvas=Canvas::createVirtual(760,560);
@@ -1578,6 +1728,7 @@ TEST(hosted_arena_editor_renders_live_server_grid) {
     ctx.bounds={0,0,760,560};
     CHECK(panel.render(ctx));
     const auto pixels=canvas.getImageData(0,0,760,560);
+    // Callback time O(1), space O(1).
     const auto color=[&](int x,int y) { const auto at=(y*760+x)*4; return (int(pixels[at])<<16)|(int(pixels[at+1])<<8)|int(pixels[at+2]); };
     CHECK_EQ(color(20,120),0xB5B1CD);
     CHECK_EQ(color(48,145),0x285A46);

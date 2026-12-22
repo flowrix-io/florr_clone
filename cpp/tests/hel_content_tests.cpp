@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 #include "fixture_content.h"
 #include "render_rig.h"
@@ -21,6 +24,7 @@ using namespace flix;
 
 namespace {
 
+// Time O(T), space O(S) (including loadFixtureContent() and tempDir()).
 ContentRegistry gatedContent() {
     ContentRegistry registry;
     std::string error;
@@ -36,12 +40,14 @@ ContentRegistry gatedContent() {
     return registry;
 }
 
+// Time O(bytes), space O(bytes).
 std::string writeTable(const std::string& directory, const std::string& row) {
     const std::string path = directory + "/mob_drops.json";
     CHECK(testsupport::writeText(path, "{\"gambler\":{\"drops\":[" + row + "]}}"));
     return path;
 }
 
+// Time O(1), space O(1).
 Entity looter(World& world) {
     const Entity player = world.create();
     world.add<PlayerTag>(player);
@@ -52,6 +58,7 @@ Entity looter(World& world) {
     return player;
 }
 
+// Time O(bytes), space O(bytes).
 Entity deadGambler(World& world, const ContentRegistry& registry, Rarity rarity, Entity player) {
     const Entity corpse = world.create();
     world.add<MobTag>(corpse);
@@ -67,15 +74,18 @@ Entity deadGambler(World& world, const ContentRegistry& registry, Rarity rarity,
     return corpse;
 }
 
+// Time O(entities), space O(1).
 std::vector<DropItem> producedDrops(World& world, std::uint16_t petal) {
     std::vector<DropItem> result;
     Query<DropTag, DropItem> query{world};
+    // Callback time O(1), space O(1) (amortized).
     query.each([&](Entity, DropTag&, DropItem& item) {
         if (item.configIndex == petal) result.push_back(item);
     });
     return result;
 }
 
+// Time O(T), space O(S) (including loadContent() and dataDir()).
 bool loadShipped() {
     std::string error;
     return loadContent(testsupport::dataDir(), error);
@@ -83,6 +93,7 @@ bool loadShipped() {
 
 } // namespace
 
+// Time O(drops + T), space O(S).
 TEST(hel_corruption_bonus_rewards_only_super_and_higher_at_the_killed_mobs_tier_capped_at_eternal) {
     const ContentRegistry registry = gatedContent();
     CHECK(registry.loaded());
@@ -124,6 +135,7 @@ TEST(hel_corruption_bonus_rewards_only_super_and_higher_at_the_killed_mobs_tier_
     }
 }
 
+// Time O(drops + T), space O(S).
 TEST(hel_corruption_fixed_bonus_pays_one_eternal_copy_at_either_eligible_mob_tier) {
     const ContentRegistry registry = gatedContent();
     const std::string path = writeTable(testsupport::tempDir("hel_fixed_drops"), R"({
@@ -151,6 +163,7 @@ TEST(hel_corruption_fixed_bonus_pays_one_eternal_copy_at_either_eligible_mob_tie
     }
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(hel_drop_rarity_options_reject_malformed_rows_without_replacing_a_valid_table) {
     const ContentRegistry registry = gatedContent();
     const std::string directory = testsupport::tempDir("hel_bonus_validation");
@@ -190,6 +203,7 @@ TEST(hel_drop_rarity_options_reject_malformed_rows_without_replacing_a_valid_tab
     CHECK_EQ(tables.guaranteedForMob(mob, Rarity::Rare).size(), std::size_t{1});
 }
 
+// Time O(T), space O(S) (including gatedContent() and writeTable()).
 TEST(hel_ordinary_drop_gates_are_applied_before_any_reward_is_rolled) {
     const ContentRegistry registry = gatedContent();
     // A high authored item tier is deliberate: without the mob gate a low
@@ -217,6 +231,7 @@ TEST(hel_ordinary_drop_gates_are_applied_before_any_reward_is_rolled) {
     }
 }
 
+// Time O(items + T), space O(S).
 TEST(hel_locked_duplicate_rows_do_not_change_a_lower_tiers_merged_drop_weight) {
     const auto registry = gatedContent();
     const auto directory = testsupport::tempDir("hel_ordinary_merge_gate");
@@ -248,6 +263,7 @@ TEST(hel_locked_duplicate_rows_do_not_change_a_lower_tiers_merged_drop_weight) {
     }
 }
 
+// Time O(drops + T), space O(S).
 TEST(hel_card_rewards_never_create_a_common_or_uncommon_card) {
     const auto registry = gatedContent();
     const auto path = writeTable(testsupport::tempDir("hel_card_rewards"), R"({
@@ -280,6 +296,7 @@ TEST(hel_card_rewards_never_create_a_common_or_uncommon_card) {
     }
 }
 
+// Time O(n^2 log n + T), space O(bytes + items + S).
 TEST(hel_requested_mobs_expose_their_full_new_drop_sets_and_rarity_gates) {
     const auto& registry = testsupport::shippedContent();
     DropTables tables;
@@ -317,6 +334,7 @@ TEST(hel_requested_mobs_expose_their_full_new_drop_sets_and_rarity_gates) {
             CHECK(row.petalIndex != card);
 }
 
+// Time O(rewards + T), space O(S).
 TEST(hel_magic_eye_conversion_keeps_third_eye_when_the_orb_cannot_reach_mythic) {
     const auto& registry = testsupport::shippedContent();
     const auto eye = registry.petalIndex("magic_third_eye");
@@ -352,6 +370,7 @@ TEST(hel_magic_eye_conversion_keeps_third_eye_when_the_orb_cannot_reach_mythic) 
     }
 }
 
+// Time O(items + T), space O(S).
 TEST(hel_a_mythic_orb_preserves_a_third_eye_drop_that_rolled_below_magic_eyes_floor) {
     const auto& registry = testsupport::shippedContent();
     const auto third = registry.petalIndex("third_eye");
@@ -384,6 +403,7 @@ TEST(hel_a_mythic_orb_preserves_a_third_eye_drop_that_rolled_below_magic_eyes_fl
     for (const auto& drop : magic) CHECK_EQ(drop.rarity, Rarity::Mythic);
 }
 
+// Time O(T), space O(S) (including gatedContent() and writeTable()).
 TEST(hel_legacy_bonus_rows_still_drop_without_a_minimum_or_same_tier_setting) {
     const ContentRegistry registry = gatedContent();
     const std::string path = writeTable(testsupport::tempDir("hel_legacy_bonus"), R"({
@@ -408,6 +428,7 @@ TEST(hel_legacy_bonus_rows_still_drop_without_a_minimum_or_same_tier_setting) {
     CHECK_EQ(producedDrops(world, registry.petalIndex("basic")).size(), std::size_t{1});
 }
 
+// Time O(items + petals + T), space O(S).
 TEST(hel_shipped_corruption_has_distinct_eternal_gambler_drop_rates) {
     const auto& registry = testsupport::shippedContent();
     CHECK(registry.loaded());
@@ -446,6 +467,7 @@ TEST(hel_shipped_corruption_has_distinct_eternal_gambler_drop_rates) {
     for (const auto& row : tables.guaranteedForMob(gambler)) CHECK(row.petalIndex != corruption);
 }
 
+// Time O(bytes + T), space O(bytes + S).
 TEST(hel_petal_tooltips_distinguish_single_use_corruption_and_dark_mark_charge_time) {
     CHECK(loadShipped());
     const auto corruption = content().petalIndex("corruption");
@@ -462,6 +484,7 @@ TEST(hel_petal_tooltips_distinguish_single_use_corruption_and_dark_mark_charge_t
                      tier == rarityIndex(Rarity::Eternal) ? std::string("1 use") : std::string("Reusable"));
         }
     }
+    // Callback time O(bytes), space O(bytes).
     const auto badge = [mark](Rarity rarity) {
         const auto lines = ui::petalTooltip(mark, rarity, SkillSet{}, 1, 100);
         return lines.empty() || lines.front().badges.empty() ? std::string{} : lines.front().badges.back().text;
@@ -472,6 +495,7 @@ TEST(hel_petal_tooltips_distinguish_single_use_corruption_and_dark_mark_charge_t
     CHECK_EQ(badge(Rarity::Apex), "1.0s + 2.0s");
 }
 
+// Time O(sprites * bytes + T), space O(bytes + S).
 TEST(hel_petal_icons_and_actual_tooltips_render_for_visual_review) {
     CHECK(loadShipped()); CHECK(testsupport::fontsReady());
     SpriteCache sprites;
@@ -509,6 +533,7 @@ TEST(hel_petal_icons_and_actual_tooltips_render_for_visual_review) {
         sheet.savePPM(std::string(output) + "/hel-petal-cards.ppm");
 }
 
+// Time O(sprites * bytes + T), space O(bytes + S).
 TEST(hel_gambling_and_magic_eye_icons_and_tooltips_render_for_visual_review) {
     CHECK(loadShipped()); CHECK(testsupport::fontsReady());
     SpriteCache sprites;

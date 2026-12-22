@@ -12,6 +12,7 @@
 // every server file that compares a name has them from one include. What is
 // below is the server's alone.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -26,6 +27,7 @@ namespace flix {
 /// on `' '` and got an empty second field, so a double space silently printed
 /// the usage line instead of setting anything. Typing two spaces is not an
 /// error worth a diagnostic.
+/// Time O(bytes^2), space O(bytes) (amortized).
 inline std::vector<std::string> splitWords(const std::string& s) {
     std::vector<std::string> words;
     std::size_t at = 0;
@@ -47,6 +49,7 @@ inline std::vector<std::string> splitWords(const std::string& s) {
 /// into chat -- a guild's name or description, the admin console's own output
 /// -- goes through this so the same words reach the screen instead of being
 /// swallowed.
+/// Time O(bytes), space O(bytes).
 inline std::string escapedMarkup(const std::string& text) {
     std::string out;
     out.reserve(text.size());

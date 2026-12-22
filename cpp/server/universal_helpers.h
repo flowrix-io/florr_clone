@@ -18,6 +18,7 @@ struct UniversalHelperRing {
 inline constexpr std::size_t kUniversalHelperRingLimit = 128;
 inline constexpr double kUniversalHelperRetryMillis = 1000.0;
 
+// Time O(1), space O(1).
 inline UniversalHelperRing universalHelperRing(double bossRadius, double helperRadius) {
     if (!std::isfinite(bossRadius) || !std::isfinite(helperRadius) || bossRadius <= 0.0 ||
         helperRadius <= 0.0)

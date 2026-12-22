@@ -66,6 +66,9 @@
 // only the number literals of the scaled fields move, every other byte of the
 // file (key order, artwork, indentation) is left as it was. An edit there
 // changes the content hash -- rebuild and ship client and server together.
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -108,10 +111,12 @@ struct PetalModel {
     double poisonDurationMillis = 0;
 };
 
+// Time O(1), space O(1).
 double num(const Json& j, double fallback = 0) {
     return j.isNumber() ? j.asDouble() : fallback;
 }
 
+// Time O(log fields + bytes * log strings), space O(bytes).
 PetalModel modelOf(const Json& petal) {
     PetalModel m;
     for (const char* field : kScaledFields) {
@@ -124,6 +129,7 @@ PetalModel modelOf(const Json& petal) {
     return m;
 }
 
+// Time O(bytes * log strings + log fields), space O(bytes).
 Json modelToJson(const PetalModel& m) {
     Json out = Json::object();
     for (const char* field : kScaledFields) {
@@ -137,6 +143,7 @@ Json modelToJson(const PetalModel& m) {
     return out;
 }
 
+// Time O(log fields + bytes * log strings), space O(bytes).
 PetalModel modelFromJson(const Json& j) {
     PetalModel m;
     for (const char* field : kScaledFields) {
@@ -149,11 +156,13 @@ PetalModel modelFromJson(const Json& j) {
     return m;
 }
 
+// Time O(bytes * log strings), space O(1).
 double magnitude(const PetalModel& m, const char* field) {
     auto it = m.magnitude.find(field);
     return it == m.magnitude.end() ? 0.0 : std::max(0.0, it->second);
 }
 
+// Time O(bytes * log strings), space O(1).
 double power(const PetalModel& m) {
     const double perPetal = magnitude(m, "damage") + magnitude(m, "bodyDamage") +
                             magnitude(m, "elementalDamage") +
@@ -166,6 +175,7 @@ double power(const PetalModel& m) {
 
 /// A row reachable only on mobs of `tier` and up is as much rarer as the drop
 /// ladder says that tier is.
+/// Time O(bytes), space O(1).
 double mobTierReach(const std::string& minMobRarity) {
     Rarity tier = Rarity::Common;
     if (minMobRarity.empty() || !tryParseRarity(minMobRarity, tier)) return 1.0;
@@ -179,6 +189,7 @@ struct DropModel {
     Json drops = Json::object();
 };
 
+// Time O(n^3), space O(bytes + nodes).
 DropModel dropModelOf(const Json& mobs, const Json& mobDrops) {
     DropModel d;
     for (const std::string& mob : mobDrops.keys()) {
@@ -199,6 +210,7 @@ DropModel dropModelOf(const Json& mobs, const Json& mobDrops) {
     return d;
 }
 
+// Time O(n^3 + T), space O(bytes) (including mobTierReach()).
 std::map<std::string, double> availability(const DropModel& d, const char* which,
                                            std::vector<std::string>& warnings) {
     std::map<std::string, double> out;
@@ -219,6 +231,7 @@ std::map<std::string, double> availability(const DropModel& d, const char* which
     return out;
 }
 
+// Time O(bytes * log fields), space O(bytes + depth).
 bool readJson(const std::string& path, Json& out) {
     std::string error;
     if (!Json::parseFile(path, out, error)) {
@@ -228,6 +241,7 @@ bool readJson(const std::string& path, Json& out) {
     return true;
 }
 
+// Time O(n log n + T), space O(S).
 int snapshot(const std::string& petalsPath, const std::string& mobsPath, const std::string& dropsPath,
              const std::string& outPath) {
     Json petals, mobs, drops;
@@ -269,9 +283,11 @@ struct Span {
 
 class LiteralScanner {
   public:
+    // Time O(1), space O(1).
     explicit LiteralScanner(const std::string& text) : s_(text) {}
 
     /// Fills `out[id][field]` for every numeric member at depth 2.
+    /// Time O(T), space O(S) (including skipWs()).
     bool scan(std::map<std::string, std::map<std::string, Span>>& out) {
         out_ = &out;
         skipWs();
@@ -286,10 +302,12 @@ class LiteralScanner {
     std::map<std::string, std::map<std::string, Span>>* out_ = nullptr;
     std::string petal_;
 
+    // Time O(iterations + bytes), space O(1).
     void skipWs() {
         while (i_ < s_.size() && std::strchr(" \t\r\n", s_[i_]) != nullptr)
             ++i_;
     }
+    // Time O(iterations + bytes), space O(bytes).
     bool string(std::string* text) {
         if (i_ >= s_.size() || s_[i_] != '"') return false;
         const std::size_t start = ++i_;
@@ -300,6 +318,7 @@ class LiteralScanner {
         ++i_;
         return true;
     }
+    // Time O(n^2 + T), space O(bytes + depth + S).
     bool value(int depth, const std::string& key) {
         skipWs();
         if (i_ >= s_.size()) return false;
@@ -343,6 +362,7 @@ class LiteralScanner {
 /// The new literal for `original` scaled by `factor`: an integer stays an
 /// integer (and a positive one stays at least 1), anything else keeps four
 /// significant figures.
+/// Time O(bytes), space O(bytes).
 std::string scaledLiteral(const std::string& original, double factor) {
     const double value = std::strtod(original.c_str(), nullptr) * factor;
     char buffer[64];
@@ -391,6 +411,7 @@ struct Row {
 };
 
 /// A baseline figure, printed the way a person would have authored it.
+/// Time O(bytes), space O(bytes).
 std::string figure(const Json& value) {
     if (!value.isNumber()) return "-";
     char buffer[32];
@@ -398,6 +419,7 @@ std::string figure(const Json& value) {
     return buffer;
 }
 
+// Time O(items log items), space O(log items).
 double median(std::vector<double> v) {
     if (v.empty()) return 0;
     std::sort(v.begin(), v.end());
@@ -405,6 +427,7 @@ double median(std::vector<double> v) {
     return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
 }
 
+// Time O(1), space O(1).
 int usage() {
     std::fprintf(stderr, "usage: petal_balance [--data DIR] [--baseline FILE] [--elasticity E]\n"
                          "                     [--max-change X] [--strength S] [--threshold T]\n"
@@ -413,6 +436,7 @@ int usage() {
     return 2;
 }
 
+// Time O(n^2 log n + T), space O(n + S) (amortized).
 int balance(const Options& opt) {
     Json baseline, petals, mobs, drops;
     const std::string petalsPath = opt.dataDir + "/petals.json";
@@ -434,12 +458,14 @@ int balance(const Options& opt) {
         std::fprintf(stderr, "petal_balance: could not scan %s\n", petalsPath.c_str());
         return 1;
     }
+    // Callback time O(bytes * log strings), space O(1).
     auto literalOf = [&](const std::string& id, const char* field) -> const Span* {
         auto petal = literals.find(id);
         if (petal == literals.end()) return nullptr;
         auto lit = petal->second.find(field);
         return lit == petal->second.end() ? nullptr : &lit->second;
     };
+    // Callback time O(bytes), space O(bytes).
     auto spanText = [&](const Span& span) { return text.substr(span.begin, span.end - span.begin); };
 
     std::vector<std::string> warnings;
@@ -546,6 +572,7 @@ int balance(const Options& opt) {
             r.nowHp = r.newHp = "none";
     }
 
+    // Callback time O(1), space O(1).
     std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
         if (a.status.empty() != b.status.empty()) return a.status.empty();
         return std::fabs(std::log(a.multiplier)) > std::fabs(std::log(b.multiplier));
@@ -596,6 +623,7 @@ int balance(const Options& opt) {
     }
 
     std::sort(edits.begin(), edits.end(),
+              // Callback time O(1), space O(1).
               [](const auto& a, const auto& b) { return a.first.begin > b.first.begin; });
     for (const auto& [span, literal] : edits)
         text.replace(span.begin, span.end - span.begin, literal);
@@ -620,12 +648,14 @@ int balance(const Options& opt) {
 
 } // namespace
 
+// Time O(arguments * bytes + T), space O(bytes + arguments + S) (amortized).
 int main(int argc, char** argv) {
     Options opt;
     std::vector<std::string> snapshotFiles;
     std::string snapshotOut;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
+        // Callback time O(bytes), space O(1).
         auto next = [&](const char* what) -> const char* {
             if (i + 1 >= argc) {
                 std::fprintf(stderr, "petal_balance: %s needs a value\n", what);
@@ -633,6 +663,7 @@ int main(int argc, char** argv) {
             }
             return argv[++i];
         };
+        // Callback time O(bytes), space O(1).
         auto positive = [&](const char* what) {
             const double v = std::atof(next(what));
             if (!(v > 0)) {

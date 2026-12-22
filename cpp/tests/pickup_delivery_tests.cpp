@@ -1,3 +1,6 @@
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
 #include <sys/socket.h>
@@ -20,19 +23,23 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Time O(bytes + T), space O(bytes + S).
 bool joinAs(Harness& h, NetClient& client, const char* name) {
     if (!connectClient(h, client)) return false;
     client.requestLogin(name, "password7");
+    // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
         return false;
     }
     client.joinGame(1920, 1080, {}, name);
+    // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                        200);
 }
 
 /// The viewer's own pickup cues in what the client has taken in since the last
 /// call, which empties the list the way a drawn frame does.
+/// Time O(events + items), space O(1).
 int ownPickupCues(NetClient& client, std::uint16_t petal) {
     int cues = 0;
     for (const ViewEvent& event : client.view().events()) {
@@ -48,7 +55,9 @@ int ownPickupCues(NetClient& client, std::uint16_t petal) {
 
 } // namespace
 
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pickup_made_while_the_connection_is_backed_up_still_reaches_the_client) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("pickup-backlog", [](const std::string& path) { seedUser(path, "picker", "password7"); },
               dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -79,6 +88,7 @@ TEST(a_pickup_made_while_the_connection_is_backed_up_still_reaches_the_client) {
         w.str(std::string(32 * 1024, 'x'));
         theirs->send(w);
     }
+    // Callback time O(connections), space O(1).
     const auto backedUp = [&] {
         const net::Connection* end = h.serverEndOf(client);
         return end != nullptr && end->backlogBytes() > 64u * 1024u;
@@ -101,6 +111,7 @@ TEST(a_pickup_made_while_the_connection_is_backed_up_still_reaches_the_client) {
     // Caught up, the client has the item in its bag AND the cue that says it
     // picked it up -- once.
     int cues = 0;
+    // Callback time O(events + items), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         cues += ownPickupCues(client, rose);
         return cues > 0 && client.profile().stackCount(rose, Rarity::Rare) == before + 1;
@@ -114,7 +125,9 @@ TEST(a_pickup_made_while_the_connection_is_backed_up_still_reaches_the_client) {
 // A mob that falls where its flower cannot see it -- finished by poison or a
 // pet after the flower walked off -- pays into the flower's bag, with the cue
 // "Collected this run" counts, rather than onto the ground where it died.
+// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_that_dies_off_the_flowers_screen_still_pays_it) {
+    // Callback time O(bytes * log records), space O(bytes).
     Harness h("offscreen-loot", [](const std::string& path) { seedUser(path, "picker", "password7"); },
               dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -129,6 +142,7 @@ TEST(a_mob_that_dies_off_the_flowers_screen_still_pays_it) {
     const Transform me = world.get<Transform>(body);
     Entity mob = NULL_ENTITY;
     Query<MobType, Transform, Health> mobs{world};
+    // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobType& type, Transform& at, Health& health) {
         if (mob == NULL_ENTITY && at.realm == me.realm && health.alive() && !world.has<Dead>(e) &&
             !world.has<Pet>(e) && !isBossRarity(type.rarity)) {
@@ -151,6 +165,7 @@ TEST(a_mob_that_dies_off_the_flowers_screen_still_pays_it) {
 
     int cues = 0;
     std::uint64_t bag = before;
+    // Callback time O(events + stacks + items), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         for (const ViewEvent& event : client.view().events()) {
             if (event.kind == net::EventKind::PickedUp &&
@@ -174,6 +189,7 @@ TEST(a_mob_that_dies_off_the_flowers_screen_still_pays_it) {
     // One cue per item, and nothing left lying where it died for this flower.
     CHECK_EQ(static_cast<std::uint64_t>(cues), bag - before);
     Query<DropItem, Transform> drops{world};
+    // Callback time O(claims), space O(1).
     drops.each([&](Entity, DropItem& item, Transform& at) {
         if (distance(at.position, corpseAt) < 200.0) CHECK(!claimed(item.eligible, body, 0));
     });

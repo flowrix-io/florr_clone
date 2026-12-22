@@ -35,6 +35,9 @@
 // Every ease is florr's x += (target - x) (1 - k^(dt * 0.06)), dt in ms: the
 // fraction of the way a 60 fps frame keeps being k.
 
+// Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
+// T sums the work of helper and callback calls. S is their peak extra space.
+// n bounds the size of each input or loop range, including nested ranges.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -138,10 +141,12 @@ constexpr double kRefusalMs = 3000.0;
 
 /// florr's ease: the fraction of the way to its target a value moves in
 /// `dtMs`, when it keeps `keep` of the distance every 60 fps frame.
+/// Time O(1), space O(1).
 double settle(double keep, double dtMs) {
     return clamp(1.0 - std::pow(keep, dtMs * 0.06), 0.0, 1.0);
 }
 
+// Time O(1), space O(1).
 std::uint32_t stackKey(std::uint16_t petalIndex, Rarity rarity) {
     return (static_cast<std::uint32_t>(petalIndex) << 8) |
            static_cast<std::uint32_t>(rarityIndex(rarity));
@@ -151,6 +156,7 @@ std::uint32_t stackKey(std::uint16_t petalIndex, Rarity rarity) {
 /// whole below a thousand, then
 /// k, m and b, with one decimal until the figure reaches 100 of its unit --
 /// "1.0k", "51.5k", "514k", "50m".
+/// Time O(bytes), space O(bytes).
 std::string florrShort(double value) {
     char buffer[32];
     if (value < 1e3)
@@ -173,7 +179,9 @@ std::string florrShort(double value) {
 /// "Level N - x/y XP", florr's, in whole numbers -- or short ones once the
 /// whole ones would run past the bar, which florr's level curve never had to
 /// worry about and ours does.
+/// Time O(bytes), space O(bytes).
 std::string levelLine(int level, double into, double need, double width) {
+    // Callback time O(bytes), space O(bytes).
     const auto line = [&](const std::string& a, const std::string& b) {
         return "Level " + std::to_string(level) + " - " + a + "/" + b + " XP";
     };
@@ -187,6 +195,7 @@ std::string levelLine(int level, double into, double need, double width) {
 }
 
 /// A round-capped stroke along the bar's centre line.
+/// Time O(1), space O(1).
 void barStroke(Canvas& canvas, double x0, double x1, double y, double width, std::uint32_t rgb,
                double alpha) {
     if (width <= 0.0 || alpha <= 0.0) return;
@@ -202,6 +211,7 @@ void barStroke(Canvas& canvas, double x0, double x1, double y, double width, std
     canvas.restore();
 }
 
+// Time O(1), space O(1).
 Vec2 turned(Vec2 v, double radians) {
     const double c = std::cos(radians);
     const double s = std::sin(radians);
@@ -210,6 +220,7 @@ Vec2 turned(Vec2 v, double radians) {
 
 } // namespace
 
+// Time O(stacks * items), space O(items).
 Vec2 AbsorbPanel::size(const Profile& profile) {
     // Every ladder tier: anything up to apex may go in, so the grid has a
     // column for each, the trader's width.
@@ -218,6 +229,7 @@ Vec2 AbsorbPanel::size(const Profile& profile) {
             std::min(kMaxHeight, kEmptyHeight + kRowPitch * static_cast<double>(rows))};
 }
 
+// Time O(items), space O(1).
 void AbsorbPanel::reset() {
     grid_.reset();
     staged_.clear();
@@ -232,6 +244,7 @@ void AbsorbPanel::reset() {
     // stays down until it is.
 }
 
+// Time O(items), space O(1).
 std::uint32_t AbsorbPanel::staged(std::uint16_t petalIndex, Rarity rarity) const {
     for (const Staged& s : staged_) {
         if (s.petalIndex == petalIndex && s.rarity == rarity) return s.count;
@@ -239,10 +252,12 @@ std::uint32_t AbsorbPanel::staged(std::uint16_t petalIndex, Rarity rarity) const
     return 0;
 }
 
+// Time O(items + bytes), space O(1) (amortized).
 void AbsorbPanel::stage(const Profile& profile, std::uint16_t petalIndex, Rarity rarity,
                         std::uint32_t count) {
     if (!knownPetal(petalIndex) || !absorbable(content().petal(petalIndex), rarity)) return;
     const std::uint32_t owned = profile.stackCount(petalIndex, rarity);
+    // Callback time O(1), space O(1).
     const auto it = std::find_if(staged_.begin(), staged_.end(), [&](const Staged& s) {
         return s.petalIndex == petalIndex && s.rarity == rarity;
     });
@@ -255,6 +270,7 @@ void AbsorbPanel::stage(const Profile& profile, std::uint16_t petalIndex, Rarity
         staged_.push_back({petalIndex, rarity, add});
 }
 
+// Time O(bytes + items), space O(bytes).
 void AbsorbPanel::stepBar(const std::string& account, double totalXp, double dtMs, Vec2 barLeft) {
     const LevelProgress now = levelFromTotalXp(totalXp);
     const double fraction =
@@ -292,6 +308,7 @@ void AbsorbPanel::stepBar(const std::string& account, double totalXp, double dtM
     }
 }
 
+// Time O(n^2 + T), space O(n + S) (amortized).
 bool AbsorbPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Profile& profile = ctx.net.profile();
@@ -336,6 +353,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
             s.count = std::min(s.count, profile.stackCount(s.petalIndex, s.rarity));
         }
         staged_.erase(std::remove_if(staged_.begin(), staged_.end(),
+                                     // Callback time O(1), space O(1).
                                      [](const Staged& s) { return s.count == 0; }),
                       staged_.end());
     }
@@ -351,6 +369,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     // A stack taken back leaves the way the craft ring's do; one staged since
     // last frame lands at the slot's centre and makes its way out to its place.
     for (auto it = ring_.begin(); it != ring_.end();) {
+        // Callback time O(1), space O(1).
         const bool kept = std::any_of(staged_.begin(), staged_.end(), [&](const Staged& s) {
             return stackKey(s.petalIndex, s.rarity) == it->key;
         });
@@ -364,6 +383,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     for (const Staged& s : staged_) {
         const std::uint32_t key = stackKey(s.petalIndex, s.rarity);
         const bool shown =
+            // Callback time O(1), space O(1).
             std::any_of(ring_.begin(), ring_.end(), [&](const RingTile& t) { return t.key == key; });
         if (shown) continue;
         RingTile tile;
@@ -535,6 +555,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     list.listInsetY = kListInsetY;
     const std::optional<SlotGrid::Pick> hovered = grid_.render(
         ctx, list, kAbsorbSkin, true,
+        // Callback time O(bytes + items), space O(bytes).
         [&](std::uint16_t petalIndex, Rarity rarity, std::uint32_t owned) {
             SlotCell cell;
             // What is staged has left the stack as far as the player can see.
@@ -585,6 +606,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     if (overTile) {
         // The whole stack back, florr's way.
         staged_.erase(std::remove_if(staged_.begin(), staged_.end(),
+                                     // Callback time O(1), space O(1).
                                      [&](const Staged& s) {
                                          return stackKey(s.petalIndex, s.rarity) == *overTile;
                                      }),
