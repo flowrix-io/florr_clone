@@ -15,7 +15,7 @@
 
 #include "client/ease.h"
 #include "client/ui/draw.h"
-#include "shared/game/components.h"
+#include "shared/game/constants.h"
 #include "shared/game/config.h"
 
 namespace flix {

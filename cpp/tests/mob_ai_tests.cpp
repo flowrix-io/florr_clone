@@ -11,6 +11,9 @@
 // guards it reads that rate from the client rather than restating it.
 #include "client/interpolation.h"
 
+#include "shared/ecs/components/effect.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/replication.h"
 #include "shared/game/config.h"
 #include "shared/game/spatial.h"
 #include "shared/game/terrain.h"

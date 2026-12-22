@@ -35,7 +35,13 @@
 
 #include "../tests/server_harness.h"
 #include "server/db.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/loadout.h"
+#include "shared/ecs/components/mob.h"
+#include "shared/ecs/components/projectile.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
 #include "shared/game/config.h"
 
 using namespace flix;

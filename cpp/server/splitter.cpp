@@ -14,6 +14,9 @@
 #include <string>
 
 #include "server/systems/petals.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/predicates.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/terrain.h"

@@ -6,6 +6,7 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
+#include "shared/ecs/components/replication.h"
 
 #include <algorithm>
 #include <unordered_map>

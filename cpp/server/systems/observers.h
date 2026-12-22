@@ -14,8 +14,11 @@
 // Bots are flowers too and see like one: a bot fighting a band needs that band
 // awake as much as a human does.
 
-#include "shared/core/world.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/mob.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
 #include "shared/game/constants.h"
 #include "shared/game/rarity.h"
 #include "shared/game/realm.h"

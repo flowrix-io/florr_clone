@@ -32,6 +32,9 @@
 #include "server/bot_identity.h"
 #include "server/systems/spawning.h"
 #include "server/text.h"
+#include "shared/ecs/components/drop.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/prefabs/player.h"
 #include "shared/game/config.h"
 #include "shared/game/difficulty.h"
 
@@ -696,27 +699,10 @@ Entity GameServer::createBotBody(const std::string& name, Realm realm, Vec2 spaw
     const BotIdentity identity = botIdentityForName(name, kLoadoutActiveSlots);
     const int level = identity.level;
 
-    const Entity entity = world_.create();
-    world_.add<PlayerTag>(entity);
-    world_.add<Transform>(entity, Transform{spawn, 0.0, realm});
-    world_.add<Motion>(entity);
-    world_.add<Knockback>(entity);
-    world_.add<Faction>(entity, Faction{Team::Players, false});
-    world_.add<PlayerInput>(entity);
-    world_.add<PlayerLocation>(entity);
-    world_.add<PlayerModifiers>(entity);
-    world_.add<PlayerVisuals>(entity);
-    world_.add<PlayerSkillTree>(entity);
-    world_.add<Loadout>(entity);
-    world_.add<PetalRing>(entity);
-    world_.add<ContactDamage>(entity, ContactDamage{bodyDamageForLevel(level), 0.0});
-    world_.add<HitCooldowns>(entity);
-    world_.add<Afflictions>(entity);
-    world_.add<ShieldState>(entity);
-    // No userId: a bot owns no account, so every path that banks progress --
-    // kills, stars, pickups, the periodic persist -- walks the session table,
-    // finds nothing, and skips it without needing to know what a bot is.
-    world_.add<PlayerAccount>(entity, PlayerAccount{std::string(), name, 0, false});
+    // An empty user ID keeps bots out of account persistence and rewards.
+    const Entity entity =
+        prefab::player(world_, Transform{spawn, 0.0, realm}, Faction{Team::Players, false},
+                       PlayerAccount{"", name, 0, false, ""}, bodyDamageForLevel(level));
 
     PlayerProgress progress;
     progress.level = level;
@@ -724,16 +710,11 @@ Entity GameServer::createBotBody(const std::string& name, Realm realm, Vec2 spaw
         progress.totalXp += xpForNextLevel(l);
     world_.add<PlayerProgress>(entity, progress);
 
-    Body body;
-    body.radius = playerRadiusForLevel(level);
-    body.mass = 1.0;
-    world_.add<Body>(entity, body);
-
-    Health health;
+    world_.get<Body>(entity) = Body{playerRadiusForLevel(level), 1.0};
+    Health& health = world_.get<Health>(entity);
     health.max = maxHealthForLevel(level);
     health.current = health.max;
     health.invulnerableUntilMillis = monotonicMillis() + kRespawnInvulnerabilitySeconds * 1000.0;
-    world_.add<Health>(entity, health);
 
     // All ten active slots, matching a real player's maximum: a bot with five
     // petals reads as a beginner whatever its level says.
@@ -746,9 +727,6 @@ Entity GameServer::createBotBody(const std::string& name, Realm realm, Vec2 spaw
     }
 
     world_.add<NetId>(entity, NetId{netIds_.next()});
-    Replicated replicated;
-    replicated.kind = net::EntityKind::Player;
-    world_.add<Replicated>(entity, replicated);
     return entity;
 }
 

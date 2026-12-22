@@ -17,6 +17,8 @@
 #include "server/systems/spawning.h"
 #include "server/text.h"
 #include "server/universal_loot.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
 #include "shared/game/config.h"
 
 namespace flix {

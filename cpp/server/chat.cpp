@@ -16,6 +16,7 @@
 #include "server/chat_moderation.h"
 #include "server/game_server_internal.h"
 #include "server/text.h"
+#include "shared/ecs/components/replication.h"
 #include "shared/game/chat_images.h"
 #include "shared/game/config.h"
 

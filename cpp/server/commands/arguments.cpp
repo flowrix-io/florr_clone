@@ -12,8 +12,8 @@
 #include "server/crypto.h"
 #include "server/db.h"
 #include "server/text.h"
-#include "shared/core/world.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/world.h"
 #include "shared/game/terrain.h"
 
 namespace flix::command {

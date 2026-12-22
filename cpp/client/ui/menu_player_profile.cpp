@@ -34,7 +34,6 @@
 #include "client/ui/menus.h"
 #include "client/ui/text.h"
 #include "client/ui/touch_scroll.h"
-#include "shared/game/components.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/rarity.h"

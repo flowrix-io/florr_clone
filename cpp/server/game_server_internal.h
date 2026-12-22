@@ -19,7 +19,7 @@
 #include "server/db.h"
 #include "server/game_server.h"
 #include "server/session.h"
-#include "shared/core/world.h"
+#include "shared/ecs/world.h"
 #include "shared/game/config.h"
 #include "shared/game/rarity.h"
 

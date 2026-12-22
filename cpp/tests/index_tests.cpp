@@ -13,7 +13,7 @@
 #include "server/systems/spawn_census.h"
 #include "shared/game/terrain.h"
 #include "shared/core/integer_sort.h"
-#include "shared/game/bounty.h"
+#include "shared/ecs/components/bounty.h"
 
 using namespace flix;
 

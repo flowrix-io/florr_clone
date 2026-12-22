@@ -9,6 +9,8 @@
 #include "client/ui/item_tile.h"
 #include "client/world_view.h"
 #include "render_rig.h"
+#include "shared/ecs/components/npc.h"
+#include "shared/ecs/components/projectile.h"
 #include "shared/game/config.h"
 #include "shared/game/player_flags.h"
 #include "shared/net/protocol.h"

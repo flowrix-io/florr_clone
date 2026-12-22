@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "server/game_server_internal.h"
+#include "shared/ecs/components/lifecycle.h"
 #include "shared/game/checkpoints.h"
 #include "shared/game/generated_map.h"
 

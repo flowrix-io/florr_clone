@@ -12,6 +12,11 @@
 #include <cstdio>
 #include <limits>
 
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
+#include "shared/ecs/prefabs/effect.h"
+#include "shared/ecs/prefabs/mob.h"
 #include "shared/game/content_report.h"
 #include "shared/game/prestige.h"
 #include "shared/game/waves.h"
@@ -652,36 +657,19 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
                                     : spec.petalIndices[i % spec.petalIndices.size()];
         const PetalStats seed = content.petalStats(petalIndex, rarity, scalingIn(realm));
         const double bearing = phase + i * (kTau / static_cast<double>(count));
-        const Entity e = world.create();
-        world.add<MobRingPetal>(e, MobRingPetal{mob, i, seed.noHealDurationMillis});
-        if (universal.root != NULL_ENTITY) world.add<UniversalAttack>(e, universal);
-        // The seed faces OUTWARD, which is gardn's kFollowRot and what puts a
-        // dandelion's stem back into the body it grew from.
-        world.add<Transform>(e, Transform{centre + Vec2::fromAngle(bearing, orbit), bearing, realm});
         const double petalRadius =
             ownPetalStats ? std::max(seed.radius * kUniversalRingSizeScale, seedRadius) : seedRadius;
-        world.add<Body>(e, Body{petalRadius, ownPetalStats ? bodyMassForRadius(petalRadius) : mass});
-        world.add<Faction>(e, side);
-        // Its own pool, so it breaks alone -- which is the whole point of the
-        // seeds being entities. Graded at the mob's tier like everything else
-        // about it.
-        world.add<Health>(e, Health{seed.health, seed.health, 0.0, 0.0});
-        // It hits for what the MOB hits for, on the mob's own cadence: the
-        // ring is how this animal touches you, so touching a seed and touching
-        // its hull cost the same. (The reference is explicit about this --
-        // applyPetalRingDamage deals `mobDamage(enemy.entity)`.)
-        world.add<ContactDamage>(
-            e, ContactDamage{ownPetalStats ? seed.damage : contactDamage,
-                             ownPetalStats ? seed.damageIntervalMillis : kMobHitIntervalMillis});
+        // Each seed faces outwards and breaks independently. Unless the encounter
+        // supplies petal stats, it hits on the same cadence as its mob.
+        const Transform atSeat{centre + Vec2::fromAngle(bearing, orbit), bearing, realm};
+        const Body body{petalRadius, ownPetalStats ? bodyMassForRadius(petalRadius) : mass};
+        const ContactDamage damage{ownPetalStats ? seed.damage : contactDamage,
+                                   ownPetalStats ? seed.damageIntervalMillis : kMobHitIntervalMillis};
+        const Entity e =
+            prefab::ringPetal(world, MobRingPetal{mob, i, seed.noHealDurationMillis}, atSeat, body,
+                              side, Health{seed.health, seed.health}, damage, petalIndex, rarity);
+        if (universal.root != NULL_ENTITY) world.add<UniversalAttack>(e, universal);
         if (ownPetalStats && seed.petalArmor > 0) world.add<Armor>(e, Armor{seed.petalArmor});
-        world.add<HitCooldowns>(e);
-        world.add<Knockback>(e);
-        Replicated replicated;
-        replicated.kind = net::EntityKind::Petal;
-        replicated.typeIndex = petalIndex;
-        replicated.rarity = rarity;
-        replicated.spawnFlags = net::SpawnRingPetal;
-        world.add<Replicated>(e, replicated);
         if (nextNetId) {
             if (const std::uint32_t id = nextNetId()) world.add<NetId>(e, NetId{id});
         }
@@ -1528,26 +1516,25 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     const double rolledAngle = rng.angle();
     const double angle = facing ? *facing : rolledAngle;
 
-    const Entity e = world.create();
-    world.add<MobTag>(e);
-    world.add<Transform>(e, Transform{at, angle, realm});
-    world.add<Motion>(e);
     // Mass is area, but it is the TIER's area: the reference derives mass from
     // the config size and the rarity step alone, so a mob that rolled a big
     // body is no harder to knock back than one that rolled a small one.
     const double mass = options.sizeScale == 1.0 ? stats.mass
                                                  : stats.mass * bodyMassForRadius(radius) /
                                                        bodyMassForRadius(stats.radius * jitter);
-    world.add<Body>(e, Body{radius, mass});
-    world.add<Knockback>(e);
-    world.add<Faction>(e, Faction{Team::Hostiles, config.petalRing.combatOrbit});
     // The waves disc's eternals and apexes are many times as tough as a wild one.
     const double maxHealth = stats.health * (realm == kWavesRealm ? waveHealthScale(rarity) : 1.0);
-    world.add<Health>(e, Health{maxHealth, maxHealth, 0.0, 0.0});
-    // Every mob is armoured, so this is unconditional: added at spawn even at
-    // zero, the archetype is the same one a stripped mob sits in and a bur
-    // costs no row move to land on.
-    world.add<Armor>(e, Armor{stats.armor});
+    const double sizeJitter =
+        options.sizeScale != 1.0 && stats.radius > 0.0 ? radius / stats.radius : jitter;
+    MobAi ai;
+    ai.kind = stats.ai;
+    ai.aggroRange = stats.aggroRange;
+    ai.wanderAngle = rng.angle();
+    ai.disguised = config.disguise.present;
+    const Entity e =
+        prefab::mob(world, MobType{mobIndex, rarity, sizeJitter, options}, Transform{at, angle, realm},
+                    Body{radius, mass}, Faction{Team::Hostiles, config.petalRing.combatOrbit},
+                    Health{maxHealth, maxHealth}, Armor{stats.armor}, ai);
     if (stats.evasion > 0.0) world.add<Evasion>(e, Evasion{stats.evasion});
     // The config's cooldown is the gap between deliberate ATTACKS, which the AI
     // owns; touching a mob is throttled by the same rule for every mob.
@@ -1558,11 +1545,6 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     if (!harmlessOnContact(config)) {
         world.add<ContactDamage>(e, ContactDamage{stats.damage, kMobHitIntervalMillis});
     }
-    world.add<HitCooldowns>(e);
-    world.add<Afflictions>(e);
-    const double sizeJitter =
-        options.sizeScale != 1.0 && stats.radius > 0.0 ? radius / stats.radius : jitter;
-    world.add<MobType>(e, MobType{mobIndex, rarity, sizeJitter, options});
     const bool encounter = universalEvent || universalRoot != NULL_ENTITY;
     if (encounter) {
         const Entity root = universalRoot != NULL_ENTITY ? universalRoot : e;
@@ -1599,15 +1581,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     bounty.spawnedAtMillis = nowMillis;
     world.add<Bounty>(e, std::move(bounty));
 
-    MobAi ai;
-    ai.kind = stats.ai;
-    ai.aggroRange = stats.aggroRange;
-    ai.wanderAngle = rng.angle();
-    ai.disguised = config.disguise.present;
-    world.add<MobAi>(e, std::move(ai));
-
     world.add<AmbientMob>(e, AmbientMob{nowMillis, zone, nextSpawnOrder_++});
-    world.add<Replicated>(e, Replicated{net::EntityKind::Mob, 0, mobIndex, rarity, 0});
     if (netIds != nullptr) world.add<NetId>(e, NetId{netIds->next()});
 
     // The census is the population of the authored MAPS, every one of them --
@@ -1808,15 +1782,9 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
         const double drawnRadius = (body != nullptr ? body->radius : 0.0) * config.visualScale;
 
         if (!type->spawnOptions.invisible && config.remainsMillis > 0.0 && drawnRadius > 0.0) {
-            const Entity shell = world.create();
-            world.add<Transform>(shell, Transform{at, angle, realm});
-            world.add<MobRemains>(shell, MobRemains{drawnRadius});
-            world.add<Lifetime>(shell, Lifetime{config.remainsMillis / 1000.0});
-            Replicated replicated;
-            replicated.kind = net::EntityKind::Effect;
-            replicated.typeIndex = static_cast<std::uint16_t>(GroundEffectKind::OpenTomb);
-            replicated.rarity = rarity;
-            world.add<Replicated>(shell, replicated);
+            const Entity shell =
+                prefab::remains(world, MobRemains{drawnRadius}, Transform{at, angle, realm}, rarity,
+                                Lifetime{config.remainsMillis / 1000.0});
             if (netIds != nullptr) world.add<NetId>(shell, NetId{netIds->next()});
         }
 

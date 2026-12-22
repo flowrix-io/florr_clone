@@ -2,6 +2,10 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
 #include "server/commands/admin_command.h"
+#include "shared/ecs/components/drop.h"
+#include "shared/ecs/components/effect.h"
+#include "shared/ecs/components/petal.h"
+#include "shared/ecs/components/projectile.h"
 #include "server/systems/npcs.h"
 
 #include "server/game_server_internal.h"

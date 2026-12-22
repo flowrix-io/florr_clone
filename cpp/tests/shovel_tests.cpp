@@ -21,7 +21,11 @@
 #include "client/net_client.h"
 #include "server/game_server.h"
 #include "server_harness.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/loadout.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
 #include "shared/game/config.h"
 
 using namespace flix;

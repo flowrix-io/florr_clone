@@ -14,6 +14,8 @@
 #include "server/game_server_internal.h"
 #include "server/text.h"
 #include "server/systems/mode_spawning.h"
+#include "shared/ecs/components/petal.h"
+#include "shared/ecs/components/projectile.h"
 #include "shared/game/config.h"
 #include "shared/game/prestige.h"
 

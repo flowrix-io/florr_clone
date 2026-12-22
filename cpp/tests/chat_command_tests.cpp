@@ -28,6 +28,8 @@
 #include "server/systems/combat.h"
 #include "server/systems/spawning.h"
 #include "server/universal_loot.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/terrain.h"
 #include "test_data.h"

@@ -31,7 +31,7 @@
 
 #include "server/systems/spawning.h"
 #include "shared/core/types.h"
-#include "shared/core/world.h"
+#include "shared/ecs/world.h"
 #include "shared/game/config.h"
 #include "shared/game/rarity.h"
 #include "shared/game/realm.h"

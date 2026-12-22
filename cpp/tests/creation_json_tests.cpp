@@ -18,7 +18,7 @@
 
 #include "server/systems/loot.h"
 #include "server/systems/spawning.h"
-#include "shared/core/world.h"
+#include "shared/ecs/world.h"
 #include "shared/game/config.h"
 #include "shared/game/creation.h"
 #include "shared/game/realm.h"

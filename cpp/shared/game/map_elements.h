@@ -32,7 +32,7 @@
 
 #include "shared/core/json.h"
 #include "shared/core/types.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/spatial.h"
 #include "shared/game/constants.h"
 #include "shared/game/difficulty.h"
 #include "shared/game/generated_map.h"

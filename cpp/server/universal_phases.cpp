@@ -1,5 +1,8 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "server/game_server.h"
+#include "shared/ecs/components/projectile.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
 
 #include <algorithm>
 #include <cmath>

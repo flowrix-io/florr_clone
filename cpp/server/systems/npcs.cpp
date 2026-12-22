@@ -7,6 +7,8 @@
 
 #include "server/systems/mob_ai.h"
 #include "server/systems/movement.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/prefabs/npc.h"
 #include "shared/net/protocol.h"
 
 namespace flix {
@@ -136,16 +138,34 @@ Entity NpcSystem::spawnNpc(World& world, const Terrain& terrain, const ContentRe
     // centre on open ground -- and one standing still is never moved again.
     const Vec2 position = terrain.resolveCircle(at, kMobWallRadius, realm);
 
-    const Entity e = world.create();
-    world.add<NpcTag>(e);
-    // Facing down the screen until somebody walks up: the eye is centred on
-    // nothing in particular, which reads as a creature at rest. A still one
-    // faces east, its drawing's own pose, and keeps it.
     const bool still = config.npc.still;
-    world.add<Transform>(e, Transform{position, still ? 0.0 : kPi * 0.5, realm});
-    world.add<Body>(e, Body{radius, stats.mass});
     const Team team = side.value_or(config.npc.team);
-    world.add<Faction>(e, Faction{team, false});
+    Npc npc;
+    npc.configIndex = mobIndex;
+    npc.rarity = rarity;
+    npc.service = config.npc.service;
+    npc.home = position;
+    npc.nextGlanceMillis = nowMillis;
+    if (npc.service == NpcService::Market)
+        npc.nextMarketGiftMillis = nowMillis + 180000 + rng_.unit() * 180000;
+    // Flies like its mob does when its mob flies like a bee, starting off on
+    // a heading and a weave of its own.
+    npc.still = still;
+    // An assembler's ordinary recipe is the hour's (assemblerRecipe, shared
+    // with the client), not rolled here.
+    npc.cruises = !still && config.beeFlight && stats.speed > 0.0;
+    const BeeCruiseDrive cruise = beeCruiseDrive(stats.speed, stats.cruiseSpeed);
+    npc.speed = cruise.thrust;
+    npc.cruiseCeiling = cruise.ceiling;
+    npc.cruise.heading = rng_.angle();
+    npc.cruise.headingPickedMillis = nowMillis;
+    npc.cruise.phase = rng_.angle();
+
+    // Moving NPCs face down the screen until approached. Still ones keep their east-facing pose.
+    const Entity e = prefab::npc(world, npc, Transform{position, still ? 0.0 : kPi * 0.5, realm},
+                                 Body{radius, stats.mass}, Faction{team, false},
+                                 Health{stats.health, stats.health}, Armor{stats.armor});
+    if (stats.evasion > 0.0) world.add<Evasion>(e, Evasion{stats.evasion});
     // Off the players' side it is a thing to fight, and it fights back with
     // its mob's own body: the same bite, at this tier, on the mob's cadence --
     // what touching a flower costs it and what a petal striking it pays. The
@@ -170,39 +190,6 @@ Entity NpcSystem::spawnNpc(World& world, const Terrain& terrain, const ContentRe
         world.add<Loadout>(e, std::move(loadout));
         world.add<PetalRing>(e);
     }
-    // The mob's own pool, armour and dodge at this tier, so that an NPC on the
-    // other side is hit exactly as its mob would be -- the whole point of a
-    // target dummy -- and its plate reads the same pool. The pool never moves:
-    // the damage path takes nothing off an NPC (CombatSystem::applyDamage).
-    // Afflictions is what lets poison and a bur's strip land on one.
-    world.add<Health>(e, Health{stats.health, stats.health, 0.0, 0.0});
-    world.add<Armor>(e, Armor{stats.armor});
-    if (stats.evasion > 0.0) world.add<Evasion>(e, Evasion{stats.evasion});
-    world.add<Afflictions>(e);
-
-    Npc npc;
-    npc.configIndex = mobIndex;
-    npc.rarity = rarity;
-    npc.service = config.npc.service;
-    npc.home = position;
-    npc.nextGlanceMillis = nowMillis;
-    if (npc.service == NpcService::Market)
-        npc.nextMarketGiftMillis = nowMillis + 180000 + rng_.unit() * 180000;
-    // Flies like its mob does when its mob flies like a bee, starting off on
-    // a heading and a weave of its own.
-    npc.still = still;
-    // An assembler's ordinary recipe is the hour's (assemblerRecipe, shared
-    // with the client), not rolled here.
-    npc.cruises = !still && config.beeFlight && stats.speed > 0.0;
-    const BeeCruiseDrive cruise = beeCruiseDrive(stats.speed, stats.cruiseSpeed);
-    npc.speed = cruise.thrust;
-    npc.cruiseCeiling = cruise.ceiling;
-    npc.cruise.heading = rng_.angle();
-    npc.cruise.headingPickedMillis = nowMillis;
-    npc.cruise.phase = rng_.angle();
-    world.add<Npc>(e, npc);
-
-    world.add<Replicated>(e, Replicated{net::EntityKind::Npc, 0, mobIndex, rarity, 0});
     if (netIds != nullptr) world.add<NetId>(e, NetId{netIds->next()});
     return e;
 }

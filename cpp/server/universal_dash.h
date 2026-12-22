@@ -5,17 +5,17 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include "shared/game/components.h"
-#include "shared/game/config.h"
 
-namespace flix {
-struct UniversalDash {
-    double nextAtMillis = 0;
-    double untilMillis = 0;
-    Vec2 velocity{};
-};
-} // namespace flix
-FLIX_COMPONENT(flix::UniversalDash);
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/mob.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/components/projectile.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
+#include "shared/game/config.h"
 
 namespace flix {
 // Run after AI and before movement. A dash locks its heading for 650 ms;

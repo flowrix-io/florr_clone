@@ -64,15 +64,17 @@ maps_old/       an archive of the retired map format; nothing reads it
 cpp/
   CMakeLists.txt  the one build definition, native and emscripten
   shared/         code both programs link
-    core/         world.{h,cpp} entity.h component.h -- the ECS;
-                  json.{h,cpp} types.h process_stats.{h,cpp};
-                  text.h file.h -- the string and file helpers everything shares
+    core/         json.{h,cpp} types.h process_stats.{h,cpp} text.h file.h
+    ecs/          entity.h component.h archetype.h world.{h,cpp}
+                  query.h command_buffer.h predicates.h
+      components/ entity tags and data, grouped by role
+      prefabs/    construction functions for each entity type
     net/          protocol.h -- every message; bytebuffer.h;
                   transport.{h,cpp} -- framing, Listener, Dialer;
                   web_channel.{h,cpp} -- WebSocket/WebTransport/loopback,
                   emscripten; admin_db, admin_dashboard -- the admin tools'
                   messages
-    game/         components.h; config.{h,cpp} -- the content registry and
+    game/         config.{h,cpp} -- the content registry and
                   its hash, stats.cpp for mob and petal calculations,
                   constants.h rarity realm.h npc.h difficulty.h
                   tiled_map terrain map_elements -- the .tmj reader, the
@@ -117,7 +119,7 @@ cpp/
     cpp_canvas/   the Canvas2D-alike renderer, a git submodule
 ```
 
-Includes are repo-relative from `cpp/` — `#include "shared/core/world.h"` —
+Includes are repo-relative from `cpp/` — `#include "shared/ecs/world.h"` —
 except the canvas headers, which are included by bare name
 (`"canvas.h"`). Build directories (`cpp/build`, `cpp/build-web`, ...) are
 gitignored.
@@ -159,7 +161,7 @@ not a valid `--data` directory.
   petal and rarity. Older accounts can have more than one, so preserve their
   positions when applying a batch of changes. `server/profile.cpp` writes
   those batches and keeps the server's copy of what the client received.
-* **Damage and rewards** start in `shared/game/bounty.h`. A respawn moves
+* **Damage and rewards** start in `shared/ecs/components/bounty.h`. A respawn moves
   credit to the new body and keeps first-hit order for ties. Edit
   `server/loot_eligibility.cpp` for squad scoring and payout rules. The
   damage board shares one set of results per mob within a snapshot pass.
@@ -190,38 +192,71 @@ not a valid `--data` directory.
 
 ## The ECS
 
-`shared/core/world.h`. Archetype storage: entities with the same component set
-share contiguous per-component columns.
+The ECS lives in `shared/ecs/`. The storage layer knows only about entity
+handles and registered C++ types. A `World` groups entities with the same
+component set into an archetype, with one contiguous column per component.
+A `Query` caches the archetypes that match its filter.
+
+### Creating game entities
+
+Start with the function in `shared/ecs/prefabs/` for the entity being created.
+Each function builds the base components and sets the replication kind for
+visible entities. Systems choose gameplay values, apply any optional components and assign
+network IDs. For example, the mob AI and petal systems both call
+`prefab::projectile` after calculating the flight of a shot.
+
+| Header under `prefabs/` | What it creates |
+| --- | --- |
+| `player.h` | Human and bot bodies. The caller seeds progress for a new life. |
+| `mob.h` | Wild mobs, summoned pets and the separate seeds of a mob's ring. |
+| `npc.h` | Service NPCs. They can wear mob art without entering mob queries. |
+| `petal.h` | Loadout petals, including loose petals. |
+| `projectile.h` | Shots fired by mobs and petals. |
+| `drop.h` | Stationary items with pickup claims and an expiry time. |
+| `effect.h` | Timed fields, one-shot damage bursts, sacrifice rituals and remains. |
+
+Choose query components by the simulation role. A mob's ring seed and a
+loadout petal both appear as `net::EntityKind::Petal` on the wire. Only the
+latter carries `PetalTag` and `PetalInstance`. Similarly, a damage burst has
+`GroundEffect` and no visible field, while a ritual has an effect on the wire
+and no `GroundEffect`.
+
+### Storage and queries
+
+For a custom component set, `World::createWith` takes one value of each type
+and creates the row directly in its initial archetype. `World::create()`
+remains available for incremental construction.
 
 ```cpp
-World world;
-Entity e = world.create();
-world.add<Transform>(e, Transform{{100, 200}, 0.0});
-world.add<Health>(e, Health{50, 100});
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
 
-Query<Transform, Motion> movers{world};      // build ONCE, reuse every tick
-movers.each([&](Entity e, Transform& t, Motion& m) {
-    t.position += m.velocity * dt;
-});
+using namespace flix;
+
+int main() {
+    World world;
+    Query<Transform, Motion> movers{world};
+    world.createWith(Transform{{100, 200}, 0.0}, Motion{{5, 0}});
+    constexpr double dt = 1.0 / 30.0;
+    movers.each([&](Entity, Transform& t, Motion& m) {
+        t.position += m.velocity * dt;
+    });
+}
 ```
 
-Rules that matter:
-
-* **Build queries once**, as a member of the system. Constructing one per tick
-  throws away the archetype cache that makes iteration free.
-* **Never create or destroy an entity inside `each`.** Column pointers are live
-  during iteration. Record the intent in a `CommandBuffer` and let the tick
-  flush it, once every system has run (the reap phase, below).
-* **Frequently-toggled state is a field, not a tag.** Adding or removing a
-  component relocates the entity and copies all of its data. `Dead` is a tag
-  because it is set about once in an entity's life; "is currently poisoned" is
-  a field on `Afflictions` because it changes constantly.
-* Component structs are registered with `FLIX_COMPONENT(...)` at global scope.
-  Almost all of them live in `shared/game/components.h`; the few that only the
-  server's systems use are declared beside the system that owns them —
-  `PetalSlotState` in `server/systems/petals.h`, `LootAwarded` in `loot.h`,
-  `AmbientMob` and `NestWaves` in `spawning.h`.
-  Anything the client or another layer needs goes in `components.h`.
+* Keep queries as system members so their caches survive between ticks.
+* Queue structural changes in a `CommandBuffer` while iterating. A create,
+  destroy, add or remove can invalidate column pointers. The server flushes
+  the queue in the reap phase.
+* Use fields for frequently changing state and tags for stable roles.
+  Adding or removing a component moves the whole row.
+* Put a new component and its `FLIX_COMPONENT(flix::Type);` registration
+  together in the appropriate `components/` header. Register at global
+  scope after the definition. Shared concerns such as combat, spatial state,
+  lifecycle and replication have their own headers.
+* Keep rules that inspect several components in `predicates.h`. Add tests for
+  new entity roles in `tests/ecs_tests.cpp`.
 
 ## Simulation
 

@@ -9,6 +9,10 @@
 #include "server/cluster/shard.h"
 #include "server/game_server_internal.h"
 #include "server/systems/petals.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/predicates.h"
+#include "shared/ecs/prefabs/petal.h"
 #include "shared/game/hel.h"
 #include "shared/game/petal_effects.h"
 
@@ -220,24 +224,13 @@ bool GameServer::placeDarkMark(Entity petal, Entity target, double nowMillis) {
     const Faction* sourceSide = world_.tryGet<Faction>(petal);
     const Faction side = sourceSide ? *sourceSide : Faction{Team::Players, false};
     world_.get<Health>(petal).current = 0;
-    const Entity mark = world_.create();
     instance.slot = 255; // Detached from pooled slot health and ring ownership.
     instance.spawnedAtMillis = nowMillis;
     instance.collisionFired = true;
-    world_.add<PetalTag>(mark);
-    world_.add<PetalInstance>(mark, instance);
-    world_.add<LoosePetal>(mark);
-    world_.add<Transform>(mark, Transform{at, 0, realm});
+    const Entity mark = prefab::petal(world_, instance, Transform{at, 0, realm}, side, true);
     world_.add<Body>(mark, Body{radius, kLoosePetalMass});
     world_.add<Health>(mark, Health{pool.current, pool.max});
-    world_.add<Faction>(mark, side);
     world_.add<HitCooldowns>(mark);
-    Replicated replicated;
-    replicated.kind = net::EntityKind::Petal;
-    replicated.typeIndex = instance.configIndex;
-    replicated.rarity = instance.rarity;
-    replicated.spawnFlags = net::SpawnLoosePetal;
-    world_.add<Replicated>(mark, replicated);
     world_.add<NetId>(mark, NetId{netIds_.next()});
     darkMarks_.push_back(
         {mark, instance.owner, target, realm, nowMillis + darkMarkActivationMillis(instance.rarity)});

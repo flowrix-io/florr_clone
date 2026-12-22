@@ -7,6 +7,8 @@
 #include "server/systems/movement.h"
 #include "server/universal_petals.h"
 #include "server/game_server_internal.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
 #include "shared/game/universal_phase.h"
 using namespace flix;
 using namespace flix::testsupport;

@@ -2,6 +2,10 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
 #include "server/systems/loot.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
+#include "shared/ecs/prefabs/drop.h"
 
 #include <algorithm>
 #include <cmath>
@@ -654,13 +658,6 @@ Entity LootSystem::spawnDrop(World& world, std::uint16_t petalIndex, Rarity rari
     // floor reward is a chamber's only payout.
     if (isTrialRealm(realm)) return NULL_ENTITY;
 
-    const Entity e = world.create();
-    world.add<DropTag>(e);
-    world.add<Transform>(e, Transform{position, 0.0, realm});
-    // No Motion: a drop is furniture. The body is here only so the broadphase
-    // files it and the pickup query can find it.
-    world.add<Body>(e, Body{kDropBodyRadius, 1.0});
-
     DropItem item;
     item.configIndex = petalIndex;
     item.rarity = rarity;
@@ -668,7 +665,6 @@ Entity LootSystem::spawnDrop(World& world, std::uint16_t petalIndex, Rarity rari
     // Resolved to CLAIMS here, where the world is in hand: the ranking that
     // produced this list deals in bodies, and a body is not who a drop
     // belongs to.
-    item.eligible.clear();
     item.eligible.reserve(eligible.size());
     for (const Entity claimant : eligible) {
         const PlayerAccount* account = world.tryGet<PlayerAccount>(claimant);
@@ -680,11 +676,9 @@ Entity LootSystem::spawnDrop(World& world, std::uint16_t petalIndex, Rarity rari
         }
         item.eligible.push_back(LootClaim{claimant, owner});
     }
-    world.add<DropItem>(e, std::move(item));
-
-    world.add<Lifetime>(e,
-                        Lifetime{kDropLifetimeByRarity[static_cast<std::size_t>(rarityIndex(rarity))]});
-    world.add<Replicated>(e, Replicated{net::EntityKind::Drop, 0, petalIndex, rarity, 0});
+    const Lifetime lifetime{kDropLifetimeByRarity[static_cast<std::size_t>(rarityIndex(rarity))]};
+    const Entity e = prefab::drop(world, std::move(item), Transform{position, 0.0, realm},
+                                  Body{kDropBodyRadius, 1.0}, lifetime);
     if (netIds != nullptr) world.add<NetId>(e, NetId{netIds->next()});
     return e;
 }

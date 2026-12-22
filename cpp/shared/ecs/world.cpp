@@ -1,9 +1,10 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
-#include "world.h"
+#include "shared/ecs/world.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -256,6 +257,10 @@ World::~World() = default;
 // Create an entity with no components.
 // Time O(1), space O(1) (amortized for fixed component types).
 Entity World::create() {
+    return createIn(*archetypes_.front());
+}
+
+Entity World::createIn(Archetype& target) {
     std::uint32_t index;
     if (!freeSlots_.empty()) {
         index = freeSlots_.back();
@@ -268,8 +273,8 @@ Entity World::create() {
     Slot& slot = slots_[index];
     const Entity e = makeEntity(index, slot.generation);
     slot.alive = true;
-    slot.archetype = 0;
-    slot.row = static_cast<std::uint32_t>(archetypes_[0]->addRow(e));
+    slot.archetype = target.index();
+    slot.row = static_cast<std::uint32_t>(target.addRow(e));
 
     ++liveCount_;
     ++structuralVersion_;
@@ -314,8 +319,10 @@ Archetype* World::getOrCreateArchetype(std::vector<ComponentId> ids) {
     }
 
     ComponentMask mask;
-    for (const ComponentId id : ids)
+    for (const ComponentId id : ids) {
+        if (mask.test(id)) fail<std::invalid_argument>("duplicate component type in archetype");
         mask.set(id);
+    }
 
     auto archetype = std::make_unique<Archetype>(mask, std::move(ids));
     archetype->index_ = static_cast<std::uint32_t>(archetypes_.size());

@@ -8,6 +8,7 @@
 #include "server/systems/mob_ai.h"
 #include "server/systems/movement.h"
 #include "server/systems/spawning.h"
+#include "shared/ecs/components/universal.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/universal_phase.h"
 #include "test_data.h"

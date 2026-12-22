@@ -6,7 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "shared/core/entity.h"
+#include "shared/ecs/component.h"
+#include "shared/ecs/entity.h"
 
 namespace flix {
 
@@ -124,4 +125,15 @@ struct Bounty {
     }
 };
 
+/// Set on a mob once its drops have been rolled.
+///
+/// Death is a component that survives to the end of the tick so later systems
+/// can read it, which means "is dead" is not by itself a one-shot signal. This
+/// tag is: without it a mob whose corpse lingers for a second tick would pay
+/// out its whole table again.
+struct LootAwarded {};
+
 } // namespace flix
+
+FLIX_COMPONENT(flix::Bounty);
+FLIX_COMPONENT(flix::LootAwarded);

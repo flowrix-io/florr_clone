@@ -2,6 +2,8 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
+#include "shared/ecs/components/projectile.h"
+#include "shared/ecs/components/replication.h"
 
 #include "server/replication.h"
 #include "server/systems/combat.h"

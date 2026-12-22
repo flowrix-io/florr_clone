@@ -24,6 +24,7 @@
 #include "server/db.h"
 #include "server/game_server.h"
 #include "server_harness.h"
+#include "shared/ecs/components/replication.h"
 #include "shared/game/config.h"
 #include "shared/net/protocol.h"
 

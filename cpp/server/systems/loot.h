@@ -25,8 +25,15 @@
 #include "server/replication.h"
 #include "server/squads.h"
 #include "shared/core/types.h"
-#include "shared/core/world.h"
-#include "shared/game/components.h"
+#include "shared/ecs/command_buffer.h"
+#include "shared/ecs/components/bounty.h"
+#include "shared/ecs/components/drop.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/mob.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/rarity.h"
@@ -34,18 +41,6 @@
 #include "shared/game/terrain.h"
 
 namespace flix {
-
-// ---------------------------------------------------------------------------
-// Components owned by this system
-// ---------------------------------------------------------------------------
-
-/// Set on a mob once its drops have been rolled.
-///
-/// Death is a component that survives to the end of the tick so later systems
-/// can read it, which means "is dead" is not by itself a one-shot signal. This
-/// tag is: without it a mob whose corpse lingers for a second tick would pay
-/// out its whole table again.
-struct LootAwarded {};
 
 // ---------------------------------------------------------------------------
 // Tuning
@@ -567,5 +562,3 @@ class LootSystem {
 };
 
 } // namespace flix
-
-FLIX_COMPONENT(flix::LootAwarded);

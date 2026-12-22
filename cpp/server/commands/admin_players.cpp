@@ -7,6 +7,8 @@
 #include "server/commands/arguments.h"
 #include "server/text.h"
 #include "server/guilds.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/predicates.h"
 #include "shared/game/player_flags.h"
 
 namespace flix {

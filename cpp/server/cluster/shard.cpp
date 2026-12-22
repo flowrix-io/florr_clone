@@ -16,6 +16,7 @@
 #include "server/cluster/row_merge.h"
 #include "server/account_limits.h"
 #include "server/crypto.h"
+#include "shared/ecs/components/replication.h"
 #include "shared/net/websocket.h"
 #include "server/game_server_internal.h"
 #include "server/systems/dungeons.h"

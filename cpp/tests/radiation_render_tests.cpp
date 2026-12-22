@@ -7,7 +7,7 @@
 #include "client/render/world_renderer.h"
 #include "client/world_view.h"
 #include "render_rig.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/effect.h"
 #include "shared/net/protocol.h"
 #include "test_data.h"
 

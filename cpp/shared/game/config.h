@@ -25,16 +25,14 @@
 
 #include "shared/core/json.h"
 #include "shared/core/types.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/loadout.h"
+#include "shared/game/constants.h"
+#include "shared/game/npc.h"
+#include "shared/game/realm.h"
 #include "shared/game/rarity.h"
 #include "shared/game/skin_format.h"
 
 namespace flix {
-
-/// What mobIndex()/petalIndex() answer for an id the content does not define.
-/// Deliberately the same sentinel as an empty loadout slot: "no petal" and
-/// "a petal nobody has heard of" mean the same thing to everything downstream.
-inline constexpr std::uint16_t kInvalidIndex = kNoPetal;
 
 /// The skin studio's designs have namespaces of their own, apart from the
 /// files' ids (and from the `petal_` bag keys those make): a Mob design is
@@ -460,7 +458,7 @@ struct PetalRingSpec {
 
     /// The ring is AMMUNITION: a hit knocks one petal off and fires it at
     /// whoever landed the hit. A ring without this is pure decoration, which
-    /// is what the glitch flower's is (see MobPetalRing in components.h).
+    /// is what the glitch flower's is (see MobPetalRing in shared/ecs/components/mob.h).
     ///
     /// A shed petal never comes back. The ring is what the mob was BUILT with,
     /// so stripping one bare is progress a fight keeps rather than something
@@ -1129,7 +1127,7 @@ struct PetalConfig {
     /// kArmorStackIntervalMillis and spends one to blunt each direct hit.
     ///
     /// Stated at the common tier and scaled on the DAMAGE ladder, for the
-    /// reason Armor in components.h gives: both it and mob damage triple per
+    /// reason Armor in shared/ecs/components/combat.h gives: both it and mob damage triple per
     /// tier, so one figure holds the same proportion at every matched tier
     /// instead of quietly becoming immunity or dead weight at the ends.
     double armorPerStack = 0;
@@ -1426,9 +1424,9 @@ struct MobStats {
     double health = 1;
     double damage = 0;
     /// Flat reduction applied to every direct hit this mob takes. Negative is
-    /// legal and means the opposite -- see Armor in components.h.
+    /// legal and means the opposite -- see Armor in shared/ecs/components/combat.h.
     double armor = 0;
-    double evasion = 0; ///< dodge chance, 0..1; see Evasion in components.h
+    double evasion = 0; ///< dodge chance, 0..1; see Evasion in shared/ecs/components/combat.h
     double radius = 0;  ///< world units
     double mass = 1;    ///< gardn's 1 + radius / 25; see bodyMassForRadius
     double speed = 0;   ///< world units per second

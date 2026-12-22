@@ -27,8 +27,10 @@
 #include "server/systems/movement.h"
 #include "server/systems/petals.h"
 #include "shared/game/waves.h"
-#include "shared/core/world.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/mob.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
 #include "shared/game/config.h"
 #include "shared/game/generated_map.h"
 #include "fixture_content.h"   // the defaults a fixture petal is filled in with

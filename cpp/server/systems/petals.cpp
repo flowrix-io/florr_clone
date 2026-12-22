@@ -16,6 +16,12 @@
 #include "server/systems/combat.h"
 #include "server/systems/movement.h"
 #include "server/systems/spawning.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/predicates.h"
+#include "shared/ecs/prefabs/effect.h"
+#include "shared/ecs/prefabs/mob.h"
+#include "shared/ecs/prefabs/petal.h"
+#include "shared/ecs/prefabs/projectile.h"
 #include "shared/game/petal_effects.h"
 #include "shared/game/gambling_petals.h"
 #include "shared/game/hel.h"
@@ -1658,31 +1664,6 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     // stream.
     const double restAngle = loose ? rng_.angle() : 0.0;
 
-    const Entity petal = world.create();
-    world.add<PetalTag>(petal);
-    // Born ON the flower and carried out by the ring step, which is
-    // what makes a reload read as the petal coming back out rather than
-    // reappearing on the ring -- except a loose petal, born where it was put
-    // down above. In the flower's own space, of course.
-    world.add<Transform>(petal, Transform{position, restAngle, ownerTransform->realm});
-    // Deliberately no Motion and no Knockback: the ring dictates a petal's
-    // position every tick, so integrating or pushing it would be overwritten,
-    // and the movement system would be doing work it cannot keep. A loose
-    // petal has none either: it moves only when something shoves it, and the
-    // movement pass resolves that as a displacement (see LoosePetal).
-    if (!config.noPhysics) {
-        world.add<Body>(petal, Body{stats.radius, loose ? kLoosePetalMass : 1.0});
-        world.add<ContactDamage>(
-            petal, ContactDamage{stats.damage, std::max(0.0, stats.damageIntervalMillis)});
-        world.add<HitCooldowns>(petal);
-    }
-    if (health > 0.0) world.add<Health>(petal, Health{health, stats.health, 0.0, 0.0});
-    world.add<Faction>(petal, faction);
-    // Bone's armour is the same component a mob's is, so every hit the damage
-    // path lands on the petal is blunted by the one rule that blunts a mob's.
-    // Only on a petal that has some, so every other petal keeps its archetype.
-    if (stats.petalArmor > 0.0) world.add<Armor>(petal, Armor{stats.petalArmor});
-
     PetalInstance instance;
     instance.owner = player;
     instance.configIndex = configIndex;
@@ -1727,9 +1708,21 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     instance.ignoresMobs = config.ignoresMobs;
     instance.ricochet.enabled = config.id == "icosahedron";
     instance.ricochet.maxHits = static_cast<std::uint8_t>(icosahedronMaxHits(rarity));
-    world.add<PetalInstance>(petal, instance);
+
+    const Entity petal = prefab::petal(
+        world, instance, Transform{position, restAngle, ownerTransform->realm}, faction, loose);
+    if (!config.noPhysics) {
+        world.add<Body>(petal, Body{stats.radius, loose ? kLoosePetalMass : 1.0});
+        world.add<ContactDamage>(
+            petal, ContactDamage{stats.damage, std::max(0.0, stats.damageIntervalMillis)});
+        world.add<HitCooldowns>(petal);
+    }
+    if (health > 0.0) world.add<Health>(petal, Health{health, stats.health, 0.0, 0.0});
+    // Bone's armour is the same component a mob's is, so every hit the damage
+    // path lands on the petal is blunted by the one rule that blunts a mob's.
+    // Only on a petal that has some, so every other petal keeps its archetype.
+    if (stats.petalArmor > 0.0) world.add<Armor>(petal, Armor{stats.petalArmor});
     if (config.id == "chip") world.add<Evasion>(petal, Evasion{kChipEvasion, true});
-    if (loose) world.add<LoosePetal>(petal);
     // The moon: the ring's centre while it is out, and the only petal with
     // momentum -- a bubble popped on its ring throws it, and the movement pass
     // spends that the way it spends a flower's.
@@ -1738,12 +1731,6 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
         world.add<Motion>(petal);
     }
 
-    Replicated replicated;
-    replicated.kind = net::EntityKind::Petal;
-    replicated.typeIndex = configIndex;
-    replicated.rarity = rarity;
-    if (loose) replicated.spawnFlags = net::SpawnLoosePetal;
-    world.add<Replicated>(petal, replicated);
     assignNetId(world, petal);
 
     // Deferred rather than run here: a scripted spawn effect may add a
@@ -3357,19 +3344,6 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal, con
 
     for (int i = 0; i < count; ++i) {
         const double angle = wrapAngle(first + spacing * i);
-        const Entity shot = world.create();
-        world.add<ProjectileTag>(shot);
-        world.add<Transform>(shot, Transform{from, angle, realm});
-        world.add<Motion>(shot, Motion{Vec2::fromAngle(angle, shotSpeed)});
-        // Mass is area on the same scale a mob's is, so the shove a shot
-        // delivers grows with the square of the flower that grew it.
-        world.add<Body>(shot, Body{shotRadius, projectileMass(shotRadius)});
-        world.add<Faction>(shot, faction);
-        world.add<Health>(shot, Health{shotHealth, shotHealth});
-        // Added at spawn, never mid-flight: arming a ledger during the hit
-        // loop would relocate the shot out from under it.
-        world.add<HitCooldowns>(shot, HitCooldowns{});
-
         Projectile projectile;
         projectile.owner = player;
         projectile.creditTo = player;
@@ -3392,21 +3366,10 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal, con
         // the calibre is what keeps the shape.
         projectile.waveAmplitude = config.waveAmplitude * shotRadius;
         projectile.waveFrequency = config.waveFrequency / calibreScale;
-        // A shot that has not moved yet has flown a segment of zero length.
-        projectile.lastPosition = from;
         projectile.bouncesOffWalls = petalShotBounces(config);
-        world.add<Projectile>(shot, projectile);
-
-        // Distance is the authority on range; the lifetime is the same limit
-        // expressed in time, so a projectile that never hits anything still
-        // dies on schedule even if nothing decrements the distance.
-        world.add<Lifetime>(shot, Lifetime{shotDistance / shotSpeed});
-
-        Replicated replicated;
-        replicated.kind = net::EntityKind::Projectile;
-        replicated.typeIndex = configIndex;
-        replicated.rarity = rarity;
-        world.add<Replicated>(shot, replicated);
+        const Entity shot = prefab::projectile(
+            world, projectile, Transform{from, angle, realm}, Motion{Vec2::fromAngle(angle, shotSpeed)},
+            faction, shotRadius, shotHealth, Lifetime{shotDistance / shotSpeed});
         assignNetId(world, shot);
     }
     return true;
@@ -3420,22 +3383,17 @@ Entity PetalSystem::emitGroundEffect(World& world, Entity player, Vec2 at, Groun
                                      double damageIntervalMillis) {
     if (radius <= 0.0 || lifetimeSeconds <= 0.0) return NULL_ENTITY;
     const Transform* ownerAt = world.tryGet<Transform>(player);
-    const Entity effect = world.create();
-    world.add<GroundEffectTag>(effect);
-    world.add<Transform>(effect,
-                         Transform{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld});
-    world.add<GroundEffect>(effect, GroundEffect{kind, player, radius, damagePerSecond, slowFactor,
-                                                 rarity, damagePerHit, damageIntervalMillis});
-    world.add<Lifetime>(effect, Lifetime{lifetimeSeconds});
-
-    Replicated replicated;
-    replicated.kind = net::EntityKind::Effect;
-    // The kind IS the artwork for a ground effect -- a web field and a
-    // radiation patch share every other replicated field -- so it rides in
-    // typeIndex, which no other Effect uses.
-    replicated.typeIndex = static_cast<std::uint16_t>(kind);
-    replicated.rarity = rarity;
-    world.add<Replicated>(effect, replicated);
+    const Transform position{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld};
+    GroundEffect field;
+    field.kind = kind;
+    field.owner = player;
+    field.radius = radius;
+    field.damagePerSecond = damagePerSecond;
+    field.slowFactor = slowFactor;
+    field.rarity = rarity;
+    field.damagePerHit = damagePerHit;
+    field.damageIntervalMillis = damageIntervalMillis;
+    const Entity effect = prefab::groundEffect(world, field, position, Lifetime{lifetimeSeconds});
     assignNetId(world, effect);
     return effect;
 }
@@ -3637,15 +3595,14 @@ void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double r
     // Lightning event reportLightning sends, which describes the strike
     // itself.
     const Transform* ownerAt = world.tryGet<Transform>(player);
-    const Entity burst = world.create();
-    world.add<GroundEffectTag>(burst);
-    world.add<Transform>(burst,
-                         Transform{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld});
-    GroundEffect effect{GroundEffectKind::Poison, player, radius, 0.0, 1.0,
-                        Rarity::Common,           damage, 0.0};
+    const Transform position{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld};
+    GroundEffect effect;
+    effect.kind = GroundEffectKind::Poison;
+    effect.owner = player;
+    effect.radius = radius;
+    effect.damagePerHit = damage;
     effect.elemental = elemental;
-    effect.oneShot = true;
-    world.add<GroundEffect>(burst, effect);
+    const Entity burst = prefab::damageBurst(world, effect, position);
     // Nothing about the field changes -- same reach rule, same rim rule, same
     // one chip per victim. The tag says only that the number combat reports for
     // it is a strike's cyan rather than an ordinary hit's red -- or, for a
@@ -4848,26 +4805,6 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
     const double range = mob.aggroRange + rarityIndex(rarity) * kPetAggroRangePerRarity;
     const double aggroRange = range > 0.0 ? range : kEnemyChaseRange;
 
-    const Entity pet = world.create();
-    world.add<MobTag>(pet);
-    world.add<Transform>(pet, Transform{at, angle, realm});
-    world.add<Motion>(pet);
-    world.add<Knockback>(pet);
-    world.add<Body>(pet, Body{radius, mob.mass});
-    world.add<Health>(pet, Health{mob.health, mob.health, 0.0, 0.0});
-    // A summon is the same animal at the same tier, so it wears the same
-    // armour. Unscaled by petHealthScale/petDamageScale: that nerf is the
-    // digger's health and damage, which is what made it worth summoning.
-    world.add<Armor>(pet, Armor{mob.armor});
-    if (mob.evasion > 0.0) world.add<Evasion>(pet, Evasion{mob.evasion});
-    world.add<Faction>(pet, faction);
-    world.add<MobType>(pet, MobType{mobIndex, rarity, sizeJitter});
-    // A pet of an undead kind rises from its own killing blow too: florr's
-    // pharaoh crown summons Undead beetles to fight at your side.
-    if (const double undead = mobUndeadMillis(config, rarity); undead > 0.0) {
-        world.add<RisesUndead>(pet, RisesUndead{undead});
-    }
-
     MobAi ai;
     // Whatever the mob is in the wild, at this tier. The reference is
     // explicit that taming overrides nothing: a hostile or neutral mob
@@ -4875,14 +4812,16 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
     // still drifts, on a leash to its owner.
     ai.kind = mob.ai;
     ai.aggroRange = aggroRange;
-    world.add<MobAi>(pet, ai);
-
+    const Entity pet =
+        prefab::mob(world, MobType{mobIndex, rarity, sizeJitter, {}}, Transform{at, angle, realm},
+                    Body{radius, mob.mass}, faction, Health{mob.health, mob.health}, Armor{mob.armor},
+                    ai, Pet{player, slot, expiresAtMillis});
+    if (mob.evasion > 0.0) world.add<Evasion>(pet, Evasion{mob.evasion});
+    // An undead summon rises from a killing blow just like its wild counterpart.
+    if (const double undead = mobUndeadMillis(config, rarity); undead > 0.0) {
+        world.add<RisesUndead>(pet, RisesUndead{undead});
+    }
     world.add<ContactDamage>(pet, ContactDamage{mob.damage, kMobHitIntervalMillis});
-    world.add<HitCooldowns>(pet);
-    world.add<Afflictions>(pet);
-    // Deliberately no Bounty: a pet awards no XP and drops nothing, so a
-    // player's summons cannot be farmed by whoever kills them.
-    world.add<Pet>(pet, Pet{player, slot, expiresAtMillis});
     if (const Loadout* worn = world.tryGet<Loadout>(player); worn != nullptr && slot < worn->slots.size()) {
         const std::uint16_t from = worn->slots[slot].configIndex;
         if (from < registry.petalCount() && isEggPetalId(registry.petal(from).id)) {
@@ -4890,12 +4829,6 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
         }
     }
 
-    Replicated replicated;
-    replicated.kind = net::EntityKind::Mob;
-    replicated.typeIndex = mobIndex;
-    replicated.rarity = rarity;
-    replicated.spawnFlags = net::SpawnIsPet;
-    world.add<Replicated>(pet, replicated);
     assignNetId(world, pet);
 
     // An AMMUNITION ring, fitted and stocked at the hatch as a wild one is at

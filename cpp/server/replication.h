@@ -23,8 +23,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "shared/core/world.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/world.h"
 #include "shared/net/bytebuffer.h"
 #include "shared/net/protocol.h"
 

@@ -60,8 +60,13 @@
 #include <vector>
 
 #include "shared/core/types.h"
-#include "shared/core/world.h"
-#include "shared/game/components.h"
+#include "shared/ecs/command_buffer.h"
+#include "shared/ecs/components/mob.h"
+#include "shared/ecs/components/npc.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
 #include "shared/game/spatial.h"
 #include "shared/game/tick_rate.h"
 #include "shared/game/terrain.h"
@@ -72,7 +77,7 @@ namespace flix {
 /// A mob's petal ring, as mobs.json declares it (shared/game/config.h). Named
 /// rather than included: this header is included by half the server and
 /// config.h is not otherwise needed here. NOT the PetalRing component of the
-/// same family in components.h -- that one is a flower's.
+/// same family in shared/ecs/components/loadout.h.
 struct PetalRingSpec;
 
 // ---------------------------------------------------------------------------

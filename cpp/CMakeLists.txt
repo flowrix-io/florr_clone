@@ -143,7 +143,7 @@ target_compile_options(cpp_canvas PRIVATE -w)   # third-party: not ours to lint
 
 # --- shared: engine core linked by both binaries -----------------------------
 add_library(flix_shared STATIC
-  shared/core/world.cpp
+  shared/ecs/world.cpp
   shared/core/json.cpp
   shared/core/process_stats.cpp
   shared/net/transport.cpp

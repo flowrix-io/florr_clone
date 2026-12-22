@@ -18,6 +18,7 @@
 
 #include "server/game_server_internal.h"
 #include "server/systems/combat.h"
+#include "shared/ecs/components/lifecycle.h"
 #include "shared/game/shop.h"
 #include "server/systems/npcs.h"
 #include "server/text.h"

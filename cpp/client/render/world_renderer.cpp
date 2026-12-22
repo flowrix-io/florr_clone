@@ -34,7 +34,7 @@
 #include <vector>
 
 #include "client/ui/draw.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/effect.h"
 #include "shared/game/config.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/terrain.h"

@@ -11,6 +11,8 @@
 #include "server/systems/combat.h"
 #include "server/systems/mob_ai.h"
 #include "server/systems/spawning.h"
+#include "shared/ecs/components/projectile.h"
+#include "shared/ecs/components/replication.h"
 #include "shared/game/map_elements.h"
 
 #include <array>

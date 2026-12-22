@@ -14,6 +14,7 @@
 #include "server/systems/spawning.h"
 #include "server/text.h"
 #include "server_harness.h"
+#include "shared/ecs/components/replication.h"
 #include "shared/game/config.h"
 #include "shared/game/map_elements.h"
 

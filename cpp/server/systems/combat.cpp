@@ -2,6 +2,11 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
 #include "server/systems/combat.h"
+#include "shared/ecs/components/drop.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
 #include "shared/game/petal_effects.h"
 #include "server/systems/shot_range.h"
 
@@ -11,7 +16,6 @@
 #include <limits>
 
 #include "server/loot_eligibility.h"
-#include "server/universal_combat.h"
 #include "server/systems/movement.h"
 #include "shared/game/difficulty.h"
 #include "shared/game/map_elements.h"

@@ -31,6 +31,8 @@
 #include "server/systems/petals.h"
 #include "server/systems/spawning.h"
 #include "server/text.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/prefabs/effect.h"
 #include "shared/game/config.h"
 #include "shared/game/rarity.h"
 
@@ -254,15 +256,8 @@ void GameServer::offerSacrifice(Session& session, Entity corpse) {
     ritual.summonAtMillis = clockMillis_ + kSacrificeRitualMillis;
     ritual.radius = content().mobStats(plan.mobIndex, plan.rarity).radius * kSacrificeRitualRadiusScale;
     ritual.ownerConnection = session.connection;
-    const Entity e = world_.create();
-    // Each ritual turned its own way: the star's points fall where they fall.
-    world_.add<Transform>(e, Transform{position, sacrificeRng_.angle(), realm});
-    world_.add<SacrificeRitual>(e, ritual);
-    Replicated replicated;
-    replicated.kind = net::EntityKind::Effect;
-    replicated.typeIndex = static_cast<std::uint16_t>(GroundEffectKind::Sacrifice);
-    replicated.rarity = plan.rarity;
-    world_.add<Replicated>(e, replicated);
+    const Entity e =
+        prefab::sacrifice(world_, ritual, Transform{position, sacrificeRng_.angle(), realm});
     world_.add<NetId>(e, NetId{netIds_.next()});
 
     if (shouldLogRoutineActivity(session.username)) {

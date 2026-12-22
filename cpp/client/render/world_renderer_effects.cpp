@@ -14,7 +14,7 @@
 
 #include "client/ui/draw.h"
 #include "client/ui/menu_widgets.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/effect.h"
 
 namespace flix {
 

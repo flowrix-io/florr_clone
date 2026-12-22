@@ -1,5 +1,6 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include "server/loot_eligibility.h"
+#include "shared/ecs/components/player.h"
 
 #include <unordered_map>
 

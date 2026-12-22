@@ -15,7 +15,7 @@
 #include "client/ui/petal_hover.h"
 #include "client/ui/text.h"
 #include "client/ui/text_select.h"
-#include "shared/game/components.h"
+#include "shared/game/constants.h"
 #include "shared/game/config.h"
 
 namespace flix::ui {

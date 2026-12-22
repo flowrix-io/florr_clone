@@ -4,7 +4,6 @@
 // (MovementSystem) and the mob a carrot passes through (CombatSystem) all read,
 // so the three cannot disagree about what "a full flight" is.
 
-#include "shared/game/components.h"
 #include "shared/game/config.h"
 #include "shared/game/rarity.h"
 

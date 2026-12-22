@@ -47,8 +47,10 @@
 
 #include "server/replication.h"
 #include "shared/core/types.h"
-#include "shared/core/world.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/npc.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
 #include "shared/game/config.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/realm.h"

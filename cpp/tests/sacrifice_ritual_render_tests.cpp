@@ -12,7 +12,7 @@
 #include "client/render/sprites.h"
 #include "client/render/world_renderer.h"
 #include "client/world_view.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/effect.h"
 #include "shared/game/constants.h"
 #include "shared/net/protocol.h"
 

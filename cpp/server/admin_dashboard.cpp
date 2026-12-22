@@ -69,6 +69,7 @@
 #include <vector>
 
 #include "server/text.h"
+#include "shared/ecs/components/lifecycle.h"
 #include "shared/game/config.h"
 #include "shared/net/admin_dashboard.h"
 

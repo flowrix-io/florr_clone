@@ -3,6 +3,9 @@
 // n bounds the size of each input or loop range, including nested ranges.
 #include "server/game_server.h"
 #include "server/text.h"
+#include "shared/ecs/components/effect.h"
+#include "shared/ecs/components/petal.h"
+#include "shared/ecs/components/projectile.h"
 #include "shared/game/admin_arena.h"
 #include "shared/game/config.h"
 #include "shared/game/hosted_teams.h"

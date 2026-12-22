@@ -49,9 +49,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "shared/core/entity.h"
+#include "shared/ecs/entity.h"
 #include "shared/core/types.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/loadout.h"
 #include "shared/game/constants.h"
 #include "shared/game/rarity.h"
 

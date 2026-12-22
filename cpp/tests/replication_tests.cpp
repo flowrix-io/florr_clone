@@ -10,7 +10,17 @@
 #include "client/world_view.h"
 #include "server/replication.h"
 #include "server/systems/petals.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/loadout.h"
+#include "shared/ecs/components/mob.h"
+#include "shared/ecs/components/petal.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/components/projectile.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/world.h"
 
 #include <cmath>
 #include <string>

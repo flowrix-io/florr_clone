@@ -10,9 +10,12 @@
 #include <unordered_set>
 
 #include "server/squads.h"
-#include "shared/core/entity.h"
+#include "shared/ecs/entity.h"
 #include "shared/core/types.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/bounty.h"
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/world.h"
 #include "shared/net/protocol.h"
 
 namespace flix {

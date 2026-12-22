@@ -12,6 +12,7 @@
 #include "server/systems/petals.h"
 #include "server/systems/spawning.h"
 #include "server_harness.h"
+#include "shared/ecs/components/replication.h"
 #include "shared/game/config.h"
 
 #include <algorithm>

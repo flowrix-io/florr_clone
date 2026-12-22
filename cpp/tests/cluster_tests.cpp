@@ -14,7 +14,16 @@
 #include "server/game_server.h"
 #include "server_harness.h"
 #include "server/systems/spawning.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/bounty.h"
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/drop.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/loadout.h"
+#include "shared/ecs/components/mob.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/query.h"
 
 #include <unistd.h>
 

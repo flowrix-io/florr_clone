@@ -27,6 +27,7 @@
 #include "server/game_server.h"
 #include "server/loot_eligibility.h"
 #include "server_harness.h"
+#include "shared/ecs/components/replication.h"
 #include "shared/game/config.h"
 #include "shared/game/shop.h"
 

@@ -11,6 +11,8 @@
 #include <cstdio>
 
 #include "server/game_server_internal.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/npc.h"
 #include "shared/game/config.h"
 
 namespace flix {

@@ -7,6 +7,11 @@
 #include "server/systems/movement.h"
 #include "server/systems/spawning.h"
 #include "server/universal_petals.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
+#include "shared/ecs/prefabs/effect.h"
+#include "shared/ecs/prefabs/projectile.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/rarity.h"
@@ -235,19 +240,6 @@ void spawnShot(World& world, const VolleyShot& shot) {
         const auto* boss = world.tryGet<UniversalBoss>(shot.universal.root);
         if (!boss) return;
     }
-    const Entity e = world.create();
-    world.add<ProjectileTag>(e);
-    world.add<Transform>(e, Transform{shot.from, shot.angle, shot.realm});
-    world.add<Motion>(e, Motion{Vec2::fromAngle(shot.angle, shot.speed) + shot.inherited});
-    // Mass is area on the same scale a mob's body uses, so a bigger shooter's
-    // bigger shot shoves proportionally harder instead of only looking heavier.
-    world.add<Body>(e, Body{shot.radius, projectileMass(shot.radius)});
-    world.add<Faction>(e, shot.faction);
-    world.add<Health>(e, Health{shot.health, shot.health});
-    // Added at spawn, never mid-flight: arming this during the hit loop would
-    // relocate the shot out from under it.
-    world.add<HitCooldowns>(e, HitCooldowns{});
-
     Projectile projectile;
     projectile.owner = shot.owner;
     projectile.creditTo = shot.creditTo;
@@ -265,23 +257,13 @@ void spawnShot(World& world, const VolleyShot& shot) {
     projectile.waveAmplitude = shot.waveAmplitude;
     projectile.waveFrequency = shot.waveFrequency;
     projectile.glitchInfecting = shot.glitchInfecting;
-    // A shot that has not moved yet has flown a segment of zero length.
-    projectile.lastPosition = shot.from;
-    world.add<Projectile>(e, projectile);
+    // A dropped shot has no flight distance and supplies its own lifetime.
+    const Lifetime lifetime{shot.lifetimeSeconds > 0.0 ? shot.lifetimeSeconds
+                                                       : shot.distance / shot.speed};
+    const Motion motion{Vec2::fromAngle(shot.angle, shot.speed) + shot.inherited};
+    const Entity e = prefab::projectile(world, projectile, Transform{shot.from, shot.angle, shot.realm},
+                                        motion, shot.faction, shot.radius, shot.health, lifetime);
     if (shot.universal.root != NULL_ENTITY) world.add<UniversalAttack>(e, shot.universal);
-
-    // Distance is the authority on range; the lifetime is the same limit
-    // expressed in time, so a shot that never hits anything still dies on
-    // schedule even if nothing decrements the distance. A dropped shot has no
-    // flight to restate and states its lifetime outright.
-    world.add<Lifetime>(
-        e, Lifetime{shot.lifetimeSeconds > 0.0 ? shot.lifetimeSeconds : shot.distance / shot.speed});
-
-    Replicated replicated;
-    replicated.kind = net::EntityKind::Projectile;
-    replicated.typeIndex = shot.petalIndex;
-    replicated.rarity = shot.rarity;
-    world.add<Replicated>(e, replicated);
     if (shot.identified) world.add<NetId>(e, NetId{shot.netId});
 }
 
@@ -310,9 +292,6 @@ struct WebDrop {
 /// Spawn the web.
 /// Time O(1), space O(1).
 void spawnWeb(World& world, const WebDrop& web) {
-    const Entity e = world.create();
-    world.add<GroundEffectTag>(e);
-    world.add<Transform>(e, Transform{web.at, web.angle, web.realm});
     GroundEffect effect;
     effect.kind = GroundEffectKind::Web;
     effect.owner = web.owner;
@@ -320,15 +299,9 @@ void spawnWeb(World& world, const WebDrop& web) {
     effect.slowFactor = web.slowFactor;
     effect.rarity = web.rarity;
     effect.slowsFlowers = true;
-    world.add<GroundEffect>(e, effect);
+    const Entity e = prefab::groundEffect(world, effect, Transform{web.at, web.angle, web.realm},
+                                          Lifetime{web.lifetimeSeconds});
     world.add<Faction>(e, web.faction);
-    world.add<Lifetime>(e, Lifetime{web.lifetimeSeconds});
-
-    Replicated replicated;
-    replicated.kind = net::EntityKind::Effect;
-    replicated.typeIndex = static_cast<std::uint16_t>(GroundEffectKind::Web);
-    replicated.rarity = web.rarity;
-    world.add<Replicated>(e, replicated);
     if (web.identified) world.add<NetId>(e, NetId{web.netId});
 }
 

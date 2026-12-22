@@ -34,7 +34,8 @@
 #include <vector>
 
 #include "shared/core/types.h"
-#include "shared/core/world.h"
+#include "shared/ecs/command_buffer.h"
+#include "shared/ecs/world.h"
 #include "shared/game/config.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/realm.h"

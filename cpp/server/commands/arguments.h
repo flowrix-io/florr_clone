@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "shared/core/entity.h"
+#include "shared/ecs/entity.h"
 #include "shared/game/rarity.h"
 #include "shared/game/realm.h"
 

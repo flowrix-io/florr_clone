@@ -23,6 +23,7 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/game_server.h"
+#include "shared/ecs/predicates.h"
 
 #include "server/game_server_internal.h"
 #include "server/systems/spawning.h"

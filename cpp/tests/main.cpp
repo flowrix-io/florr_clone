@@ -5,7 +5,9 @@
 
 #include "shared/core/json.h"
 #include "shared/core/types.h"
-#include "shared/core/world.h"
+#include "shared/ecs/command_buffer.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
 
 #include <cmath>
 #include <limits>
@@ -456,7 +458,18 @@ TEST(json_pretty_printing_is_reparseable) {
 // Game constants and components
 // ---------------------------------------------------------------------------
 
-#include "shared/game/components.h"
+#include "shared/ecs/components/bounty.h"
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/drop.h"
+#include "shared/ecs/components/effect.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/loadout.h"
+#include "shared/ecs/components/mob.h"
+#include "shared/ecs/components/petal.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/components/projectile.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/spatial.h"
 #include "shared/game/rarity.h"
 
 // Check that rarity round trips through its name.

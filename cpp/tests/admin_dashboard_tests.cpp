@@ -27,6 +27,7 @@
 #include "server/db.h"
 #include "server/systems/combat.h"
 #include "server_harness.h"
+#include "shared/ecs/components/replication.h"
 #include "shared/game/config.h"
 #include "shared/net/admin_dashboard.h"
 #include "shared/net/transport.h"

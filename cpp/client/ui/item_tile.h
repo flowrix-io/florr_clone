@@ -28,7 +28,7 @@
 #include "client/render/sprites.h"
 #include "client/ui/theme.h"
 #include "shared/core/types.h"
-#include "shared/game/components.h"
+#include "shared/game/constants.h"
 #include "shared/game/rarity.h"
 #include "shared/game/skills.h"
 

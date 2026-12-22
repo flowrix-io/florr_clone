@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/universal.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/map_elements.h"

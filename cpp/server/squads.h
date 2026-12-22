@@ -21,7 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "shared/core/entity.h"
+#include "shared/ecs/entity.h"
 #include "shared/core/types.h"
 #include "shared/net/protocol.h"
 

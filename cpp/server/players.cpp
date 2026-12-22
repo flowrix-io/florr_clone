@@ -19,6 +19,8 @@
 #include "server/text.h"
 #include "server/systems/petals.h"
 #include "server/systems/spawning.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/prefabs/player.h"
 #include "shared/game/config.h"
 #include "shared/game/skills.h"
 
@@ -590,37 +592,16 @@ Entity GameServer::spawnPlayer(Session& session) {
 // Create the player body.
 // Time O(bytes + T), space O(bytes + S).
 Entity GameServer::createPlayerBody(Session& session, Realm realm, Vec2 spawn) {
-    const Entity entity = world_.create();
-    world_.add<PlayerTag>(entity);
-    world_.add<Transform>(entity, Transform{spawn, 0.0, realm});
-    world_.add<Motion>(entity);
-    world_.add<Knockback>(entity);
-    // In the ring players are hostile to each other; everywhere else they are
-    // not. Petals and pets copy this Faction, so the whole kit follows.
-    world_.add<Faction>(entity,
-                        Faction{Team::Players, realm == Realm::Arena || realm == kCustomRealm ||
-                                                   (realm == kAdminArenaRealm && hostedArenaPvp_)});
-    if (realm == kAdminArenaRealm) world_.get<Faction>(entity).hostedTeam = hostedTeamFor(session);
+    // Petals and pets inherit the body's side and its realm's PvP rules.
+    Faction side{Team::Players, realm == Realm::Arena || realm == kCustomRealm ||
+                                    (realm == kAdminArenaRealm && hostedArenaPvp_)};
+    if (realm == kAdminArenaRealm) side.hostedTeam = hostedTeamFor(session);
+    const Entity entity =
+        prefab::player(world_, Transform{spawn, 0.0, realm}, side,
+                       PlayerAccount{session.userId, session.nameplate(), session.connection,
+                                     session.admin, session.username},
+                       kPlayerBaseDamage);
     if (realm == Realm::Arena) world_.add<ArenaScore>(entity);
-    world_.add<PlayerInput>(entity);
-    world_.add<PlayerLocation>(entity);
-    world_.add<PlayerModifiers>(entity);
-    world_.add<PlayerVisuals>(entity);
-    world_.add<PlayerSkillTree>(entity);
-    world_.add<Loadout>(entity);
-    world_.add<PetalRing>(entity);
-    // A flower's body damages mobs on contact in the TypeScript server. The
-    // zero interval means every separated re-contact may land; the fixed
-    // 25-unit bump normally prevents it from becoming a per-tick damage beam.
-    world_.add<ContactDamage>(entity, ContactDamage{kPlayerBaseDamage, 0.0});
-    world_.add<HitCooldowns>(entity);
-    world_.add<Afflictions>(entity);
-    world_.add<ShieldState>(entity);
-    // The nameplate carries the flower's name, which is what the title screen
-    // asked for; the account name stays on the session for chat and for saves.
-    world_.add<PlayerAccount>(entity,
-                              PlayerAccount{session.userId, session.nameplate(), session.connection,
-                                            session.admin, session.username});
 
     const PlayerRecord& record = liveRecord(session);
     applyAccountToEntity(record, entity);
@@ -632,9 +613,6 @@ Entity GameServer::createPlayerBody(Session& session, Realm realm, Vec2 spawn) {
     }
 
     world_.add<NetId>(entity, NetId{netIds_.next()});
-    Replicated replicated;
-    replicated.kind = net::EntityKind::Player;
-    world_.add<Replicated>(entity, replicated);
     return entity;
 }
 

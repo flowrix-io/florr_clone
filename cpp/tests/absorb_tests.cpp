@@ -5,7 +5,9 @@
 
 #include "server_harness.h"
 #include "shared/game/absorb.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/world.h"
 #include "shared/game/constants.h"
 
 using namespace flix;

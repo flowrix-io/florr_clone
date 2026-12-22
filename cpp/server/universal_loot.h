@@ -9,19 +9,11 @@
 #include <utility>
 #include <vector>
 
-#include "shared/core/entity.h"
-#include "shared/core/component.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/entity.h"
 #include "shared/net/protocol.h"
 
 namespace flix {
-
-/// Account identity is kept independently of the current flower and connection:
-/// dying, splitting or reconnecting must not turn one contributor into two.
-struct UniversalParticipant {
-    std::string userId;
-    Entity body = NULL_ENTITY;
-    net::ConnectionId owner = 0;
-};
 
 // Compare the universal participants.
 // Time O(bytes), space O(1).
@@ -30,23 +22,6 @@ inline bool sameUniversalParticipant(const UniversalParticipant& a, const Univer
     if (a.owner != 0 || b.owner != 0) return a.owner != 0 && a.owner == b.owner;
     return a.body != NULL_ENTITY && a.body == b.body;
 }
-
-struct UniversalContribution {
-    UniversalParticipant participant;
-    double damage = 0.0;
-};
-
-struct UniversalCohort {
-    std::vector<UniversalContribution> members;
-};
-
-/// Event-only damage history. Cohorts can join but never split: leaving a
-/// squad cannot lower the requirement for damage already dealt together.
-struct UniversalDamageLedger {
-    double initialMaxHealth = 0.0;
-    double creditedDamage = 0.0;
-    std::vector<UniversalCohort> cohorts;
-};
 
 inline constexpr double kUniversalDamageFloorPercent = 1.5;
 
@@ -225,5 +200,3 @@ inline double universalDamageFor(const UniversalDamageLedger& ledger, const std:
 }
 
 } // namespace flix
-
-FLIX_COMPONENT(flix::UniversalDamageLedger);

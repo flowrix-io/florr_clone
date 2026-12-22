@@ -21,7 +21,7 @@
 #include <vector>
 
 #include "client/ui/draw.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/effect.h"
 
 namespace flix {
 

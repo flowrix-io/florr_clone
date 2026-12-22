@@ -3,6 +3,7 @@
 // n bounds the size of each input or loop range, including nested ranges.
 // setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
+#include "shared/ecs/components/universal.h"
 #include "fixture_content.h"
 #include "server_harness.h"
 

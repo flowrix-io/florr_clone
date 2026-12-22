@@ -14,7 +14,7 @@
 #include "server/admin_tiers.h"
 #include "server/cluster/link.h"
 #include "server/db.h"
-#include "shared/core/entity.h"
+#include "shared/ecs/entity.h"
 #include "shared/game/realm.h"
 #include "shared/net/protocol.h"
 

@@ -7,6 +7,9 @@
 #include <unordered_set>
 #include <unordered_map>
 #include "server/game_server.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
 #include "shared/net/farming_notices.h"
 
 #include <algorithm>

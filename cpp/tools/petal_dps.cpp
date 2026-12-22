@@ -52,7 +52,12 @@
 #include "server/db.h"
 #include "server/systems/npcs.h"
 #include "server/systems/spawning.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/loadout.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/world.h"
 #include "shared/game/config.h"
 
 using namespace flix;

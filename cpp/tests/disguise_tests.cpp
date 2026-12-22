@@ -7,6 +7,7 @@
 // setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include <limits>
 
+#include "shared/ecs/components/replication.h"
 #include "test.h"
 #include "server_harness.h"
 #include "server/game_server_internal.h"

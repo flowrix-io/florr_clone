@@ -9,6 +9,10 @@
 #include "server/systems/combat.h"
 #include "server/systems/petals.h"
 #include "shared/core/integer_sort.h"
+#include "shared/ecs/components/drop.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/projectile.h"
+#include "shared/ecs/components/replication.h"
 #include "shared/game/constants.h"
 
 namespace flix {

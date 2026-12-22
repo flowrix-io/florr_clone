@@ -16,6 +16,10 @@
 #include "server/routine_log_policy.h"
 #include "server/text.h"
 #include "server/universal_loot.h"
+#include "shared/ecs/components/drop.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
 #include "shared/game/config.h"
 #include "shared/net/websocket.h"
 

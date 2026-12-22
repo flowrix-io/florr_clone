@@ -6,6 +6,7 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <string>
 
@@ -19,6 +20,10 @@ namespace flix {
 // ---------------------------------------------------------------------------
 // World
 // ---------------------------------------------------------------------------
+
+/// Who an entity will not hurt. Players and their pets share a team; every
+/// wild mob is on the hostile team. PvP swaps players onto distinct teams.
+enum class Team : std::uint8_t { Players = 0, Hostiles = 1, Neutral = 2 };
 
 /// The DEFAULT world: how big a Terrain is before any map is loaded. Not a law
 /// -- every world realm carries its own dimensions (terrain.h) and a map is
@@ -259,6 +264,14 @@ inline constexpr double kMaxPlayerSizeScale = 6.0;
 // ---------------------------------------------------------------------------
 // Petals
 // ---------------------------------------------------------------------------
+
+/// One equipped petal type. An empty slot has `configIndex == kNoPetal`.
+inline constexpr std::uint16_t kNoPetal = 0xFFFF;
+
+/// What mobIndex()/petalIndex() answer for an id the content does not define.
+/// Deliberately the same sentinel as an empty loadout slot: "no petal" and
+/// "a petal nobody has heard of" mean the same thing to everything downstream.
+inline constexpr std::uint16_t kInvalidIndex = kNoPetal;
 
 /// Loadout slots an account holds and the wire carries. Twenty, matching the
 /// TypeScript build, which padded every profile's loadout to that width.
@@ -663,6 +676,14 @@ inline constexpr double kRaindropAuraDamageIntervalMillis = 500.0;
 // ---------------------------------------------------------------------------
 // Mobs
 // ---------------------------------------------------------------------------
+
+enum class AiKind : std::uint8_t {
+    Passive = 0, ///< never attacks; flees when hurt
+    Neutral,     ///< retaliates, but does not seek
+    Hostile,     ///< seeks players within its range
+    Sandstorm,   ///< drifts on its own heading, ignoring players
+    Stationary,  ///< a nest or hole: never moves, spawns escorts
+};
 
 /// A projectile's radius per unit of the FIRING petal's `size`, before the
 /// shooter's own scaling.

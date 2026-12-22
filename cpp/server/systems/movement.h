@@ -23,8 +23,15 @@
 #include <vector>
 
 #include "shared/core/types.h"
-#include "shared/core/world.h"
-#include "shared/game/components.h"
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/mob.h"
+#include "shared/ecs/components/npc.h"
+#include "shared/ecs/components/petal.h"
+#include "shared/ecs/components/player.h"
+#include "shared/ecs/components/projectile.h"
+#include "shared/ecs/components/spatial.h"
+#include "shared/ecs/query.h"
+#include "shared/ecs/world.h"
 #include "shared/game/spatial.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/terrain.h"

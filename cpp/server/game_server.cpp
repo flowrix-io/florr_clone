@@ -40,7 +40,9 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
+#include "shared/ecs/components/universal.h"
 #include "shared/game/afk_check.h"
+#include "shared/ecs/components/replication.h"
 #include "server/text.h"
 #include <cctype>
 #include "server/game_server.h"
