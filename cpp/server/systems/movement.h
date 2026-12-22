@@ -416,11 +416,6 @@ class MovementSystem {
     // Move the players.
     // Time O(players + T), space O(S).
     void movePlayers(World& world, const Terrain& terrain, double nowMillis, double dt);
-    /// Flowers are solid to one another (user's rule, 2026-12-15): two that
-    /// overlap are eased apart by mass, a share of the overlap a tick so the
-    /// push reads as a shove rather than a snap. A dead, burrowed or phasing
-    /// flower takes no part.
-    void separatePlayers(World& world, const Terrain& terrain);
     struct PlayerDisc {
         Transform* transform = nullptr;
         double radius = 0.0;

@@ -140,35 +140,6 @@ Vec2 velocityAfterStep(Vec2 attempted, const StepOutcome& out, double dt, double
     return sanitizeMovementVelocity(result / envScale);
 }
 
-/// One tick of SOFT contact between a loose petal and something pressed into
-/// it: `push` of the overlap is taken back this tick (loosePetalContactPush),
-/// the slab giving way by `slabShare` of it and the other body the rest.
-///
-/// `out` runs from the slab to the other body. The slab moves first and is
-/// STEPPED, so a wall stops it, and whatever of its share the wall refused is
-/// handed to the other body -- a slab pinned against a wall pushes back with
-/// everything it has. The other body is stepped too, at `otherWallRadius`
-/// (a mob's point hull, a flower's own radius), unless it does not move at
-/// all -- an NPC, a mob that cannot walk -- in which case the slab takes it
-/// all by being given a share of 1.
-/// Update the soft loose contact.
-/// Time O(T), space O(S) (including stepCollide()).
-void softLooseContact(const Terrain& terrain, Realm realm, Vec2& slab, double slabRadius,
-                      double slabShare, Vec2& other, double otherWallRadius, bool otherMoves, Vec2 out,
-                      double push, bool otherCollidesTerrain = true) {
-    if (!(push > 0.0)) return;
-    const Vec2 before = slab;
-    stepCollide(terrain, realm, slab, out * (-push * slabShare), slabRadius, 1.0, true, true);
-    if (!otherMoves) return;
-    const Vec2 moved = before - slab;
-    const double taken = std::max(0.0, moved.x * out.x + moved.y * out.y);
-    const double rest = push - taken;
-    if (rest > 0.0) {
-        stepCollide(terrain, realm, other, out * rest, otherWallRadius, 1.0, otherCollidesTerrain,
-                    otherCollidesTerrain);
-    }
-}
-
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -356,7 +327,6 @@ void MovementSystem::runPlayerPhase(World& world, const Terrain& terrain, double
     // momentum has already carried it this tick.
     coastRingAnchors(world, terrain, dt);
     movePlayers(world, terrain, nowMillis, dt);
-    separatePlayers(world, terrain);
     // The pads act on the position the tick has already settled on, which is
     // what makes the suction able to beat a shove: the reference runs them at
     // the very end of its per-player pipeline, on the coordinates it is about
@@ -381,9 +351,6 @@ void MovementSystem::runWorldPhase(World& world, const Terrain& terrain, double 
     // mob-vs-mob overlap in its combat phase for the same reason. A pass run
     // before the movers would have its work undone the same tick.
     separateMobs(world, terrain);
-    // And the loose petals after that, off the separation pass's own grid,
-    // so what they are solid against is where the mobs finally stand.
-    collideLooseBodies(world, terrain);
 }
 
 // Collect the NPC discs.
@@ -394,29 +361,6 @@ void MovementSystem::collectNpcDiscs() {
     // Callback time O(1), space O(1) (amortized).
     queries_->npcBodies.each([&](Entity, NpcTag&, Transform& transform, Body& body) {
         npcDiscs_.push_back({transform.position, body.radius, transform.realm});
-    });
-}
-
-// Collect the loose discs.
-// Time O(bodies), space O(bodies).
-void MovementSystem::collectLooseDiscs(World& world) {
-    looseDiscs_.clear();
-    // Collect matching loose bodies.
-    // Callback time O(1), space O(1) (amortized).
-    queries_->looseBodies.each([&](Entity e, LoosePetal&, Transform& transform, Body& body) {
-        // A degenerate coordinate would put a NaN into every flower and mob it
-        // shoved; the petal pass retires a wax that has one.
-        const Vec2 p = transform.position;
-        if (!std::isfinite(p.x) || !std::isfinite(p.y)) return;
-        if (std::fabs(p.x) > kMaxSaneWorldCoord || std::fabs(p.y) > kMaxSaneWorldCoord) return;
-        LooseDisc disc;
-        disc.entity = e;
-        disc.position = p;
-        disc.radius = sanitizeCollisionRadius(body.radius);
-        disc.mass = bodyMass(&body);
-        disc.realm = transform.realm;
-        disc.ringAnchor = world.has<RingAnchor>(e);
-        looseDiscs_.push_back(disc);
     });
 }
 
@@ -460,7 +404,6 @@ void MovementSystem::coastRingAnchors(World& world, const Terrain& terrain, doub
 // Time O(players + T), space O(S).
 void MovementSystem::movePlayers(World& world, const Terrain& terrain, double nowMillis, double dt) {
     collectNpcDiscs();
-    collectLooseDiscs(world);
 
     // Process each player.
     // Callback time O(T), space O(S) (including inWater() and stepCollide()).
@@ -533,7 +476,6 @@ void MovementSystem::movePlayers(World& world, const Terrain& terrain, double no
                     !input.adminPhase, !input.adminPhase);
         // Loose petals before NPCs: a wax gives way and an NPC does not, so an
         // NPC is the last word on where the flower may stand, as a wall is.
-        if (!looseDiscs_.empty()) shoveLooseBodies(terrain, transform, body, input.adminPhase);
         if (!npcDiscs_.empty()) pushOutOfNpcs(terrain, transform, body.radius, input.adminPhase);
         // TypeScript's stepPlayerMovement returns the friction-integrated
         // velocity unchanged when wall resolution alters the position. Keeping
@@ -542,157 +484,6 @@ void MovementSystem::movePlayers(World& world, const Terrain& terrain, double no
         // displacement changes both acceleration and the wall trajectory.
         motion.velocity = velocity;
     });
-    storeLooseDiscs(world);
-}
-
-// Shove the loose bodies.
-// Time O(items + T), space O(S) (including softLooseContact()).
-void MovementSystem::separatePlayers(World& world, const Terrain& terrain) {
-    playerDiscs_.clear();
-    queries_->players.each([&](Entity e, PlayerTag&, Transform& transform, Motion&, Body& body,
-                               PlayerInput& input) {
-        if (input.adminPhase) return;
-        if (const Afflictions* afflictions = world.tryGet<Afflictions>(e)) {
-            if (afflictions->burrowed) return;
-        }
-        if (!std::isfinite(transform.position.x) || !std::isfinite(transform.position.y)) return;
-        const double radius = sanitizeCollisionRadius(body.radius);
-        if (!(radius > 0.0)) return;
-        playerDiscs_.push_back({&transform, radius, bodyMass(&body), transform.realm});
-    });
-    // A handful of flowers share a map at once, so every pair is tested.
-    for (std::size_t i = 0; i < playerDiscs_.size(); ++i) {
-        for (std::size_t j = i + 1; j < playerDiscs_.size(); ++j) {
-            PlayerDisc& a = playerDiscs_[i];
-            PlayerDisc& b = playerDiscs_[j];
-            if (a.realm != b.realm) continue;
-            const double reach = a.radius + b.radius;
-            const Vec2 offset = b.transform->position - a.transform->position;
-            const double gapSq = offset.lengthSq();
-            if (gapSq >= reach * reach) continue;
-            const double gap = std::sqrt(gapSq);
-            // Two flowers on the very same spot -- a splitter's halves, a pad
-            // landing -- have no line between them; part them sideways.
-            const Vec2 out = gap > 1e-9 ? offset * (1.0 / gap) : Vec2{0.0, 1.0};
-            const double push =
-                std::min((reach - gap) * kPlayerCollisionStiffness, kPlayerCollisionMaxPush);
-            softLooseContact(terrain, a.realm, a.transform->position, a.radius,
-                             b.mass / (a.mass + b.mass), b.transform->position, b.radius, true,
-                             out, push);
-        }
-    }
-}
-
-void MovementSystem::shoveLooseBodies(const Terrain& terrain, Transform& transform,
-                                      const Body& body, bool phase) {
-    const double radius = sanitizeCollisionRadius(body.radius);
-    const double mass = bodyMass(&body);
-    for (LooseDisc& disc : looseDiscs_) {
-        if (disc.realm != transform.realm || disc.ringAnchor) continue;
-        const double reach = disc.radius + radius;
-        const Vec2 offset = transform.position - disc.position;
-        const double gapSq = offset.lengthSq();
-        if (gapSq >= reach * reach) continue;
-        const double gap = std::sqrt(gapSq);
-        // Along the line between the centres, so a flower pressing on a slab
-        // off-centre slides round it as it shoves. Dead centre has no line.
-        const Vec2 out = gap > 1e-9 ? offset * (1.0 / gap) : Vec2{1.0, 0.0};
-        // The slab's share of the push is the flower's mass over both.
-        softLooseContact(terrain, transform.realm, disc.position, disc.radius,
-                         mass / (mass + disc.mass), transform.position, radius, true, out,
-                         loosePetalContactPush(reach - gap), !phase);
-    }
-}
-
-// Resolve collisions for the loose bodies.
-// Time O(items * candidates + items^2 + T), space O(S).
-void MovementSystem::collideLooseBodies(World& world, const Terrain& terrain) {
-    collectLooseDiscs(world);
-    if (looseDiscs_.empty()) return;
-    collectNpcDiscs();
-    const ContentRegistry& registry = content();
-
-    // How far separation may have carried a mob from where it filed it in
-    // separationGrid_: the most one mob's summed push is ever allowed.
-    constexpr double kFiledDrift = kMobSeparationMaxPushPerPair * kMobSeparationPushHeadroom;
-
-    for (LooseDisc& disc : looseDiscs_) {
-        // Mobs. The separation set is exactly the mobs worth colliding this
-        // tick -- awake, finite, not flagged no_mob_collision (an ant hole is
-        // a hole in the ground, and a slab slides over it as a mob does) --
-        // so the slab meets the mobs the way they meet each other.
-        separationGrid_.query(disc.realm, disc.position, disc.radius + kFiledDrift,
-                              separationCandidates_);
-        for (const Entity mob : separationCandidates_) {
-            const std::uint32_t index = entityIndex(mob);
-            const std::uint32_t slot =
-                index < separationSlot_.size() ? separationSlot_[index] : kNoSeparationEntry;
-            if (slot == kNoSeparationEntry) continue;
-            const SeparationEntry& entry = separationSet_[slot];
-            if (entry.entity != mob || entry.noCollision) continue;
-            Transform* transform = world.tryGet<Transform>(mob);
-            if (transform == nullptr) continue;
-
-            const double reach = disc.radius + entry.radius;
-            const Vec2 offset = transform->position - disc.position;
-            const double gapSq = offset.lengthSq();
-            if (gapSq >= reach * reach) continue;
-            const double gap = std::sqrt(gapSq);
-            const Vec2 out = gap > 1e-9 ? offset * (1.0 / gap) : Vec2{-1.0, 0.0};
-
-            // A mob that cannot walk -- a nest, a rock, a cactus -- is never
-            // moved by anything, and a slab shoved into one is eased round it.
-            // Everything else gives way by mass. A mob meets walls as a point,
-            // as it does everywhere else.
-            const bool anchored = anchoredAgainstKnockback(world, registry, mob);
-            const double mobMass = bodyMass(world.tryGet<Body>(mob));
-            // The moon against a wild mob is as solid as a pet is (hardPush):
-            // the overlap goes whole and each takes half of it. Eased apart by
-            // mass like a wax, a quick mob outran the push and walked straight
-            // through it. Its side's own pets still only lean on it.
-            const bool solid = disc.ringAnchor && !entry.pet;
-            const double moonShare = solid ? 0.5 : mobMass / (mobMass + disc.mass);
-            softLooseContact(terrain, disc.realm, disc.position, disc.radius,
-                             anchored ? 1.0 : moonShare, transform->position, kMobWallRadius,
-                             !anchored, out,
-                             solid ? std::min(reach - gap, kMoonMaxPushPerTick)
-                                   : loosePetalContactPush(reach - gap));
-        }
-
-        // NPCs never give way, to a flower or to anything else.
-        for (NpcDisc& npc : npcDiscs_) {
-            if (npc.realm != disc.realm) continue;
-            const double reach = npc.radius + disc.radius;
-            const Vec2 offset = npc.position - disc.position;
-            const double gapSq = offset.lengthSq();
-            if (gapSq >= reach * reach) continue;
-            const double gap = std::sqrt(gapSq);
-            const Vec2 out = gap > 1e-9 ? offset * (1.0 / gap) : Vec2{-1.0, 0.0};
-            softLooseContact(terrain, disc.realm, disc.position, disc.radius, 1.0, npc.position,
-                             npc.radius, false, out, loosePetalContactPush(reach - gap));
-        }
-    }
-
-    // Slab against slab, by mass. A handful at most -- one per wax slot per
-    // flower on screen -- so every pair is simply tested.
-    for (std::size_t i = 0; i < looseDiscs_.size(); ++i) {
-        for (std::size_t j = i + 1; j < looseDiscs_.size(); ++j) {
-            LooseDisc& a = looseDiscs_[i];
-            LooseDisc& b = looseDiscs_[j];
-            if (a.realm != b.realm) continue;
-            const double reach = a.radius + b.radius;
-            const Vec2 offset = b.position - a.position;
-            const double gapSq = offset.lengthSq();
-            if (gapSq >= reach * reach) continue;
-            const double gap = std::sqrt(gapSq);
-            // Two slabs laid on the same spot -- two wax slots coming off one
-            // reload -- have no line between them; split them sideways.
-            const Vec2 out = gap > 1e-9 ? offset * (1.0 / gap) : Vec2{0.0, 1.0};
-            softLooseContact(terrain, a.realm, a.position, a.radius, b.mass / (a.mass + b.mass),
-                             b.position, b.radius, true, out, loosePetalContactPush(reach - gap));
-        }
-    }
-
     storeLooseDiscs(world);
 }
 
