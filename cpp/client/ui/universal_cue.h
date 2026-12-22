@@ -13,6 +13,7 @@
 
 namespace flix::ui {
 
+// Format the universal cue text.
 // Time O(1), space O(1).
 inline const char* universalCueText(std::uint8_t phase) {
     switch (phase) {
@@ -25,6 +26,7 @@ inline const char* universalCueText(std::uint8_t phase) {
     }
 }
 
+// Render the crossed fingers.
 // Time O(1), space O(1).
 inline void drawCrossedFingers(Canvas& canvas, double x, double y, double size) {
     canvas.save();
@@ -32,6 +34,7 @@ inline void drawCrossedFingers(Canvas& canvas, double x, double y, double size) 
     canvas.scale(static_cast<float>(size / 48.0), static_cast<float>(size / 48.0));
     canvas.setLineCap("round");
     canvas.setLineJoin("round");
+    // Build the finger.
     // Callback time O(1), space O(1).
     const auto finger = [&](float x0, float y0, float x1, float y1, float width) {
         canvas.beginPath();
@@ -61,6 +64,7 @@ inline void drawCrossedFingers(Canvas& canvas, double x, double y, double size) 
 }
 
 /// A single gentle pulse and fade, with no full-screen flash or new backdrop.
+/// Render the universal cue.
 /// Time O(bytes + pixels), space O(bytes + pixels).
 inline void drawUniversalCue(Canvas& canvas, std::uint8_t phase, double age, double clearOf = 0.0) {
     const std::string line = universalCueText(phase);

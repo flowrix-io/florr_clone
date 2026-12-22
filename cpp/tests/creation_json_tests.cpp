@@ -34,6 +34,7 @@ using namespace flix;
 
 namespace {
 
+// Get the blob.
 // Time O(1), space O(1).
 std::vector<SkinShape> blob() {
     SkinShape body;
@@ -45,14 +46,17 @@ std::vector<SkinShape> blob() {
     return {body};
 }
 
+// Check for the note.
 // Time O(n^3), space O(1).
 bool hasNote(const std::vector<std::string>& notes, const std::string& needle) {
+    // Check whether the entry matches.
     // Callback time O(bytes * pattern), space O(1).
     return std::any_of(notes.begin(), notes.end(), [&](const std::string& n) {
         return n.find(needle) != std::string::npos;
     });
 }
 
+// Get the parsed.
 // Time O(bytes * log fields), space O(bytes + depth).
 Json parsed(const std::string& text) {
     Json out;
@@ -61,6 +65,7 @@ Json parsed(const std::string& text) {
     return out;
 }
 
+// Load the registry.
 // Time O(T), space O(S) (including load() and dataDir()).
 bool loadRegistry(ContentRegistry& registry) {
     std::string error;
@@ -69,6 +74,7 @@ bool loadRegistry(ContentRegistry& registry) {
 
 } // namespace
 
+// Check that a petal designs JSON keeps game keys and drops and caps the rest.
 // Time O(log fields + bytes + T), space O(bytes + S).
 TEST(a_petal_designs_json_keeps_game_keys_and_drops_and_caps_the_rest) {
     std::vector<std::string> notes;
@@ -119,6 +125,7 @@ TEST(a_petal_designs_json_keeps_game_keys_and_drops_and_caps_the_rest) {
     CHECK(hasNote(notes, "not a mob design"));
 }
 
+// Check that a mob designs JSON names only designs and caps its broods.
 // Time O(log fields + bytes + T), space O(bytes + S).
 TEST(a_mob_designs_json_names_only_designs_and_caps_its_broods) {
     std::vector<std::string> notes;
@@ -164,6 +171,7 @@ TEST(a_mob_designs_json_names_only_designs_and_caps_its_broods) {
     CHECK(sanitizeCreationEntry(SkinKind::Mob, R"({"petCount": 2})").empty());
 }
 
+// Check that the stats JSON reads back into the design it was written from.
 // Time O(bytes + log fields + T), space O(bytes + S).
 TEST(the_stats_json_reads_back_into_the_design_it_was_written_from) {
     for (const SkinKind kind : {SkinKind::Petal, SkinKind::Mob}) {
@@ -248,6 +256,7 @@ TEST(the_stats_json_reads_back_into_the_design_it_was_written_from) {
     CHECK(untouched == back);
 }
 
+// Check that the drops JSON takes full rows and they cross the wire and the database.
 // Time O(bytes + log fields + T), space O(bytes + S).
 TEST(the_drops_json_takes_full_rows_and_they_cross_the_wire_and_the_database) {
     CreationStats stats = defaultCreationStats(SkinKind::Mob);
@@ -318,6 +327,7 @@ TEST(the_drops_json_takes_full_rows_and_they_cross_the_wire_and_the_database) {
     CHECK(table["drops"][std::size_t(1)]["bonus"].asBool());
 }
 
+// Check that designs naming each other link in any order and never to a file mob.
 // Time O(bytes + log fields + T), space O(bytes + S).
 TEST(designs_naming_each_other_link_in_any_order_and_never_to_a_file_mob) {
     ContentRegistry registry;
@@ -373,6 +383,7 @@ TEST(designs_naming_each_other_link_in_any_order_and_never_to_a_file_mob) {
     CHECK(!registry.mob(sneak).deathSpawn.present);
 }
 
+// Check that a designs full drop rows reach the loot tables.
 // Time O(bytes + items + T), space O(bytes + items + S).
 TEST(a_designs_full_drop_rows_reach_the_loot_tables) {
     ContentRegistry registry;
@@ -414,6 +425,7 @@ TEST(a_designs_full_drop_rows_reach_the_loot_tables) {
     CHECK(extra[0].minMobRarity == Rarity::Epic);
 }
 
+// Check that nothing fills the custom realm past its ceiling and a deleted design never spawns.
 // Time O(T), space O(S) (including loadRegistry() and mobIndex()).
 TEST(nothing_fills_the_custom_realm_past_its_ceiling_and_a_deleted_design_never_spawns) {
     ContentRegistry registry;

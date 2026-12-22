@@ -14,6 +14,7 @@ namespace {
 
 /// How many of `count` fresh presses, `gapMillis` apart from `startMillis`,
 /// get through.
+/// Get the admitted.
 /// Time O(items), space O(1).
 int admitted(KeyRateLimit& limit, int count, double gapMillis, double startMillis = 0) {
     int kept = 0;
@@ -25,6 +26,7 @@ int admitted(KeyRateLimit& limit, int count, double gapMillis, double startMilli
 
 } // namespace
 
+// Check that a chord pressed in one instant gets through whole.
 // Time O(1), space O(1).
 TEST(a_chord_pressed_in_one_instant_gets_through_whole) {
     // W and D in the same USB report: both keydowns at one timestamp.
@@ -34,6 +36,7 @@ TEST(a_chord_pressed_in_one_instant_gets_through_whole) {
     CHECK(limit.admit(1000, false));
 }
 
+// Check that a fast typist is never dropped.
 // Time O(items), space O(1).
 TEST(a_fast_typist_is_never_dropped) {
     // 200 wpm is about 17 keys a second -- sustained for a long sentence.
@@ -41,6 +44,7 @@ TEST(a_fast_typist_is_never_dropped) {
     CHECK(admitted(limit, 400, 1000.0 / 17.0) == 400);
 }
 
+// Check that a short burst faster than the ceiling is absorbed.
 // Time O(items), space O(1).
 TEST(a_short_burst_faster_than_the_ceiling_is_absorbed) {
     // A quick bigram run: 8 keys 30 ms apart, then normal typing.
@@ -49,6 +53,7 @@ TEST(a_short_burst_faster_than_the_ceiling_is_absorbed) {
     CHECK(admitted(limit, 50, 80, 8 * 30 + 80) == 50);
 }
 
+// Check that a script typing in one instant is cut off after the burst.
 // Time O(items), space O(1).
 TEST(a_script_typing_in_one_instant_is_cut_off_after_the_burst) {
     KeyRateLimit limit;
@@ -56,6 +61,7 @@ TEST(a_script_typing_in_one_instant_is_cut_off_after_the_burst) {
     CHECK(kept == static_cast<int>(KeyRateLimit::kBurst));
 }
 
+// Check that a sustained stream above the ceiling keeps only the ceiling.
 // Time O(items), space O(1).
 TEST(a_sustained_stream_above_the_ceiling_keeps_only_the_ceiling) {
     // 200 keys a second for five seconds: the burst, then 20 a second.
@@ -66,6 +72,7 @@ TEST(a_sustained_stream_above_the_ceiling_keeps_only_the_ceiling) {
     CHECK(kept >= ceiling - 1);
 }
 
+// Check that the bucket refills after a pause.
 // Time O(items), space O(1).
 TEST(the_bucket_refills_after_a_pause) {
     KeyRateLimit limit;
@@ -75,6 +82,7 @@ TEST(the_bucket_refills_after_a_pause) {
     CHECK(admitted(limit, 50, 0, 510) == static_cast<int>(KeyRateLimit::kBurst));
 }
 
+// Check that a clock stepping backwards earns nothing.
 // Time O(items), space O(1).
 TEST(a_clock_stepping_backwards_earns_nothing) {
     KeyRateLimit limit;
@@ -83,6 +91,7 @@ TEST(a_clock_stepping_backwards_earns_nothing) {
     CHECK(!limit.admit(1000, false));
 }
 
+// Check that os auto repeat does not spend the bucket.
 // Time O(items), space O(1).
 TEST(os_auto_repeat_does_not_spend_the_bucket) {
     // A held Backspace at 30 a second for three seconds, then a fresh burst.
@@ -95,6 +104,7 @@ TEST(os_auto_repeat_does_not_spend_the_bucket) {
     CHECK(admitted(limit, 10, 0, 3000) == 10);
 }
 
+// Check that repeats faster than any os are thinned.
 // Time O(1), space O(1).
 TEST(repeats_faster_than_any_os_are_thinned) {
     // A script marking every keydown `repeat: true`, 1 ms apart for a second.
@@ -126,6 +136,7 @@ struct Hand {
     std::uint32_t seed = 12345;
 
     /// A hand that has already been moving the pointer about for a while.
+    /// Initialize the hand.
     /// Time O(frames), space O(1).
     Hand() {
         physics.setBounds(kW, kH);
@@ -135,15 +146,18 @@ struct Hand {
 
     struct FreshPage {};
     /// The moment the page loads: nothing known yet.
+    /// Initialize the hand.
     /// Time O(1), space O(1).
     explicit Hand(FreshPage) { physics.setBounds(kW, kH); }
 
+    // Get the noise.
     // Time O(1), space O(1).
     double noise() {
         seed = seed * 1664525u + 1013904223u;
         return (seed >> 8) / double(1u << 24) - 0.5;
     }
 
+    // Take a sample.
     // Time O(1), space O(1).
     bool sample(PointerSample::Kind kind, double px, double py, double sinceFrame = 8,
                 bool scripted = false) {
@@ -157,6 +171,7 @@ struct Hand {
         return physics.judge(s);
     }
 
+    // Move the hand.
     // Time O(1), space O(1).
     bool move(double px, double py) {
         x = px;
@@ -166,6 +181,7 @@ struct Hand {
 
     /// An aimed movement to (tx, ty) taking `millis`. True if every sample of
     /// it was believed.
+    /// Check whether the target can be reached.
     /// Time O(frames), space O(1).
     bool reach(double tx, double ty, double millis) {
         const double fx = x, fy = y;
@@ -193,6 +209,7 @@ struct Hand {
     /// frame, a 120 Hz one, or a raw 1000 Hz mouse). It winds up over the
     /// first fifth of a second, the way a hand does. True if every sample of
     /// it was believed.
+    /// Shake the hand.
     /// Time O(items), space O(1).
     bool shake(double amplitude, double hertz, double angle, double millis, double everyMillis) {
         const double cx = x, cy = y;
@@ -208,9 +225,11 @@ struct Hand {
         return all;
     }
 
+    // Build the rest.
     // Time O(1), space O(1).
     void rest(double millis) { now += millis; }
 
+    // Click the selected control.
     // Time O(1), space O(1).
     bool click() {
         now += 4;
@@ -221,6 +240,7 @@ struct Hand {
     }
 
     /// A program's "move to x,y": one event, from wherever the pointer was.
+    /// Teleport the hand.
     /// Time O(1), space O(1).
     bool teleport(double tx, double ty) {
         now += kFrame;
@@ -230,6 +250,7 @@ struct Hand {
 
 } // namespace
 
+// Check that aimed movements and clicks are believed.
 // Time O(frames), space O(1).
 TEST(aimed_movements_and_clicks_are_believed) {
     Hand hand;
@@ -246,6 +267,7 @@ TEST(aimed_movements_and_clicks_are_believed) {
     CHECK(hand.click());
 }
 
+// Check that a fast flick across the screen is believed.
 // Time O(frames), space O(1).
 TEST(a_fast_flick_across_the_screen_is_believed) {
     // A high-DPI gaming mouse: 1200 px in a tenth of a second.
@@ -256,6 +278,7 @@ TEST(a_fast_flick_across_the_screen_is_believed) {
     CHECK(hand.click());
 }
 
+// Check that shaking the mouse is believed every sample.
 // Time O(frames + items), space O(1).
 TEST(shaking_the_mouse_is_believed_every_sample) {
     // Small and fast to wild and wide, along every direction, at a 60 Hz and
@@ -280,6 +303,7 @@ TEST(shaking_the_mouse_is_believed_every_sample) {
     CHECK(doubted == 0);
 }
 
+// Check that a click straight after shaking is believed.
 // Time O(frames + items), space O(1).
 TEST(a_click_straight_after_shaking_is_believed) {
     Hand hand;
@@ -291,6 +315,7 @@ TEST(a_click_straight_after_shaking_is_believed) {
     CHECK(hand.click());
 }
 
+// Check that a resting pointer may click where it is.
 // Time O(frames), space O(1).
 TEST(a_resting_pointer_may_click_where_it_is) {
     Hand hand;
@@ -299,6 +324,7 @@ TEST(a_resting_pointer_may_click_where_it_is) {
     CHECK(hand.click());
 }
 
+// Check that slow one pixel creeping is believed.
 // Time O(frames), space O(1).
 TEST(slow_one_pixel_creeping_is_believed) {
     Hand hand;
@@ -311,6 +337,7 @@ TEST(slow_one_pixel_creeping_is_believed) {
     CHECK(hand.click());
 }
 
+// Check that a teleport moves only that one sample.
 // Time O(frames), space O(1).
 TEST(a_teleport_moves_only_that_one_sample) {
     Hand hand;
@@ -325,6 +352,7 @@ TEST(a_teleport_moves_only_that_one_sample) {
     CHECK(hand.move(1005, 497));
 }
 
+// Check that a teleport then click is not believed.
 // Time O(frames), space O(1).
 TEST(a_teleport_then_click_is_not_believed) {
     Hand hand;
@@ -334,6 +362,7 @@ TEST(a_teleport_then_click_is_not_believed) {
     CHECK(!hand.click());
 }
 
+// Check that a teleport then a pause then click is not believed.
 // Time O(frames), space O(1).
 TEST(a_teleport_then_a_pause_then_click_is_not_believed) {
     Hand hand;
@@ -345,6 +374,7 @@ TEST(a_teleport_then_a_pause_then_click_is_not_believed) {
     CHECK(hand.physics.lastFlag() == PointerPhysics::Flag::Press);  // the release follows
 }
 
+// Check that a click somewhere the pointer never went is not believed.
 // Time O(frames), space O(1).
 TEST(a_click_somewhere_the_pointer_never_went_is_not_believed) {
     Hand hand;
@@ -355,6 +385,7 @@ TEST(a_click_somewhere_the_pointer_never_went_is_not_believed) {
     CHECK(!hand.click());
 }
 
+// Check that a short teleport then a wiggle then click is not believed.
 // Time O(frames), space O(1).
 TEST(a_short_teleport_then_a_wiggle_then_click_is_not_believed) {
     // Under the step limit, and followed by a few small "human" moves.
@@ -369,6 +400,7 @@ TEST(a_short_teleport_then_a_wiggle_then_click_is_not_believed) {
     CHECK(!hand.click());
 }
 
+// Check that a ruler straight constant speed line is not believed.
 // Time O(frames), space O(1).
 TEST(a_ruler_straight_constant_speed_line_is_not_believed) {
     // page.mouse.move(x, y, {steps: 40}) driven one step a frame.
@@ -382,6 +414,7 @@ TEST(a_ruler_straight_constant_speed_line_is_not_believed) {
     CHECK(!hand.click());
 }
 
+// Check that an instant burst of interpolated moves is not believed.
 // Time O(frames), space O(1).
 TEST(an_instant_burst_of_interpolated_moves_is_not_believed) {
     // DevTools Input.dispatchMouseEvent, ten steps sent back to back.
@@ -393,6 +426,7 @@ TEST(an_instant_burst_of_interpolated_moves_is_not_believed) {
     CHECK(!hand.click());
 }
 
+// Check that what the browser says a script made is not believed.
 // Time O(frames), space O(1).
 TEST(what_the_browser_says_a_script_made_is_not_believed) {
     Hand hand;
@@ -402,6 +436,7 @@ TEST(what_the_browser_says_a_script_made_is_not_believed) {
     CHECK(hand.move(hand.x + 5, hand.y));   // and the next real one is
 }
 
+// Check that an ordinary movement clears a suspect position.
 // Time O(frames), space O(1).
 TEST(an_ordinary_movement_clears_a_suspect_position) {
     Hand hand;
@@ -416,6 +451,7 @@ TEST(an_ordinary_movement_clears_a_suspect_position) {
     CHECK(hand.click());
 }
 
+// Check that right after the page loads a click needs a movement first.
 // Time O(frames), space O(1).
 TEST(right_after_the_page_loads_a_click_needs_a_movement_first) {
     // A bot's favourite moment: the page is up and nothing is known.
@@ -430,6 +466,7 @@ TEST(right_after_the_page_loads_a_click_needs_a_movement_first) {
     CHECK(player.click());
 }
 
+// Check that a pointer entering at an edge starts fresh.
 // Time O(frames), space O(1).
 TEST(a_pointer_entering_at_an_edge_starts_fresh) {
     Hand hand;
@@ -444,6 +481,7 @@ TEST(a_pointer_entering_at_an_edge_starts_fresh) {
     CHECK(hand.click());
 }
 
+// Check that a pointer appearing mid canvas from nowhere is not believed.
 // Time O(frames), space O(1).
 TEST(a_pointer_appearing_mid_canvas_from_nowhere_is_not_believed) {
     Hand hand;
@@ -458,6 +496,7 @@ TEST(a_pointer_appearing_mid_canvas_from_nowhere_is_not_believed) {
     CHECK(!hand.click());
 }
 
+// Check that a pointer appearing mid canvas after a focus change is believed.
 // Time O(frames), space O(1).
 TEST(a_pointer_appearing_mid_canvas_after_a_focus_change_is_believed) {
     // Cmd-Tab back with the pointer somewhere else on the screen.
@@ -473,6 +512,7 @@ TEST(a_pointer_appearing_mid_canvas_after_a_focus_change_is_believed) {
     CHECK(hand.click());
 }
 
+// Check that a stalled page folding a whole movement into one event is believed.
 // Time O(frames), space O(1).
 TEST(a_stalled_page_folding_a_whole_movement_into_one_event_is_believed) {
     // The main thread was busy for 400 ms while the hand moved; the browser
@@ -486,6 +526,7 @@ TEST(a_stalled_page_folding_a_whole_movement_into_one_event_is_believed) {
     CHECK(hand.click());
 }
 
+// Check that thousands of random aimed movements are all believed.
 // Time O(frames), space O(1).
 TEST(thousands_of_random_aimed_movements_are_all_believed) {
     // The false-positive sweep: anywhere to anywhere, at the speed Fitts' law

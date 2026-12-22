@@ -37,6 +37,7 @@ constexpr double kRitualAngle = 0.7;
 /// pentagram edge's middle.
 constexpr double kFlowerReach = kStarRadius * 0.75;
 
+// Get the ritual.
 // Time O(1), space O(1).
 RemoteEntity ritual(bool complete) {
     RemoteEntity e;
@@ -51,6 +52,7 @@ RemoteEntity ritual(bool complete) {
     return e;
 }
 
+// Look up the flower.
 // Time O(1), space O(1).
 RemoteEntity flower() {
     RemoteEntity e;
@@ -64,11 +66,14 @@ RemoteEntity flower() {
     return e;
 }
 
+// Load the shipped game data.
 // Time O(T), space O(S) (including shippedContent()).
 const ContentRegistry& shipped() { return testsupport::shippedContent(); }
 
+// Load the shipped sprites.
 // Time O(T), space O(S).
 const SpriteCache& shippedSprites() {
+    // Prepare the test sprites.
     // Callback time O(T), space O(S) (including build() and shipped()).
     static const SpriteCache sprites = [] {
         SpriteCache cache;
@@ -80,6 +85,7 @@ const SpriteCache& shippedSprites() {
 
 /// A common ladybug -- red, so there is colour to take away -- at `at` on
 /// the screen.
+/// Look up the ladybug at the given position.
 /// Time O(T), space O(S) (including mobIndex() and shipped()).
 RemoteEntity ladybugAt(std::uint32_t netId, Vec2 screen, bool sacrificed = false) {
     RemoteEntity e;
@@ -96,6 +102,7 @@ RemoteEntity ladybugAt(std::uint32_t netId, Vec2 screen, bool sacrificed = false
 
 /// The frame `age` seconds after the ritual first came into view, with
 /// `extra` standing in it too.
+/// Render a test frame.
 /// Time O(n^2 + T), space O(S).
 std::vector<std::uint8_t> render(bool complete, double age, bool withRitual = true,
                                  const std::vector<RemoteEntity>& extra = {}) {
@@ -125,6 +132,7 @@ std::vector<std::uint8_t> render(bool complete, double age, bool withRitual = tr
     return frame;
 }
 
+// Get the pixel.
 // Time O(1), space O(1).
 const std::uint8_t* pixel(const std::vector<std::uint8_t>& rgba, Vec2 at) {
     const int x = static_cast<int>(std::lround(at.x));
@@ -132,18 +140,22 @@ const std::uint8_t* pixel(const std::vector<std::uint8_t>& rgba, Vec2 at) {
     return &rgba[(static_cast<std::size_t>(y) * kFrameSize + x) * 4];
 }
 
+// Check for a gray pixel.
 // Time O(1), space O(1).
 bool grey(const std::uint8_t* p) {
     return std::abs(p[0] - p[1]) <= 2 && std::abs(p[1] - p[2]) <= 2;
 }
 
+// Check whether the pixel has color.
 // Time O(1), space O(1).
 bool coloured(const std::uint8_t* p) { return !grey(p); }
 
+// Check the legendary red.
 // Time O(1), space O(1).
 bool legendaryRed(const std::uint8_t* p) { return p[0] > 180 && p[1] < 90 && p[2] < 90; }
 
 /// Where the star's points are on screen: point 0 along the ritual's angle.
+/// Get the star point.
 /// Time O(1), space O(1).
 Vec2 starPoint(int k, double reach) {
     const double angle = kRitualAngle + k * kTau / 5.0;
@@ -151,12 +163,14 @@ Vec2 starPoint(int k, double reach) {
                 kFrameSize * 0.5 + std::sin(angle) * reach};
 }
 
+// Get the midpoint.
 // Time O(1), space O(1).
 Vec2 midpoint(Vec2 a, Vec2 b) { return (a + b) * 0.5; }
 
 } // namespace
 
 /// Pixels within `reach` of `at` that carry colour.
+/// Get the coloured.
 /// Time O(rows * columns), space O(1).
 int colouredNear(const std::vector<std::uint8_t>& rgba, Vec2 at, double reach) {
     int n = 0;
@@ -169,6 +183,7 @@ int colouredNear(const std::vector<std::uint8_t>& rgba, Vec2 at, double reach) {
     return n;
 }
 
+// Check that a ritual star greys the mobs under it but not the flower or its own mob.
 // Time O(T), space O(S) (including ladybugAt() and render()).
 TEST(a_ritual_star_greys_the_mobs_under_it_but_not_the_flower_or_its_own_mob) {
     // A ladybug down the middle of one of the star's arms, one well outside
@@ -193,11 +208,13 @@ TEST(a_ritual_star_greys_the_mobs_under_it_but_not_the_flower_or_its_own_mob) {
     CHECK(colouredNear(frame, summoned, 8.0) > 20);
 }
 
+// Check that the ritual pentagram is traced in legendary red over five seconds.
 // Time O(T), space O(S) (including render()).
 TEST(the_ritual_pentagram_is_traced_in_legendary_red_over_five_seconds) {
     // The mob's size: a fifth of the star's.
     const double pentagram = kStarRadius / kSacrificeRitualRadiusScale;
     // The five edges in drawing order: point 0 -> 2 -> 4 -> 1 -> 3 -> 0.
+    // Get the edge middle.
     // Callback time O(1), space O(1).
     const auto edgeMiddle = [&](int edge) {
         return midpoint(starPoint((edge * 2) % 5, pentagram),
@@ -225,6 +242,7 @@ namespace {
 
 /// The largest shake over `seconds` of 60 fps frames, with the camera on
 /// `cameraAt`, the ritual `complete` or not.
+/// Get the ritual shake.
 /// Time O(ticks + T), space O(S) (including draw() and update()).
 double ritualShake(WorldRenderer& renderer, WorldView& view, bool complete, Vec2 cameraAt,
                    double seconds) {
@@ -240,6 +258,7 @@ double ritualShake(WorldRenderer& renderer, WorldView& view, bool complete, Vec2
     return largest;
 }
 
+// Get the arena view.
 // Time O(entities + events), space O(1).
 WorldView arenaView() {
     WorldView view;
@@ -249,6 +268,7 @@ WorldView arenaView() {
 
 } // namespace
 
+// Check that a sacrifice ritual on screen shakes it until its mob is out.
 // Time O(T), space O(S) (including arenaView() and ritualShake()).
 TEST(a_sacrifice_ritual_on_screen_shakes_it_until_its_mob_is_out) {
     WorldView view = arenaView();
@@ -263,6 +283,7 @@ TEST(a_sacrifice_ritual_on_screen_shakes_it_until_its_mob_is_out) {
     CHECK(renderer.shakeOffset().length() < 0.05);
 }
 
+// Check that a sacrifice ritual off screen or already done does not shake it.
 // Time O(T), space O(S) (including arenaView() and ritualShake()).
 TEST(a_sacrifice_ritual_off_screen_or_already_done_does_not_shake_it) {
     {

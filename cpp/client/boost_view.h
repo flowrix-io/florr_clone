@@ -19,6 +19,7 @@ struct BoostView {
     std::map<Stack, std::int64_t> pendingLoot;
 
     // Returns true for HUD notices, including malformed ones, to keep them out of chat.
+    // Consume the boost view.
     // Time O(bytes + entries * log items), space O(1).
     bool consume(const std::string& text);
 };

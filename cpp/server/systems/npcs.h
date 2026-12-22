@@ -97,6 +97,7 @@ class NpcSystem {
     /// or a mob with no `npc` block, is dropped and said out loud in
     /// `warnings`: a map that asks for an oracle and silently gets nothing is
     /// a map nobody can debug.
+    /// Load the sites.
     /// Time O(n^3 + T), space O(bytes + S) (including mobIndex()).
     void loadSites(const WorldMaps& maps, const ContentRegistry& content,
                    std::vector<std::string>& warnings);
@@ -104,10 +105,12 @@ class NpcSystem {
     /// A site no map file asks for -- the Custom mode's titan, on ground the
     /// generator makes -- kept with the maps' from now on: a reset reloads
     /// it with them.
+    /// Add the fixed site.
     /// Time O(1), space O(1) (amortized).
     void addFixedSite(const Site& site);
 
     /// Remove all NPCs (including admin extras), reload map sites and respawn.
+    /// Reset the NPC system.
     /// Time O(entities + T), space O(S) (including loadSites() and placeMissing()).
     std::size_t reset(World&, const Terrain&, const WorldMaps&, const ContentRegistry&, double);
 
@@ -116,6 +119,7 @@ class NpcSystem {
     /// Their OWN stream, never the world's: a glance is decoration, and one
     /// drawn from the world's rolls would move every spawn and drop after it
     /// -- the reason the bots have a stream of their own too.
+    /// Prepare the test data.
     /// Time O(1), space O(1).
     void seed(std::uint64_t seed) { rng_.reseed(seed); }
 
@@ -123,15 +127,18 @@ class NpcSystem {
     /// at boot, so a map's NPCs are standing before anybody arrives -- the
     /// first snapshot a player is sent already carries them -- and run() calls
     /// it every tick after, which is what puts back one that was removed.
+    /// Place the missing.
     /// Time O(sites + T), space O(S) (including pickRoamingSpot() and spawnNpc()).
     void placeMissing(World& world, const Terrain& terrain, const ContentRegistry& content,
                       double nowMillis);
 
     /// placeMissing(), then turns every NPC toward the nearest flower in
     /// `players` (or lets it glance about).
+    /// Get the market gift sites.
     /// Time O(entities), space O(1).
     std::vector<RealmPoint> marketGiftSites(World&, double nowMillis);
 
+    // Update the NPCs in the world.
     // Time O(entities + T), space O(S).
     void run(World& world, const Terrain& terrain, const ContentRegistry& content,
              const std::vector<RealmPoint>& players, double nowMillis);
@@ -145,6 +152,7 @@ class NpcSystem {
     /// block stands as an empty block would have it, on the players' side
     /// offering nothing. NULL_ENTITY for a mob index the content does not
     /// have.
+    /// Spawn the NPC.
     /// Time O(slots + T), space O(S) (including mobAllowedIn() and resolveCircle()).
     Entity spawnNpc(World& world, const Terrain& terrain, const ContentRegistry& content,
                     std::uint16_t mobIndex, Rarity rarity, Vec2 at, Realm realm, double nowMillis,
@@ -154,6 +162,7 @@ class NpcSystem {
     /// `at`, in `realm` -- and of `tier`, when one is given; NULL_ENTITY when
     /// there is none. The reach is measured from the NPC's edge because that
     /// is what a player walks up to.
+    /// Find the service.
     /// Time O(entities), space O(1).
     Entity findService(World& world, NpcService service, Vec2 at, Realm realm, double reach,
                        std::optional<Rarity> tier = std::nullopt);
@@ -161,16 +170,20 @@ class NpcSystem {
     /// The radius an NPC of mob `mobIndex` stands at, at `rarity`: its mob's
     /// own at that tier, pulled down as a band's fixture is for a target dummy
     /// (MobConfig::fixtureSizeScale).
+    /// Calculate the NPC radius.
     /// Time O(1), space O(1).
     static double npcRadius(const ContentRegistry& content, std::uint16_t mobIndex, Rarity rarity);
 
+    // Get the sites.
     // Time O(1), space O(1).
     const std::vector<Site>& sites() const { return sites_; }
 
   private:
+    // Bind the NPC system to the world.
     // Time O(1), space O(1).
     void bind(World& world);
     /// A spot inside a roaming site's area for its NPC to stand on.
+    /// Pick the roaming spot.
     /// Time O(T), space O(S) (including zoneContains() and blocked()).
     Vec2 pickRoamingSpot(const Terrain& terrain, const ContentRegistry& content, const Site& site);
 

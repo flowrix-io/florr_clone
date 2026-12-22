@@ -29,6 +29,7 @@ constexpr double kFrameSeconds = 1.0 / 60.0;
 using Pixels = std::vector<std::uint8_t>;
 
 /// The viewer's own flower, where a frame is centred.
+/// Get the own flower.
 /// Time O(1), space O(1).
 RemoteEntity ownFlower(double health, double shield, double size = 1.0) {
     RemoteEntity flower;
@@ -50,10 +51,12 @@ struct Scene {
     SelfState self;
     double now = 0;
 
+    // Initialize the scene.
     // Time O(1), space O(1).
     Scene(double health, double shield) { set(health, shield); }
 
     /// Settles the flower on these values outright.
+    /// Set the scene value.
     /// Time O(1), space O(1).
     void set(double health, double shield) {
         view.seedForTest(ownFlower(health, shield));
@@ -61,6 +64,7 @@ struct Scene {
         renderer.setSelfState(&self);
     }
 
+    // Run the scene.
     // Time O(ticks + T), space O(1) (including interpolate()).
     void run(double seconds) {
         for (double t = 0; t < seconds; t += kFrameSeconds) {
@@ -69,9 +73,11 @@ struct Scene {
         }
     }
 
+    // Get the opacity.
     // Time O(1), space O(1) (expected).
     double opacity() const { return view.entities().at(kSelf).selfBarOpacity; }
 
+    // Advance the scene by one frame.
     // Time O(T), space O(S) (including draw()).
     Pixels frame() const {
         Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
@@ -83,6 +89,7 @@ struct Scene {
 };
 
 /// A frame with no bar of any kind under the flower.
+/// Get the bare frame.
 /// Time O(T), space O(S) (including frame()).
 Pixels bareFrame() {
     Scene scene(0.5, 0.5);
@@ -91,6 +98,7 @@ Pixels bareFrame() {
 }
 
 /// The first row of the strip that differs from the bare one, or -1.
+/// Get the first changed row.
 /// Time O(bytes), space O(1).
 int firstChangedRow(const Pixels& frame, const Pixels& bare) {
     for (std::size_t i = 0; i < frame.size(); ++i) {
@@ -101,6 +109,7 @@ int firstChangedRow(const Pixels& frame, const Pixels& bare) {
 
 } // namespace
 
+// Check that the viewers own flower wears a health bar only while hurt or shielded.
 // Time O(T), space O(S) (including bareFrame() and differingPixels()).
 TEST(the_viewers_own_flower_wears_a_health_bar_only_while_hurt_or_shielded) {
     const Pixels bare = bareFrame();
@@ -110,6 +119,7 @@ TEST(the_viewers_own_flower_wears_a_health_bar_only_while_hurt_or_shielded) {
     CHECK(testsupport::differingPixels(Scene(1.0, 0.2).frame(), bare) > 200);
 }
 
+// Check that the viewers own health bar fades out once it has filled.
 // Time O(T), space O(S) (including run() and differingPixels()).
 TEST(the_viewers_own_health_bar_fades_out_once_it_has_filled) {
     Scene scene(0.5, 0.0);
@@ -134,6 +144,7 @@ TEST(the_viewers_own_health_bar_fades_out_once_it_has_filled) {
     CHECK_EQ(testsupport::differingPixels(scene.frame(), bareFrame()), 0);
 }
 
+// Check that the viewers own health bar hangs where gardn hangs one.
 // Time O(rows + T), space O(S) (including frame()).
 TEST(the_viewers_own_health_bar_hangs_where_gardn_hangs_one) {
     // gardn's RenderHealth.cc: the line along the bar's middle is 1.33 radii
@@ -163,6 +174,7 @@ TEST(the_viewers_own_health_bar_hangs_where_gardn_hangs_one) {
     }
 }
 
+// Check that the viewers mana bar makes room for their health bar.
 // Time O(T), space O(S) (including bareFrame() and firstChangedRow()).
 TEST(the_viewers_mana_bar_makes_room_for_their_health_bar) {
     const Pixels bare = bareFrame();

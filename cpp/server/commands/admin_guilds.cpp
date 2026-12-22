@@ -11,6 +11,7 @@
 namespace flix {
 using namespace command;
 
+// Rename the guild.
 // Time O(n^2 + T), space O(bytes + nodes + S).
 void GameServer::AdminCommand::renameGuild() {
     if (words.size() < 2 || lowerCase(words[1]) != "rename") return;
@@ -51,6 +52,7 @@ void GameServer::AdminCommand::renameGuild() {
     out("Renamed guild [" + previous + "] to [" + next + "].");
 }
 
+// List the guilds.
 // Time O(n^2 + T), space O(bytes + S).
 void GameServer::AdminCommand::guildList() {
     const Json& guilds = server.database_.storedTable("guilds");
@@ -67,6 +69,7 @@ void GameServer::AdminCommand::guildList() {
     }
 }
 
+// Show details about a guild.
 // Time O(log fields + members * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::guildInfo() {
     const std::string name = normalizeGuildName(rest);
@@ -95,6 +98,7 @@ void GameServer::AdminCommand::guildInfo() {
     out("Members: " + list);
 }
 
+// Add a player to a guild.
 // Time O(n^2 + T), space O(bytes + nodes + S).
 void GameServer::AdminCommand::guildForceJoin() {
     // Guild names can contain spaces. Read the username from the end.

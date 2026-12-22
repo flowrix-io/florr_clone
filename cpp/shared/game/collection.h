@@ -10,11 +10,13 @@ namespace flix {
 // Universal is collectible; operator-created Admin petals earn no points.
 inline constexpr std::array<double, kRarityCount> kCollectionMultipliers{
     {1, 5, 25, 125, 625, 3125, 15625, 78125, 390625, 1953125, 9765625, 0}};
+// Check the collection rarity filter.
 // Time O(bytes + items), space O(1).
 inline bool collectionRarityFilter(std::string filter, int& minimum, int& maximum) {
     minimum = 0;
     maximum = kLadderRarityCount - 1;
     filter.erase(
+        // Choose which filter to remove.
         // Callback time O(1), space O(1).
         std::remove_if(filter.begin(), filter.end(), [](unsigned char c) { return std::isspace(c); }),
         filter.end());

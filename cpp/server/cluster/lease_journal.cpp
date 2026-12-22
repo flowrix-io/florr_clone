@@ -15,11 +15,13 @@
 
 namespace flix::cluster {
 
+// Release resources held by the lease journal.
 // Time O(bytes^2), space O(1).
 LeaseJournal::~LeaseJournal() {
     close();
 }
 
+// Close the lease journal.
 // Time O(bytes^2), space O(1).
 void LeaseJournal::close() {
     flush();
@@ -27,6 +29,7 @@ void LeaseJournal::close() {
     fd_ = -1;
 }
 
+// Open the lease journal.
 // Time O(n^2 log n), space O(bytes + depth) (amortized).
 bool LeaseJournal::open(const std::string& path, std::string& errorOut) {
     close();
@@ -78,6 +81,7 @@ bool LeaseJournal::open(const std::string& path, std::string& errorOut) {
     return true;
 }
 
+// Get the line.
 // Time O(bytes + nodes * log fields), space O(bytes + depth).
 std::string LeaseJournal::line(const std::string& user, const Entry& entry) {
     Json j = Json::object();
@@ -89,6 +93,7 @@ std::string LeaseJournal::line(const std::string& user, const Entry& entry) {
     return j.dump(0) + "\n";
 }
 
+// Record the lease journal.
 // Time O(n log n), space O(bytes + depth) (amortized).
 std::uint64_t LeaseJournal::record(char kind, const std::string& user, std::uint32_t lease,
                                    const std::string& row) {
@@ -107,30 +112,35 @@ std::uint64_t LeaseJournal::record(char kind, const std::string& user, std::uint
     return seq_;
 }
 
+// Get the granted.
 // Time O(n log n), space O(bytes + depth).
 std::uint64_t LeaseJournal::granted(const std::string& user, std::uint32_t lease,
                                     const std::string& row) {
     return record('g', user, lease, row);
 }
 
+// Get the changed.
 // Time O(n log n), space O(bytes + depth).
 std::uint64_t LeaseJournal::changed(const std::string& user, std::uint32_t lease,
                                     const std::string& row) {
     return record('r', user, lease, row);
 }
 
+// Get the returned.
 // Time O(n log n), space O(bytes + depth).
 std::uint64_t LeaseJournal::returned(const std::string& user, std::uint32_t lease,
                                      const std::string& row) {
     return record('e', user, lease, row);
 }
 
+// Get the last applied patch number.
 // Time O(n log n), space O(bytes + depth).
 std::uint64_t LeaseJournal::patched(const std::string& user, std::uint32_t lease,
                                     const std::string& difference) {
     return record('p', user, lease, difference);
 }
 
+// Flush the pending data.
 // Time O(bytes^2), space O(1).
 bool LeaseJournal::flush() {
     if (backlog_.empty() || fd_ < 0) return backlog_.empty() || path_.empty();
@@ -143,6 +153,7 @@ bool LeaseJournal::flush() {
     return true;
 }
 
+// Synchronize the lease journal.
 // Time O(1), space O(1).
 void LeaseJournal::sync(double nowMillis) {
     if (!unsynced_ || fd_ < 0 || nowMillis - lastSyncMillis_ < kSyncMillis) return;
@@ -152,11 +163,13 @@ void LeaseJournal::sync(double nowMillis) {
     unsynced_ = false;
 }
 
+// Identify the source of the start.
 // Time O(1), space O(1).
 void LeaseJournal::startFrom(std::uint64_t seq) {
     if (seq > seq_) seq_ = seq;
 }
 
+// Close the all.
 // Time O(n^2 log n), space O(1).
 void LeaseJournal::closeAll() {
     for (auto& entry : chains_)
@@ -169,6 +182,7 @@ void LeaseJournal::closeAll() {
     }
 }
 
+// Build the taken.
 // Time O(n^2 log n + T), space O(S) (including compact()).
 void LeaseJournal::taken(std::uint64_t seq) {
     if (seq <= taken_) return;
@@ -193,6 +207,7 @@ void LeaseJournal::taken(std::uint64_t seq) {
     compact();
 }
 
+// Build the compact.
 // Time O(entries + bytes + T), space O(bytes + S) (across all chains).
 void LeaseJournal::compact() {
     if (fd_ < 0 || bytes_ + backlog_.size() < kCompactBytes) {
@@ -227,6 +242,7 @@ void LeaseJournal::compact() {
     backlog_.clear();
 }
 
+// Get the unacknowledged.
 // Time O(n^2 + T), space O(bytes + strings + S) (amortized).
 std::vector<LeaseJournal::Recovery> LeaseJournal::unacknowledged(std::uint64_t takenSeq) const {
     std::vector<Recovery> out;

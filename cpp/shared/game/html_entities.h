@@ -33,11 +33,13 @@ inline constexpr const char* kNoBreakSpace = "\xC2\xA0";
 /// `inAttribute` applies the attribute-value rule: a semicolon-less name
 /// followed by a letter, digit or '=' is left alone, so a URL's "?a=1&copy=2"
 /// keeps its "&copy".
+/// Decode the character reference.
 /// Time O(items + iterations + bytes), space O(bytes) (expected).
 void decodeCharacterReference(const std::string& s, std::size_t& at, std::string& out,
                               bool inAttribute = false);
 
 /// Every reference in `s` decoded.
+/// Decode the character references.
 /// Time O(items + bytes + T), space O(bytes + S) (including decodeCharacterReference()).
 std::string decodeCharacterReferences(const std::string& s, bool inAttribute = false);
 

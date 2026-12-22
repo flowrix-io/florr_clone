@@ -11,12 +11,15 @@
 using namespace flix;
 
 /// A database with nothing recorded against the address under test.
+/// Get the no standing.
 /// Callback time O(1), space O(1).
 static const std::function<AddressStanding()> noStanding = [] { return AddressStanding{}; };
 
 /// An address whose accounts have been played `played` times over.
+/// Get the standing.
 /// Time O(1), space O(1).
 static std::function<AddressStanding()> standingOf(int played, int idleToday = 0) {
+    // Build the address history for the test.
     // Callback time O(1), space O(1).
     return [=] { return AddressStanding{idleToday, played}; };
 }
@@ -24,6 +27,7 @@ static std::function<AddressStanding()> standingOf(int played, int idleToday = 0
 /// Counts how often an address's standing is measured.
 struct CountingScan {
     int calls = 0;
+    // Count the scan and check the address.
     // Time O(1), space O(1).
     AddressStanding operator()() { ++calls; return {}; }
 };
@@ -31,6 +35,7 @@ struct CountingScan {
 /// A limiter that enforces, with every bucket full at `now`. A dev build does
 /// not enforce these by default, and this file is precisely the place that is
 /// about enforcement.
+/// Get the enforcing limiter.
 /// Time O(strings + buckets), space O(1).
 static AccountLimiter enforcingLimiter(double now) {
     AccountLimiter limiter;
@@ -39,6 +44,7 @@ static AccountLimiter enforcingLimiter(double now) {
     return limiter;
 }
 
+// Get the headers.
 // Time O(bytes), space O(bytes).
 static net::ForwardedHeaders headers(const std::string& forwardedFor, const std::string& realIp = {},
                                      const std::string& cfConnectingIp = {}) {
@@ -53,6 +59,7 @@ static net::ForwardedHeaders headers(const std::string& forwardedFor, const std:
 // Address keys
 // ---------------------------------------------------------------------------
 
+// Check that address keys agree across every spelling of an address.
 // Time O(n^2), space O(bytes + n).
 TEST(address_keys_agree_across_every_spelling_of_an_address) {
     // The transport hands over `host:port`; the port is not part of the key.
@@ -83,6 +90,7 @@ TEST(address_keys_agree_across_every_spelling_of_an_address) {
 // Which address a connection really comes from
 // ---------------------------------------------------------------------------
 
+// Check that a client that connects directly cannot name itself.
 // Time O(bytes + T), space O(bytes + S) (including clientAddress() and headers()).
 TEST(a_client_that_connects_directly_cannot_name_itself) {
     // Port 2096 is reachable from the internet. Whatever a client writes, a
@@ -96,6 +104,7 @@ TEST(a_client_that_connects_directly_cannot_name_itself) {
     CHECK_EQ(clientAddress("127.0.0.1:4000", {}), std::string("127.0.0.1"));
 }
 
+// Check that nginx on loopback is believed whichever header it sets.
 // Time O(bytes + T), space O(bytes + S) (including clientAddress() and headers()).
 TEST(nginx_on_loopback_is_believed_whichever_header_it_sets) {
     // `proxy_set_header X-Real-IP $remote_addr;` alone.
@@ -116,6 +125,7 @@ TEST(nginx_on_loopback_is_believed_whichever_header_it_sets) {
              std::string("198.51.100.7"));
 }
 
+// Check that two headers that disagree about nginxs hop are both disbelieved.
 // Time O(bytes + T), space O(bytes + S) (including clientAddress() and headers()).
 TEST(two_headers_that_disagree_about_nginxs_hop_are_both_disbelieved) {
     // nginx set only X-Forwarded-For; the client added an X-Real-IP of its
@@ -132,6 +142,7 @@ TEST(two_headers_that_disagree_about_nginxs_hop_are_both_disbelieved) {
              std::string("127.0.0.1"));
 }
 
+// Check that only a trusted proxys forwarded socket came through a proxy.
 // Time O(n^2), space O(bytes + n).
 TEST(only_a_trusted_proxys_forwarded_socket_came_through_a_proxy) {
     // Cloudflare's edge, or nginx or a tunnel on this box, saying who for.
@@ -144,6 +155,7 @@ TEST(only_a_trusted_proxys_forwarded_socket_came_through_a_proxy) {
     CHECK(!cameThroughProxy("203.0.113.9:50000", headers("", "", "203.0.113.7")));
 }
 
+// Check that behind cloudflare the visitor is the one cloudflare names.
 // Time O(bytes + T), space O(bytes + S).
 TEST(behind_cloudflare_the_visitor_is_the_one_cloudflare_names) {
     // Cloudflare -> nginx -> here. nginx's hop is a Cloudflare edge, so the
@@ -165,6 +177,7 @@ TEST(behind_cloudflare_the_visitor_is_the_one_cloudflare_names) {
     CHECK_EQ(addressKey(v6), addressKey("2001:db8:aa:bb:ffff::2"));
 }
 
+// Check that a forged cloudflare header is ignored when cloudflare was not the hop.
 // Time O(bytes + T), space O(bytes + S) (including clientAddress() and headers()).
 TEST(a_forged_cloudflare_header_is_ignored_when_cloudflare_was_not_the_hop) {
     // The DNS-direct hostname reaches nginx without Cloudflare. A client
@@ -180,6 +193,7 @@ TEST(a_forged_cloudflare_header_is_ignored_when_cloudflare_was_not_the_hop) {
              std::string("203.0.113.9"));
 }
 
+// Check that cloudflare edges are recognised to the edge of each range.
 // Time O(n^2), space O(bytes + n).
 TEST(cloudflare_edges_are_recognised_to_the_edge_of_each_range) {
     CHECK(isCloudflareAddress("104.16.0.1"));
@@ -197,6 +211,7 @@ TEST(cloudflare_edges_are_recognised_to_the_edge_of_each_range) {
 // The limits
 // ---------------------------------------------------------------------------
 
+// Check that a release build enforces the limits and a dev build does not.
 // Time O(T), space O(S) (including spendRegistration() and spendLoginAttempt()).
 TEST(a_release_build_enforces_the_limits_and_a_dev_build_does_not) {
     // The switch is a compile definition precisely so it cannot be flipped at
@@ -223,6 +238,7 @@ TEST(a_release_build_enforces_the_limits_and_a_dev_build_does_not) {
     CHECK(off.spendRegistration("1.2.3.4", nullptr, 0).allowed);
 }
 
+// Check that registration allows a burst then drips.
 // Time O(T), space O(S) (including enforcingLimiter() and spendRegistration()).
 TEST(registration_allows_a_burst_then_drips) {
     double now = 1000000;
@@ -245,6 +261,7 @@ TEST(registration_allows_a_burst_then_drips) {
     CHECK(!limiter.spendRegistration("9.9.9.9", noStanding, now).allowed);
 }
 
+// Check that one ipv6 allocation cannot be walked for more accounts.
 // Time O(bytes + T), space O(bytes + S).
 TEST(one_ipv6_allocation_cannot_be_walked_for_more_accounts) {
     const double now = 1000000;
@@ -258,6 +275,7 @@ TEST(one_ipv6_allocation_cannot_be_walked_for_more_accounts) {
     CHECK(allowed == static_cast<int>(kRegisterBurst));
 }
 
+// Check that a network whose accounts get played is not held to the base rate.
 // Time O(T), space O(S) (including enforcingLimiter() and spendRegistration()).
 TEST(a_network_whose_accounts_get_played_is_not_held_to_the_base_rate) {
     // A school: forty accounts made from its one address this month have been
@@ -282,6 +300,7 @@ TEST(a_network_whose_accounts_get_played_is_not_held_to_the_base_rate) {
     CHECK(!big.spendRegistration("198.51.100.1", standingOf(10000), now).allowed);
 }
 
+// Check that only unplayed accounts count against the daily cap.
 // Time O(T), space O(S) (including enforcingLimiter() and spendRegistration()).
 TEST(only_unplayed_accounts_count_against_the_daily_cap) {
     const double now = 1000000;
@@ -298,6 +317,7 @@ TEST(only_unplayed_accounts_count_against_the_daily_cap) {
     CHECK(limiter.spendRegistration("6.6.6.6", standingOf(100, kIdlePerAddressDaily), now).allowed);
 }
 
+// Check that a burst cannot outrun the daily cap between two measures.
 // Time O(T), space O(S) (including enforcingLimiter() and spendRegistration()).
 TEST(a_burst_cannot_outrun_the_daily_cap_between_two_measures) {
     // The standing is measured once a minute. Each account allowed in between
@@ -312,6 +332,7 @@ TEST(a_burst_cannot_outrun_the_daily_cap_between_two_measures) {
     CHECK(next.scope == LimitScope::Daily);
 }
 
+// Check that the global ceiling holds when every request claims a new address.
 // Time O(bytes + T), space O(bytes + S).
 TEST(the_global_ceiling_holds_when_every_request_claims_a_new_address) {
     // The attack the global bucket exists for: 9000 accounts, one per source.
@@ -334,11 +355,13 @@ TEST(the_global_ceiling_holds_when_every_request_claims_a_new_address) {
     CHECK(fresh.scope == LimitScope::Global);
 }
 
+// Check that an address that keeps asking after refusals is sent to the penalty box.
 // Time O(T), space O(S) (including enforcingLimiter() and spendRegistration()).
 TEST(an_address_that_keeps_asking_after_refusals_is_sent_to_the_penalty_box) {
     double now = 1000000;
     AccountLimiter limiter = enforcingLimiter(now);
     CountingScan scan;
+    // Get the counted.
     // Callback time O(1), space O(1).
     const std::function<AddressStanding()> counted = [&] { return scan(); };
 
@@ -373,6 +396,7 @@ TEST(an_address_that_keeps_asking_after_refusals_is_sent_to_the_penalty_box) {
     CHECK(limiter.spendRegistration("4.4.4.4", counted, now).allowed);
 }
 
+// Check that a crowd behind one address refreshing at human speed is never boxed.
 // Time O(T), space O(S) (including enforcingLimiter() and spendRegistration()).
 TEST(a_crowd_behind_one_address_refreshing_at_human_speed_is_never_boxed) {
     // A school with no record yet: the burst goes to the first few, and the
@@ -395,6 +419,7 @@ TEST(a_crowd_behind_one_address_refreshing_at_human_speed_is_never_boxed) {
     CHECK(letIn >= 4);   // one per refill, as the drip promises
 }
 
+// Check that standing is measured once a window not once a request.
 // Time O(T), space O(S) (including enforcingLimiter() and spendRegistration()).
 TEST(standing_is_measured_once_a_window_not_once_a_request) {
     // The measure walks the address's recent accounts. Cheap, but a flood
@@ -403,6 +428,7 @@ TEST(standing_is_measured_once_a_window_not_once_a_request) {
     AccountLimiter limiter = enforcingLimiter(now);
 
     CountingScan scan;
+    // Get the counted.
     // Callback time O(1), space O(1).
     const std::function<AddressStanding()> counted = [&] { return scan(); };
     for (int i = 0; i < 10; ++i) limiter.spendRegistration("4.4.4.6", counted, now);
@@ -413,6 +439,7 @@ TEST(standing_is_measured_once_a_window_not_once_a_request) {
     CHECK_EQ(scan.calls, 2);
 }
 
+// Check that login attempts are budgeted and a success hands its token back.
 // Time O(n^2), space O(S) (including enforcingLimiter() and spendLoginAttempt()).
 TEST(login_attempts_are_budgeted_and_a_success_hands_its_token_back) {
     const double now = 1000000;
@@ -429,6 +456,7 @@ TEST(login_attempts_are_budgeted_and_a_success_hands_its_token_back) {
     CHECK(!limiter.spendLoginAttempt("5.5.5.5", now).allowed);
 }
 
+// Check that refusal logging is throttled so a flood is not also a log flood.
 // Time O(bytes + strings + buckets), space O(bytes).
 TEST(refusal_logging_is_throttled_so_a_flood_is_not_also_a_log_flood) {
     double now = 1000000;

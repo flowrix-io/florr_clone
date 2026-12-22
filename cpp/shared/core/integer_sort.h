@@ -12,6 +12,7 @@ namespace flix {
 // A stable byte pass only needs a histogram and a second buffer. Reuse the
 // buffer across ticks and skip bytes that are identical in every key.
 // A caller whose low bytes are already in order can start above them.
+// Sort unsigned keys one byte at a time.
 // Time O(keys), space O(keys) (fixed-width radix passes).
 template <unsigned OrderedBytes = 0, class Key>
 void sortUnsigned(std::vector<Key>& keys, std::vector<Key>& scratch) {
@@ -30,6 +31,7 @@ void sortUnsigned(std::vector<Key>& keys, std::vector<Key>& scratch) {
 
     scratch.resize(keys.size());
     for (unsigned shift = OrderedBytes * 8; shift < sizeof(Key) * 8; shift += 8) {
+        // Extract the current byte of the sort key.
         // Callback time O(1), space O(1).
         const auto digit = [shift](Key key) { return (key >> shift) & 0xffu; };
         if (!digit(varying)) continue;

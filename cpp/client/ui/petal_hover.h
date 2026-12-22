@@ -48,6 +48,7 @@ namespace flix::ui {
 /// `reloadScale` (defined in menu_inventory.cpp, beside the rows it builds).
 /// `flowerHealth` is the viewer's own max health before petals -- what a
 /// health multiplier is shown as a number of.
+/// Get the petal tooltip.
 /// Time O(bytes), space O(bytes).
 std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity, const SkillSet& skills,
                                       const ReloadScale& reloadScale, double flowerHealth);
@@ -56,21 +57,25 @@ std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity, c
 /// at its base transform -- design units, which is what the pointer is in.
 /// Tiles drawn on any other canvas (a cached picture, a scratch layer) are
 /// not on the screen where they were drawn, and are ignored.
+/// Start the petal hover.
 /// Time O(1), space O(1).
 void beginPetalHover(const Canvas& screen, double mouseX, double mouseY);
 
 /// A tile drawn on `canvas` into `rect`, under the canvas's current transform.
 /// drawItemTile calls this for every filled tile; nothing else needs to.
+/// Note the petal hover.
 /// Time O(1), space O(1).
 void notePetalHover(const Canvas& canvas, Rect rect, std::uint16_t petalIndex, Rarity rarity);
 
 /// The same, for a caller that knows the tile's box in design units already --
 /// one painted through a scratch layer, which notePetalHover cannot place.
+/// Look up the note petal hover at the given position.
 /// Time O(1), space O(1).
 void notePetalHoverAt(Rect designRect, std::uint16_t petalIndex, Rarity rarity);
 
 /// Something opaque was painted over `designRect`: a tile noted before it,
 /// under the pointer, is hidden and no longer answers.
+/// Update the cover petal hover.
 /// Time O(1), space O(1).
 void coverPetalHover(Rect designRect);
 
@@ -80,8 +85,10 @@ void coverPetalHover(Rect designRect);
 /// that is not drawn.
 class PetalHoverClip {
   public:
+    // Initialize the petal hover clip.
     // Time O(1), space O(1).
     PetalHoverClip(const Canvas& canvas, Rect rect);
+    // Release resources held by the petal hover clip.
     // Time O(1), space O(1).
     ~PetalHoverClip();
     PetalHoverClip(const PetalHoverClip&) = delete;
@@ -95,6 +102,7 @@ class PetalHoverClip {
 /// Paints the tooltip for the petal under the pointer, fading it in, and
 /// fading out the last one shown once nothing is. Last thing in the frame's
 /// menu layer, over everything a tile could have been drawn on.
+/// Render the petal hover.
 /// Time O(events + T), space O(S).
 void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag, const Profile& profile,
                      double timeSeconds);

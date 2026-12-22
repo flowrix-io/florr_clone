@@ -39,11 +39,13 @@ constexpr Vec2 kStrikeAt{1000.0, 1000.0};
 /// White enough to be a bolt. The ground under it is a flat biome colour and
 /// nothing else on an empty frame comes near this, so the threshold only has
 /// to separate "painted" from "not painted".
+/// Check for a bolt pixel.
 /// Time O(1), space O(1).
 bool isBoltPixel(const std::vector<std::uint8_t>& rgba, std::size_t index) {
     return rgba[index] > 200 && rgba[index + 1] > 200 && rgba[index + 2] > 200;
 }
 
+// Get the bolt pixels.
 // Time O(items), space O(1).
 std::size_t boltPixels(const std::vector<std::uint8_t>& rgba) {
     std::size_t count = 0;
@@ -54,6 +56,7 @@ std::size_t boltPixels(const std::vector<std::uint8_t>& rgba) {
 }
 
 /// True when some part of a bolt was painted within `reach` pixels of `screen`.
+/// Get the painted.
 /// Time O(rows * columns), space O(1).
 bool paintedNear(const std::vector<std::uint8_t>& rgba, Vec2 screen, double reach) {
     const int minX = std::max(0, static_cast<int>(screen.x - reach));
@@ -70,12 +73,14 @@ bool paintedNear(const std::vector<std::uint8_t>& rgba, Vec2 screen, double reac
 }
 
 /// The camera every frame here is drawn through: on the strike, at zoom one.
+/// Get the frame camera.
 /// Time O(1), space O(1).
 Camera frameCamera() { return testsupport::frameCamera(kFrameSize, kStrikeAt); }
 
 /// One frame of a strike on `targets`, `age` seconds after it landed. No
 /// content and no sprites: the ground falls back to its flat biome colour,
 /// which is all a white bolt has to stand out against.
+/// Render the strike.
 /// Time O(T), space O(S) (including setRealm() and ingestEvents()).
 std::vector<std::uint8_t> renderStrike(const std::vector<Vec2>& targets, double age) {
     Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
@@ -103,6 +108,7 @@ std::vector<std::uint8_t> renderStrike(const std::vector<Vec2>& targets, double 
 
 // ---------------------------------------------------------------------------
 
+// Check that a strike paints an arm to every mob it names.
 // Time O(targets + T), space O(S).
 TEST(a_strike_paints_an_arm_to_every_mob_it_names) {
     const std::vector<Vec2> targets = {
@@ -129,6 +135,7 @@ TEST(a_strike_paints_an_arm_to_every_mob_it_names) {
     }
 }
 
+// Check that an arm wanders off the straight line between its ends.
 // Time O(T), space O(S) (including renderStrike()).
 TEST(an_arm_wanders_off_the_straight_line_between_its_ends) {
     // A bolt drawn as a plain segment is a laser, not lightning. Nothing here
@@ -164,6 +171,7 @@ TEST(an_arm_wanders_off_the_straight_line_between_its_ends) {
     CHECK(furthest > 4.0);
 }
 
+// Check that a strike fades out instead of hanging on the screen.
 // Time O(T), space O(S) (including boltPixels() and renderStrike()).
 TEST(a_strike_fades_out_instead_of_hanging_on_the_screen) {
     const std::vector<Vec2> targets = {{kStrikeAt.x + 120.0, kStrikeAt.y}};
@@ -201,6 +209,7 @@ struct Ink {
     std::size_t pixels = 0;
 };
 
+// Get the ink.
 // Time O(items), space O(1).
 Ink inkOf(const std::vector<std::uint8_t>& rgba) {
     Ink ink;
@@ -220,6 +229,7 @@ Ink inkOf(const std::vector<std::uint8_t>& rgba) {
 /// One frame of a single damage number reported with `flags`, on the tick it
 /// arrived. Nothing else is on the screen, so every painted pixel belongs to
 /// the number or to its outline.
+/// Render the number.
 /// Time O(T), space O(S) (including fontsReady() and setRealm()).
 std::vector<std::uint8_t> renderNumber(std::uint8_t flags) {
     // A number is TEXT, and text needs the font the game ships. Without it the
@@ -252,6 +262,7 @@ std::vector<std::uint8_t> renderNumber(std::uint8_t flags) {
 
 } // namespace
 
+// Check that a strikes number is painted cyan.
 // Time O(T), space O(S) (including inkOf() and renderNumber()).
 TEST(a_strikes_number_is_painted_cyan) {
     // #36ffe7, the palette's lightning colour: green full, blue just under it
@@ -272,6 +283,7 @@ TEST(a_strikes_number_is_painted_cyan) {
     CHECK(ink.b > ink.g * 0.85);
 }
 
+// Check that an ordinary hit and a poison tick keep their own colours.
 // Time O(T), space O(S) (including inkOf() and renderNumber()).
 TEST(an_ordinary_hit_and_a_poison_tick_keep_their_own_colours) {
     // The other two channels, so the cyan above is one channel's colour rather
@@ -292,11 +304,13 @@ TEST(an_ordinary_hit_and_a_poison_tick_keep_their_own_colours) {
     CHECK(poison.r > poison.b * 0.5);
 }
 
+// Check that a share too small to print is held until it adds up.
 // Time O(T), space O(S) (including test setup).
 TEST(a_share_too_small_to_print_is_held_until_it_adds_up) {
     // A termite colony splits every hit over thirty bodies, so each one is
     // reported a tenth of a point at a time. Drawn as it came, that is a
     // stream of "-0"; held, it surfaces as a real number once it is worth one.
+    // Render the shares.
     // Callback time O(items^2 + T), space O(S) (amortized).
     const auto renderShares = [](int count) {
         CHECK(testsupport::fontsReady());
@@ -348,6 +362,7 @@ struct Sim {
     Query<Transform, Body> collidable{world};
     std::uint32_t nextNetId = 1;
 
+    // Look up the actor.
     // Time O(1), space O(1).
     Entity actor(Vec2 at, double radius, double health, Team team) {
         const Entity e = world.create();
@@ -362,6 +377,7 @@ struct Sim {
         return e;
     }
 
+    // Look up the player.
     // Time O(1), space O(1).
     Entity player(Vec2 at) {
         const Entity e = actor(at, 20.0, 500.0, Team::Players);
@@ -373,6 +389,7 @@ struct Sim {
     /// A wild mob of `configIndex`, carrying the body contact its config
     /// states. `radius` is passed rather than derived so a test can put two
     /// bodies a known distance apart without solving for the tier's size.
+    /// Look up the mob.
     /// Time O(1), space O(1).
     Entity mob(Vec2 at, std::uint16_t configIndex, double contactDamage, double radius = 20.0) {
         const Entity e = actor(at, radius, 500.0, Team::Hostiles);
@@ -383,9 +400,11 @@ struct Sim {
         return e;
     }
 
+    // Rebuild the grid.
     // Time O(entities + T), space O(S).
     void rebuildGrid() {
         grid.clear();
+        // Add the body to the spatial grid.
         // Callback time O(cells + newSlots), space O(S) (including insert()).
         collidable.each([&](Entity e, Transform& transform, Body& body) {
             grid.insert(e, Realm::Overworld, transform.position, body.radius);
@@ -394,6 +413,7 @@ struct Sim {
 
     /// One whole tick, events cleared first so every assertion reads THIS
     /// tick's wire rather than the sum of every tick a test has run.
+    /// Advance the simulation by one step.
     /// Time O(T), space O(S) (including clear() and rebuildGrid()).
     void step(double nowMillis, const ContentRegistry& content,
               double dt = net::kTickSeconds) {
@@ -402,10 +422,12 @@ struct Sim {
         combat.run(world, grid, content, nowMillis, dt, commands, events);
     }
 
+    // Get the health.
     // Time O(1), space O(1).
     double health(Entity e) { return world.get<Health>(e).current; }
 
     /// The strikes reported this tick.
+    /// Get the bolts.
     /// Time O(events), space O(events) (amortized).
     std::vector<const WireEvent*> bolts() const {
         std::vector<const WireEvent*> out;
@@ -416,6 +438,7 @@ struct Sim {
     }
 
     /// Every Damage event this tick that was reported as a strike's.
+    /// Get the cyan numbers.
     /// Time O(events), space O(events) (amortized).
     std::vector<const WireEvent*> cyanNumbers() const {
         std::vector<const WireEvent*> out;
@@ -443,8 +466,10 @@ struct SimContent {
     std::uint16_t berry = kInvalidIndex;   ///< lands its hits as lightning
 };
 
+// Get the simulation content.
 // Time O(T), space O(S).
 const SimContent& simContent() {
+    // Read the current state.
     // Callback time O(T), space O(S) (including loadFixtureContent() and tempDir()).
     static const SimContent state = [] {
         SimContent c;
@@ -475,6 +500,7 @@ const SimContent& simContent() {
 
 /// A petal orbiting `owner` and sitting on top of `at`, for the one case that
 /// must NOT discharge anything.
+/// Look up the petal at this position.
 /// Time O(T), space O(S) (including simContent()).
 Entity petalAt(Sim& sim, Entity owner, Vec2 at, std::uint16_t configIndex = kInvalidIndex) {
     const Entity e = sim.world.create();
@@ -493,6 +519,7 @@ Entity petalAt(Sim& sim, Entity owner, Vec2 at, std::uint16_t configIndex = kInv
 
 // --- the config ------------------------------------------------------------
 
+// Check that a lightning spec defaults its trigger to the reach of the strike.
 // Time O(T), space O(S) (including simContent()).
 TEST(a_lightning_spec_defaults_its_trigger_to_the_reach_of_the_strike) {
     const SimContent& content = simContent();
@@ -520,6 +547,7 @@ TEST(a_lightning_spec_defaults_its_trigger_to_the_reach_of_the_strike) {
 
 // --- striking at range -----------------------------------------------------
 
+// Check that a mob shocks a flower that comes inside its radius.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_shocks_a_flower_that_comes_inside_its_radius) {
     Sim sim;
@@ -555,6 +583,7 @@ TEST(a_mob_shocks_a_flower_that_comes_inside_its_radius) {
     CHECK(sim.world.has<LightningClock>(mob));
 }
 
+// Check that a mob throws nothing at a flower outside its radius.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_throws_nothing_at_a_flower_outside_its_radius) {
     Sim sim;
@@ -572,6 +601,7 @@ TEST(a_mob_throws_nothing_at_a_flower_outside_its_radius) {
     CHECK(!sim.world.has<LightningClock>(mob));
 }
 
+// Check that a mob holds its charge between strikes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_holds_its_charge_between_strikes) {
     Sim sim;
@@ -596,6 +626,7 @@ TEST(a_mob_holds_its_charge_between_strikes) {
     CHECK_EQ(sim.bolts().size(), std::size_t(1));
 }
 
+// Check that a strike reaches every flower in the disc and no mob at all.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_strike_reaches_every_flower_in_the_disc_and_no_mob_at_all) {
     Sim sim;
@@ -625,6 +656,7 @@ TEST(a_strike_reaches_every_flower_in_the_disc_and_no_mob_at_all) {
 
 // --- striking on contact ---------------------------------------------------
 
+// Check that a summoned striker shocks wild mobs and never a flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_summoned_striker_shocks_wild_mobs_and_never_a_flower) {
     Sim sim;
@@ -645,6 +677,7 @@ TEST(a_summoned_striker_shocks_wild_mobs_and_never_a_flower) {
     CHECK_EQ(sim.bolts().size(), std::size_t(1));
 }
 
+// Check that a summoned striker with only flowers near it holds its charge.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_summoned_striker_with_only_flowers_near_it_holds_its_charge) {
     Sim sim;
@@ -660,6 +693,7 @@ TEST(a_summoned_striker_with_only_flowers_near_it_holds_its_charge) {
     CHECK(!sim.world.has<LightningClock>(pet));
 }
 
+// Check that a summoned contact striker shocks the wild mob it touches.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_summoned_contact_striker_shocks_the_wild_mob_it_touches) {
     Sim sim;
@@ -679,6 +713,7 @@ TEST(a_summoned_contact_striker_shocks_the_wild_mob_it_touches) {
     CHECK_NEAR(sim.health(owner), 500.0, 1e-9);
 }
 
+// Check that a contact striker shocks the flower it touches.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_contact_striker_shocks_the_flower_it_touches) {
     Sim sim;
@@ -704,6 +739,7 @@ TEST(a_contact_striker_shocks_the_flower_it_touches) {
     CHECK_EQ(sim.cyanNumbers().size(), std::size_t(1));
 }
 
+// Check that a contact striker does not reach a flower it is not touching.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_contact_striker_does_not_reach_a_flower_it_is_not_touching) {
     Sim sim;
@@ -719,6 +755,7 @@ TEST(a_contact_striker_does_not_reach_a_flower_it_is_not_touching) {
     CHECK_NEAR(sim.health(player), 500.0, 1e-9);
 }
 
+// Check that a contact strike washes over the flowers around the one touched.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_contact_strike_washes_over_the_flowers_around_the_one_touched) {
     Sim sim;
@@ -738,6 +775,7 @@ TEST(a_contact_strike_washes_over_the_flowers_around_the_one_touched) {
     if (!bolts.empty()) CHECK_EQ(bolts[0]->points.size(), std::size_t(2));
 }
 
+// Check that a contact striker holds its charge between strikes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_contact_striker_holds_its_charge_between_strikes) {
     Sim sim;
@@ -748,6 +786,7 @@ TEST(a_contact_striker_holds_its_charge_between_strikes) {
     // (gardn's bounce, bounceOffMob), so a test that only stepped the clock
     // would be measuring the bump rather than the charge. Walked back in each
     // time, which is what a player holding a direction is doing anyway.
+    // Build the touching.
     // Callback time O(1), space O(1).
     const auto touching = [&] { sim.world.get<Transform>(player).position = {50, 0}; };
 
@@ -768,6 +807,7 @@ TEST(a_contact_striker_holds_its_charge_between_strikes) {
 
 // --- the case that must not discharge --------------------------------------
 
+// Check that a contact striker throws nothing when a petal hits it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_contact_striker_throws_nothing_when_a_petal_hits_it) {
     Sim sim;
@@ -790,6 +830,7 @@ TEST(a_contact_striker_throws_nothing_when_a_petal_hits_it) {
     CHECK(!sim.world.has<LightningClock>(mob));
 }
 
+// Check that a ranged striker shocks on proximity even while a petal is hitting it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_ranged_striker_shocks_on_proximity_even_while_a_petal_is_hitting_it) {
     Sim sim;
@@ -810,6 +851,7 @@ TEST(a_ranged_striker_shocks_on_proximity_even_while_a_petal_is_hitting_it) {
 
 // --- what the number is painted in -----------------------------------------
 
+// Check that only a strike is reported as lightning.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(only_a_strike_is_reported_as_lightning) {
     Sim sim;
@@ -828,6 +870,7 @@ TEST(only_a_strike_is_reported_as_lightning) {
     CHECK(sim.bolts().empty());
 }
 
+// Check that a lightning damage petal hits as lightning and strikes nothing else.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_lightning_damage_petal_hits_as_lightning_and_strikes_nothing_else) {
     Sim sim;
@@ -849,6 +892,7 @@ TEST(a_lightning_damage_petal_hits_as_lightning_and_strikes_nothing_else) {
     CHECK_NEAR(sim.health(bystander), 500.0, 1e-9);
 }
 
+// Check that a lightning damage petals shot hits as lightning and strikes nothing else.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_lightning_damage_petals_shot_hits_as_lightning_and_strikes_nothing_else) {
     Sim sim;
@@ -881,6 +925,7 @@ TEST(a_lightning_damage_petals_shot_hits_as_lightning_and_strikes_nothing_else) 
     CHECK_NEAR(sim.health(bystander), 500.0, 1e-9);
 }
 
+// Check that a lightning burst reports its chip as lightning.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_lightning_burst_reports_its_chip_as_lightning) {
     Sim sim;
@@ -908,6 +953,7 @@ TEST(a_lightning_burst_reports_its_chip_as_lightning) {
     if (!cyan.empty()) CHECK_EQ(cyan[0]->netId, sim.world.get<NetId>(mob).value);
 }
 
+// Check that an unmarked burst still reports an ordinary hit.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_unmarked_burst_still_reports_an_ordinary_hit) {
     Sim sim;
@@ -930,6 +976,7 @@ TEST(an_unmarked_burst_still_reports_an_ordinary_hit) {
     CHECK(sim.cyanNumbers().empty());
 }
 
+// Check that a one shot burst lands once however long the tick.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_one_shot_burst_lands_once_however_long_the_tick) {
     Sim sim;
@@ -962,6 +1009,7 @@ TEST(a_one_shot_burst_lands_once_however_long_the_tick) {
 
 // --- the shipped data ------------------------------------------------------
 
+// Check that the shipped jellyfish and fireflies declare the strikes they should.
 // Time O(items + bytes + T), space O(bytes + S) (including shippedContent() and mobIndex()).
 TEST(the_shipped_jellyfish_and_fireflies_declare_the_strikes_they_should) {
     const ContentRegistry& registry = testsupport::shippedContent();
@@ -1006,6 +1054,7 @@ TEST(the_shipped_jellyfish_and_fireflies_declare_the_strikes_they_should) {
 // tiers a player meets them at, while the low tiers kept working -- which is
 // what "sometimes I see a blue number" looks like from the outside.
 
+// Check that a big mobs strike still reaches the flower touching it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_big_mobs_strike_still_reaches_the_flower_touching_it) {
     const SimContent& content = simContent();
@@ -1028,6 +1077,7 @@ TEST(a_big_mobs_strike_still_reaches_the_flower_touching_it) {
     }
 }
 
+// Check that a big mobs strike still leaves its own body.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_big_mobs_strike_still_leaves_its_own_body) {
     const SimContent& content = simContent();
@@ -1050,6 +1100,7 @@ TEST(a_big_mobs_strike_still_leaves_its_own_body) {
     if (!bolts.empty()) CHECK_NEAR(bolts[0]->radius, 700.0, 1e-9);
 }
 
+// Check that the trigger range clears the body too.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_trigger_range_clears_the_body_too) {
     const SimContent& content = simContent();
@@ -1065,6 +1116,7 @@ TEST(the_trigger_range_clears_the_body_too) {
     CHECK_NEAR(sim.health(player), 480.0, 1e-9);
 }
 
+// Check that the shipped mobs reach a flower touching them at every tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_shipped_mobs_reach_a_flower_touching_them_at_every_tier) {
     // The shipped numbers, walked up the whole ladder. This is the test that

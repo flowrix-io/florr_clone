@@ -6,6 +6,7 @@
 
 namespace flix {
 
+// Record a stack in the inventory index.
 // Time O(1 + newSlots), space O(newSlots) (amortized).
 void Inventory::index(std::size_t i) {
     const auto& stack = stacks_[i];
@@ -17,12 +18,14 @@ void Inventory::index(std::size_t i) {
         hasDuplicates_ = true;
 }
 
+// Append a stack and update the index.
 // Time O(1 + newSlots), space O(1 + newSlots) (amortized).
 void Inventory::push_back(Stack stack) {
     stacks_.push_back(stack);
     index(stacks_.size() - 1);
 }
 
+// Deduct the quantities reserved for pending changes.
 // Time O(stacks), space O(1).
 void Inventory::subtractStaged(std::uint16_t petal, Rarity rarity, std::uint32_t amount) {
     for (Stack& stack : stacks_) {
@@ -32,12 +35,14 @@ void Inventory::subtractStaged(std::uint16_t petal, Rarity rarity, std::uint32_t
     }
 }
 
+// Apply the pending inventory changes.
 // Time O(stacks + updates + counts + newSlots), space O(stacks + updates + counts + newSlots) (expected).
 void Inventory::apply(const std::vector<Update>& updates) {
     if (updates.empty()) return;
 
     // Most pickups update or add one stack. The existing index is enough
     // until a deletion or a legacy split stack changes the order.
+    // Check the entry against the requested counts.
     // Callback time O(1), space O(1).
     if (!hasDuplicates_ && std::all_of(updates.begin(), updates.end(), [](const Update& update) {
             return update.counts.size() == 1;

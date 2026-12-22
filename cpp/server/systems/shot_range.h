@@ -16,12 +16,14 @@ namespace flix {
 inline constexpr double kPlayerShotRangeScale = 2.0;
 
 /// The speed a petal's shot flies at: its own, doubled at the admin tier.
+/// Get the petal shot speed.
 /// Time O(1), space O(1).
 inline double petalShotSpeed(const ProjectileSpec& spec, Rarity rarity) {
     return spec.speed * (rarity == Rarity::Admin ? 2.0 : 1.0);
 }
 
 /// The whole distance a petal's shot is given when it leaves the ring.
+/// Get the petal shot range.
 /// Time O(1), space O(1).
 inline double petalShotRange(const ProjectileSpec& spec, Rarity rarity) {
     return spec.distance * adminReachScale(rarity) * kPlayerShotRangeScale;

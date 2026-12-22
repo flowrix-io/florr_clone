@@ -17,6 +17,7 @@
 
 using namespace flix;
 
+// Check that the shipped rainbow is drawn by the fast path.
 // Time O(items + T), space O(S).
 TEST(the_shipped_rainbow_is_drawn_by_the_fast_path) {
     const ContentRegistry& content = testsupport::shippedContent();
@@ -30,6 +31,7 @@ TEST(the_shipped_rainbow_is_drawn_by_the_fast_path) {
     CHECK_EQ(plain, 1);
 }
 
+// Check that a rainbow shot is the colour its document paints.
 // Time O(items + T), space O(S) (amortized).
 TEST(a_rainbow_shot_is_the_colour_its_document_paints) {
     const ContentRegistry& content = testsupport::shippedContent();

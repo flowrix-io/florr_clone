@@ -37,11 +37,13 @@ constexpr double kPetalGlowAlpha = 76.0 / 255.0;
 
 } // namespace
 
+// Render the petal glow.
 // Time O(1), space O(1).
 void WorldRenderer::drawPetalGlow(Canvas& canvas, double radius, std::uint32_t rgb, int bands) const {
     if (radius <= 1.0) return;
     // The browser build bakes a three-stop radial gradient: 0.6 at the centre,
     // 0.25 at 40%, 0 at the rim.
+    // Calculate the opacity of the radial glow.
     // Callback time O(1), space O(1).
     fillRadialRamp(canvas, radius, rgb, bands, [radius](double r) {
         const double knee = radius * 0.4;
@@ -50,6 +52,7 @@ void WorldRenderer::drawPetalGlow(Canvas& canvas, double radius, std::uint32_t r
     });
 }
 
+// Render the petal sprite.
 // Time O(n^2), space O(bytes).
 void WorldRenderer::drawPetalSprite(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
                                     Vec2 at, double timeSeconds) const {
@@ -185,6 +188,7 @@ void WorldRenderer::drawPetalSprite(Canvas& canvas, const RemoteEntity& entity, 
     canvas.restore();
 }
 
+// Render the drop.
 // Time O(T), space O(S) (including drawItemTile()).
 void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at, std::uint16_t typeIndex,
                              Rarity rarity, double rotation, double scale, double alpha,
@@ -221,6 +225,7 @@ void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at, std:
             static_cast<std::uint64_t>(typeIndex) * 1000003u + static_cast<std::uint64_t>(rarity);
         if (alpha < 1.0) canvas.setGlobalAlpha(static_cast<float>(alpha));
         const bool baked = drawCachedSprite(
+            // Render the artwork into the cache.
             // Callback time O(T), space O(S) (including drawItemTile()).
             canvas, &kDropOwner, variant, -box * 0.5, -box * 0.5, box, box, [&](Canvas& bitmap) {
                 ui::ItemTile still;

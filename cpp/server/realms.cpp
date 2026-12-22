@@ -19,6 +19,7 @@
 
 namespace flix {
 
+// Move the entity to realm.
 // Time O(entities + T), space O(S).
 void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
     if (!world_.isAlive(entity)) return;
@@ -99,6 +100,7 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
     // when somebody takes a teleporter and not per tick.
     // Across the Custom boundary, clearHostedGear retires the old kit.
     if (!crossingCustom)
+        // Set the position of the entity.
         // Callback time O(1), space O(1).
         Query<Transform>{world_}.each([&](Entity other, Transform& at) {
             if (other == entity) return;
@@ -144,6 +146,7 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
     enforceSquadBiome(squadIdOf(*session));
 }
 
+// Send the realm change.
 // Time O(T), space O(S) (including reset() and writeMapGrid()).
 void GameServer::sendRealmChange(Session& session, Vec2 position, bool preserveView) {
     if (!preserveView) views_[session.connection].reset();
@@ -157,6 +160,7 @@ void GameServer::sendRealmChange(Session& session, Vec2 position, bool preserveV
     connection->send(w);
 }
 
+// Send the teleported.
 // Time O(n), space O(bytes).
 void GameServer::sendTeleported(Entity entity) {
     Session* session = sessionForEntity(entity);
@@ -168,6 +172,7 @@ void GameServer::sendTeleported(Entity entity) {
     connection->send(w);
 }
 
+// Get the biome of realm.
 // Time O(bytes), space O(bytes).
 std::string GameServer::biomeOfRealm(Realm realm) const {
     // The two generated realms answer with the picker ids they are asked for
@@ -187,6 +192,7 @@ std::string GameServer::biomeOfRealm(Realm realm) const {
     return map->prestige() ? kPrestigeMapPrefix + map->biome() : map->biome();
 }
 
+// Format the biome label.
 // Time O(choices * bytes + T), space O(bytes + depth).
 std::string GameServer::biomeLabel(const std::string& biome) const {
     if (biome.empty()) return biome;
@@ -203,8 +209,10 @@ std::string GameServer::biomeLabel(const std::string& biome) const {
     return biome;
 }
 
+// Get the realms of biome.
 // Time O(maps * bytes + T), space O(bytes + maps + S) (amortized).
 std::vector<Realm> GameServer::realmsOfBiome(const std::string& name) const {
+    // Combine the next value with the result.
     // Callback time O(bytes), space O(bytes).
     const auto fold = [](std::string text) {
         text = lowerCase(text);
@@ -227,6 +235,7 @@ std::vector<Realm> GameServer::realmsOfBiome(const std::string& name) const {
     return realms;
 }
 
+// Get the biome of entity.
 // Time O(bytes), space O(bytes).
 std::string GameServer::biomeOfEntity(Entity entity) const {
     if (entity == NULL_ENTITY || !world_.isAlive(entity)) return {};
@@ -234,6 +243,7 @@ std::string GameServer::biomeOfEntity(Entity entity) const {
     return transform != nullptr ? biomeOfRealm(transform->realm) : std::string();
 }
 
+// Get the chosen door.
 // Time O(log fields + entries * bytes), space O(bytes).
 const SpawnChoice* GameServer::chosenDoor(const Session& session) const {
     if (helConfinementRemaining(session) > 0) return nullptr;
@@ -245,6 +255,7 @@ const SpawnChoice* GameServer::chosenDoor(const Session& session) const {
     return door;
 }
 
+// Find the spawn realm.
 // Time O(log fields + entries * bytes), space O(bytes).
 Realm GameServer::spawnRealmFor(const Session& session) const {
     if (helConfinementRemaining(session) > 0) {
@@ -270,6 +281,7 @@ Realm GameServer::spawnRealmFor(const Session& session) const {
     return found ? twin : plain;
 }
 
+// Get the live record.
 // Time O(1), space O(1).
 PlayerRecord& GameServer::liveRecord(Session& session) {
     if (session.eventKit) return *session.eventKit;
@@ -277,6 +289,7 @@ PlayerRecord& GameServer::liveRecord(Session& session) {
     return database_.progress(session.userId);
 }
 
+// Get the view record.
 // Time O(bytes), space O(1).
 const PlayerRecord& GameServer::viewRecord(const Session& session) const {
     if (session.eventKit) return *session.eventKit;
@@ -287,6 +300,7 @@ const PlayerRecord& GameServer::viewRecord(const Session& session) const {
     return kNoRecordYet;
 }
 
+// Start the arena run.
 // Time O(slots * bytes), space O(bytes + slots).
 std::unique_ptr<PlayerRecord> GameServer::startArenaRun(const PlayerRecord& account) const {
     // The reference's enterPvpArena: five common basics and five empty slots,
@@ -302,6 +316,7 @@ std::unique_ptr<PlayerRecord> GameServer::startArenaRun(const PlayerRecord& acco
     return run;
 }
 
+// End the arena run.
 // Time O(T), space O(S) (including stashCustomRun() and petalIndex()).
 void GameServer::endArenaRun(Session& session) {
     // The Custom mode's record is not a run: it waits for the next visit.
@@ -320,6 +335,7 @@ void GameServer::endArenaRun(Session& session) {
     // that joined, emptied the bar and left banked a quarter of the kit every
     // lap -- and one crafted up in the ring first came out a tier higher.
     const std::uint16_t starter = content().petalIndex("basic");
+    // Process one inventory stack.
     // Callback time O(log fields + fields * bytes), space O(bytes).
     forEachBagStack(session.arena->inventory, [&](Rarity rarity, const std::string& key, int count) {
         if (starter != kInvalidIndex && petalIndexFromInventoryKey(key) == starter) return;
@@ -330,6 +346,7 @@ void GameServer::endArenaRun(Session& session) {
     database_.markDirty();
 }
 
+// Settle the arena death.
 // Time O(T), space O(S) (including settleCustomDeath() and sessionForEntity()).
 void GameServer::settleArenaDeath(Session& victim, Entity killer) {
     if (victim.customRun) {
@@ -346,6 +363,7 @@ void GameServer::settleArenaDeath(Session& victim, Entity killer) {
                 theirs->score += mine->score;
             }
         }
+        // Process one inventory stack.
         // Callback time O(log fields + fields * bytes), space O(bytes).
         forEachBagStack(victim.arena->inventory, [&](Rarity rarity, const std::string& key, int count) {
             if (count > 0) winner->arena->addItem(rarity, key, count);
@@ -357,9 +375,11 @@ void GameServer::settleArenaDeath(Session& victim, Entity killer) {
     sendProfile(victim);
 }
 
+// Get the admin change maze.
 // Time O(n + T), space O(bytes + S).
 std::string GameServer::adminChangeMaze(const std::string& argument) {
     static const std::array<const char*, 3> kBiomeNames = {{"garden", "desert", "ocean"}};
+    // Get the biome name.
     // Callback time O(1), space O(1).
     const auto biomeName = [](MazeBiome biome) { return kBiomeNames[static_cast<std::size_t>(biome)]; };
 
@@ -412,6 +432,7 @@ std::string GameServer::adminChangeMaze(const std::string& argument) {
     const Vec2 entrance = activeMaze().spawn();
     Query<PlayerTag, Transform> flowers{world_};
     std::vector<Entity> inside;
+    // Collect matching flowers.
     // Callback time O(1), space O(1) (amortized).
     flowers.each([&](Entity entity, PlayerTag&, Transform& transform) {
         if (transform.realm == Realm::Maze) inside.push_back(entity);
@@ -427,6 +448,7 @@ std::string GameServer::adminChangeMaze(const std::string& argument) {
            std::to_string(mazeDayOffset_) + ".";
 }
 
+// Send the maze info.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::sendMazeInfo(net::Connection& connection) {
     ByteWriter w;
@@ -435,6 +457,7 @@ void GameServer::sendMazeInfo(net::Connection& connection) {
     connection.send(w);
 }
 
+// Broadcast the maze info.
 // Time O(sessions + T), space O(S) (including find() and sendMazeInfo()).
 void GameServer::broadcastMazeInfo() {
     for (auto& entry : sessions_) {

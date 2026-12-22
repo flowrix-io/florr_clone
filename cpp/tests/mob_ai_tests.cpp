@@ -38,8 +38,10 @@ namespace {
 /// Loaded from the staged content directory, the one a harness server boots
 /// on (test_data.h), so a test file that loads content before or after this
 /// one ends up with exactly the same registry.
+/// Check whether the content is ready.
 /// Time O(T), space O(S).
 bool contentReady() {
+    // Check whether the operation succeeded.
     // Callback time O(T), space O(S) (including loadContent() and dataDir()).
     static const bool ok = [] {
         std::string error;
@@ -83,20 +85,27 @@ struct Sim {
     std::uint64_t totalAttacks = 0;
     std::uint64_t totalPromotions = 0;
 
+    // Initialize the simulation.
     // Time O(1), space O(1).
     Sim() : ai(world), movers(world), placed(world), players(world) {}
 
+    // Get the position.
     // Time O(1), space O(1).
     Vec2 positionOf(Entity e) { return world.get<Transform>(e).position; }
+    // Get the velocity.
     // Time O(1), space O(1).
     Vec2 velocityOf(Entity e) { return world.get<Motion>(e).velocity; }
+    // Get the angle.
     // Time O(1), space O(1).
     double angleOf(Entity e) { return world.get<Transform>(e).angle; }
+    // Get the brain.
     // Time O(1), space O(1).
     MobAi& brainOf(Entity e) { return world.get<MobAi>(e); }
+    // Get the gap.
     // Time O(1), space O(1).
     double gap(Entity a, Entity b) { return distance(positionOf(a), positionOf(b)); }
 
+    // Spawn the mob.
     // Time O(items + bytes + slots), space O(bytes + slots).
     Entity spawnMob(const char* id, Vec2 at, Rarity rarity = Rarity::Common) {
         const std::uint16_t index = content().mobIndex(id);
@@ -146,6 +155,7 @@ struct Sim {
     }
 
     /// Seeds still seated on `mob`.
+    /// Get the ring.
     /// Time O(slots), space O(1).
     int ringOf(Entity mob) {
         const MobPetalRing* ring = world.tryGet<MobPetalRing>(mob);
@@ -159,15 +169,18 @@ struct Sim {
 
     /// Shots in flight. The ring pass defers its create, so this is only
     /// meaningful after the tick that fired has flushed.
+    /// Get the shots.
     /// Time O(entities), space O(1).
     std::size_t shots() {
         std::size_t count = 0;
         Query<Projectile> live{world};
+        // Count matching projectiles.
         // Callback time O(1), space O(1).
         live.each([&](Entity, Projectile&) { ++count; });
         return count;
     }
 
+    // Spawn the player.
     // Time O(1), space O(1).
     Entity spawnPlayer(Vec2 at, double aggroBonus = 0.0, double aggroRangeScale = 1.0) {
         const Entity e = world.create();
@@ -185,6 +198,7 @@ struct Sim {
 
     /// What combat does to a mob: takes health, lights the damage flash, and
     /// credits the ledger. The AI reads exactly those three and nothing else.
+    /// Hurt the simulation.
     /// Time O(1), space O(1).
     void hurt(Entity mob, Entity by, double damage = 5.0) {
         Health& health = world.get<Health>(mob);
@@ -193,9 +207,11 @@ struct Sim {
         if (Bounty* bounty = world.tryGet<Bounty>(mob)) bounty->credit(by, damage);
     }
 
+    // Rebuild the grid.
     // Time O(entities + T), space O(S).
     void rebuildGrid() {
         grid.clear();
+        // Add the placed to the spatial grid.
         // Callback time O(cells + newSlots), space O(S) (including insert()).
         placed.each([&](Entity e, Transform& transform) {
             const Body* body = world.tryGet<Body>(e);
@@ -203,16 +219,19 @@ struct Sim {
         });
     }
 
+    // Refresh the active.
     // Time O(items + players), space O(1).
     void refreshActive() {
         if (!autoActive) return;
         active.clear();
+        // Collect matching players.
         // Callback time O(1), space O(1) (amortized).
         players.each([&](Entity, PlayerTag&, Transform& transform) {
             active.push_back({transform.position, transform.realm});
         });
     }
 
+    // Build the accumulate.
     // Time O(1), space O(1).
     void accumulate() {
         const MobAiSystem::Stats& s = ai.stats();
@@ -227,6 +246,7 @@ struct Sim {
     /// movement -- there is no movement here, so the two meet the same bodies.
     /// Facing is an invariant that holds BETWEEN intent and movement, so
     /// asserting it needs a tick that stops there.
+    /// Update the intent.
     /// Time O(items + T), space O(S).
     void tickIntent(int count = 1) {
         for (int i = 0; i < count; ++i) {
@@ -241,6 +261,7 @@ struct Sim {
         }
     }
 
+    // Advance the simulation by one tick.
     // Time O(items * entities + T), space O(S).
     void tick(int count = 1) {
         for (int i = 0; i < count; ++i) {
@@ -249,6 +270,7 @@ struct Sim {
             CommandBuffer commands(world);
             ai.run(world, terrain, grid, active, now, dt, commands);
             accumulate();
+            // Inspect each mover.
             // Callback time O(1), space O(1).
             movers.each([&](Entity, Transform& transform, Motion& motion) {
                 transform.position += motion.velocity * dt;
@@ -268,6 +290,7 @@ struct Sim {
 const Vec2 kOrigin{30000.0, 30000.0};
 
 /// Attaches `self` to the chain behind `ahead`.
+/// Link the mob AI.
 /// Time O(1), space O(1).
 void link(Sim& sim, Entity self, Entity ahead, double spacing) {
     BodySegment segment;
@@ -283,6 +306,7 @@ void link(Sim& sim, Entity self, Entity ahead, double spacing) {
 // Facing
 // ---------------------------------------------------------------------------
 
+// Check that facing turns toward travel at a limited rate.
 // Time O(1), space O(1).
 TEST(facing_turns_toward_travel_at_a_limited_rate) {
     // A quarter turn asked for, a tenth of a radian allowed.
@@ -292,6 +316,7 @@ TEST(facing_turns_toward_travel_at_a_limited_rate) {
     CHECK_NEAR(steerFacing(0.0, Vec2{0, 1}, false, false, 10.0), kPi / 2, 1e-12);
 }
 
+// Check that facing takes the short way round the wrap.
 // Time O(1), space O(1).
 TEST(facing_takes_the_short_way_round_the_wrap) {
     // 3.0 to -3.0 is a 0.28 radian turn, not a 6 radian one.
@@ -301,6 +326,7 @@ TEST(facing_takes_the_short_way_round_the_wrap) {
     CHECK(std::fabs(steerFacing(3.0, Vec2::fromAngle(-3.0), false, false, 0.1)) > 3.0);
 }
 
+// Check that facing holds its angle when there is no travel.
 // Time O(1), space O(1).
 TEST(facing_holds_its_angle_when_there_is_no_travel) {
     CHECK_NEAR(steerFacing(1.25, Vec2{0, 0}, false, false, 10.0), 1.25, 1e-12);
@@ -309,6 +335,7 @@ TEST(facing_holds_its_angle_when_there_is_no_travel) {
     CHECK_NEAR(steerFacing(1.25, Vec2{0, 1}, false, false, std::nan("")), 1.25, 1e-12);
 }
 
+// Check that facing honours hide rotation and reversed.
 // Time O(1), space O(1).
 TEST(facing_honours_hide_rotation_and_reversed) {
     // hideRotation wins over everything, travel and reversed included.
@@ -319,6 +346,7 @@ TEST(facing_honours_hide_rotation_and_reversed) {
     CHECK_NEAR(steerFacing(0.0, Vec2{0, 1}, false, true, 10.0), -kPi / 2, 1e-12);
 }
 
+// Check that a mob faces its new heading on the tick it picks it.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_mob_faces_its_new_heading_on_the_tick_it_picks_it) {
     CHECK(contentReady());
@@ -338,6 +366,7 @@ TEST(a_mob_faces_its_new_heading_on_the_tick_it_picks_it) {
     CHECK_NEAR(sim.angleOf(mob), kPi / 2, 0.05);
 }
 
+// Check that reversed mobs face away from where they are going.
 // Time O(T), space O(S) (including tempDir() and mobIndex()).
 TEST(reversed_mobs_face_away_from_where_they_are_going) {
     // A neutral mob that hops, drawn reversed. No shipped mob is both any
@@ -372,6 +401,7 @@ TEST(reversed_mobs_face_away_from_where_they_are_going) {
 // Hostile
 // ---------------------------------------------------------------------------
 
+// Check that no idle mover travels faster for being bigger.
 // Time O(bytes + T), space O(bytes + S).
 TEST(no_idle_mover_travels_faster_for_being_bigger) {
     CHECK(contentReady());
@@ -386,6 +416,7 @@ TEST(no_idle_mover_travels_faster_for_being_bigger) {
     // Measured as PATH LENGTH rather than displacement, so the answer does not
     // depend on which way the moves in the window happened to be aimed. Every
     // Sim seeds the AI alike, so each tier draws the same headings.
+    // Look up the path.
     // Callback time O(T), space O(S) (including spawnMob() and tickIntent()).
     const auto pathOf = [](const char* id, Rarity rarity, bool chainHead) {
         Sim sim;
@@ -411,6 +442,7 @@ TEST(no_idle_mover_travels_faster_for_being_bigger) {
     }
 }
 
+// Check that a gardn mob hops gardns stride whatever its speed or size.
 // Time O(T), space O(S) (including contentReady() and mobIndex()).
 TEST(a_gardn_mob_hops_gardns_stride_whatever_its_speed_or_size) {
     CHECK(contentReady());
@@ -420,6 +452,7 @@ TEST(a_gardn_mob_hops_gardns_stride_whatever_its_speed_or_size) {
     // authored speed instead, a ladybug at a tenth of a flower's speed crept
     // twelve units a cycle and looked parked. Both are `gardn_ai`, nearly five
     // times apart in authored speed.
+    // Look up the path.
     // Callback time O(ticks + T), space O(S) (including spawnMob() and tickIntent()).
     const auto pathOf = [](const char* id, Rarity rarity = Rarity::Common) {
         Sim sim;
@@ -445,6 +478,7 @@ TEST(a_gardn_mob_hops_gardns_stride_whatever_its_speed_or_size) {
     }
 }
 
+// Check that a gardn pursuit builds into its speed and carries it through a turn.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_gardn_pursuit_builds_into_its_speed_and_carries_it_through_a_turn) {
     CHECK(contentReady());
@@ -483,6 +517,7 @@ TEST(a_gardn_pursuit_builds_into_its_speed_and_carries_it_through_a_turn) {
     CHECK_NEAR(sim.velocityOf(ant).x, coasting.x * decay, 1e-6);
 }
 
+// Check that hostile mob charges a player inside its range.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hostile_mob_charges_a_player_inside_its_range) {
     CHECK(contentReady());
@@ -497,6 +532,7 @@ TEST(hostile_mob_charges_a_player_inside_its_range) {
     CHECK(sim.gap(mob, player) < before - 30.0);
 }
 
+// Check that hostile mob never notices a flower standing on its spot in another realm.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(hostile_mob_never_notices_a_flower_standing_on_its_spot_in_another_realm) {
     CHECK(contentReady());
@@ -522,6 +558,7 @@ TEST(hostile_mob_never_notices_a_flower_standing_on_its_spot_in_another_realm) {
     CHECK_EQ(sim.brainOf(mob).target, here);
 }
 
+// Check that hostile mob ignores a player beyond its range.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hostile_mob_ignores_a_player_beyond_its_range) {
     CHECK(contentReady());
@@ -536,6 +573,7 @@ TEST(hostile_mob_ignores_a_player_beyond_its_range) {
     CHECK_EQ(sim.totalSkipped, std::uint64_t(0));
 }
 
+// Check that a raised aggro radius is noticed from further away.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_raised_aggro_radius_is_noticed_from_further_away) {
     CHECK(contentReady());
@@ -548,6 +586,7 @@ TEST(a_raised_aggro_radius_is_noticed_from_further_away) {
     CHECK_EQ(sim.brainOf(mob).target, player);
 }
 
+// Check that worn poo shrinks the range a mob notices that player from.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(worn_poo_shrinks_the_range_a_mob_notices_that_player_from) {
     CHECK(contentReady());
@@ -574,6 +613,7 @@ TEST(worn_poo_shrinks_the_range_a_mob_notices_that_player_from) {
     CHECK_EQ(close.brainOf(near).target, stinky);
 }
 
+// Check that aggro is measured from the mobs centre not its skin.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(aggro_is_measured_from_the_mobs_centre_not_its_skin) {
     CHECK(contentReady());
@@ -594,6 +634,7 @@ TEST(aggro_is_measured_from_the_mobs_centre_not_its_skin) {
     CHECK_EQ(sim.brainOf(mob).target, player);
 }
 
+// Check that poo shrinks the whole range body included.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(poo_shrinks_the_whole_range_body_included) {
     CHECK(contentReady());
@@ -608,6 +649,7 @@ TEST(poo_shrinks_the_whole_range_body_included) {
     CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
 }
 
+// Check that a mob picks the bare flower over a nearer one wearing poo.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_mob_picks_the_bare_flower_over_a_nearer_one_wearing_poo) {
     CHECK(contentReady());
@@ -621,6 +663,7 @@ TEST(a_mob_picks_the_bare_flower_over_a_nearer_one_wearing_poo) {
     CHECK_EQ(sim.brainOf(mob).target, bare);
 }
 
+// Check that a hostile mob lets go past half again its aggro range.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_hostile_mob_lets_go_past_half_again_its_aggro_range) {
     CHECK(contentReady());
@@ -644,6 +687,7 @@ TEST(a_hostile_mob_lets_go_past_half_again_its_aggro_range) {
     CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
 }
 
+// Check that a glowing flower is held on half again its raised circle.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_poo_coming_back_mid_chase_does_not_shake_a_hostile_mob) {
     CHECK(contentReady());
@@ -680,6 +724,7 @@ TEST(a_glowing_flower_is_held_on_half_again_its_raised_circle) {
     CHECK_EQ(sim.brainOf(mob).target, player);
 }
 
+// Check that a wall drops a hostile target only after a second and a half.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_wall_drops_a_hostile_target_only_after_a_second_and_a_half) {
     CHECK(contentReady());
@@ -737,6 +782,7 @@ TEST(a_wall_drops_a_hostile_target_only_after_a_second_and_a_half) {
     }
 }
 
+// Check that a neutral mob chases what hurt it through a wall.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_neutral_mob_chases_what_hurt_it_through_a_wall) {
     CHECK(contentReady());
@@ -756,6 +802,7 @@ TEST(a_neutral_mob_chases_what_hurt_it_through_a_wall) {
     CHECK_EQ(sim.brainOf(mob).target, player);
 }
 
+// Check that a hostile mob turns on whoever hurt it from inside its leash.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_hostile_mob_turns_on_whoever_hurt_it_from_inside_its_leash) {
     CHECK(contentReady());
@@ -780,6 +827,7 @@ TEST(a_hostile_mob_turns_on_whoever_hurt_it_from_inside_its_leash) {
     CHECK_EQ(far.brainOf(distant).target, NULL_ENTITY);
 }
 
+// Check that an aggro range past the retain radius acquires only what it can hold.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(an_aggro_range_past_the_retain_radius_acquires_only_what_it_can_hold) {
     CHECK(contentReady());
@@ -805,6 +853,7 @@ TEST(an_aggro_range_past_the_retain_radius_acquires_only_what_it_can_hold) {
     CHECK_EQ(sim.brainOf(mob).target, player);
 }
 
+// Check that aggro drops when the target dies.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(aggro_drops_when_the_target_dies) {
     CHECK(contentReady());
@@ -820,6 +869,7 @@ TEST(aggro_drops_when_the_target_dies) {
     CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
 }
 
+// Check that a held target costs no further broadphase queries.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_held_target_costs_no_further_broadphase_queries) {
     CHECK(contentReady());
@@ -833,6 +883,7 @@ TEST(a_held_target_costs_no_further_broadphase_queries) {
     CHECK_EQ(sim.totalConsidered, std::uint64_t(50));
 }
 
+// Check that a mob with nothing to chase goes looking again every tick.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_with_nothing_to_chase_goes_looking_again_every_tick) {
     CHECK(contentReady());
@@ -856,6 +907,7 @@ TEST(a_mob_with_nothing_to_chase_goes_looking_again_every_tick) {
 // Passive and neutral
 // ---------------------------------------------------------------------------
 
+// Check that passive mob never seeks a player standing next to it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(passive_mob_never_seeks_a_player_standing_next_to_it) {
     CHECK(contentReady());
@@ -869,6 +921,7 @@ TEST(passive_mob_never_seeks_a_player_standing_next_to_it) {
     CHECK_EQ(sim.totalAttacks, std::uint64_t(0));
 }
 
+// Check that a passive mob that is hit neither retaliates nor bolts.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_passive_mob_that_is_hit_neither_retaliates_nor_bolts) {
     CHECK(contentReady());
@@ -892,6 +945,7 @@ TEST(a_passive_mob_that_is_hit_neither_retaliates_nor_bolts) {
     CHECK(distance(sim.positionOf(mob), kOrigin) < kEnemyWanderRange * 2.0);
 }
 
+// Check that no amount of damage turns a passive mob on its attacker.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(no_amount_of_damage_turns_a_passive_mob_on_its_attacker) {
     CHECK(contentReady());
@@ -912,6 +966,7 @@ TEST(no_amount_of_damage_turns_a_passive_mob_on_its_attacker) {
     CHECK_EQ(sim.totalScans, std::uint64_t(0));   // and it never went looking
 }
 
+// Check that a mob with no damage ledger has nobody to flee from.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_with_no_damage_ledger_has_nobody_to_flee_from) {
     CHECK(contentReady());
@@ -928,6 +983,7 @@ TEST(a_mob_with_no_damage_ledger_has_nobody_to_flee_from) {
     (void)player;
 }
 
+// Check that elemental freeze stalls a common mob and slows a fast boss.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(elemental_freeze_stalls_a_common_mob_and_slows_a_fast_boss) {
     CHECK(contentReady());
@@ -957,6 +1013,7 @@ TEST(elemental_freeze_stalls_a_common_mob_and_slows_a_fast_boss) {
     }
 }
 
+// Check that neutral mob retaliates only after it is hurt.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(neutral_mob_retaliates_only_after_it_is_hurt) {
     CHECK(contentReady());
@@ -975,6 +1032,7 @@ TEST(neutral_mob_retaliates_only_after_it_is_hurt) {
     CHECK_EQ(sim.totalScans, std::uint64_t(0));                 // still no broadphase query
 }
 
+// Check that a glowing flower draws a neutral mob inside its raised circle.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_glowing_flower_draws_a_neutral_mob_inside_its_raised_circle) {
     CHECK(contentReady());
@@ -1002,6 +1060,7 @@ TEST(a_glowing_flower_draws_a_neutral_mob_inside_its_raised_circle) {
     CHECK_EQ(scaled.brainOf(ranged).target, bright);
 }
 
+// Check that a neutral mob drawn by a glow passes over the bare flower beside it.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_neutral_mob_drawn_by_a_glow_passes_over_the_bare_flower_beside_it) {
     CHECK(contentReady());
@@ -1013,6 +1072,7 @@ TEST(a_neutral_mob_drawn_by_a_glow_passes_over_the_bare_flower_beside_it) {
     CHECK_EQ(sim.brainOf(mob).target, glowing);
 }
 
+// Check that a neutral mob never scans while nobody glows.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_neutral_mob_never_scans_while_nobody_glows) {
     CHECK(contentReady());
@@ -1027,6 +1087,7 @@ TEST(a_neutral_mob_never_scans_while_nobody_glows) {
     CHECK_EQ(sim.totalScans, std::uint64_t(0));
 }
 
+// Check that neutral mob loses interest when its target runs far enough.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(neutral_mob_loses_interest_when_its_target_runs_far_enough) {
     CHECK(contentReady());
@@ -1053,6 +1114,7 @@ TEST(neutral_mob_loses_interest_when_its_target_runs_far_enough) {
     CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
 }
 
+// Check that retaliation reaches further than the mobs own aggro range.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(retaliation_reaches_further_than_the_mobs_own_aggro_range) {
     CHECK(contentReady());
@@ -1084,6 +1146,7 @@ TEST(retaliation_reaches_further_than_the_mobs_own_aggro_range) {
     }
 }
 
+// Check that a neutral mob lets go of the provoker that died.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_neutral_mob_lets_go_of_the_provoker_that_died) {
     CHECK(contentReady());
@@ -1102,6 +1165,7 @@ TEST(a_neutral_mob_lets_go_of_the_provoker_that_died) {
     CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
 }
 
+// Check that a wandering mob drifts but stays near its anchor.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wandering_mob_drifts_but_stays_near_its_anchor) {
     CHECK(contentReady());
@@ -1122,6 +1186,7 @@ TEST(a_wandering_mob_drifts_but_stays_near_its_anchor) {
 // Sandstorm and stationary
 // ---------------------------------------------------------------------------
 
+// Check that sandstorm ignores a player standing in it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(sandstorm_ignores_a_player_standing_in_it) {
     CHECK(contentReady());
@@ -1140,6 +1205,7 @@ TEST(sandstorm_ignores_a_player_standing_in_it) {
     CHECK_NEAR(sim.angleOf(mob), 0.0, 1e-12);
 }
 
+// Check that a sandstorm holds its heading until its own clock re rolls it.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_sandstorm_holds_its_heading_until_its_own_clock_re_rolls_it) {
     // Re-rolled outright, three times a second, and never in between: a storm
@@ -1166,6 +1232,7 @@ TEST(a_sandstorm_holds_its_heading_until_its_own_clock_re_rolls_it) {
                sim.now - net::kTickMillis + kSandstormHeadingMillis, 1e-6);
 }
 
+// Check that a stationary mob never moves.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_stationary_mob_never_moves) {
     CHECK(contentReady());
@@ -1186,6 +1253,7 @@ TEST(a_stationary_mob_never_moves) {
 // Contact attacks
 // ---------------------------------------------------------------------------
 
+// Check that a mob in contact stamps its attack on the configured cadence.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_mob_in_contact_stamps_its_attack_on_the_configured_cadence) {
     CHECK(contentReady());
@@ -1203,6 +1271,7 @@ TEST(a_mob_in_contact_stamps_its_attack_on_the_configured_cadence) {
     CHECK_EQ(sim.totalAttacks, std::uint64_t(2));
 }
 
+// Check that a mob out of reach does not stamp an attack.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_mob_out_of_reach_does_not_stamp_an_attack) {
     CHECK(contentReady());
@@ -1214,6 +1283,7 @@ TEST(a_mob_out_of_reach_does_not_stamp_an_attack) {
     CHECK_EQ(sim.totalAttacks, std::uint64_t(0));
 }
 
+// Check that the combat hit ledger gates the attack the AI intends.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(the_combat_hit_ledger_gates_the_attack_the_ai_intends) {
     CHECK(contentReady());
@@ -1239,6 +1309,7 @@ TEST(the_combat_hit_ledger_gates_the_attack_the_ai_intends) {
 /// at kOrigin sees.
 const double kUnseenReach = ViewBox{}.half.x;
 
+// Check that a mob no flower sees neither thinks nor moves.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_no_flower_sees_neither_thinks_nor_moves) {
     CHECK(contentReady());
@@ -1258,6 +1329,7 @@ TEST(a_mob_no_flower_sees_neither_thinks_nor_moves) {
     CHECK_NEAR(distance(sim.positionOf(far), farAt), 0.0, 1e-12);
 }
 
+// Check that a mob whose body reaches into a streamed box is seen.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_whose_body_reaches_into_a_streamed_box_is_seen) {
     CHECK(contentReady());
@@ -1273,6 +1345,7 @@ TEST(a_mob_whose_body_reaches_into_a_streamed_box_is_seen) {
     CHECK_EQ(sim.totalSkipped, std::uint64_t(0));
 }
 
+// Check that a boss thinks every tick however far from everybody it stands.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_thinks_every_tick_however_far_from_everybody_it_stands) {
     // Super and up is always loaded: announced to the whole server and
@@ -1290,6 +1363,7 @@ TEST(a_boss_thinks_every_tick_however_far_from_everybody_it_stands) {
     CHECK_EQ(sim.totalSkipped, std::uint64_t(10));
 }
 
+// Check that an empty activity field is permissive not a freeze.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_empty_activity_field_is_permissive_not_a_freeze) {
     CHECK(contentReady());
@@ -1315,6 +1389,7 @@ TEST(an_empty_activity_field_is_permissive_not_a_freeze) {
 // Segmented bodies
 // ---------------------------------------------------------------------------
 
+// Check that segments trail the one ahead at their spacing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(segments_trail_the_one_ahead_at_their_spacing) {
     CHECK(contentReady());
@@ -1344,6 +1419,7 @@ TEST(segments_trail_the_one_ahead_at_their_spacing) {
     CHECK_NEAR(sim.gap(second, first), 40.0, 6.0);
 }
 
+// Check that a segment on top of its leader unfolds instead of producing nan.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_segment_on_top_of_its_leader_unfolds_instead_of_producing_nan) {
     CHECK(contentReady());
@@ -1360,6 +1436,7 @@ TEST(a_segment_on_top_of_its_leader_unfolds_instead_of_producing_nan) {
     CHECK_NEAR(sim.gap(first, head), 40.0, 1e-9);
 }
 
+// Check that a segment with no spacing falls back to its own body.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_segment_with_no_spacing_falls_back_to_its_own_body) {
     CHECK(contentReady());
@@ -1375,6 +1452,7 @@ TEST(a_segment_with_no_spacing_falls_back_to_its_own_body) {
     CHECK_NEAR(sim.gap(first, head), radius * kSegmentSpacingPerRadius, 1e-9);
 }
 
+// Check that a decapitated segment is promoted and keeps its own tail.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_decapitated_segment_is_promoted_and_keeps_its_own_tail) {
     CHECK(contentReady());
@@ -1402,6 +1480,7 @@ TEST(a_decapitated_segment_is_promoted_and_keeps_its_own_tail) {
     CHECK_NEAR(sim.gap(second, first), 40.0, 6.0);
 }
 
+// Check that a segment behind a corpse is promoted before the reaper runs.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_segment_behind_a_corpse_is_promoted_before_the_reaper_runs) {
     CHECK(contentReady());
@@ -1419,6 +1498,7 @@ TEST(a_segment_behind_a_corpse_is_promoted_before_the_reaper_runs) {
     CHECK_EQ(sim.totalPromotions, std::uint64_t(1));
 }
 
+// Check that a cycle in the chain is cut rather than walked forever.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_cycle_in_the_chain_is_cut_rather_than_walked_forever) {
     CHECK(contentReady());
@@ -1436,6 +1516,7 @@ TEST(a_cycle_in_the_chain_is_cut_rather_than_walked_forever) {
     CHECK_EQ(sim.totalPromotions, std::uint64_t(2));
 }
 
+// Check that two segments claiming one leader do not make the chain a tree.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(two_segments_claiming_one_leader_do_not_make_the_chain_a_tree) {
     CHECK(contentReady());
@@ -1454,6 +1535,7 @@ TEST(two_segments_claiming_one_leader_do_not_make_the_chain_a_tree) {
     CHECK_EQ(sim.totalPromotions, std::uint64_t(1));
 }
 
+// Check that a distant chain is still walked so it is never mistaken for a cycle.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_distant_chain_is_still_walked_so_it_is_never_mistaken_for_a_cycle) {
     CHECK(contentReady());
@@ -1479,6 +1561,7 @@ TEST(a_distant_chain_is_still_walked_so_it_is_never_mistaken_for_a_cycle) {
 
 namespace {
 
+// Create the nest.
 // Time O(bytes + items + slots), space O(bytes + slots).
 Entity makeNest(Sim& sim, const char* childId, int maxAlive, int rarityOffset,
                 Rarity rarity = Rarity::Rare) {
@@ -1498,6 +1581,7 @@ Entity makeNest(Sim& sim, const char* childId, int maxAlive, int rarityOffset,
 
 /// One escort on `nest`'s brood list, as SpawnSystem::runNests would have put
 /// it there. The AI spawns nothing; all it does with the list is prune it.
+/// Add the escort.
 /// Time O(1), space O(1) (amortized).
 Entity addEscort(Sim& sim, Entity nest) {
     const Entity child = sim.world.create();
@@ -1509,6 +1593,7 @@ Entity addEscort(Sim& sim, Entity nest) {
 
 } // namespace
 
+// Check that a nests brood never counts a corpse or a gone escort.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_nests_brood_never_counts_a_corpse_or_a_gone_escort) {
     CHECK(contentReady());
@@ -1531,6 +1616,7 @@ TEST(a_nests_brood_never_counts_a_corpse_or_a_gone_escort) {
     if (!brood.empty()) CHECK_EQ(brood.front(), standing);
 }
 
+// Check that a dying nest releases its brood rather than taking it along.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dying_nest_releases_its_brood_rather_than_taking_it_along) {
     CHECK(contentReady());
@@ -1546,6 +1632,7 @@ TEST(a_dying_nest_releases_its_brood_rather_than_taking_it_along) {
     for (const Entity child : brood) CHECK(sim.world.isAlive(child));
 }
 
+// Check that a big nests escorts are leashed from its rim not its centre.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_big_nests_escorts_are_leashed_from_its_rim_not_its_centre) {
     // An ultra server is 630 units in radius. Measured from its centre, the
@@ -1584,6 +1671,7 @@ TEST(a_big_nests_escorts_are_leashed_from_its_rim_not_its_centre) {
 // Robustness
 // ---------------------------------------------------------------------------
 
+// Check that a slow reduces the speed the mob asks for.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_slow_reduces_the_speed_the_mob_asks_for) {
     CHECK(contentReady());
@@ -1603,6 +1691,7 @@ TEST(a_slow_reduces_the_speed_the_mob_asks_for) {
     CHECK_NEAR(sim.velocityOf(mob).length(), 0.95 * kPlayerMaxSpeed * 0.5, 1.0);
 }
 
+// Check that a mob type outside the content tables is inert rather than undefined.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_type_outside_the_content_tables_is_inert_rather_than_undefined) {
     CHECK(contentReady());
@@ -1626,6 +1715,7 @@ TEST(a_mob_type_outside_the_content_tables_is_inert_rather_than_undefined) {
     CHECK_NEAR(sim.velocityOf(e).length(), 0.0, 1e-6);
 }
 
+// Check that a pet is not steered by the wild mob AI.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_is_not_steered_by_the_wild_mob_ai) {
     CHECK(contentReady());
@@ -1647,6 +1737,7 @@ TEST(a_pet_is_not_steered_by_the_wild_mob_ai) {
     CHECK(distance(sim.positionOf(pet), kOrigin) < kEnemyWanderRange * 2.0);
 }
 
+// Check that a sandstorm pet past its leash comes home rather than vanishing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sandstorm_pet_past_its_leash_comes_home_rather_than_vanishing) {
     CHECK(contentReady());
@@ -1675,6 +1766,7 @@ TEST(a_sandstorm_pet_past_its_leash_comes_home_rather_than_vanishing) {
     CHECK_NEAR(sim.velocityOf(storm).length(), 0.0, 1e-9);
 }
 
+// Check that a sandstorm pet pulls ahead of a running owner but stays on its leash.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sandstorm_pet_pulls_ahead_of_a_running_owner_but_stays_on_its_leash) {
     CHECK(contentReady());
@@ -1703,6 +1795,7 @@ TEST(a_sandstorm_pet_pulls_ahead_of_a_running_owner_but_stays_on_its_leash) {
     CHECK(farthest < kViewportHeight * 0.5);
 }
 
+// Check that a pet fights the wild mob nearest its owner not itself.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_fights_the_wild_mob_nearest_its_owner_not_itself) {
     CHECK(contentReady());
@@ -1721,6 +1814,7 @@ TEST(a_pet_fights_the_wild_mob_nearest_its_owner_not_itself) {
     CHECK(sim.velocityOf(pet).x < 0.0);
 }
 
+// Check that a pet goes for a target dummy but never the oracle.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_goes_for_a_target_dummy_but_never_the_oracle) {
     // A target dummy stands on the hostiles' side to be hit -- a pet included,
@@ -1730,6 +1824,7 @@ TEST(a_pet_goes_for_a_target_dummy_but_never_the_oracle) {
     const Entity owner = sim.spawnPlayer(kOrigin);
     const Entity pet = sim.spawnMob("soldier_ant", kOrigin + Vec2{400, 0});
     sim.world.add<Pet>(pet, Pet{owner, 0});
+    // Get the NPC.
     // Callback time O(1), space O(1).
     const auto npc = [&](Vec2 at, Team side) {
         const Entity e = sim.world.create();
@@ -1747,6 +1842,7 @@ TEST(a_pet_goes_for_a_target_dummy_but_never_the_oracle) {
     CHECK_EQ(sim.brainOf(pet).target, dummy);
 }
 
+// Check that a pet switches to a mob that comes nearer its owner.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_switches_to_a_mob_that_comes_nearer_its_owner) {
     CHECK(contentReady());
@@ -1767,6 +1863,7 @@ TEST(a_pet_switches_to_a_mob_that_comes_nearer_its_owner) {
     CHECK_EQ(sim.brainOf(pet).target, close);
 }
 
+// Check that a pet off its owners screen drops its fight and walks back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_off_its_owners_screen_drops_its_fight_and_walks_back) {
     CHECK(contentReady());
@@ -1795,6 +1892,7 @@ TEST(a_pet_off_its_owners_screen_drops_its_fight_and_walks_back) {
     }
 }
 
+// Check that a pet behind a wall is stuck rather than teleported or recalled.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_behind_a_wall_is_stuck_rather_than_teleported_or_recalled) {
     CHECK(contentReady());
@@ -1821,6 +1919,7 @@ TEST(a_pet_behind_a_wall_is_stuck_rather_than_teleported_or_recalled) {
     CHECK(sim.velocityOf(pet).x < 0.0);
 }
 
+// Check that a pet trapped in sight of its owner is flagged for recall.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_trapped_in_sight_of_its_owner_is_flagged_for_recall) {
     CHECK(contentReady());
@@ -1848,6 +1947,7 @@ namespace {
 
 /// Puts a cursor of `tier` on `owner`, its pointer `aimDistance` out along
 /// `aimAngle` -- what the petal pass and handleInput would leave there.
+/// Wear the cursor.
 /// Time O(1), space O(1).
 void wearCursor(Sim& sim, Entity owner, Rarity tier, double aimAngle, std::uint16_t aimDistance) {
     PlayerModifiers& mods = sim.world.get<PlayerModifiers>(owner);
@@ -1860,6 +1960,7 @@ void wearCursor(Sim& sim, Entity owner, Rarity tier, double aimAngle, std::uint1
 
 } // namespace
 
+// Check that a worn cursor walks pets at or below its tier to the pointer.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_worn_cursor_walks_pets_at_or_below_its_tier_to_the_pointer) {
     CHECK(contentReady());
@@ -1891,6 +1992,7 @@ TEST(a_worn_cursor_walks_pets_at_or_below_its_tier_to_the_pointer) {
     CHECK(sim.velocityOf(below).length() < 15.0);
 }
 
+// Check that a cursor pointer is held to the screen its owner claims.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_cursor_pointer_is_held_to_the_screen_its_owner_claims) {
     CHECK(contentReady());
@@ -1921,6 +2023,7 @@ TEST(a_cursor_pointer_is_held_to_the_screen_its_owner_claims) {
     CHECK(sim.velocityOf(pet).x < 0.0);
 }
 
+// Check that a summoned centipedes body follows it and goes with it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_summoned_centipedes_body_follows_it_and_goes_with_it) {
     CHECK(contentReady());
@@ -1960,6 +2063,7 @@ TEST(a_summoned_centipedes_body_follows_it_and_goes_with_it) {
     CHECK_EQ(sim.totalPromotions, std::uint64_t(0));
 }
 
+// Check that a dead mob stops steering.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dead_mob_stops_steering) {
     CHECK(contentReady());
@@ -1976,6 +2080,7 @@ TEST(a_dead_mob_stops_steering) {
     CHECK_NEAR(sim.velocityOf(mob).length(), 0.0, 1e-12);
 }
 
+// Check that a degenerate time step is a no op.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_degenerate_time_step_is_a_no_op) {
     CHECK(contentReady());
@@ -1997,6 +2102,7 @@ TEST(a_degenerate_time_step_is_a_no_op) {
     CHECK(commands.empty());
 }
 
+// Check that a mob does not aggro through a wall.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_mob_does_not_aggro_through_a_wall) {
     CHECK(contentReady());
@@ -2021,10 +2127,12 @@ namespace {
 
 /// The one shot a volley left in the world, or NULL_ENTITY while the shooter
 /// is still on cooldown.
+/// Get the first shot.
 /// Time O(shots), space O(1).
 Entity firstShot(Sim& sim) {
     Query<ProjectileTag, Transform, Body, Motion, Projectile> shots(sim.world);
     Entity found = NULL_ENTITY;
+    // Find the matching shot.
     // Callback time O(1), space O(1).
     shots.each([&](Entity e, ProjectileTag&, Transform&, Body&, Motion&, Projectile&) {
         if (found == NULL_ENTITY) found = e;
@@ -2034,10 +2142,12 @@ Entity firstShot(Sim& sim) {
 
 /// How many shots a volley has put in the world. Under tickIntent() nothing
 /// moves or expires, so this only ever counts up: it is a fire counter.
+/// Get the shot count.
 /// Time O(shots), space O(1).
 int shotCount(Sim& sim) {
     Query<ProjectileTag> shots(sim.world);
     int n = 0;
+    // Count matching shots.
     // Callback time O(1), space O(1).
     shots.each([&](Entity, ProjectileTag&) { ++n; });
     return n;
@@ -2045,6 +2155,7 @@ int shotCount(Sim& sim) {
 
 /// Ticks until the shooter fires, so the test does not depend on the mob's
 /// decision cadence.
+/// Fire and catch.
 /// Time O(ticks + T), space O(S) (including tick() and firstShot()).
 Entity fireAndCatch(Sim& sim, int maxTicks = 200) {
     for (int i = 0; i < maxTicks; ++i) {
@@ -2057,6 +2168,7 @@ Entity fireAndCatch(Sim& sim, int maxTicks = 200) {
 
 } // namespace
 
+// Check that a hornets missile inherits the hornets size.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_hornets_missile_inherits_the_hornets_size) {
     CHECK(contentReady());
@@ -2091,6 +2203,7 @@ TEST(a_hornets_missile_inherits_the_hornets_size) {
     CHECK(sim.world.has<HitCooldowns>(shot));
 }
 
+// Check that a divided mobs piece fires its share of the shot.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_divided_mobs_piece_fires_its_share_of_the_shot) {
     CHECK(contentReady());
@@ -2113,6 +2226,7 @@ TEST(a_divided_mobs_piece_fires_its_share_of_the_shot) {
                whole.world.get<Projectile>(full).damage * 0.25, 1e-9);
 }
 
+// Check that a stinger shooter comes round before it fires.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_stinger_shooter_comes_round_before_it_fires) {
     CHECK(contentReady());
@@ -2163,6 +2277,7 @@ TEST(a_stinger_shooter_comes_round_before_it_fires) {
     CHECK(muzzle.x > 0.0);
 }
 
+// Check that a stinger shooter holds the pose before it shoots.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_stinger_shooter_holds_the_pose_before_it_shoots) {
     CHECK(contentReady());
@@ -2170,12 +2285,14 @@ TEST(a_stinger_shooter_holds_the_pose_before_it_shoots) {
     const Entity hornet = sim.spawnMob("hornet", kOrigin);
     const Entity player = sim.spawnPlayer(kOrigin + Vec2{250, 0});
 
+    // Get the bearing.
     // Callback time O(1), space O(1).
     const auto bearing = [&] {
         return (sim.positionOf(player) - sim.positionOf(hornet)).angle();
     };
     // The same measure the volley gate uses: how far the TAIL is off the
     // flower, which is a half turn less the nose's offset.
+    // Get the aimed.
     // Callback time O(1), space O(1).
     const auto aimed = [&] {
         return kPi - std::fabs(angleDelta(bearing(), sim.angleOf(hornet))) <=
@@ -2221,6 +2338,7 @@ TEST(a_stinger_shooter_holds_the_pose_before_it_shoots) {
     CHECK(kStingerAimHoldMillis >= 2000.0 * clientEaseSeconds);
 }
 
+// Check that a stinger shooter retraces its swing around a moving flower.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_stinger_shooter_retraces_its_swing_around_a_moving_flower) {
     CHECK(contentReady());
@@ -2280,6 +2398,7 @@ TEST(a_stinger_shooter_retraces_its_swing_around_a_moving_flower) {
     }
 }
 
+// Check that a stinger shooter noses back round after the shot.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_stinger_shooter_noses_back_round_after_the_shot) {
     CHECK(contentReady());
@@ -2289,6 +2408,7 @@ TEST(a_stinger_shooter_noses_back_round_after_the_shot) {
 
     // Intent only, so the pair stay put and the bearing is due east for the
     // whole run: every angle below can be read against zero.
+    // Convert the value to fire.
     // Callback time O(T), space O(S) (including shotCount() and tickIntent()).
     const auto toFire = [&] {
         const int before = shotCount(sim);
@@ -2344,6 +2464,7 @@ TEST(a_stinger_shooter_noses_back_round_after_the_shot) {
     CHECK_EQ(shotCount(sim), 1);
 }
 
+// Check that the wind up does not cost a stinger shooter its cadence.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(the_wind_up_does_not_cost_a_stinger_shooter_its_cadence) {
     CHECK(contentReady());
@@ -2351,6 +2472,7 @@ TEST(the_wind_up_does_not_cost_a_stinger_shooter_its_cadence) {
     sim.spawnMob("hornet", kOrigin);
     sim.spawnPlayer(kOrigin + Vec2{250, 0});
 
+    // Convert the value to fire.
     // Callback time O(T), space O(S) (including shotCount() and tickIntent()).
     const auto toFire = [&] {
         const int before = shotCount(sim);
@@ -2372,6 +2494,7 @@ TEST(the_wind_up_does_not_cost_a_stinger_shooter_its_cadence) {
     CHECK_NEAR(gap * net::kTickMillis, cooldown, net::kTickMillis + 1e-9);
 }
 
+// Check that a stingers sting is gone from the shot until it has reloaded.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_stingers_sting_is_gone_from_the_shot_until_it_has_reloaded) {
     CHECK(contentReady());
@@ -2381,6 +2504,7 @@ TEST(a_stingers_sting_is_gone_from_the_shot_until_it_has_reloaded) {
     Sim sim;
     const Entity hornet = sim.spawnMob("hornet", kOrigin);
     sim.spawnPlayer(kOrigin + Vec2{250, 0});
+    // Check whether the area has been unloaded.
     // Callback time O(1), space O(1).
     const auto unloadedAt = [&](double nowMillis) {
         return (computeEntityState(sim.world, hornet, nowMillis) & net::StateUnloaded) != 0;
@@ -2413,6 +2537,7 @@ TEST(a_stingers_sting_is_gone_from_the_shot_until_it_has_reloaded) {
     CHECK((computeEntityState(other.world, glitch, other.now) & net::StateUnloaded) == 0);
 }
 
+// Check that a mob that shoots out of its face still does.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_mob_that_shoots_out_of_its_face_still_does) {
     CHECK(contentReady());
@@ -2434,6 +2559,7 @@ TEST(a_mob_that_shoots_out_of_its_face_still_does) {
           kProjectileMaxRecoil + 1e-9);
 }
 
+// Check that a wasp throws its own weaving missile and a hornet does not.
 // Time O(T), space O(S) (including contentReady() and petalIndex()).
 TEST(a_wasp_throws_its_own_weaving_missile_and_a_hornet_does_not) {
     CHECK(contentReady());
@@ -2480,6 +2606,7 @@ TEST(a_wasp_throws_its_own_weaving_missile_and_a_hornet_does_not) {
     CHECK_NEAR(hornet.world.get<Projectile>(missile).waveAmplitude, 0.0, 1e-12);
 }
 
+// Check that a bigger wasp weaves wider.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_bigger_wasp_weaves_wider) {
     CHECK(contentReady());
@@ -2518,6 +2645,7 @@ TEST(a_bigger_wasp_weaves_wider) {
     // it comes out in the same proportion the amplitude did. Measured off the
     // muzzle rather than the launch vector, so the wasp's own travel -- its
     // business, not the weave's -- stays out of the number.
+    // Get the muzzle.
     // Callback time O(1), space O(1).
     const auto muzzle = [](Sim& sim, Entity shot, Entity shooter) {
         return (sim.world.get<Motion>(shot).velocity -
@@ -2529,6 +2657,7 @@ TEST(a_bigger_wasp_weaves_wider) {
     CHECK_NEAR(bigWavelength / littleWavelength, amplitudeRatio, 1e-9);
 }
 
+// Check that a bigger shooters shot flies at the same speed.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_bigger_shooters_shot_flies_at_the_same_speed) {
     CHECK(contentReady());
@@ -2556,6 +2685,7 @@ TEST(a_bigger_shooters_shot_flies_at_the_same_speed) {
     // `speed` in mobs.json is what the shot flies at, at every size and every
     // tier. Measured off the shot's own bearing so the shooter's inherited
     // travel, which is its own business, stays out of it.
+    // Calculate the gun speed.
     // Callback time O(1), space O(1).
     const auto gunSpeed = [](Sim& sim, Entity shot, Entity shooter) {
         const Vec2 launched = sim.world.get<Motion>(shot).velocity;
@@ -2566,6 +2696,7 @@ TEST(a_bigger_shooters_shot_flies_at_the_same_speed) {
     CHECK_NEAR(gunSpeed(mythic, fast, bigHornet), spec.speed, 1e-6);
 }
 
+// Check that a glitch volley carries the infection and a hornets does not.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_glitch_volley_carries_the_infection_and_a_hornets_does_not) {
     CHECK(contentReady());
@@ -2589,6 +2720,7 @@ TEST(a_glitch_volley_carries_the_infection_and_a_hornets_does_not) {
     }
 }
 
+// Check that a bigger hornet fires a bigger missile.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_bigger_hornet_fires_a_bigger_missile) {
     CHECK(contentReady());
@@ -2607,6 +2739,7 @@ TEST(a_bigger_hornet_fires_a_bigger_missile) {
     CHECK(mythic.world.get<Body>(large).radius > common.world.get<Body>(small).radius);
 }
 
+// Check that a mantis fires its peas in bursts of three.
 // Time O(items + T), space O(items + S) (amortized).
 TEST(a_mantis_fires_its_peas_in_bursts_of_three) {
     CHECK(contentReady());
@@ -2668,6 +2801,7 @@ TEST(a_mantis_fires_its_peas_in_bursts_of_three) {
     }
 }
 
+// Check that a mantis fires its authored gap at every tier including the biggest.
 // Time O(iterations + T), space O(S).
 TEST(a_mantis_fires_its_authored_gap_at_every_tier_including_the_biggest) {
     CHECK(contentReady());
@@ -2719,6 +2853,7 @@ TEST(a_mantis_fires_its_authored_gap_at_every_tier_including_the_biggest) {
     }
 }
 
+// Check that a burst left hanging by a lost target starts over rather than resuming.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_burst_left_hanging_by_a_lost_target_starts_over_rather_than_resuming) {
     CHECK(contentReady());
@@ -2750,6 +2885,7 @@ TEST(a_burst_left_hanging_by_a_lost_target_starts_over_rather_than_resuming) {
     CHECK_EQ(int(sim.brainOf(mantis).burstRemaining), 2);
 }
 
+// Check that a volley carries the shooters own travel.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_volley_carries_the_shooters_own_travel) {
     CHECK(contentReady());
@@ -2783,6 +2919,7 @@ TEST(a_volley_carries_the_shooters_own_travel) {
           content().mobStats(content().mobIndex("hornet"), Rarity::Mythic).chaseSpeed * 1.05);
 }
 
+// Check that a firing mob rocks back a little and no further.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_firing_mob_rocks_back_a_little_and_no_further) {
     CHECK(contentReady());
@@ -2826,6 +2963,7 @@ struct DriftSpeeds {
     double fastest = 0.0;
 };
 
+// Drift the speeds.
 // Time O(ticks + T), space O(S) (including spawnMob() and tick()).
 DriftSpeeds driftSpeeds(const char* id, int ticks = 120) {
     Sim sim;
@@ -2845,6 +2983,7 @@ DriftSpeeds driftSpeeds(const char* id, int ticks = 120) {
 
 } // namespace
 
+// Check that hornets and wasps cruise instead of hopping.
 // Time O(T), space O(S) (including contentReady() and driftSpeeds()).
 TEST(hornets_and_wasps_cruise_instead_of_hopping) {
     CHECK(contentReady());
@@ -2863,6 +3002,7 @@ TEST(hornets_and_wasps_cruise_instead_of_hopping) {
     CHECK(hopper.slowest < 0.05 * hopper.fastest);
 }
 
+// Check that a cruise is flown at the bees rate whatever the mob is authored at.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_cruise_is_flown_at_the_bees_rate_whatever_the_mob_is_authored_at) {
     CHECK(contentReady());
@@ -2884,6 +3024,7 @@ TEST(a_cruise_is_flown_at_the_bees_rate_whatever_the_mob_is_authored_at) {
     CHECK(bee.fastest <= kBeeCruiseSpeed + 1e-9);
 }
 
+// Check that a stated cruise speed sets both the thrust and the ceiling.
 // Time O(1), space O(1).
 TEST(a_stated_cruise_speed_sets_both_the_thrust_and_the_ceiling) {
     // Unstated is the shared rule, untouched: the authored speed pushes under
@@ -2902,6 +3043,7 @@ TEST(a_stated_cruise_speed_sets_both_the_thrust_and_the_ceiling) {
     CHECK_NEAR(beeCruiseDrive(30.0, 10000.0).ceiling, kMaxWanderSpeed, 1e-12);
 }
 
+// Check that a bumble bee cruises faster than a bee.
 // Time O(T), space O(S) (including contentReady() and mobIndex()).
 TEST(a_bumble_bee_cruises_faster_than_a_bee) {
     CHECK(contentReady());
@@ -2919,6 +3061,7 @@ namespace {
 
 /// The slowest and fastest a cruise flies between its first second and its
 /// first heading re-pick, stepped at the server's own rate.
+/// Get the cruise between repicks.
 /// Time O(1), space O(1).
 DriftSpeeds cruiseBetweenRepicks(BeeCruiseDrive drive) {
     Rng rng{7};
@@ -2938,6 +3081,7 @@ DriftSpeeds cruiseBetweenRepicks(BeeCruiseDrive drive) {
 
 } // namespace
 
+// Check that a stated cruise holds its speed where a bees pulses.
 // Time O(1), space O(1).
 TEST(a_stated_cruise_holds_its_speed_where_a_bees_pulses) {
     // A bee sags to half its cruise for a third of every beat.
@@ -2950,6 +3094,7 @@ TEST(a_stated_cruise_holds_its_speed_where_a_bees_pulses) {
     CHECK(steady.slowest > 0.98 * 180.0);
 }
 
+// Check that a cruising stinger still drops everything for a flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_cruising_stinger_still_drops_everything_for_a_flower) {
     CHECK(contentReady());
@@ -2978,6 +3123,7 @@ struct ChaseSplit {
 ///
 /// `settle` ticks are run before anything is measured, for a mob on gardn's
 /// integrator: its velocity builds into the chase rather than starting at it.
+/// Get the chase split.
 /// Time O(ticks + T), space O(S) (including spawnMob() and tickIntent()).
 ChaseSplit chaseSplit(const char* id, double playerGap, Rarity rarity = Rarity::Common,
                       bool provoke = false, int ticks = 80, int settle = 0) {
@@ -3006,6 +3152,7 @@ ChaseSplit chaseSplit(const char* id, double playerGap, Rarity rarity = Rarity::
     return out;
 }
 
+// Get the chase speed.
 // Time O(bytes), space O(bytes).
 double chaseSpeedOf(const char* id, Rarity rarity = Rarity::Common) {
     return content().mobStats(content().mobIndex(id), rarity).chaseSpeed;
@@ -3014,6 +3161,7 @@ double chaseSpeedOf(const char* id, Rarity rarity = Rarity::Common) {
 /// Where a common shooter's flower has to stand to be chased: inside the aggro
 /// range, which is measured from the mob's centre, and outside the standoff it
 /// holds. Midway, because the two are only a few units apart for a hornet.
+/// Get the inside aggro outside standoff.
 /// Time O(bytes), space O(bytes).
 double insideAggroOutsideStandoff(const char* id) {
     const std::uint16_t index = content().mobIndex(id);
@@ -3026,6 +3174,7 @@ double insideAggroOutsideStandoff(const char* id) {
 
 } // namespace
 
+// Check that a bee AI always mob weaves on the chase without losing ground.
 // Time O(T), space O(S) (including contentReady() and chaseSplit()).
 TEST(a_bee_ai_always_mob_weaves_on_the_chase_without_losing_ground) {
     CHECK(contentReady());
@@ -3043,6 +3192,7 @@ TEST(a_bee_ai_always_mob_weaves_on_the_chase_without_losing_ground) {
     CHECK_NEAR(fly.fastestClosing, chaseSpeedOf("fly"), 1.0);
 }
 
+// Check that a fast chaser weaves as wide as a slow one.
 // Time O(T), space O(S) (including contentReady() and chaseSplit()).
 TEST(a_fast_chaser_weaves_as_wide_as_a_slow_one) {
     CHECK(contentReady());
@@ -3061,6 +3211,7 @@ TEST(a_fast_chaser_weaves_as_wide_as_a_slow_one) {
     CHECK_NEAR(bee.fastestClosing, chaseSpeedOf("bee", Rarity::Rare), 1.0);
 }
 
+// Check that a bee AI idle stinger closes on a flower straight.
 // Time O(T), space O(S) (including contentReady() and chaseSplit()).
 TEST(a_bee_ai_idle_stinger_closes_on_a_flower_straight) {
     CHECK(contentReady());
@@ -3076,6 +3227,7 @@ TEST(a_bee_ai_idle_stinger_closes_on_a_flower_straight) {
 // Standoff
 // ---------------------------------------------------------------------------
 
+// Check that a shooter closes to its standoff and stops there.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shooter_closes_to_its_standoff_and_stops_there) {
     CHECK(contentReady());
@@ -3115,6 +3267,7 @@ TEST(a_shooter_closes_to_its_standoff_and_stops_there) {
     CHECK(shotCount(sim) > 0);
 }
 
+// Check that a hornet circles its flower where it holds instead of hanging still.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hornet_circles_its_flower_where_it_holds_instead_of_hanging_still) {
     CHECK(contentReady());
@@ -3160,6 +3313,7 @@ TEST(a_hornet_circles_its_flower_where_it_holds_instead_of_hanging_still) {
     CHECK(shotCount(sim) > 0);
 }
 
+// Check that a flower that walks into a shooter reaches it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_that_walks_into_a_shooter_reaches_it) {
     CHECK(contentReady());
@@ -3189,6 +3343,7 @@ TEST(a_flower_that_walks_into_a_shooter_reaches_it) {
     }
 }
 
+// Check that a shooter holds no further out than its missiles carry.
 // Time O(T), space O(S) (including contentReady()).
 TEST(a_shooter_holds_no_further_out_than_its_missiles_carry) {
     CHECK(contentReady());
@@ -3207,6 +3362,7 @@ TEST(a_shooter_holds_no_further_out_than_its_missiles_carry) {
     CHECK_NEAR(shooterStandoff(1e6, 40.0, 20.0), kShooterStandoffGap + 60.0, 1e-9);
 }
 
+// Check that a shooter closes instead of firing at what it cannot hit.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_shooter_closes_instead_of_firing_at_what_it_cannot_hit) {
     CHECK(contentReady());
@@ -3230,6 +3386,7 @@ TEST(a_shooter_closes_instead_of_firing_at_what_it_cannot_hit) {
     CHECK(shotCount(sim) > 0);
 }
 
+// Check that a top tier shooter still aggros and fires from outside its own body.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_top_tier_shooter_still_aggros_and_fires_from_outside_its_own_body) {
     CHECK(contentReady());
@@ -3253,6 +3410,7 @@ TEST(a_top_tier_shooter_still_aggros_and_fires_from_outside_its_own_body) {
     }
 }
 
+// Check that every mobs aggro range grows with its body.
 // Time O(items + T), space O(S) (including contentReady() and mobIndex()).
 TEST(every_mobs_aggro_range_grows_with_its_body) {
     CHECK(contentReady());
@@ -3275,6 +3433,7 @@ TEST(every_mobs_aggro_range_grows_with_its_body) {
     }
 }
 
+// Check that a common shooters reach is the number written in the config.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_common_shooters_reach_is_the_number_written_in_the_config) {
     CHECK(contentReady());
@@ -3294,6 +3453,7 @@ TEST(a_common_shooters_reach_is_the_number_written_in_the_config) {
     CHECK_NEAR(sim.world.get<Projectile>(shot).remainingDistance, spec.distance, 1e-9);
 }
 
+// Check that a higher tier shooter reaches proportionally further.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_higher_tier_shooter_reaches_proportionally_further) {
     CHECK(contentReady());
@@ -3317,6 +3477,7 @@ TEST(a_higher_tier_shooter_reaches_proportionally_further) {
     CHECK_NEAR(ratio, expected, 1e-9);
 }
 
+// Check that a shooter can always reach what it has aggroed.
 // Time O(items * bytes + T), space O(S) (including contentReady()).
 TEST(a_shooter_can_always_reach_what_it_has_aggroed) {
     CHECK(contentReady());
@@ -3343,6 +3504,7 @@ TEST(a_shooter_can_always_reach_what_it_has_aggroed) {
 // Ammunition rings
 // ---------------------------------------------------------------------------
 
+// Check that the dandelion ships a ring of ten seeds it can shed.
 // Time O(bytes + T), space O(bytes + S) (including contentReady() and mobIndex()).
 TEST(the_dandelion_ships_a_ring_of_ten_seeds_it_can_shed) {
     CHECK(contentReady());
@@ -3377,6 +3539,7 @@ TEST(the_dandelion_ships_a_ring_of_ten_seeds_it_can_shed) {
     CHECK_NEAR(glitch.petalScale, kMobPetalRingPetalScale, 1e-9);
 }
 
+// Check that a hit dandelion sheds one seed along the bearing it sat on.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hit_dandelion_sheds_one_seed_along_the_bearing_it_sat_on) {
     CHECK(contentReady());
@@ -3405,6 +3568,7 @@ TEST(a_hit_dandelion_sheds_one_seed_along_the_bearing_it_sat_on) {
     const double seat = wrapAngle(9.0 * kTau / spec.count);
     Entity shot = NULL_ENTITY;
     Query<Projectile, Transform> live{sim.world};
+    // Inspect each projectile.
     // Callback time O(1), space O(1).
     live.each([&](Entity e, Projectile&, Transform&) { shot = e; });
     CHECK(shot != NULL_ENTITY);
@@ -3428,6 +3592,7 @@ TEST(a_hit_dandelion_sheds_one_seed_along_the_bearing_it_sat_on) {
     CHECK_EQ(sim.world.get<Projectile>(shot).petalConfigIndex, content().petalIndex("dandelion"));
 }
 
+// Check that a dandelion sheds one seed a tick and stops when it is bald.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dandelion_sheds_one_seed_a_tick_and_stops_when_it_is_bald) {
     CHECK(contentReady());
@@ -3455,6 +3620,7 @@ TEST(a_dandelion_sheds_one_seed_a_tick_and_stops_when_it_is_bald) {
     CHECK_EQ(sim.world.get<MobPetalRing>(mob).pending, 0);
 }
 
+// Check that a shed seed never grows back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shed_seed_never_grows_back) {
     CHECK(contentReady());
@@ -3474,6 +3640,7 @@ TEST(a_shed_seed_never_grows_back) {
     CHECK_EQ(sim.shots(), std::size_t(2));
 }
 
+// Check that a rings seeds do not outlive the mob they grew on.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_rings_seeds_do_not_outlive_the_mob_they_grew_on) {
     CHECK(contentReady());
@@ -3517,10 +3684,12 @@ TEST(a_rings_seeds_do_not_outlive_the_mob_they_grew_on) {
 
 namespace {
 
+// Find the webs in the selected area.
 // Time O(entities), space O(1).
 std::vector<Entity> websIn(World& world) {
     std::vector<Entity> out;
     Query<GroundEffect, Transform, Lifetime> live{world};
+    // Collect matching entities.
     // Callback time O(1), space O(1) (amortized).
     live.each([&](Entity e, GroundEffect&, Transform&, Lifetime&) { out.push_back(e); });
     return out;
@@ -3528,6 +3697,7 @@ std::vector<Entity> websIn(World& world) {
 
 } // namespace
 
+// Check that a spider lays a web where it stands once a second.
 // Time O(T), space O(S) (including contentReady() and mobIndex()).
 TEST(a_spider_lays_a_web_where_it_stands_once_a_second) {
     CHECK(contentReady());
@@ -3563,6 +3733,7 @@ TEST(a_spider_lays_a_web_where_it_stands_once_a_second) {
     CHECK_EQ(websIn(sim.world).size(), std::size_t(3));
 }
 
+// Check that only a legendary spider or above lays webs.
 // Time O(T), space O(S) (including contentReady() and mobIndex()).
 TEST(only_a_legendary_spider_or_above_lays_webs) {
     CHECK(contentReady());
@@ -3582,6 +3753,7 @@ TEST(only_a_legendary_spider_or_above_lays_webs) {
     }
 }
 
+// Check that a mob without a web block lays nothing.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_mob_without_a_web_block_lays_nothing) {
     CHECK(contentReady());
@@ -3595,6 +3767,7 @@ TEST(a_mob_without_a_web_block_lays_nothing) {
 // Dropped projectiles
 // ---------------------------------------------------------------------------
 
+// Check that a bumble bee drops still pollen at its tail once a second.
 // Time O(T), space O(S) (including contentReady() and mobIndex()).
 TEST(a_bumble_bee_drops_still_pollen_at_its_tail_once_a_second) {
     CHECK(contentReady());
@@ -3638,6 +3811,7 @@ TEST(a_bumble_bee_drops_still_pollen_at_its_tail_once_a_second) {
     CHECK_EQ(shotCount(sim), 3);
 }
 
+// Check that dropped pollen lies where it fell for three seconds then goes.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(dropped_pollen_lies_where_it_fell_for_three_seconds_then_goes) {
     CHECK(contentReady());
@@ -3653,6 +3827,7 @@ TEST(dropped_pollen_lies_where_it_fell_for_three_seconds_then_goes) {
     // The real mover, which is what spends a shot. A tick short of three
     // seconds it is still there, and has not moved.
     const int ticksInThreeSeconds = static_cast<int>(std::lround(3.0 / sim.dt));
+    // Simulate movement for the requested number of ticks.
     // Callback time O(ticks + T), space O(S) (including run()).
     const auto move = [&](int ticks) {
         for (int i = 0; i < ticks; ++i) {
@@ -3669,6 +3844,7 @@ TEST(dropped_pollen_lies_where_it_fell_for_three_seconds_then_goes) {
     CHECK(sim.world.has<Dead>(pollen));
 }
 
+// Check that a mob without a drop block drops nothing.
 // Time O(T), space O(S) (including contentReady() and mobIndex()).
 TEST(a_mob_without_a_drop_block_drops_nothing) {
     CHECK(contentReady());
@@ -3683,6 +3859,7 @@ TEST(a_mob_without_a_drop_block_drops_nothing) {
 // The crab
 // ---------------------------------------------------------------------------
 
+// Check that a crab sidesteps left right left then charges on a locked heading.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_crab_sidesteps_left_right_left_then_charges_on_a_locked_heading) {
     CHECK(contentReady());
@@ -3725,9 +3902,11 @@ TEST(a_crab_sidesteps_left_right_left_then_charges_on_a_locked_heading) {
     CHECK(std::sin(sim.angleOf(crab)) > 0.999);
 }
 
+// Check that a sidling crab closes on its ring from outside and backs out from inside.
 // Time O(T), space O(S) (including contentReady()).
 TEST(a_sidling_crab_closes_on_its_ring_from_outside_and_backs_out_from_inside) {
     CHECK(contentReady());
+    // Look up the radial.
     // Callback time O(T), space O(S) (including spawnMob() and tickIntent()).
     const auto radialAt = [](double offset) {
         Sim sim;
@@ -3741,6 +3920,7 @@ TEST(a_sidling_crab_closes_on_its_ring_from_outside_and_backs_out_from_inside) {
     CHECK(radialAt(-100.0) < 0.0);
 }
 
+// Check that a crab that loses its target starts its next fight from the first leg.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_crab_that_loses_its_target_starts_its_next_fight_from_the_first_leg) {
     CHECK(contentReady());
@@ -3759,6 +3939,7 @@ TEST(a_crab_that_loses_its_target_starts_its_next_fight_from_the_first_leg) {
 // The jumper (`jump`)
 // ---------------------------------------------------------------------------
 
+// Check that an unprovoked shell neither moves nor turns watched or not.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_unprovoked_shell_neither_moves_nor_turns_watched_or_not) {
     CHECK(contentReady());
@@ -3785,6 +3966,7 @@ TEST(an_unprovoked_shell_neither_moves_nor_turns_watched_or_not) {
     }
 }
 
+// Check that a provoked shell jumps its distance at its target then rests a second.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_provoked_shell_jumps_its_distance_at_its_target_then_rests_a_second) {
     CHECK(contentReady());
@@ -3833,6 +4015,7 @@ TEST(a_provoked_shell_jumps_its_distance_at_its_target_then_rests_a_second) {
     CHECK_NEAR(sim.positionOf(shell).y, landed.y + 200.0, 1e-6);
 }
 
+// Check that a shell that loses its target mid jump lands and holds still.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shell_that_loses_its_target_mid_jump_lands_and_holds_still) {
     CHECK(contentReady());
@@ -3854,6 +4037,7 @@ TEST(a_shell_that_loses_its_target_mid_jump_lands_and_holds_still) {
     CHECK_NEAR(sim.angleOf(shell), angle, 1e-12);
 }
 
+// Check that a webbed shell jumps short in proportion.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_webbed_shell_jumps_short_in_proportion) {
     CHECK(contentReady());
@@ -3873,12 +4057,14 @@ TEST(a_webbed_shell_jumps_short_in_proportion) {
 // Mending (`recover`)
 // ---------------------------------------------------------------------------
 
+// Check that a starfish under forty percent mends to full in ten seconds.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_starfish_under_forty_percent_mends_to_full_in_ten_seconds) {
     CHECK(contentReady());
     CHECK(content().mob(content().mobIndex("starfish")).recover.present);
     Sim sim;
     const Entity mob = sim.spawnMob("starfish", kOrigin);
+    // Read the mob's remaining health.
     // Callback time O(1), space O(1).
     const auto hp = [&] { return sim.world.get<Health>(mob).current; };
     const double max = sim.world.get<Health>(mob).max;
@@ -3898,6 +4084,7 @@ TEST(a_starfish_under_forty_percent_mends_to_full_in_ten_seconds) {
     CHECK_NEAR(sim.brainOf(mob).recoverPerSecond, 0.0, 1e-12);
 }
 
+// Check that a starfish above the line and a mob without the block do not mend.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_starfish_above_the_line_and_a_mob_without_the_block_do_not_mend) {
     CHECK(contentReady());
@@ -3916,6 +4103,7 @@ TEST(a_starfish_above_the_line_and_a_mob_without_the_block_do_not_mend) {
     CHECK_NEAR(sim.brainOf(starfish).recoverPerSecond, 0.0, 1e-12);
 }
 
+// Check that a hit taken while mending costs the starfish time.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hit_taken_while_mending_costs_the_starfish_time) {
     CHECK(contentReady());
@@ -3937,11 +4125,13 @@ TEST(a_hit_taken_while_mending_costs_the_starfish_time) {
     CHECK(sim.world.get<Health>(mob).current < 0.85 * max);
 }
 
+// Check that a dandelion lockout holds a starfish mend without ending it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dandelion_lockout_holds_a_starfish_mend_without_ending_it) {
     CHECK(contentReady());
     Sim sim;
     const Entity mob = sim.spawnMob("starfish", kOrigin);
+    // Read the mob's remaining health.
     // Callback time O(1), space O(1).
     const auto hp = [&] { return sim.world.get<Health>(mob).current; };
     const double max = sim.world.get<Health>(mob).max;
@@ -3959,6 +4149,7 @@ TEST(a_dandelion_lockout_holds_a_starfish_mend_without_ending_it) {
     CHECK(hp() < max);
 }
 
+// Check that a mending starfish runs from the flower and hunts again once whole.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mending_starfish_runs_from_the_flower_and_hunts_again_once_whole) {
     CHECK(contentReady());
@@ -3994,6 +4185,7 @@ namespace {
 
 /// A centipede head as the chain pass sees one: a mob at the front of a chain.
 /// Its body is left off -- the head alone is what steers.
+/// Spawn the head.
 /// Time O(items + bytes + slots), space O(bytes + slots).
 Entity spawnHead(Sim& sim, const char* id, Vec2 at) {
     const Entity head = sim.spawnMob(id, at);
@@ -4001,6 +4193,7 @@ Entity spawnHead(Sim& sim, const char* id, Vec2 at) {
     return head;
 }
 
+// Get the stroll.
 // Time O(bytes), space O(bytes).
 double strollOf(const char* id) {
     return content().mobStats(content().mobIndex(id), Rarity::Common).speed * kMobWanderSpeedScale;
@@ -4008,6 +4201,7 @@ double strollOf(const char* id) {
 
 } // namespace
 
+// Check that an idle centipede crawls without stopping on a heading that bends both ways.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_idle_centipede_crawls_without_stopping_on_a_heading_that_bends_both_ways) {
     CHECK(contentReady());
@@ -4041,6 +4235,7 @@ TEST(an_idle_centipede_crawls_without_stopping_on_a_heading_that_bends_both_ways
     CHECK(right > 0);
 }
 
+// Check that a crawling centipede turns off a wall instead of grinding into it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_crawling_centipede_turns_off_a_wall_instead_of_grinding_into_it) {
     CHECK(contentReady());
@@ -4064,6 +4259,7 @@ TEST(a_crawling_centipede_turns_off_a_wall_instead_of_grinding_into_it) {
     CHECK(sim.positionOf(head).x > face - kWallProbeDistance - 2.0 * strollOf("centipede") * sim.dt);
 }
 
+// Check that a desert centipede turns on what hurt it and a garden one never does.
 // Time O(T), space O(S) (including contentReady() and mobIndex()).
 TEST(a_desert_centipede_turns_on_what_hurt_it_and_a_garden_one_never_does) {
     CHECK(contentReady());
@@ -4107,6 +4303,7 @@ TEST(a_desert_centipede_turns_on_what_hurt_it_and_a_garden_one_never_does) {
     }
 }
 
+// Check that a centipedes beads touch and a pushed one swings about its joint.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_centipedes_beads_touch_and_a_pushed_one_swings_about_its_joint) {
     CHECK(contentReady());
@@ -4145,6 +4342,7 @@ TEST(a_centipedes_beads_touch_and_a_pushed_one_swings_about_its_joint) {
 // The digger (`digger_ai`)
 // ---------------------------------------------------------------------------
 
+// Check that an idle digger roams one heading for five seconds then picks another.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_idle_digger_roams_one_heading_for_five_seconds_then_picks_another) {
     CHECK(contentReady());
@@ -4170,6 +4368,7 @@ TEST(an_idle_digger_roams_one_heading_for_five_seconds_then_picks_another) {
     CHECK(std::abs(angleDelta(sim.brainOf(digger).wanderAngle, heading)) > 1e-9);
 }
 
+// Check that a digger fights until its last tenth then runs from its target.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_digger_fights_until_its_last_tenth_then_runs_from_its_target) {
     CHECK(contentReady());
@@ -4207,6 +4406,7 @@ TEST(a_digger_fights_until_its_last_tenth_then_runs_from_its_target) {
 namespace {
 
 /// Worn at `petal`: a common mob is fooled by anything above common.
+/// Apply the selected disguise.
 /// Time O(bytes), space O(bytes).
 void disguiseAs(Sim& sim, Entity flower, const char* mobId, Rarity petal = Rarity::Rare) {
     PlayerVisuals& visuals = sim.world.ensure<PlayerVisuals>(flower);
@@ -4216,6 +4416,7 @@ void disguiseAs(Sim& sim, Entity flower, const char* mobId, Rarity petal = Rarit
 
 } // namespace
 
+// Check that a hostile mob does not hunt a flower disguised as its own kind.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hostile_mob_does_not_hunt_a_flower_disguised_as_its_own_kind) {
     CHECK(contentReady());
@@ -4234,6 +4435,7 @@ TEST(a_hostile_mob_does_not_hunt_a_flower_disguised_as_its_own_kind) {
     CHECK_EQ(sim.brainOf(mob).target, bare);
 }
 
+// Check that a disguise fools only mobs below the petals own rarity.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_disguise_fools_only_mobs_below_the_petals_own_rarity) {
     CHECK(contentReady());
@@ -4263,6 +4465,7 @@ TEST(a_disguise_fools_only_mobs_below_the_petals_own_rarity) {
     CHECK_EQ(above.brainOf(strong).target, seenByAbove);
 }
 
+// Check that no disguise fools a super or higher.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(no_disguise_fools_a_super_or_higher) {
     CHECK(contentReady());
@@ -4284,6 +4487,7 @@ TEST(no_disguise_fools_a_super_or_higher) {
     }
 }
 
+// Check that a mob that sees through the disguise keeps chasing through it.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_mob_that_sees_through_the_disguise_keeps_chasing_through_it) {
     CHECK(contentReady());
@@ -4297,6 +4501,7 @@ TEST(a_mob_that_sees_through_the_disguise_keeps_chasing_through_it) {
     CHECK_EQ(sim.brainOf(mob).target, flower);
 }
 
+// Check that a disguise fools only the mob it passes for.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_disguise_fools_only_the_mob_it_passes_for) {
     CHECK(contentReady());
@@ -4308,6 +4513,7 @@ TEST(a_disguise_fools_only_the_mob_it_passes_for) {
     CHECK_EQ(sim.brainOf(mob).target, flower);
 }
 
+// Check that a disguised flower that hurts the mob is turned on.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_disguised_flower_that_hurts_the_mob_is_turned_on) {
     CHECK(contentReady());
@@ -4327,6 +4533,7 @@ TEST(a_disguised_flower_that_hurts_the_mob_is_turned_on) {
     CHECK_EQ(sim.brainOf(mob).target, flower);
 }
 
+// Check that a hostile mob lets go of a flower that puts on its disguise.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_hostile_mob_lets_go_of_a_flower_that_puts_on_its_disguise) {
     CHECK(contentReady());
@@ -4346,6 +4553,7 @@ TEST(a_hostile_mob_lets_go_of_a_flower_that_puts_on_its_disguise) {
     CHECK_EQ(sim.brainOf(mob).target, flower);
 }
 
+// Check that a glowing disguised flower still draws its own kind.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).
 TEST(a_glowing_disguised_flower_still_draws_its_own_kind) {
     CHECK(contentReady());

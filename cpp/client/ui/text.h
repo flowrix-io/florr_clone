@@ -26,11 +26,14 @@ class Fonts {
     /// metrics are compiled in (face_metrics.h). Returns false only when no
     /// usable font exists at all, in which case text draws as nothing and the
     /// caller should say so.
+    /// Initialize the fonts.
     /// Time O(bytes + items), space O(bytes).
     static bool init(const std::string& dataDir, std::string& errorOut);
+    // Check whether the fonts are ready.
     // Time O(1), space O(1).
     static bool ready();
     /// The staged content directory init() was given.
+    /// Get the data directory.
     /// Time O(1), space O(1).
     static const std::string& dataDirectory();
 };
@@ -39,14 +42,18 @@ class Fonts {
 /// Appends `text`'s glyph outlines to `path`, with the pen starting at the
 /// text origin. `x`/`y` are the origin, not a bounding box. Native only: the
 /// web build has no outlines.
+/// Add the glyph outlines to the path.
 /// Time O(bytes + points), space O(points) (including the paths).
 void appendGlyphs(Path2D& path, const std::string& text, double x, double baselineY, double size);
 #endif
 
+// Measure the width of the text.
 // Time O(bytes), space O(bytes) (fixed font table, including cache inserts).
 double measure(const std::string& text, double size);
+// Get the ascent.
 // Time O(1), space O(1).
 double ascent(double size);
+// Get the descent.
 // Time O(1), space O(1).
 double descent(double size);
 

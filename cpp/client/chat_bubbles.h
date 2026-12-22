@@ -37,23 +37,29 @@ class ChatBubbles {
 
     /// Records a line. Ignored when `speakerNetId` is zero: that is the server
     /// talking in its own voice, and it has no body to talk over.
+    /// Add an entry to the chat bubbles.
     /// Time O(items + bytes), space O(bytes) (amortized).
     void add(std::uint32_t speakerNetId, std::string text, std::uint64_t messageId = 0);
+    // Remove an entry from the chat bubbles.
     // Time O(items), space O(1).
     void remove(std::uint64_t messageId);
 
     /// Ages every bubble and retires the expired ones. Call once per frame.
+    /// Update the chat bubbles.
     /// Time O(items), space O(1).
     void update(double dtSeconds);
 
+    // Clear the chat bubbles.
     // Time O(items), space O(1).
     void clear() { bubbles_.clear(); }
 
+    // Access all active chat bubbles.
     // Time O(1), space O(1).
     const std::vector<ChatBubble>& all() const { return bubbles_; }
 
     /// 1 for a bubble in the body of its life, easing to 0 over the last
     /// kFadeSeconds. Both the alpha and the scale are driven by it.
+    /// Get the fade.
     /// Time O(1), space O(1).
     static double fade(const ChatBubble& bubble);
 

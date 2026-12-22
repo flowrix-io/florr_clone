@@ -117,12 +117,14 @@ struct SkinLook {
     bool hasBody = false;
 
     /// Any cell of the grid; outside the crop is unpainted.
+    /// Look up an entry by index.
     /// Time O(1), space O(1).
     std::uint32_t at(int x, int y) const {
         if (x < x0 || y < y0 || x >= x0 + w || y >= y0 + h) return 0;
         return cells[index(x, y)];
     }
     /// Whether a cell of the grid is rim; outside the crop is not.
+    /// Look up the rim at the given position.
     /// Time O(1), space O(1).
     bool rimAt(int x, int y) const {
         if (x < x0 || y < y0 || x >= x0 + w || y >= y0 + h) return false;
@@ -130,6 +132,7 @@ struct SkinLook {
     }
 
   private:
+    // Look up the index in the skin look.
     // Time O(1), space O(1).
     std::size_t index(int x, int y) const {
         return static_cast<std::size_t>(y - y0) * static_cast<std::size_t>(w) +
@@ -139,16 +142,19 @@ struct SkinLook {
 
 /// Samples `shapes` (sanitized ones) as renderSkinShapes paints them: in
 /// order, fill then outline, round joins and caps, clipped to the disc.
+/// Get the sample skin look.
 /// Time O(shapes + T), space O(S).
 SkinLook sampleSkinLook(const std::vector<SkinShape>& shapes);
 
 /// How many cells differ: a cell differs when either skin's colour there has
 /// no match in the other within kSkinLookNudgeCells. Symmetric. Stops counting
 /// once past `stopAfter`, which is what keeps two different skins cheap.
+/// Get the skin look difference.
 /// Time O(rows * columns), space O(1).
 int skinLookDifference(const SkinLook& a, const SkinLook& b, int stopAfter = 1 << 30);
 
 /// True when no more than kSkinLookAlikeCells cells differ.
+/// Check the skins look alike.
 /// Time O(rows * columns), space O(1).
 inline bool skinsLookAlike(const SkinLook& a, const SkinLook& b) {
     return skinLookDifference(a, b, kSkinLookAlikeCells) <= kSkinLookAlikeCells;
@@ -159,6 +165,7 @@ inline bool skinsLookAlike(const SkinLook& a, const SkinLook& b) {
 /// skinsLookSimilar judges them. What the starter flower is refused on -- moving
 /// it or redoing its rim does not make it a new skin, but adding a smile to it
 /// does, since it is what every player starts drawing from.
+/// Check the skins look alike lined up.
 /// Time O(T), space O(S) (including differsByAtMostLinedUp()).
 bool skinsLookAlikeLinedUp(const SkinLook& a, const SkinLook& b);
 
@@ -174,11 +181,13 @@ bool skinsLookAlikeLinedUp(const SkinLook& a, const SkinLook& b);
 /// past kSkinSimilarColourSlack differs everywhere and stays a different skin.
 /// The starter's eyes are left out of the share and not out of the difference:
 /// two faces that both kept them are told apart by what else is on them.
+/// Check the skins look similar.
 /// Time O(T), space O(S) (including differsByAtMostLinedUp()).
 bool skinsLookSimilar(const SkinLook& a, const SkinLook& b);
 
 /// A hash of every field `shapes` carries, so a cached look can tell that the
 /// skin it was sampled from has since been edited under the same id.
+/// Get the skin shapes hash.
 /// Time O(shapes * points + T), space O(1) (including hashNumber() and hashText()).
 std::uint64_t skinShapesHash(const std::vector<SkinShape>& shapes);
 
@@ -186,6 +195,7 @@ std::uint64_t skinShapesHash(const std::vector<SkinShape>& shapes);
 /// two eyes. Shared because the server refuses it as a publish -- it is the
 /// skin everybody starts from, so it is nobody's to add -- and the two must
 /// agree on what it is.
+/// Get the starter skin shapes.
 /// Time O(1), space O(1) (amortized).
 std::vector<SkinShape> starterSkinShapes();
 

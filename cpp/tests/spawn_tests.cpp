@@ -36,6 +36,7 @@ using flix::testsupport::seedUser;
 namespace {
 
 /// True when `at` is inside the player spawn rectangle called `spawnId`.
+/// Check whether the point lies in the spawn area.
 /// Time O(spawns * bytes + vertices), space O(1).
 bool inSpawnPoint(const MapData& map, const std::string& spawnId, Vec2 at) {
     const MapElement* point = map.playerSpawn(spawnId);
@@ -52,6 +53,7 @@ bool inSpawnPoint(const MapData& map, const std::string& spawnId, Vec2 at) {
 /// did -- "no door under rare-or-better ground" -- said on the scale the map
 /// now uses: a band carries a difficulty, and the difficulty curve
 /// (shared/game/difficulty.h) says which tiers that difficulty grows.
+/// Check whether the ground can harm the player.
 /// Time O(elements * vertices), space O(1).
 bool onDangerousGround(const MapData& map, Vec2 at) {
     for (const MapElement& element : map.elements()) {
@@ -72,6 +74,7 @@ bool onDangerousGround(const MapData& map, Vec2 at) {
 /// inside one is the opposite case: the author placed that rectangle in that
 /// band deliberately, and the two statements together are the answer. Hel is
 /// the map that says it -- one random band, one door inside it.
+/// Check the hazard level of the ground.
 /// Time O(elements * vertices), space O(1).
 bool onDangerousGradedGround(const MapData& map, Vec2 at) {
     for (const MapElement& element : map.elements()) {
@@ -90,6 +93,7 @@ bool onDangerousGradedGround(const MapData& map, Vec2 at) {
 /// The same rule SpawnSystem::difficultyAt() applies, stated here so a test can
 /// ask it of a map without reaching inside the running server for its spawner.
 /// If the two ever disagree this is the copy that is wrong.
+/// Get the difficulty on map.
 /// Time O(elements * vertices), space O(1).
 double difficultyOnMap(const MapData& map, Vec2 at) {
     for (const MapElement& element : map.elements()) {
@@ -101,6 +105,7 @@ double difficultyOnMap(const MapData& map, Vec2 at) {
 
 /// True when `at` is inside any spawn band on `map`. The whole of the question
 /// "may a mob have been placed here": nothing else spawns one.
+/// Check whether the position falls inside a spawn band.
 /// Time O(elements * vertices), space O(1).
 bool onABand(const MapData& map, Vec2 at) {
     for (const MapElement& element : map.elements()) {
@@ -117,6 +122,7 @@ constexpr double kWanderMargin = 4000.0;
 
 /// True when `at` is this far outside every band's box on `map`, so nothing a
 /// band placed could plausibly have wandered here.
+/// Check that the point lies outside every spawn band.
 /// Time O(elements), space O(1).
 bool clearOfEveryBand(const MapData& map, Vec2 at) {
     for (const MapElement& element : map.elements()) {
@@ -138,6 +144,7 @@ bool clearOfEveryBand(const MapData& map, Vec2 at) {
 /// standing there was rolled by the harder. Judging such a mob against its own
 /// square would fail correct code, so the per-square check below only ever
 /// tightens this bound, never replaces it.
+/// Find the hardest band on the target.
 /// Time O(elements), space O(1).
 double hardestBandOn(const MapData& map) {
     double hardest = 0.0;
@@ -147,6 +154,7 @@ double hardestBandOn(const MapData& map) {
     return hardest;
 }
 
+// Get the overworld.
 // Time O(1), space O(1).
 const MapData& overworld(const Harness& h) {
     static const MapData kEmpty;
@@ -156,6 +164,7 @@ const MapData& overworld(const Harness& h) {
 
 } // namespace
 
+// Check that the shipped catalogue loads and resolves its defaults.
 // Time O(n^3 + T), space O(bytes + S).
 TEST(the_shipped_catalogue_loads_and_resolves_its_defaults) {
     // THE INVARIANT IS DERIVED FROM THE FILES, NOT PINNED TO THEM.
@@ -367,6 +376,7 @@ TEST(the_shipped_catalogue_loads_and_resolves_its_defaults) {
     }
 }
 
+// Check that every shipped door is named by its label and is offered.
 // Time O(n^3 log n + T), space O(bytes + spawns + S).
 TEST(every_shipped_door_is_named_by_its_label_and_is_offered) {
     // Doors are DERIVED FROM THE FILES too. No shipped door has a `spawnId`,
@@ -437,6 +447,7 @@ TEST(every_shipped_door_is_named_by_its_label_and_is_offered) {
     CHECK_EQ(maps.spawnChoices().size(), pickableCount);
 }
 
+// Check that the shipped door stands on open ground.
 // Time O(rows * columns + bytes + T), space O(bytes + S).
 TEST(the_shipped_door_stands_on_open_ground) {
     // THE test of the shipped data under the layer collision rule. Collision
@@ -506,6 +517,7 @@ TEST(the_shipped_door_stands_on_open_ground) {
     }
 }
 
+// Check that a player joins on the beginner ground.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_player_joins_on_the_beginner_ground) {
     Harness h("spawn-default");
@@ -514,6 +526,7 @@ TEST(a_player_joins_on_the_beginner_ground) {
     NetClient client;
     CHECK(loginNew(h, client, "newcomer", "password7"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -530,6 +543,7 @@ TEST(a_player_joins_on_the_beginner_ground) {
     CHECK(h.server.world().get<Transform>(body).realm == Realm::Overworld);
 }
 
+// Check that a blocked nameplate is refused back to the lobby and a clean one joins.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_blocked_nameplate_is_refused_back_to_the_lobby_and_a_clean_one_joins) {
     Harness h("spawn-nameplate");
@@ -538,11 +552,13 @@ TEST(a_blocked_nameplate_is_refused_back_to_the_lobby_and_a_clean_one_joins) {
     NetClient client;
     CHECK(loginNew(h, client, "namer", "password7"));
 
+    // Get the refused.
     // Callback time O(T), space O(S) (including joinGame() and stepUntil()).
     const auto refused = [&](const std::string& name) {
         const std::uint64_t mark = client.chatSequence();
         client.joinGame(1280, 720, {}, name);
         return client.joinPending() &&
+               // Check whether the join request finished.
                // Callback time O(1), space O(1).
                h.stepUntil({&client}, [&] { return !client.joinPending(); }) &&
                client.status() != NetClient::Status::Playing &&
@@ -557,11 +573,13 @@ TEST(a_blocked_nameplate_is_refused_back_to_the_lobby_and_a_clean_one_joins) {
     CHECK(refused("\xE2\x80\xAE" "kcuf"));
 
     client.joinGame(1280, 720, {}, "Rose");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     CHECK(bodyNamed(h.server.world(), "Rose") != NULL_ENTITY);
 }
 
+// Check that a join is pending until answered and never outlives its connection.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_join_is_pending_until_answered_and_never_outlives_its_connection) {
     // What the loading screen stands on: joinPending() is true from the
@@ -575,6 +593,7 @@ TEST(a_join_is_pending_until_answered_and_never_outlives_its_connection) {
     CHECK(!client.joinPending());
     client.joinGame(1280, 720);
     CHECK(client.joinPending());
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     CHECK(!client.joinPending());
@@ -587,11 +606,13 @@ TEST(a_join_is_pending_until_answered_and_never_outlives_its_connection) {
     CHECK(!dropped.joinPending());
     CHECK(connectClient(h, dropped));
     dropped.requestLogin("dropped", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&dropped}, [&] { return dropped.status() == NetClient::Status::LoggedIn; }));
     CHECK(!dropped.joinPending());
 }
 
+// Check that the live server grows what the ground under each mob declares.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_live_server_grows_what_the_ground_under_each_mob_declares) {
     // The real GameServer, the real garden.tmj, a real client joining through
@@ -607,6 +628,7 @@ TEST(the_live_server_grows_what_the_ground_under_each_mob_declares) {
     NetClient client;
     CHECK(loginNew(h, client, "greenhorn", "password7"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -641,6 +663,7 @@ TEST(the_live_server_grows_what_the_ground_under_each_mob_declares) {
     int bandedGround = 0;
     int borrowed = 0;
     Query<MobTag, MobType, Transform> live{world};
+    // Inspect each mob.
     // Callback time O(bytes + elements * vertices), space O(bytes).
     live.each([&](Entity e, MobTag&, MobType& type, Transform& transform) {
         const MobConfig& config = content().mob(type.configIndex);
@@ -690,6 +713,7 @@ TEST(the_live_server_grows_what_the_ground_under_each_mob_declares) {
     CHECK_EQ(commonGround + bandedGround + borrowed, mobs);
 }
 
+// Check that respawning returns to the beginner ground.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(respawning_returns_to_the_beginner_ground) {
     Harness h("spawn-respawn");
@@ -698,6 +722,7 @@ TEST(respawning_returns_to_the_beginner_ground) {
     NetClient client;
     CHECK(loginNew(h, client, "phoenix", "password7"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -710,10 +735,12 @@ TEST(respawning_returns_to_the_beginner_ground) {
     // combat would leave behind, without waiting for a real fight.
     world.get<Health>(body).current = 0.0;
     world.add<Dead>(body, Dead{NULL_ENTITY});
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.dead(); }));
 
     client.requestRespawn();
+    // Check the expected respawned.
     // Callback time O(players), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const Entity respawned = onlyPlayer(world);
@@ -759,11 +786,13 @@ using flix::testsupport::twoMapDataDir;
 
 /// The admin account these tests log in as, seeded before the server opens
 /// the database.
+/// Set up the admin account.
 /// Time O(bytes * log records), space O(bytes).
 void seedAdminAccount(const std::string& path) { seedUser(path, "boss", "password7", true); }
 
 } // namespace
 
+// Check that a chosen spawn point is honoured and survives a respawn.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_chosen_spawn_point_is_honoured_and_survives_a_respawn) {
     const std::string dir = twoMapDataDir("choice");
@@ -776,6 +805,7 @@ TEST(a_chosen_spawn_point_is_honoured_and_survives_a_respawn) {
     NetClient client;
     CHECK(loginNew(h, client, "wanderer", "password7"));
     client.joinGame(1280, 720, "dunes");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -789,9 +819,11 @@ TEST(a_chosen_spawn_point_is_honoured_and_survives_a_respawn) {
     // player back to the map's first door.
     world.get<Health>(body).current = 0.0;
     world.add<Dead>(body, Dead{NULL_ENTITY});
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.dead(); }));
     client.requestRespawn();
+    // Check the expected respawned.
     // Callback time O(players), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const Entity respawned = onlyPlayer(world);
@@ -806,6 +838,7 @@ TEST(a_chosen_spawn_point_is_honoured_and_survives_a_respawn) {
     flix::testsupport::removeDataDir(dir);
 }
 
+// Check that a teleporter carries a player to another map.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_teleporter_carries_a_player_to_another_map) {
     const std::string dir = twoMapDataDir("pad");
@@ -826,6 +859,7 @@ TEST(a_teleporter_carries_a_player_to_another_map) {
     NetClient client;
     CHECK(loginNew(h, client, "spelunker", "password7"));
     client.joinGame(1280, 720, {}, "spelunker");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -837,6 +871,7 @@ TEST(a_teleporter_carries_a_player_to_another_map) {
     // Stand on the pad and wait out the dwell. The pad is HELD, not touched:
     // stepping onto it and straight off again must not fire it.
     world.get<Transform>(body).position = pad->centre();
+    // Check the expected realm.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return world.get<Transform>(body).realm != Realm::Overworld;
@@ -852,12 +887,14 @@ TEST(a_teleporter_carries_a_player_to_another_map) {
     if (map != nullptr) CHECK(inSpawnPoint(*map, pad->targetSpawn, at.position));
     // The kit came too: nothing of this flower's is left in the overworld.
     Query<Transform, PetalInstance> petals{world};
+    // Check each petal against the expected state.
     // Callback time O(1), space O(1).
     petals.each([&](Entity, Transform& petal, PetalInstance& owner) {
         if (owner.owner == body) CHECK(petal.realm == warren);
     });
     // And the client followed: it was sent the second map's grid, which is a
     // DIFFERENT shape from the first's, and drew the arrival there.
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().realm() == warren; }));
     CHECK_EQ(client.terrain().tileCols(warren), h.server.terrain().tileCols(warren));
@@ -865,6 +902,7 @@ TEST(a_teleporter_carries_a_player_to_another_map) {
     flix::testsupport::removeDataDir(dir);
 }
 
+// Check that paired teleporters lead to each other and do not bounce.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(paired_teleporters_lead_to_each_other_and_do_not_bounce) {
     using flix::testsupport::fixtureDoor;
@@ -900,6 +938,7 @@ TEST(paired_teleporters_lead_to_each_other_and_do_not_bounce) {
     NetClient client;
     CHECK(loginNew(h, client, "pairwalker", "password7"));
     client.joinGame(1280, 720, {}, "pairwalker");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     World& world = h.server.world();
@@ -909,6 +948,7 @@ TEST(paired_teleporters_lead_to_each_other_and_do_not_bounce) {
 
     // Through the meadow's pad, and out of its partner.
     world.get<Transform>(body).position = meadowPad;
+    // Check the expected realm.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return world.get<Transform>(body).realm == warren; }, 120));
     CHECK(distanceSq(world.get<Transform>(body).position, warrenPad) < 10.0 * 10.0);
@@ -924,6 +964,7 @@ TEST(paired_teleporters_lead_to_each_other_and_do_not_bounce) {
     world.get<Transform>(body).position = warrenPad + Vec2{kTeleporterSuctionRadius * 2, 0};
     h.step(2, {&client});
     world.get<Transform>(body).position = warrenPad;
+    // Check the expected realm.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return world.get<Transform>(body).realm == Realm::Overworld;
@@ -932,6 +973,7 @@ TEST(paired_teleporters_lead_to_each_other_and_do_not_bounce) {
     flix::testsupport::removeDataDir(dir);
 }
 
+// Check that a flower charging a pad spins and its jump plays the iris.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_charging_a_pad_spins_and_its_jump_plays_the_iris) {
     using flix::testsupport::fixtureDoor;
@@ -962,6 +1004,7 @@ TEST(a_flower_charging_a_pad_spins_and_its_jump_plays_the_iris) {
     NetClient client;
     CHECK(loginNew(h, client, "spinner", "password7"));
     client.joinGame(1280, 720, {}, "spinner");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     World& world = h.server.world();
@@ -970,6 +1013,7 @@ TEST(a_flower_charging_a_pad_spins_and_its_jump_plays_the_iris) {
     if (body == NULL_ENTITY) { flix::testsupport::removeDataDir(dir); return; }
 
     // What the client was told about its own flower: the bit its body spins on.
+    // Check whether the spawn is charging.
     // Callback time O(1), space O(1) (expected).
     const auto charging = [&] {
         const auto it = client.view().entities().find(client.view().self().netId);
@@ -985,6 +1029,7 @@ TEST(a_flower_charging_a_pad_spins_and_its_jump_plays_the_iris) {
     // On the meadow's pad it charges, and the jump tells the client -- once.
     world.get<Transform>(body).position = meadowPad;
     CHECK(h.stepUntil({&client}, charging, 30));
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().realm() == warren; }, 120));
     CHECK(client.takeTeleported());
@@ -997,6 +1042,7 @@ TEST(a_flower_charging_a_pad_spins_and_its_jump_plays_the_iris) {
     flix::testsupport::removeDataDir(dir);
 }
 
+// Check that a pads radius and colour come from the map and its radius sizes its reach.
 // Time O(elements + bytes + T), space O(bytes + S).
 TEST(a_pads_radius_and_colour_come_from_the_map_and_its_radius_sizes_its_reach) {
     using flix::testsupport::fixtureDoor;
@@ -1053,6 +1099,7 @@ TEST(a_pads_radius_and_colour_come_from_the_map_and_its_radius_sizes_its_reach) 
     CHECK(!plainPad->hasColor);
 
     // A flower held still at `at` for longer than the dwell: does a pad take it?
+    // Check whether the projectile was fired.
     // Callback time O(elements), space O(1).
     const auto fires = [&](Vec2 at) {
         TeleporterState state;
@@ -1068,6 +1115,7 @@ TEST(a_pads_radius_and_colour_come_from_the_map_and_its_radius_sizes_its_reach) 
     CHECK(fires(plain + Vec2{50.0, 0.0}));
 }
 
+// Check that a spawn choice the maps do not define falls back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_spawn_choice_the_maps_do_not_define_falls_back) {
     Harness h("spawn-unknown");
@@ -1078,6 +1126,7 @@ TEST(a_spawn_choice_the_maps_do_not_define_falls_back) {
     // A spawn point that is not on any map. The join must still succeed, on
     // the beginner ground, rather than being refused or landing nowhere.
     client.joinGame(1280, 720, "atlantis");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -1099,6 +1148,7 @@ namespace {
 
 /// A 4000-unit square with a 2000-unit bite taken out of its bottom-right --
 /// an L, which is the smallest shape whose bounding box lies about it.
+/// Find the zone on the left.
 /// Time O(1), space O(1).
 MapElement lZone() {
     MapElement zone;
@@ -1110,6 +1160,7 @@ MapElement lZone() {
 
 } // namespace
 
+// Check that a zone outline excludes what its bounding box includes.
 // Time O(vertices), space O(1).
 TEST(a_zone_outline_excludes_what_its_bounding_box_includes) {
     const MapElement zone = lZone();
@@ -1130,6 +1181,7 @@ TEST(a_zone_outline_excludes_what_its_bounding_box_includes) {
     CHECK(!zone.contains({5000, 1000}));
 }
 
+// Check that a zone boundary counts as inside.
 // Time O(points * vertices), space O(1).
 TEST(a_zone_boundary_counts_as_inside) {
     // The rectangles these replaced were tested inclusively on every edge, so a
@@ -1143,6 +1195,7 @@ TEST(a_zone_boundary_counts_as_inside) {
     CHECK(zone.contains({2000, 3000}));     // on the notch's vertical edge
 }
 
+// Check that a zone area is the outlines not the boxs.
 // Time O(vertices), space O(1).
 TEST(a_zone_area_is_the_outlines_not_the_boxs) {
     // A zone's mob target is scaled by this. Sizing an L-shaped band by its
@@ -1161,6 +1214,7 @@ TEST(a_zone_area_is_the_outlines_not_the_boxs) {
     CHECK(!rect.contains({130.5, 240}));
 }
 
+// Check that a spawn in a polygon zone lands inside it.
 // Time O(T), space O(S) (including spawnInElement() and contains()).
 TEST(a_spawn_in_a_polygon_zone_lands_inside_it) {
     // Placement samples the bounding box and rejects what falls outside the
@@ -1192,6 +1246,7 @@ TEST(a_spawn_in_a_polygon_zone_lands_inside_it) {
 // mobs -- "garden 50% hornet 50%". How DANGEROUS it is, is a separate property
 // -- its `difficulty` -- and that is where the map's progression lives.
 
+// Check that a distribution parses the authored syntax.
 // Time O(bytes^2), space O(bytes).
 TEST(a_distribution_parses_the_authored_syntax) {
     std::string warning;
@@ -1208,6 +1263,7 @@ TEST(a_distribution_parses_the_authored_syntax) {
     CHECK_EQ(rows[1].weight, 50.0);
 }
 
+// Check that a distribution accepts the shapes an author will type.
 // Time O(bytes^2), space O(bytes).
 TEST(a_distribution_accepts_the_shapes_an_author_will_type) {
     // Percent signs, commas and separators are all noise; the weights are
@@ -1234,6 +1290,7 @@ TEST(a_distribution_accepts_the_shapes_an_author_will_type) {
     CHECK_EQ(ants[0].name, std::string("ant_hell"));
 }
 
+// Check that a broken distribution is reported not guessed at.
 // Time O(bytes^2), space O(bytes).
 TEST(a_broken_distribution_is_reported_not_guessed_at) {
     // Nothing at all: the spawner reads an empty list as "no distribution" and
@@ -1251,6 +1308,7 @@ TEST(a_broken_distribution_is_reported_not_guessed_at) {
     CHECK_EQ(rows[0].name, std::string("bee"));
 }
 
+// Check that the shipped map falls back to its own mob group wherever nothing says otherwise.
 // Time O(elements * mobs + bytes + T), space O(bytes + S).
 TEST(the_shipped_map_falls_back_to_its_own_mob_group_wherever_nothing_says_otherwise) {
     // world.tmj carried two hundred bands and nine regions and the spawner was
@@ -1286,6 +1344,7 @@ TEST(the_shipped_map_falls_back_to_its_own_mob_group_wherever_nothing_says_other
     }
 }
 
+// Check that an authored band and region still parse.
 // Time O(elements * bytes + T), space O(bytes + S).
 TEST(an_authored_band_and_region_still_parse) {
     // The coverage the old world.tmj gave for free, kept alive against a map
@@ -1337,6 +1396,7 @@ TEST(an_authored_band_and_region_still_parse) {
 // Doors: safe ground, and who may use which
 // ---------------------------------------------------------------------------
 
+// Check that the folder drains two glitch damage a second and nowhere else does.
 // Time O(maps + T), space O(S).
 TEST(the_folder_drains_two_glitch_damage_a_second_and_nowhere_else_does) {
     WorldMaps maps;
@@ -1350,6 +1410,7 @@ TEST(the_folder_drains_two_glitch_damage_a_second_and_nowhere_else_does) {
     }
 }
 
+// Check that the pyramid is reached through the desert portal.
 // Time O(maps * elements + bytes + T), space O(bytes + S).
 TEST(the_pyramid_is_reached_through_the_desert_portal) {
     WorldMaps maps;
@@ -1398,6 +1459,7 @@ TEST(the_pyramid_is_reached_through_the_desert_portal) {
     CHECK(pyramidToDesert);
 }
 
+// Check that every pickable door stands on safe open ground.
 // Time O(choices * bytes + T), space O(bytes + S).
 TEST(every_pickable_door_stands_on_safe_open_ground) {
     // The rule the picker relies on: a door the title screen offers puts a
@@ -1468,6 +1530,7 @@ TEST(every_pickable_door_stands_on_safe_open_ground) {
     }
 }
 
+// Check that a door on another map joins into that map.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_door_on_another_map_joins_into_that_map) {
     // Naming a door that lives on a SECOND map puts the body in that map's own
@@ -1486,9 +1549,11 @@ TEST(a_door_on_another_map_joins_into_that_map) {
     NetClient client;
     CHECK(flix::testsupport::connectClient(h, client));
     client.requestLogin("boss", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     client.joinGame(1280, 720, "warren_gate", "boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -1501,6 +1566,7 @@ TEST(a_door_on_another_map_joins_into_that_map) {
     const MapData* warren = h.server.worldMaps().forRealm(gate->realm);
     CHECK(warren != nullptr);
     if (warren != nullptr) CHECK(inSpawnPoint(*warren, "warren_gate", at.position));
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().realm() == gate->realm; }));
     CHECK_EQ(client.terrain().tileCols(gate->realm), h.server.terrain().tileCols(gate->realm));
@@ -1511,6 +1577,7 @@ TEST(a_door_on_another_map_joins_into_that_map) {
     flix::testsupport::removeDataDir(dir);
 }
 
+// Check that a door that is not pickable is joined only by an admin.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_door_that_is_not_pickable_is_joined_only_by_an_admin) {
     // The rule the picker's two lists exist for. `warren_gate` is marked
@@ -1541,9 +1608,11 @@ TEST(a_door_that_is_not_pickable_is_joined_only_by_an_admin) {
     NetClient player;
     CHECK(flix::testsupport::connectClient(h, player));
     player.requestRegister("ratcatcher", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&player}, [&] { return player.status() == NetClient::Status::LoggedIn; }));
     player.joinGame(1280, 720, "warren_gate", "ratcatcher");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&player}, [&] { return player.status() == NetClient::Status::Playing; }));
     World& world = h.server.world();
@@ -1561,9 +1630,11 @@ TEST(a_door_that_is_not_pickable_is_joined_only_by_an_admin) {
     NetClient admin;
     CHECK(flix::testsupport::connectClient(h, admin));
     admin.requestLogin("boss", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&admin}, [&] { return admin.status() == NetClient::Status::LoggedIn; }));
     admin.joinGame(1280, 720, "warren_gate", "boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&player, &admin}, [&] { return admin.status() == NetClient::Status::Playing; }));
     const Entity bossBody = bodyNamed(world, "boss");
@@ -1574,6 +1645,7 @@ TEST(a_door_that_is_not_pickable_is_joined_only_by_an_admin) {
         const MapData* warren = maps.forRealm(door->realm);
         CHECK(warren != nullptr && inSpawnPoint(*warren, "warren_gate", at.position));
     }
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&player, &admin}, [&] { return admin.view().realm() == door->realm; }));
     flix::testsupport::removeDataDir(dir);
@@ -1593,6 +1665,7 @@ TEST(a_door_that_is_not_pickable_is_joined_only_by_an_admin) {
 // path that quietly gives up on a dense map does not look like a bug -- it
 // looks like a player standing in a wall.
 
+// Check that a door drawn over solid ground still lands a body on open ground.
 // Time O(rows * columns + bytes + T), space O(bytes + S).
 TEST(a_door_drawn_over_solid_ground_still_lands_a_body_on_open_ground) {
     // `cellar` is one cell and every point in it is wall. Fifty
@@ -1657,6 +1730,7 @@ TEST(a_door_drawn_over_solid_ground_still_lands_a_body_on_open_ground) {
     flix::testsupport::removeDataDir(dir);
 }
 
+// Check that a door on cells that block only part of themselves lands a body inside it.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_door_on_cells_that_block_only_part_of_themselves_lands_a_body_inside_it) {
     // The sewers' door sits on a grate walkway, and every cell of that walkway
@@ -1680,6 +1754,7 @@ TEST(a_door_on_cells_that_block_only_part_of_themselves_lands_a_body_inside_it) 
         12, 12,
         flix::testsupport::fixtureDoor("rail", "Rail", cx + 110.0, cy - 20.0, 170.0, 170.0),
         std::string(), std::string(), {}, {},
+        // Mark the center of the test map.
         // Callback time O(1), space O(1).
         [](int x, int y) { return x >= 4 && x <= 6 && y >= 4 && y <= 6; });
     const std::string dir = flix::testsupport::stageDataDir("rail-door", {{"rail", map}});
@@ -1732,6 +1807,7 @@ TEST(a_door_on_cells_that_block_only_part_of_themselves_lands_a_body_inside_it) 
     flix::testsupport::removeDataDir(dir);
 }
 
+// Check that every body a dense map places stands on open ground.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(every_body_a_dense_map_places_stands_on_open_ground) {
     // The live server on the same fixture, with its usual bot population: a
@@ -1749,6 +1825,7 @@ TEST(every_body_a_dense_map_places_stands_on_open_ground) {
     NetClient client;
     CHECK(loginNew(h, client, "spelunker", "password7"));
     client.joinGame(1280, 720, {}, "spelunker");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     h.step(200, {&client});
@@ -1761,6 +1838,7 @@ TEST(every_body_a_dense_map_places_stands_on_open_ground) {
     // The join landed in the pickable door, on ground.
     Entity body = NULL_ENTITY;
     Query<PlayerTag, Transform, PlayerAccount> flowers{world};
+    // Find the player by account.
     // Callback time O(1), space O(1).
     flowers.each([&](Entity e, PlayerTag&, Transform&, PlayerAccount& account) {
         if (account.username == "spelunker") body = e;
@@ -1775,6 +1853,7 @@ TEST(every_body_a_dense_map_places_stands_on_open_ground) {
     // looked like a passing test.
     int flowerCount = 0;
     int inWall = 0;
+    // Count matching flowers.
     // Callback time O(T), space O(S) (including blocked()).
     flowers.each([&](Entity, PlayerTag&, Transform& transform, PlayerAccount&) {
         ++flowerCount;
@@ -1789,6 +1868,7 @@ TEST(every_body_a_dense_map_places_stands_on_open_ground) {
     int mobCount = 0;
     int mobsInWall = 0;
     Query<MobTag, Transform> mobs{world};
+    // Count matching mobs.
     // Callback time O(T), space O(S) (including blocked()).
     mobs.each([&](Entity, MobTag&, Transform& transform) {
         if (transform.realm != Realm::Overworld) return;
@@ -1815,13 +1895,16 @@ TEST(every_body_a_dense_map_places_stands_on_open_ground) {
                                       farTy, Realm::Overworld));
         world.get<Transform>(body).position = Terrain::tileCenter(farTx, farTy);
     }
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.dead(); }));
     client.requestRespawn();
+    // Check the expected reborn.
     // Callback time O(players), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         Entity reborn = NULL_ENTITY;
         Query<PlayerTag, Transform, PlayerAccount> again{world};
+        // Find the player by account.
         // Callback time O(1), space O(1).
         again.each([&](Entity e, PlayerTag&, Transform&, PlayerAccount& account) {
             if (account.username == "spelunker" && e != body) reborn = e;
@@ -1829,6 +1912,7 @@ TEST(every_body_a_dense_map_places_stands_on_open_ground) {
         return reborn != NULL_ENTITY;
     }));
     Entity reborn = NULL_ENTITY;
+    // Find the player by account.
     // Callback time O(1), space O(1).
     flowers.each([&](Entity e, PlayerTag&, Transform&, PlayerAccount& account) {
         if (account.username == "spelunker" && e != body) reborn = e;
@@ -1849,6 +1933,7 @@ TEST(every_body_a_dense_map_places_stands_on_open_ground) {
     // them has had its push -- and the ones that tick makes are not counted.
     std::vector<Entity> scattered;
     Query<DropTag, Transform> loot{world};
+    // Collect matching loot.
     // Callback time O(1), space O(1) (amortized).
     loot.each([&](Entity e, DropTag&, Transform& transform) {
         if (transform.realm == Realm::Overworld) scattered.push_back(e);
@@ -1868,6 +1953,7 @@ TEST(every_body_a_dense_map_places_stands_on_open_ground) {
 }
 
 
+// Check that a super on ground thick with them is neither announced nor mourned.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_super_on_ground_thick_with_them_is_neither_announced_nor_mourned) {
     // User rule (2026-11-13): above kQuietBossChance a super is the ground's
@@ -1879,6 +1965,7 @@ TEST(a_super_on_ground_thick_with_them_is_neither_announced_nor_mourned) {
     using flix::testsupport::stageDataDir;
     const double cell = kTileSize;
     // The ultra/super blend's super share, read off the curve.
+    // Get the ground with boss chance.
     // Callback time O(1), space O(1).
     const auto groundWithBossChance = [](double chance) {
         const double low = spawnTierWeight(clampRarity(rarityIndex(kAnnouncedRarity) - 1));
@@ -1909,6 +1996,7 @@ TEST(a_super_on_ground_thick_with_them_is_neither_announced_nor_mourned) {
     NetClient client;
     CHECK(loginNew(h, client, "watcher", "password7"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -1917,6 +2005,7 @@ TEST(a_super_on_ground_thick_with_them_is_neither_announced_nor_mourned) {
     const std::uint16_t hornet = content().mobIndex("hornet");
     CHECK(hornet != kInvalidIndex);
     if (hornet == kInvalidIndex) { flix::testsupport::removeDataDir(dir); return; }
+    // Look up the centre.
     // Callback time O(1), space O(1).
     const auto centreOf = [](const Rect& r) { return Vec2{r.x + r.w * 0.5, r.y + r.h * 0.5}; };
     std::vector<Entity> supers;
@@ -1927,6 +2016,7 @@ TEST(a_super_on_ground_thick_with_them_is_neither_announced_nor_mourned) {
         CHECK(supers.back() != NULL_ENTITY);
         if (supers.back() == NULL_ENTITY) { flix::testsupport::removeDataDir(dir); return; }
     }
+    // Check for the expected chat message.
     // Callback time O(bytes^2), space O(1).
     const auto heard = [&](const std::string& what) {
         int lines = 0;
@@ -1938,6 +2028,7 @@ TEST(a_super_on_ground_thick_with_them_is_neither_announced_nor_mourned) {
     const std::string spawned = std::string(rarityLabel(Rarity::Super)) + " Hornet has spawned";
     const std::string defeated =
         std::string(rarityLabel(Rarity::Super)) + " Hornet has been defeated";
+    // Check for the expected chat message.
     // Callback time O(bytes^2), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return heard(spawned) >= 1; }, 60));
     h.step(static_cast<int>(2000.0 / net::kTickMillis), {&client});
@@ -1947,6 +2038,7 @@ TEST(a_super_on_ground_thick_with_them_is_neither_announced_nor_mourned) {
         if (!world.has<Afflictions>(e)) world.add<Afflictions>(e, Afflictions{});
         world.get<Afflictions>(e).poisonStacks.push_back({NULL_ENTITY, 1e12, 1e18});
     }
+    // Check the remaining live entities.
     // Callback time O(entities), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         for (const Entity e : supers) {
@@ -1959,6 +2051,7 @@ TEST(a_super_on_ground_thick_with_them_is_neither_announced_nor_mourned) {
     flix::testsupport::removeDataDir(dir);
 }
 
+// Check that a super kill tells each flower that hurt it how much it dealt.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_super_kill_tells_each_flower_that_hurt_it_how_much_it_dealt) {
     // Said to each contributor alone, whoever finished it and whether or not
@@ -1972,6 +2065,7 @@ TEST(a_super_kill_tells_each_flower_that_hurt_it_how_much_it_dealt) {
     CHECK(loginNew(h, bystander, "bystander", "password7"));
     hitter.joinGame(1280, 720, {}, "hitter");
     bystander.joinGame(1280, 720, {}, "bystander");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&hitter, &bystander}, [&] {
         return hitter.status() == NetClient::Status::Playing &&
@@ -1994,10 +2088,12 @@ TEST(a_super_kill_tells_each_flower_that_hurt_it_how_much_it_dealt) {
     world.get<Bounty>(boss).credit(body, 55'400'000.0);
     if (!world.has<Afflictions>(boss)) world.add<Afflictions>(boss, Afflictions{});
     world.get<Afflictions>(boss).poisonStacks.push_back({NULL_ENTITY, 1e12, 1e18});
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&hitter, &bystander}, [&] { return !world.isAlive(boss); }, 120));
     h.step(static_cast<int>(1000.0 / net::kTickMillis), {&hitter, &bystander});
 
+    // Check for the expected chat message.
     // Callback time O(bytes^2), space O(1).
     const auto heard = [](NetClient& client, const std::string& what) {
         int lines = 0;
@@ -2010,6 +2106,7 @@ TEST(a_super_kill_tells_each_flower_that_hurt_it_how_much_it_dealt) {
     CHECK_EQ(heard(bystander, "You dealt"), 0);
 }
 
+// Check that a super that is not a boss gets no damage line.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_super_that_is_not_a_boss_gets_no_damage_line) {
     // The damage line follows the defeat line: a super whose spawn went
@@ -2021,6 +2118,7 @@ TEST(a_super_that_is_not_a_boss_gets_no_damage_line) {
     NetClient hitter;
     CHECK(loginNew(h, hitter, "hitter", "password7"));
     hitter.joinGame(1280, 720, {}, "hitter");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&hitter}, [&] { return hitter.status() == NetClient::Status::Playing; }));
 
@@ -2035,6 +2133,7 @@ TEST(a_super_that_is_not_a_boss_gets_no_damage_line) {
     if (!twin) return;
     const std::uint16_t hornet = content().mobIndex("hornet");
     SpawnSystem& spawner = flix::testsupport::GameServerPeer::spawning(h.server);
+    // Get the doomed.
     // Callback time O(T), space O(S) (including spawnMob()).
     const auto doomed = [&](Realm realm) {
         const Entity mob = spawner.spawnMob(world, h.server.terrain(), content(), hornet,
@@ -2052,6 +2151,7 @@ TEST(a_super_that_is_not_a_boss_gets_no_damage_line) {
     CHECK(quiet != NULL_ENTITY && twinSuper != NULL_ENTITY);
     if (quiet == NULL_ENTITY || twinSuper == NULL_ENTITY) return;
     if (!world.has<QuietBoss>(quiet)) world.add<QuietBoss>(quiet);
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&hitter}, [&] {
         return !world.isAlive(quiet) && !world.isAlive(twinSuper);
@@ -2065,6 +2165,7 @@ TEST(a_super_that_is_not_a_boss_gets_no_damage_line) {
     CHECK_EQ(lines, 0);
 }
 
+// Check that a boss in the admin arena is never spawn or defeat news.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_in_the_admin_arena_is_never_spawn_or_defeat_news) {
     // An apex an admin puts in the arena says nothing to the game, living or
@@ -2075,6 +2176,7 @@ TEST(a_boss_in_the_admin_arena_is_never_spawn_or_defeat_news) {
     NetClient client;
     CHECK(loginNew(h, client, "watcher", "password7"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -2083,6 +2185,7 @@ TEST(a_boss_in_the_admin_arena_is_never_spawn_or_defeat_news) {
     const std::uint16_t hornet = content().mobIndex("hornet");
     CHECK(hornet != kInvalidIndex);
     if (hornet == kInvalidIndex) return;
+    // Check for the expected chat message.
     // Callback time O(bytes^2), space O(1).
     const auto heard = [&](const std::string& what) {
         int lines = 0;
@@ -2093,6 +2196,7 @@ TEST(a_boss_in_the_admin_arena_is_never_spawn_or_defeat_news) {
     };
     const std::string spawned = std::string(rarityLabel(Rarity::Apex)) + " Hornet has spawned";
     const std::string defeated = std::string(rarityLabel(Rarity::Apex)) + " Hornet has been defeated";
+    // Spawn and kill.
     // Callback time O(T), space O(S) (including spawnMob() and step()).
     const auto spawnAndKill = [&](Realm realm) {
         const Rect bounds = h.server.terrain().realmBounds(realm);
@@ -2105,6 +2209,7 @@ TEST(a_boss_in_the_admin_arena_is_never_spawn_or_defeat_news) {
         h.step(static_cast<int>(1000.0 / net::kTickMillis), {&client});
         if (!world.has<Afflictions>(apex)) world.add<Afflictions>(apex, Afflictions{});
         world.get<Afflictions>(apex).poisonStacks.push_back({NULL_ENTITY, 1e12, 1e18});
+        // Check whether the entity was removed.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client}, [&] { return !world.isAlive(apex); }, 120));
         h.step(static_cast<int>(1000.0 / net::kTickMillis), {&client});

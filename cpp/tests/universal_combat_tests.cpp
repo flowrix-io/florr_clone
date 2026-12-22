@@ -25,6 +25,7 @@ struct UniversalArena {
     CombatSystem combat;
     ContentRegistry content;
 
+    // Look up the actor.
     // Time O(1), space O(1).
     Entity actor(Vec2 at, Team team, double hp = 100.0) {
         const Entity e = world.create();
@@ -36,6 +37,7 @@ struct UniversalArena {
         return e;
     }
 
+    // Look up the player.
     // Time O(1), space O(1).
     Entity player(Vec2 at = {1000, 1000}) {
         const Entity e = actor(at, Team::Players);
@@ -44,6 +46,7 @@ struct UniversalArena {
         return e;
     }
 
+    // Get the boss.
     // Time O(1), space O(1).
     Entity boss(std::uint8_t phase = 4, Vec2 at = {5000, 5000}) {
         const Entity e = actor(at, Team::Hostiles, 10000.0);
@@ -56,6 +59,7 @@ struct UniversalArena {
         return e;
     }
 
+    // Build the bandage.
     // Time O(1), space O(1).
     void bandage(Entity player) {
         auto& modifiers = world.ensure<PlayerModifiers>(player);
@@ -63,11 +67,13 @@ struct UniversalArena {
         modifiers.unrevivableMillis = 4000.0;
     }
 
+    // Get the second chance.
     // Time O(1), space O(1).
     void secondChance(Entity player) {
         world.ensure<PlayerSkillTree>(player).skills.set(SkillId::SecondChance, 1);
     }
 
+    // Get the shot.
     // Time O(1), space O(1).
     Entity shot(Entity owner, Entity root, std::uint8_t phase, Vec2 at = {1000, 1000}) {
         const Entity e = world.create();
@@ -85,11 +91,13 @@ struct UniversalArena {
         return e;
     }
 
+    // Advance the universal arena by one step.
     // Time O(bodies + T), space O(S).
     void step(double now) {
         grid.clear();
         Query<Transform, Body> bodies{world};
         bodies.without<ProjectileTag>();
+        // Add the body to the spatial grid.
         // Callback time O(cells + newSlots), space O(S) (including insert()).
         bodies.each([&](Entity e, Transform& at, Body& body) {
             grid.insert(e, at.realm, at.position, body.radius);
@@ -97,8 +105,10 @@ struct UniversalArena {
         combat.run(world, grid, content, now, net::kTickSeconds, commands, events);
     }
 
+    // Get the HP.
     // Time O(1), space O(1).
     double hp(Entity e) { return world.get<Health>(e).current; }
+    // Get the defenses.
     // Time O(entries), space O(1).
     UniversalDefenseCharges defenses(Entity player, Entity root) {
         const auto* state = world.get<UniversalDefenses>(player).find(root);
@@ -108,6 +118,7 @@ struct UniversalArena {
 };
 
 
+// Check that universal contact and projectiles never become automatic executions.
 // Time O(T), space O(S) (including applyDamage()).
 TEST(universal_contact_and_projectiles_never_become_automatic_executions) {
     UniversalArena a; Entity player=a.player();Entity boss=a.boss();
@@ -117,6 +128,7 @@ TEST(universal_contact_and_projectiles_never_become_automatic_executions) {
     a.combat.applyDamage(a.world,player,shot,10,2000);
     CHECK_NEAR(a.hp(player),80,1e-9);
 }
+// Check that universal bandage and second chance work as in ordinary combat.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_bandage_and_second_chance_work_as_in_ordinary_combat) {
     UniversalArena a;Entity player=a.player();Entity boss=a.boss();
@@ -131,6 +143,7 @@ TEST(universal_bandage_and_second_chance_work_as_in_ordinary_combat) {
     }
     a.step(40000);CHECK(a.world.has<Dead>(player));
 }
+// Check that universal shovel blocks body projectiles and orbiting petals.
 // Time O(T), space O(S) (including applyDamage()).
 TEST(universal_shovel_blocks_body_projectiles_and_orbiting_petals) {
     UniversalArena a;Entity player=a.player();Entity boss=a.boss();
@@ -141,6 +154,7 @@ TEST(universal_shovel_blocks_body_projectiles_and_orbiting_petals) {
     for(Entity source:{boss,petal,shot}) CHECK(a.combat.applyDamage(a.world,player,source,1000,1000).refused);
     CHECK_NEAR(a.hp(player),100,1e-9);
 }
+// Check that universal ring contacts use the petal damage without body multiplier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(universal_ring_contacts_use_the_petal_damage_without_body_multiplier) {
     UniversalArena a;Entity player=a.player();Entity boss=a.boss();

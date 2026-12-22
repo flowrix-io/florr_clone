@@ -32,6 +32,7 @@ namespace flix {
 namespace test {
 
 /// Every top-level entry that does not name `key` gets `value`.
+/// Build a version with default.
 /// Time O(n^2), space O(bytes + depth).
 inline std::string withDefault(const std::string& text, const char* key, const Json& value) {
     Json doc;
@@ -48,6 +49,7 @@ inline std::string withDefault(const std::string& text, const char* key, const J
 
 /// One XP at every tier -- the value a mob with no table used to award back
 /// when a missing table was survivable.
+/// Get the neutral XP.
 /// Time O(log fields), space O(1).
 inline Json neutralXp() {
     Json xp = Json::object();
@@ -57,11 +59,13 @@ inline Json neutralXp() {
     return xp;
 }
 
+// Build the test mobs.
 // Time O(n^2), space O(bytes + depth).
 inline std::string fixtureMobs(const std::string& text) {
     return withDefault(text, "xp", neutralXp());
 }
 
+// Build the test petals.
 // Time O(n^2), space O(bytes + depth).
 inline std::string fixturePetals(const std::string& text) {
     return withDefault(text, "price", Json(10));
@@ -74,6 +78,7 @@ inline std::string fixturePetals(const std::string& text) {
 /// the disk at all; a file holding more than one fixture gives each its own
 /// `dir` (testsupport::tempDir), so what a failed run leaves behind can still
 /// be read back.
+/// Load the fixture content.
 /// Time O(bytes + T), space O(bytes + S).
 inline bool loadFixtureContent(ContentRegistry& registry, const std::string& dir,
                                const std::string& mobs, const std::string& petals,
@@ -100,6 +105,7 @@ inline bool loadFixtureContent(ContentRegistry& registry, const std::string& dir
 /// off the fixture, so that is gone first.
 class FixtureContent {
 public:
+    // Initialize the fixture content.
     // Time O(bytes + T), space O(bytes + S).
     FixtureContent(const std::string& dir, const std::string& mobs, const std::string& petals) {
         std::string error;
@@ -108,6 +114,7 @@ public:
                   loadContent(dir, error);
         if (!loaded_) std::printf("    (the fixture content did not load: %s)\n", error.c_str());
     }
+    // Release resources held by the fixture content.
     // Time O(bytes + T), space O(S) (including loadContent() and dataDir()).
     ~FixtureContent() {
         std::string error;
@@ -118,6 +125,7 @@ public:
     FixtureContent(const FixtureContent&) = delete;
     FixtureContent& operator=(const FixtureContent&) = delete;
 
+    // Check whether the fixture content has loaded.
     // Time O(1), space O(1).
     bool loaded() const { return loaded_; }
 

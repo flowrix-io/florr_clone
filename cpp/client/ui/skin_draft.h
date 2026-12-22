@@ -56,17 +56,20 @@ struct SkinDraft {
 };
 
 /// The draft as the file holds it.
+/// Get the skin draft text.
 /// Time O(log fields + bytes + T), space O(bytes + S).
 std::string skinDraftText(const SkinDraft&);
 
 /// Reads one back, every shape clamped as any untrusted one is. False, with
 /// `out` untouched, for text that is not a draft: an empty file, as a first
 /// run has, or a damaged one.
+/// Parse the skin draft.
 /// Time O(log fields + bytes + T), space O(bytes + S) (including parse() and readBoard()).
 bool parseSkinDraft(const std::string& text, SkinDraft& out);
 
 /// Replaces the file at `path`, in one write: the browser's storage behind it
 /// re-encodes the whole file per write.
+/// Write the skin draft file.
 /// Time O(bytes), space O(1).
 bool writeSkinDraftFile(const std::string& path, const std::string& text);
 

@@ -81,6 +81,7 @@ constexpr std::size_t kMaxWarnings = 512;
 
 /// Short-form number for a warning line. std::to_string would render -1e100
 /// as a hundred and one digits.
+/// Get the number.
 /// Time O(bytes), space O(bytes).
 std::string num(double v) {
     char buf[32];
@@ -88,6 +89,7 @@ std::string num(double v) {
     return buf;
 }
 
+// Get the type name.
 // Time O(1), space O(1).
 const char* typeName(const Json& v) {
     switch (v.type()) {
@@ -107,6 +109,7 @@ const char* typeName(const Json& v) {
     return "unknown";
 }
 
+// Join the path.
 // Time O(bytes), space O(bytes).
 std::string joinPath(const std::string& dir, const char* file) {
     if (dir.empty()) return file;
@@ -119,6 +122,7 @@ struct Ctx {
     std::vector<std::string>& errors;
     std::string subject;
 
+    // Warn the context.
     // Time O(bytes), space O(bytes) (amortized).
     void warn(const std::string& text) {
         if (warnings.size() >= kMaxWarnings) return;
@@ -130,6 +134,7 @@ struct Ctx {
     /// the end so that a file with ten missing prices reports ten of them
     /// rather than the first, and loadFiles() refuses the whole load
     /// afterwards.
+    /// Report the failure.
     /// Time O(bytes), space O(bytes) (amortized).
     void fail(const std::string& text) {
         if (errors.size() >= kMaxWarnings) return;
@@ -138,6 +143,7 @@ struct Ctx {
 
     /// A number that MUST be there: absent, wrong-typed or out of range is a
     /// failed load rather than a default quietly standing in for it.
+    /// Get the required.
     /// Time O(log fields + bytes), space O(bytes).
     double required(const Json& obj, const char* key, double lo, double hi) {
         if (!obj.contains(key)) {
@@ -162,6 +168,7 @@ struct Ctx {
     /// An absent key is a default and says nothing. A key that is present but
     /// is not a finite number in range is a defect in the data, and is
     /// reported with the value that caused it.
+    /// Get the range.
     /// Time O(log fields + bytes), space O(bytes).
     double range(const Json& obj, const char* key, double fallback, double lo, double hi) {
         if (!obj.contains(key)) return fallback;
@@ -188,6 +195,7 @@ struct Ctx {
         return v;
     }
 
+    // Get the integer.
     // Time O(log fields + bytes), space O(bytes).
     int integer(const Json& obj, const char* key, int fallback, int lo, int hi) {
         const double v = range(obj, key, static_cast<double>(fallback), static_cast<double>(lo),
@@ -195,6 +203,7 @@ struct Ctx {
         return static_cast<int>(std::lround(v));
     }
 
+    // Check whether the context is boolean.
     // Time O(log fields + bytes), space O(bytes).
     bool boolean(const Json& obj, const char* key, bool fallback = false) {
         if (!obj.contains(key)) return fallback;
@@ -206,6 +215,7 @@ struct Ctx {
         return node.asBool();
     }
 
+    // Get the text.
     // Time O(log fields + bytes), space O(bytes).
     std::string text(const Json& obj, const char* key, const std::string& fallback = {}) {
         if (!obj.contains(key)) return fallback;
@@ -220,6 +230,7 @@ struct Ctx {
     /// A speed field. A negative speed is a direction, and direction is the
     /// AI's business -- `moth` ships -0.48 to mean "runs away", which the flee
     /// behaviour already expresses. Keep the magnitude.
+    /// Get the speed.
     /// Time O(bytes + log fields), space O(bytes).
     double speed(const Json& obj, const char* key) {
         double v = range(obj, key, 0.0, -kMaxSpeedUnits, kMaxSpeedUnits);
@@ -230,6 +241,7 @@ struct Ctx {
         return v;
     }
 
+    // Look up the rarity.
     // Time O(bytes + log fields), space O(bytes).
     Rarity rarity(const Json& obj, const char* key, Rarity fallback = Rarity::Common) {
         const std::string name = text(obj, key);
@@ -242,6 +254,7 @@ struct Ctx {
     }
 
     /// Resolves a content id to its index, complaining when it names nothing.
+    /// Get the link.
     /// Time O(bytes), space O(bytes) (expected).
     std::uint16_t link(const std::unordered_map<std::string, std::uint16_t>& table,
                        const std::string& id, const char* what) {
@@ -262,6 +275,7 @@ struct Ctx {
 /// Parses `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(...)` and `rgba(...)` into
 /// 0xRRGGBBAA. `bubble` is genuinely `rgba(255, 255, 255, 0)` and means it, so
 /// alpha is carried rather than assumed opaque.
+/// Parse the color.
 /// Time O(items + bytes^2), space O(bytes) (amortized).
 bool parseColor(const std::string& in, Rgba& out) {
     std::string s;
@@ -278,6 +292,7 @@ bool parseColor(const std::string& in, Rgba& out) {
             if (d[i] < 0) return false;
         }
         if (body.size() == 3) {
+            // Expand a four-bit color channel to eight bits.
             // Callback time O(1), space O(1).
             const auto expand = [&](int i) { return static_cast<std::uint32_t>(d[i] * 17); };
             out = (expand(0) << 24) | (expand(1) << 16) | (expand(2) << 8) | 0xFFu;
@@ -308,6 +323,7 @@ bool parseColor(const std::string& in, Rgba& out) {
         parts[count++] = v;
     }
     if (count < 3 || (hasAlpha && count < 4)) return false;
+    // Process the next byte.
     // Callback time O(1), space O(1).
     const auto byte = [](double v, double scale) {
         return static_cast<std::uint32_t>(clamp(v * scale, 0.0, 255.0) + 0.5);
@@ -317,6 +333,7 @@ bool parseColor(const std::string& in, Rgba& out) {
     return true;
 }
 
+// Read the color.
 // Time O(log fields + items + bytes^2), space O(bytes).
 Rgba readColor(Ctx& ctx, const Json& obj, const char* key, std::string& raw) {
     raw = ctx.text(obj, key);
@@ -333,6 +350,7 @@ Rgba readColor(Ctx& ctx, const Json& obj, const char* key, std::string& raw) {
 // Enum parsing
 // ---------------------------------------------------------------------------
 
+// Parse the AI.
 // Time O(bytes), space O(bytes).
 AiKind parseAi(Ctx& ctx, const std::string& text) {
     if (text == "passive") return AiKind::Passive;
@@ -344,6 +362,7 @@ AiKind parseAi(Ctx& ctx, const std::string& text) {
     return AiKind::Neutral;
 }
 
+// Parse the equip flags.
 // Time O(1), space O(1).
 std::uint16_t parseEquipFlags(const std::string& text) {
     if (text == "Cutter") return EquipCutter;
@@ -362,6 +381,7 @@ std::uint16_t parseEquipFlags(const std::string& text) {
 // Nested specs
 // ---------------------------------------------------------------------------
 
+// Parse the projectile reflection.
 // Time O(log fields + bytes), space O(bytes).
 ProjectileReflectionSpec parseProjectileReflection(Ctx& ctx, const Json& owner) {
     ProjectileReflectionSpec spec;
@@ -424,6 +444,7 @@ ProjectileReflectionSpec parseProjectileReflection(Ctx& ctx, const Json& owner) 
     return spec;
 }
 
+// Parse the projectile.
 // Time O(log fields + bytes), space O(bytes).
 ProjectileSpec parseProjectile(Ctx& ctx, const Json& owner,
                                const std::unordered_map<std::string, std::uint16_t>* petalIds,
@@ -481,6 +502,7 @@ ProjectileSpec parseProjectile(Ctx& ctx, const Json& owner,
     return spec;
 }
 
+// Parse the petal ring.
 // Time O(log fields + entries * bytes + T), space O(bytes + S) (amortized).
 PetalRingSpec parsePetalRing(Ctx& ctx, const Json& owner,
                              const std::unordered_map<std::string, std::uint16_t>& petalIds) {
@@ -544,6 +566,7 @@ PetalRingSpec parsePetalRing(Ctx& ctx, const Json& owner,
     return spec;
 }
 
+// Parse the periodic spawn.
 // Time O(log fields + bytes), space O(bytes).
 PeriodicSpawnSpec parsePeriodicSpawn(Ctx& ctx, const Json& owner,
                                      const std::unordered_map<std::string, std::uint16_t>& mobIds) {
@@ -566,6 +589,7 @@ PeriodicSpawnSpec parsePeriodicSpawn(Ctx& ctx, const Json& owner,
     return spec;
 }
 
+// Parse the death spawn.
 // Time O(log fields + bytes), space O(bytes).
 DeathSpawnSpec parseDeathSpawn(Ctx& ctx, const Json& owner,
                                const std::unordered_map<std::string, std::uint16_t>& mobIds) {
@@ -588,6 +612,7 @@ DeathSpawnSpec parseDeathSpawn(Ctx& ctx, const Json& owner,
 /// screen of anyone standing next to a big hole.
 constexpr double kMaxAmbushTriggerRadiusScale = 20.0;
 
+// Parse the ambush.
 // Time O(log fields + bytes), space O(bytes).
 AmbushSpec parseAmbush(Ctx& ctx, const Json& owner,
                        const std::unordered_map<std::string, std::uint16_t>& mobIds) {
@@ -607,6 +632,7 @@ AmbushSpec parseAmbush(Ctx& ctx, const Json& owner,
     return spec;
 }
 
+// Parse the dungeon.
 // Time O(log fields + items * bytes + T), space O(bytes + S) (amortized).
 DungeonSpec parseDungeon(Ctx& ctx, const Json& owner,
                          const std::unordered_map<std::string, std::uint16_t>& mobIds) {
@@ -644,6 +670,7 @@ DungeonSpec parseDungeon(Ctx& ctx, const Json& owner,
     return spec;
 }
 
+// Parse the lightning.
 // Time O(log fields + bytes), space O(bytes).
 LightningSpec parseLightning(Ctx& ctx, const Json& owner) {
     LightningSpec spec;
@@ -674,6 +701,7 @@ LightningSpec parseLightning(Ctx& ctx, const Json& owner) {
 /// more, it is the whole screen.
 constexpr double kMaxWebRadiusScale = 20.0;
 
+// Parse the web.
 // Time O(log fields + bytes), space O(bytes).
 WebSpec parseWeb(Ctx& ctx, const Json& owner) {
     WebSpec spec;
@@ -695,6 +723,7 @@ WebSpec parseWeb(Ctx& ctx, const Json& owner) {
     return spec;
 }
 
+// Parse the drop projectile.
 // Time O(log fields + bytes), space O(bytes).
 DropProjectileSpec parseDropProjectile(Ctx& ctx, const Json& owner,
                                        const std::unordered_map<std::string, std::uint16_t>& petalIds) {
@@ -717,6 +746,7 @@ DropProjectileSpec parseDropProjectile(Ctx& ctx, const Json& owner,
     return spec;
 }
 
+// Parse the recover.
 // Time O(log fields + bytes), space O(bytes).
 RecoverSpec parseRecover(Ctx& ctx, const Json& owner) {
     RecoverSpec spec;
@@ -735,6 +765,7 @@ RecoverSpec parseRecover(Ctx& ctx, const Json& owner) {
     return spec;
 }
 
+// Parse the jump.
 // Time O(log fields + bytes), space O(bytes).
 JumpSpec parseJump(Ctx& ctx, const Json& owner) {
     JumpSpec spec;
@@ -754,6 +785,7 @@ JumpSpec parseJump(Ctx& ctx, const Json& owner) {
     return spec;
 }
 
+// Parse the disguise.
 // Time O(log fields + bytes), space O(bytes).
 DisguiseSpec parseDisguise(Ctx& ctx, const Json& owner,
                            const std::unordered_map<std::string, std::uint16_t>& mobIds) {
@@ -772,6 +804,7 @@ DisguiseSpec parseDisguise(Ctx& ctx, const Json& owner,
     return spec;
 }
 
+// Parse the radiation.
 // Time O(log fields + bytes), space O(bytes).
 RadiationSpec parseRadiation(Ctx& ctx, const Json& owner) {
     RadiationSpec spec;
@@ -790,6 +823,7 @@ RadiationSpec parseRadiation(Ctx& ctx, const Json& owner) {
     return spec;
 }
 
+// Parse the modifiers.
 // Time O(log fields + keys * bytes), space O(bytes).
 PetalModifiers parseModifiers(Ctx& ctx, const Json& owner) {
     PetalModifiers mods;
@@ -864,6 +898,7 @@ PetalModifiers parseModifiers(Ctx& ctx, const Json& owner) {
 /// A weight of zero is meaningful and kept: a centipede's body segments belong
 /// to the garden -- tools and the editor should say so -- but are only ever
 /// spawned by the head, never rolled.
+/// Parse the mob groups.
 /// Time O(n^3), space O(bytes).
 void parseMobGroups(Ctx& ctx, MobConfig& m, std::uint16_t mobIndex, const Json& src,
                     std::vector<MobGroup>& groups,
@@ -871,6 +906,7 @@ void parseMobGroups(Ctx& ctx, MobConfig& m, std::uint16_t mobIndex, const Json& 
     if (!src.contains("groups")) return;
     const Json& node = src["groups"];
 
+    // Add the next entry.
     // Callback time O(groups * bytes), space O(bytes) (expected, amortized).
     const auto add = [&](const std::string& name, double weight) {
         if (name.empty()) {
@@ -932,6 +968,7 @@ void parseMobGroups(Ctx& ctx, MobConfig& m, std::uint16_t mobIndex, const Json& 
 /// step above eternal everywhere else in the game, so deriving it keeps an apex
 /// kill from paying the same as a common one without asking every entry to
 /// write the multiplication out.
+/// Parse the XP.
 /// Time O(log fields + bytes), space O(bytes).
 std::array<double, kLadderRarityCount> parseXp(Ctx& ctx, const Json& src) {
     constexpr std::size_t kEternal = static_cast<std::size_t>(Rarity::Eternal);
@@ -979,6 +1016,7 @@ std::array<double, kLadderRarityCount> parseXp(Ctx& ctx, const Json& src) {
 /// the entry at or below it that is nearest. A tier that is not a ladder rung,
 /// or a figure that is not a chance, is dropped with a warning; a mob that
 /// spawned a hundred times too often is not a typo to load around quietly.
+/// Parse the replace chance.
 /// Time O(keys * bytes + keys * log fields), space O(bytes).
 std::array<double, kLadderRarityCount> parseReplaceChance(Ctx& ctx, const Json& src) {
     std::array<double, kLadderRarityCount> chance{};
@@ -1012,6 +1050,7 @@ std::array<double, kLadderRarityCount> parseReplaceChance(Ctx& ctx, const Json& 
 }
 
 /// `"replace_biomes": ["desert", "computer"]` -- see MobConfig::replaceBiomes.
+/// Parse the replace biomes.
 /// Time O(log fields + entries * bytes), space O(bytes + entries) (amortized).
 std::vector<std::string> parseReplaceBiomes(Ctx& ctx, const Json& src) {
     std::vector<std::string> biomes;
@@ -1037,6 +1076,7 @@ std::vector<std::string> parseReplaceBiomes(Ctx& ctx, const Json& src) {
 /// is a friendly NPC that offers nothing -- and a value this build does not
 /// know is reported and read as its default, never as a reason to drop the
 /// NPC: a map that places one would otherwise stand nothing there in silence.
+/// Parse the NPC spec.
 /// Time O(n^2 + T), space O(bytes + S) (amortized).
 NpcSpec parseNpcSpec(Ctx& ctx, const Json& owner,
                      const std::unordered_map<std::string, std::uint16_t>& petalIds) {
@@ -1112,6 +1152,7 @@ NpcSpec parseNpcSpec(Ctx& ctx, const Json& owner,
                     break;
                 }
                 bool whole = true;
+                // Get the stack.
                 // Callback time O(bytes + log fields), space O(bytes).
                 const auto stack = [&](const Json& value, const std::string& what) {
                     AssemblyRecipe::Stack out;
@@ -1144,6 +1185,7 @@ NpcSpec parseNpcSpec(Ctx& ctx, const Json& owner,
                     continue;
                 }
                 recipe.availableAtEveryStation = ctx.boolean(entry, "availableAtEveryStation");
+                // Read the tier.
                 // Callback time O(log fields + bytes), space O(bytes).
                 const auto readTier = [&](const char* key, Rarity& out) {
                     if (!entry.contains(key)) return true;
@@ -1218,6 +1260,7 @@ NpcSpec parseNpcSpec(Ctx& ctx, const Json& owner,
     return spec;
 }
 
+// Parse the mob.
 // Time O(log fields + items * bytes + T), space O(bytes + S) (expected, amortized).
 MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
                    const std::unordered_map<std::string, std::uint16_t>& mobIds,
@@ -1344,6 +1387,7 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
         }
     }
 
+    // Read the mob list.
     // Callback time O(entries * bytes), space O(bytes + entries) (amortized).
     const auto readMobList = [&](const Json& list, std::vector<std::uint16_t>& out) {
         for (const Json& entry : list.items()) {
@@ -1432,6 +1476,7 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
 /// `"rarityFills": {"super": "#8AFF69"}` -- see PetalConfig::rarityFills. An
 /// entry naming no tier or no colour is dropped with a warning rather than
 /// guessed at: repainting a petal the wrong colour is worse than not at all.
+/// Parse the rarity fills.
 /// Time O(n^2 + T), space O(n + S) (amortized).
 std::vector<PetalConfig::RarityFill> parseRarityFills(Ctx& ctx, const Json& src) {
     std::vector<PetalConfig::RarityFill> fills;
@@ -1456,6 +1501,7 @@ std::vector<PetalConfig::RarityFill> parseRarityFills(Ctx& ctx, const Json& src)
         }
         fills.push_back(std::move(fill));
     }
+    // Compare fills by source.
     // Callback time O(1), space O(1).
     std::sort(fills.begin(), fills.end(), [](const auto& a, const auto& b) { return a.from < b.from; });
     return fills;
@@ -1464,6 +1510,7 @@ std::vector<PetalConfig::RarityFill> parseRarityFills(Ctx& ctx, const Json& src)
 /// `"rarityCounts": {"rare": 2, "eternal": 3}` -- see PetalConfig::rarityCounts.
 /// An entry naming no tier, or a count that is not a whole number from 1 to
 /// 64 (count's own bounds), is dropped with a warning.
+/// Parse the rarity counts.
 /// Time O(n^2), space O(bytes + keys + log counts) (amortized).
 std::vector<PetalConfig::RarityCount> parseRarityCounts(Ctx& ctx, const Json& src) {
     std::vector<PetalConfig::RarityCount> counts;
@@ -1488,6 +1535,7 @@ std::vector<PetalConfig::RarityCount> parseRarityCounts(Ctx& ctx, const Json& sr
         counts.push_back({tier, static_cast<int>(n)});
     }
     std::sort(counts.begin(), counts.end(),
+              // Compare counts by source.
               // Callback time O(1), space O(1).
               [](const auto& a, const auto& b) { return a.from < b.from; });
     return counts;
@@ -1496,6 +1544,7 @@ std::vector<PetalConfig::RarityCount> parseRarityCounts(Ctx& ctx, const Json& sr
 /// `"rarityBuffs": {"eternal": {"damage": 1.3}}` -- see PetalConfig::RarityBuff.
 /// An entry naming no tier, or one that is not an object, is dropped with a
 /// warning; an unknown field inside one is warned about and ignored.
+/// Parse the rarity buffs.
 /// Time O(n^3 + T), space O(n + S) (amortized).
 std::vector<PetalConfig::RarityBuff> parseRarityBuffs(Ctx& ctx, const Json& src) {
     std::vector<PetalConfig::RarityBuff> buffs;
@@ -1522,6 +1571,7 @@ std::vector<PetalConfig::RarityBuff> parseRarityBuffs(Ctx& ctx, const Json& src)
         }
         for (const std::string& field : entry.keys()) {
             if (std::find_if(std::begin(kFields), std::end(kFields),
+                             // Check whether the field name is recognized.
                              // Callback time O(bytes), space O(1).
                              [&](const char* known) { return field == known; }) == std::end(kFields)) {
                 ctx.warn("rarityBuffs." + key + " has an unknown field '" + field + "'; ignored");
@@ -1540,11 +1590,13 @@ std::vector<PetalConfig::RarityBuff> parseRarityBuffs(Ctx& ctx, const Json& src)
         buff.healsOwnPets = ctx.boolean(entry, "healsOwnPets");
         buffs.push_back(buff);
     }
+    // Compare buffs by source.
     // Callback time O(1), space O(1).
     std::sort(buffs.begin(), buffs.end(), [](const auto& a, const auto& b) { return a.from < b.from; });
     return buffs;
 }
 
+// Parse the petal.
 // Time O(bytes + log fields + T), space O(bytes + S).
 PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
                        const std::unordered_map<std::string, std::uint16_t>& mobIds) {
@@ -1749,6 +1801,7 @@ struct KeySet {
     std::vector<std::string> source;
 };
 
+// Get the usable keys.
 // Time O(n^2), space O(keys + bytes) (amortized).
 KeySet usableKeys(const Json& doc, const char* what, Ctx& ctx) {
     KeySet keys;
@@ -1766,6 +1819,7 @@ KeySet usableKeys(const Json& doc, const char* what, Ctx& ctx) {
     return keys;
 }
 
+// Check for the expected suffix.
 // Time O(bytes), space O(1).
 bool endsWith(const std::string& text, const char* suffix) {
     const std::size_t n = std::strlen(suffix);
@@ -1777,6 +1831,7 @@ bool endsWith(const std::string& text, const char* suffix) {
 /// which every entry in mobs.json writes as six hex digits; anything else
 /// keeps its own value rather than becoming the string "NaN" as the reference
 /// would.
+/// Darken the hex.
 /// Time O(bytes), space O(bytes).
 std::string darkenHex(const std::string& hex) {
     if (hex.size() != 7 || hex[0] != '#') return hex;
@@ -1813,6 +1868,7 @@ inline constexpr double kEggReloadMillis = 10000.0;
 /// petals -- the shop, the gallery, the drop tables, the crafting grid --
 /// treats them as ordinary entries. Generating them here rather than editing
 /// the JSON is what kept that build and this one reading one file.
+/// Get the egg petal.
 /// Time O(bytes), space O(bytes) (expected).
 PetalConfig eggPetal(const std::string& mobId, const MobConfig& mob,
                      const std::unordered_map<std::string, std::uint16_t>& mobIds) {
@@ -1858,6 +1914,7 @@ PetalConfig eggPetal(const std::string& mobId, const MobConfig& mob,
 // ContentRegistry
 // ---------------------------------------------------------------------------
 
+// Load the content registry.
 // Time O(T), space O(S) (including loadFiles() and joinPath()).
 bool ContentRegistry::load(const std::string& dataDir, std::string& errorOut) {
     if (!loadFiles(joinPath(dataDir, "mobs.json"), joinPath(dataDir, "petals.json"), errorOut)) {
@@ -1878,6 +1935,7 @@ bool ContentRegistry::load(const std::string& dataDir, std::string& errorOut) {
     return true;
 }
 
+// Combine the maps into hash.
 // Time O(n^3 + T), space O(bytes + S).
 void ContentRegistry::foldMapsIntoHash(const std::string& dataDir) {
     // The manifest's own bytes first -- its ORDER is the realm order -- then
@@ -1937,6 +1995,7 @@ void ContentRegistry::foldMapsIntoHash(const std::string& dataDir) {
 
 namespace {
 /// One petal's or mob's stats at every tier, on one set of ladders.
+/// Get the petal page.
 /// Time O(T), space O(S) (including buildPetalStats()).
 std::array<PetalStats, kRarityCount> petalPage(const PetalConfig& c, StatScaling scaling) {
     std::array<PetalStats, kRarityCount> page;
@@ -1945,6 +2004,7 @@ std::array<PetalStats, kRarityCount> petalPage(const PetalConfig& c, StatScaling
     }
     return page;
 }
+// Get the mob page.
 // Time O(1), space O(1).
 std::array<MobStats, kRarityCount> mobPage(const MobConfig& c, StatScaling scaling) {
     std::array<MobStats, kRarityCount> page;
@@ -1955,6 +2015,7 @@ std::array<MobStats, kRarityCount> mobPage(const MobConfig& c, StatScaling scali
 }
 } // namespace
 
+// Load the files.
 // Time O(n^2 + T), space O(n + S) (expected, amortized).
 bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& petalsPath,
                                 std::string& errorOut) {
@@ -2160,6 +2221,7 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
 
     // The orb conversion tables, built once here rather than looked up per
     // drop: a mob dying is a hot path and this is a straight index.
+    // Build the forms.
     // Callback time O(petals * bytes), space O(petals + bytes) (expected).
     const auto buildForms = [this](const std::string& prefix, std::vector<std::uint16_t>& form,
                                    std::vector<std::uint16_t>& source) {
@@ -2216,12 +2278,14 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
     return true;
 }
 
+// Get the mob group index.
 // Time O(bytes), space O(1) (expected).
 std::uint16_t ContentRegistry::mobGroupIndex(const std::string& id) const {
     const auto found = mobGroupIds_.find(id);
     return found == mobGroupIds_.end() ? kInvalidIndex : found->second;
 }
 
+// Get the creation link mobs.
 // Time O(ids * bytes), space O(bytes) (expected).
 std::unordered_map<std::string, std::uint16_t>
 ContentRegistry::creationLinkMobs(const std::string& selfMob, std::uint16_t selfIndex) const {
@@ -2233,6 +2297,7 @@ ContentRegistry::creationLinkMobs(const std::string& selfMob, std::uint16_t self
     return ids;
 }
 
+// Get the creation link petals.
 // Time O(items + ids * bytes), space O(items + bytes) (expected).
 std::unordered_map<std::string, std::uint16_t>
 ContentRegistry::creationLinkPetals(const std::string& selfPetal, std::uint16_t selfIndex) const {
@@ -2246,6 +2311,7 @@ ContentRegistry::creationLinkPetals(const std::string& selfPetal, std::uint16_t 
     return ids;
 }
 
+// Parse the creation mob.
 // Time O(n + T), space O(nodes + bytes + S).
 bool ContentRegistry::parseCreationMob(std::uint16_t index, const std::string& skinId,
                                        const Json& entry, MobConfig& out, std::string& errorOut,
@@ -2274,6 +2340,7 @@ bool ContentRegistry::parseCreationMob(std::uint16_t index, const std::string& s
     return true;
 }
 
+// Parse the creation petal.
 // Time O(bytes + T), space O(bytes + S).
 bool ContentRegistry::parseCreationPetal(std::uint16_t index, const std::string& skinId,
                                          const Json& entry, PetalConfig& out, std::string& errorOut,
@@ -2296,6 +2363,7 @@ bool ContentRegistry::parseCreationPetal(std::uint16_t index, const std::string&
     return true;
 }
 
+// Relink the creations.
 // Time O(n^3 + T), space O(bytes + S).
 void ContentRegistry::relinkCreations(const std::string& id, std::uint16_t exceptMob,
                                       std::uint16_t exceptPetal) {
@@ -2331,6 +2399,7 @@ void ContentRegistry::relinkCreations(const std::string& id, std::uint16_t excep
     }
 }
 
+// Store the creation mob.
 // Time O(n + T), space O(bytes + nodes + S) (expected, amortized).
 std::uint16_t ContentRegistry::putCreationMob(std::uint16_t index, const std::string& skinId,
                                               const Json& entry, bool retired,
@@ -2400,6 +2469,7 @@ std::uint16_t ContentRegistry::putCreationMob(std::uint16_t index, const std::st
     return index;
 }
 
+// Check the petal is design drop.
 // Time O(bytes), space O(bytes).
 bool petalIsDesignDrop(const ContentRegistry& content, std::uint16_t index) {
     if (index >= content.petalCount()) return false;
@@ -2408,6 +2478,7 @@ bool petalIsDesignDrop(const ContentRegistry& content, std::uint16_t index) {
     return petalIsMobLoot(content, index);
 }
 
+// Store the creation petal.
 // Time O(n + T), space O(bytes + nodes + S) (expected, amortized).
 std::uint16_t ContentRegistry::putCreationPetal(std::uint16_t index, const std::string& skinId,
                                                 const Json& entry, bool retired, std::string& errorOut,
@@ -2470,6 +2541,7 @@ std::uint16_t ContentRegistry::putCreationPetal(std::uint16_t index, const std::
     return index;
 }
 
+// Pad the creation petal blanks.
 // Time O(petals * bytes + T), space O(bytes + S) (including petalPage()).
 void ContentRegistry::padCreationPetalBlanks(std::size_t size) {
     size = std::min(size, filePetalCount_ + kMaxCreationPetals);
@@ -2487,6 +2559,7 @@ void ContentRegistry::padCreationPetalBlanks(std::size_t size) {
     }
 }
 
+// Retire the creation petal.
 // Time O(T), space O(S) (including padCreationPetalBlanks()).
 void ContentRegistry::retireCreationPetal(std::uint16_t index, bool retired) {
     if (index < filePetalCount_) return;
@@ -2497,12 +2570,14 @@ void ContentRegistry::retireCreationPetal(std::uint16_t index, bool retired) {
     ++creationRevision_;
 }
 
+// Get the creation petal index.
 // Time O(bytes), space O(1) (expected).
 std::uint16_t ContentRegistry::creationPetalIndex(const std::string& skinId) const {
     const auto found = creationPetalIds_.find(skinId);
     return found == creationPetalIds_.end() ? kInvalidIndex : found->second;
 }
 
+// Pad the creation blanks.
 // Time O(mobs * bytes), space O(bytes) (amortized).
 void ContentRegistry::padCreationBlanks(std::size_t size) {
     size = std::min(size, fileMobCount_ + kMaxCreationMobs);
@@ -2521,6 +2596,7 @@ void ContentRegistry::padCreationBlanks(std::size_t size) {
     }
 }
 
+// Retire the creation mob.
 // Time O(mobs * bytes), space O(bytes).
 void ContentRegistry::retireCreationMob(std::uint16_t index, bool retired) {
     if (index < fileMobCount_) return;
@@ -2533,12 +2609,14 @@ void ContentRegistry::retireCreationMob(std::uint16_t index, bool retired) {
     ++creationRevision_;
 }
 
+// Get the creation mob index.
 // Time O(bytes), space O(1) (expected).
 std::uint16_t ContentRegistry::creationMobIndex(const std::string& skinId) const {
     const auto found = creationMobIds_.find(skinId);
     return found == creationMobIds_.end() ? kInvalidIndex : found->second;
 }
 
+// Check the petal is mob loot.
 // Time O(bytes), space O(bytes).
 bool petalIsMobLoot(const ContentRegistry& content, std::uint16_t index) {
     if (index >= content.petalCount()) return false;
@@ -2562,6 +2640,7 @@ bool petalIsMobLoot(const ContentRegistry& content, std::uint16_t index) {
     return true;
 }
 
+// Get the mob group.
 // Time O(1), space O(1).
 const MobGroup& ContentRegistry::mobGroup(std::uint16_t index) const {
     static const MobGroup kMissing{"<unknown>", {}};
@@ -2569,8 +2648,10 @@ const MobGroup& ContentRegistry::mobGroup(std::uint16_t index) const {
     return mobGroups_[index];
 }
 
+// Look up the mob.
 // Time O(1), space O(1).
 const MobConfig& ContentRegistry::mob(std::uint16_t index) const {
+    // Prepare the fallback values.
     // Callback time O(1), space O(1).
     static const MobConfig kMissing = [] {
         MobConfig m;
@@ -2581,8 +2662,10 @@ const MobConfig& ContentRegistry::mob(std::uint16_t index) const {
     return index < mobs_.size() ? mobs_[index] : kMissing;
 }
 
+// Look up the petal.
 // Time O(1), space O(1).
 const PetalConfig& ContentRegistry::petal(std::uint16_t index) const {
+    // Prepare the fallback values.
     // Callback time O(1), space O(1).
     static const PetalConfig kMissing = [] {
         PetalConfig p;
@@ -2595,12 +2678,14 @@ const PetalConfig& ContentRegistry::petal(std::uint16_t index) const {
 }
 
 namespace {
+// Get the matches design ID.
 // Time O(bytes), space O(bytes).
 bool matchesDesignId(std::string_view id, std::string_view prefix, std::string_view skinId) {
     return !skinId.empty() && id.rfind(prefix, 0) == 0 && id.substr(prefix.size()) == skinId;
 }
 } // namespace
 
+// Check whether the mob is allowed in this realm.
 // Time O(bytes), space O(bytes).
 bool ContentRegistry::mobAllowedIn(std::uint16_t index, Realm realm) const {
     if (index < fileMobCount_) return true;
@@ -2609,6 +2694,7 @@ bool ContentRegistry::mobAllowedIn(std::uint16_t index, Realm realm) const {
     return mob.creation && matchesDesignId(mob.id, kCustomMobPrefix, mob.creationSkinId);
 }
 
+// Check whether the petal is allowed in this realm.
 // Time O(bytes), space O(bytes).
 bool ContentRegistry::petalAllowedIn(std::uint16_t index, Realm realm) const {
     if (index < filePetalCount_) return true;
@@ -2617,6 +2703,7 @@ bool ContentRegistry::petalAllowedIn(std::uint16_t index, Realm realm) const {
     return petal.creation && matchesDesignId(petal.id, kCustomPetalPrefix, petal.creationSkinId);
 }
 
+// Get the mob index.
 // Time O(bytes), space O(bytes) (expected).
 std::uint16_t ContentRegistry::mobIndex(const std::string& id) const {
     if (isCustomMobId(id)) return creationMobIndex(id.substr(std::string(kCustomMobPrefix).size()));
@@ -2624,6 +2711,7 @@ std::uint16_t ContentRegistry::mobIndex(const std::string& id) const {
     return it == mobIds_.end() ? kInvalidIndex : it->second;
 }
 
+// Get the petal index.
 // Time O(bytes), space O(bytes) (expected).
 std::uint16_t ContentRegistry::petalIndex(const std::string& id) const {
     if (isCustomPetalId(id)) {
@@ -2634,6 +2722,7 @@ std::uint16_t ContentRegistry::petalIndex(const std::string& id) const {
     return it == petalIds_.end() ? kInvalidIndex : it->second;
 }
 
+// Choose a random pet fighters.
 // Time O(mobs), space O(mobs) (amortized).
 std::vector<std::uint16_t> ContentRegistry::randomPetFighters(Rarity rarity) const {
     std::vector<std::uint16_t> fighters;
@@ -2643,6 +2732,7 @@ std::vector<std::uint16_t> ContentRegistry::randomPetFighters(Rarity rarity) con
     return fighters;
 }
 
+// Get the mob stats.
 // Time O(1), space O(1).
 const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r) const {
     // Every tier past the ends reads as the end it is past, which is what
@@ -2650,6 +2740,7 @@ const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r) const {
     const auto tier = static_cast<std::size_t>(rarityIndex(clampRarity(rarityIndex(r))));
     if (index < mobStats_.size()) return mobStats_[index][tier];
     // An unknown index is the placeholder mob(), as everywhere else.
+    // Prepare the fallback values.
     // Callback time O(1), space O(1).
     static const std::array<MobStats, kRarityCount> kMissing = [this] {
         std::array<MobStats, kRarityCount> stats;
@@ -2662,12 +2753,14 @@ const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r) const {
     return kMissing[tier];
 }
 
+// Get the mob stats.
 // Time O(1), space O(1).
 const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r, StatScaling scaling) const {
     if (scaling != StatScaling::Rift || index >= riftMobStats_.size()) return mobStats(index, r);
     return riftMobStats_[index][static_cast<std::size_t>(rarityIndex(clampRarity(rarityIndex(r))))];
 }
 
+// Get the universal mob stats.
 // Time O(1), space O(1).
 MobStats ContentRegistry::universalMobStats(std::uint16_t index) const {
     MobStats stats = mobStats(index, Rarity::Apex);
@@ -2686,6 +2779,7 @@ MobStats ContentRegistry::universalMobStats(std::uint16_t index) const {
     return stats;
 }
 
+// Get the petal stats.
 // Time O(1), space O(1) (after fallback initialization).
 const PetalStats& ContentRegistry::petalStats(std::uint16_t index, Rarity r) const {
     // Every tier past the ends reads as the end it is past, which is what
@@ -2693,6 +2787,7 @@ const PetalStats& ContentRegistry::petalStats(std::uint16_t index, Rarity r) con
     const auto tier = static_cast<std::size_t>(rarityIndex(clampRarity(rarityIndex(r))));
     if (index < petalStats_.size()) return petalStats_[index][tier];
     // An unknown index is the placeholder petal(), as everywhere else.
+    // Prepare the fallback values.
     // Callback time O(T), space O(S) (including buildPetalStats()).
     static const std::array<PetalStats, kRarityCount> kMissing = [this] {
         std::array<PetalStats, kRarityCount> stats;
@@ -2705,6 +2800,7 @@ const PetalStats& ContentRegistry::petalStats(std::uint16_t index, Rarity r) con
     return kMissing[tier];
 }
 
+// Get the petal stats.
 // Time O(1), space O(1) (after fallback initialization).
 const PetalStats& ContentRegistry::petalStats(std::uint16_t index, Rarity r,
                                               StatScaling scaling) const {
@@ -2719,6 +2815,7 @@ const PetalStats& ContentRegistry::petalStats(std::uint16_t index, Rarity r,
 // ---------------------------------------------------------------------------
 
 namespace {
+// Get the registry.
 // Time O(1), space O(1).
 ContentRegistry& registry() {
     static ContentRegistry instance;
@@ -2726,6 +2823,7 @@ ContentRegistry& registry() {
 }
 } // namespace
 
+// Get the petal camera zoom.
 // Time O(1), space O(1).
 double petalCameraZoom(const ContentRegistry& registry, std::uint16_t petalIndex, Rarity rarity) {
     if (petalIndex >= registry.petalCount()) return 1.0;
@@ -2736,20 +2834,24 @@ double petalCameraZoom(const ContentRegistry& registry, std::uint16_t petalIndex
     return registry.petal(petalIndex).id == "antennae" ? asked : std::max(kFloor, asked);
 }
 
+// Get the content.
 // Time O(1), space O(1).
 const ContentRegistry& content() {
     return registry();
 }
+// Get the mutable content.
 // Time O(1), space O(1).
 ContentRegistry& mutableContent() {
     return registry();
 }
 
+// Load the content.
 // Time O(T), space O(S) (including load()).
 bool loadContent(const std::string& dataDir, std::string& errorOut) {
     return registry().load(dataDir, errorOut);
 }
 
+// Get the mob undead time in milliseconds.
 // Time O(1), space O(1).
 double mobUndeadMillis(const MobConfig& config, Rarity rarity) {
     if (!(config.undeadMillis > 0.0)) return 0.0;

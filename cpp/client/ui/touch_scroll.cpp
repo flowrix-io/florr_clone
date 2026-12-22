@@ -2,12 +2,14 @@
 
 namespace flix::ui {
 
+// Get the shared touch scroll regions instance.
 // Time O(1), space O(1).
 TouchScrollRegions& TouchScrollRegions::instance() {
     static TouchScrollRegions regions;
     return regions;
 }
 
+// Touch the scroll.
 // Time O(1), space O(1).
 double touchScroll(const Window& window, Rect view, bool scrollable) {
     if (scrollable) TouchScrollRegions::instance().record(view);

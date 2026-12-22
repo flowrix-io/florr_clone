@@ -36,8 +36,10 @@ namespace {
 // Flush between rows. A row larger than this is written in one piece.
 constexpr std::size_t kStagedWriteBytes = 64 * 1024;
 
+// Write to file.
 // Time O(bytes), space O(1).
 auto writeToFile(std::FILE* file) {
+    // Write a block of data to the file.
     // Callback time O(bytes), space O(1).
     return [file](const std::string& bytes) {
         return std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
@@ -54,6 +56,7 @@ auto writeToFile(std::FILE* file) {
 /// the host can say a file is on disk. The path is the same on both sides
 /// because server/main.cpp mounts each host directory at its own absolute
 /// path.
+/// Get the host file size.
 /// Time O(1), space O(1).
 double hostFileSize(const std::string& file) {
     // clang-format off
@@ -73,6 +76,7 @@ double hostFileSize(const std::string& file) {
 /// Days since the epoch for a stored "YYYY-MM-DD", or nullopt when the record
 /// holds something else. A record written by hand, or by a version that stored
 /// a timestamp, must reset the streak rather than crash the login.
+/// Parse the UTC date.
 /// Time O(bytes), space O(bytes).
 std::optional<std::int64_t> parseUtcDate(const std::string& text) {
     if (text.size() != 10 || text[4] != '-' || text[7] != '-') return std::nullopt;
@@ -87,6 +91,7 @@ std::optional<std::int64_t> parseUtcDate(const std::string& text) {
     return daysFromCivil(year, static_cast<unsigned>(month), static_cast<unsigned>(day));
 }
 
+// Get the file exists.
 // Time O(1), space O(1).
 bool fileExists(const std::string& path) {
     struct stat info{};
@@ -102,6 +107,7 @@ bool fileExists(const std::string& path) {
 /// where a parse error says the file itself is damaged -- so this reads
 /// through stdio and asks ferror. Either way the load fails and writes stay
 /// blocked.
+/// Read a file into memory.
 /// Time O(bytes), space O(bytes).
 bool readWholeFile(const std::string& path, std::string& out, std::string& errorOut) {
     std::FILE* f = std::fopen(path.c_str(), "rb");
@@ -122,6 +128,7 @@ bool readWholeFile(const std::string& path, std::string& out, std::string& error
     return true;
 }
 
+// Check whether the value matches one of the options.
 // Time O(bytes^2), space O(1).
 bool isOneOf(const std::string& key, std::initializer_list<const char*> known) {
     for (const char* k : known) {
@@ -132,6 +139,7 @@ bool isOneOf(const std::string& key, std::initializer_list<const char*> known) {
 
 /// Copies every key of `source` that `known` does not claim into `out`. This
 /// is what keeps a field the rewrite has never heard of alive across a save.
+/// Collect the extras.
 /// Time O(n^2 + T), space O(items) (including isOneOf()).
 void collectExtras(const Json& source, std::initializer_list<const char*> known, Json& out) {
     out = Json::object();
@@ -141,6 +149,7 @@ void collectExtras(const Json& source, std::initializer_list<const char*> known,
     }
 }
 
+// Append the extras.
 // Time O(keys * log fields), space O(1).
 void appendExtras(const Json& extra, Json& out) {
     if (!extra.isObject()) return;
@@ -152,6 +161,7 @@ void appendExtras(const Json& extra, Json& out) {
 /// constructors: std::int64_t is `long` on Linux and `long long` on macOS, and
 /// only one of those has an exact overload. Unix millis are well inside a
 /// double's exact integer range for the next 200,000 years.
+/// Get the time in milliseconds JSON.
 /// Time O(1), space O(1).
 Json millisJson(std::int64_t millis) {
     return Json(static_cast<double>(millis));
@@ -176,6 +186,7 @@ constexpr LegacyConsumable kLegacyConsumables[] = {
 };
 
 /// A stored slot's petal id under its current name (see kLegacyConsumables).
+/// Get current petal type.
 /// Time O(bytes), space O(bytes).
 std::string currentPetalType(std::string petalType) {
     if (petalType == kLegacyMagicEyePetalId) return kMagicEyePetalId;
@@ -186,6 +197,7 @@ std::string currentPetalType(std::string petalType) {
 /// `{"epic": {"petal_shell": 3}}`, added to any shells already there. Same
 /// tier, same count; the old key goes. This build has nothing that reads one,
 /// so left alone they were dead weight a player could never see or spend.
+/// Convert the legacy consumables.
 /// Time O(n^3), space O(items + bytes).
 void convertLegacyConsumables(Json& inventory) {
     if (!inventory.isObject()) return;
@@ -223,6 +235,7 @@ constexpr LegacyMob kLegacyMobs[] = {
 /// gallery keeps the count it showed: `{"sponge_1": {"epic": 2}, "sponge_2":
 /// {"epic": 3}}` becomes `{"sponge": {"epic": 5}}`. The old key goes -- this
 /// build has no mob by that id, so it would only ever sit in the record unseen.
+/// Convert the legacy mob kills.
 /// Time O(n^2), space O(bytes + nodes).
 void convertLegacyMobKills(Json& mobKills) {
     if (!mobKills.isObject()) return;
@@ -242,6 +255,7 @@ void convertLegacyMobKills(Json& mobKills) {
 
 // -- record <-> JSON ---------------------------------------------------------
 
+// Read the player from JSON.
 // Time O(n^2 log n + T), space O(bytes + S) (amortized).
 PlayerRecord playerFromJson(const Json& value) {
     PlayerRecord record;
@@ -313,6 +327,7 @@ PlayerRecord playerFromJson(const Json& value) {
     // Branches this build does not know are dropped rather than kept as raw
     // JSON: a tier only means something to the code that applies it, and
     // round-tripping one would let it silently reappear as a bonus.
+    // Read the skills.
     // Callback time O(keys * log fields + keys * bytes), space O(bytes).
     const auto readSkills = [](const Json& skills, SkillSet& out, Json* unknown) {
         if (!skills.isObject()) return;
@@ -332,6 +347,7 @@ PlayerRecord playerFromJson(const Json& value) {
     readSkills(value["skills"], record.skills, nullptr);
     record.mazeTotalXp = value["mazeTotalXP"].asDouble(0);
     readSkills(value["mazeSkills"], record.mazeSkills, &record.mazeSkillsExtra);
+    // Read the slots.
     // Callback time O(items + T), space O(items + S) (including fromJson()).
     const auto readSlots = [](const Json& slots) {
         std::vector<std::optional<StoredItem>> out;
@@ -414,6 +430,7 @@ PlayerRecord playerFromJson(const Json& value) {
 /// left null in their places, for playerToText to write from the record
 /// itself: they are most of a row, and copying them into a tree only to dump
 /// it was most of what writing one cost.
+/// Get the player tree.
 /// Time O(n^2 + T), space O(bytes + nodes + S).
 Json playerTree(const PlayerRecord& record, bool placeholders) {
     Json out = Json::object();
@@ -433,6 +450,7 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
         out["inventory"] = std::move(stored.inventory);
     }
     out["loadoutInInventory"] = true;
+    // Write the slots.
     // Callback time O(slots + T), space O(S) (including toJson()).
     const auto writeSlots = [](const std::vector<std::optional<StoredItem>>& slots) {
         Json out = Json::array();
@@ -452,6 +470,7 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
     if (record.mobKills.isObject() && record.mobKills.size() > 0) {
         out["mobKills"] = placeholders ? Json() : record.mobKills;
     }
+    // Write the skills.
     // Callback time O(log fields + bytes), space O(bytes).
     const auto writeSkills = [](const SkillSet& set, Json skills) {
         for (int i = 0; i < kSkillCount; ++i) {
@@ -540,6 +559,7 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
     return out;
 }
 
+// Serialize the player as JSON.
 // Time O(T), space O(S) (including playerTree()).
 Json playerToJson(const PlayerRecord& record) {
     return playerTree(record, false);
@@ -548,6 +568,7 @@ Json playerToJson(const PlayerRecord& record) {
 /// One tier of the stored inventory as its text: the bag's tier, with the worn
 /// petals of that tier added back when any are worn. `worn` is whether any
 /// are, which the caller has usually found out already.
+/// Render the stored tier.
 /// Time O(log fields + slots * bytes + T), space O(bytes + S) (including dumpTo() and addItem()).
 std::string renderStoredTier(const PlayerRecord& record, const std::string& tier, bool worn) {
     std::string text;
@@ -570,6 +591,7 @@ std::string renderStoredTier(const PlayerRecord& record, const std::string& tier
 /// its tier: the bag's own value when nothing worn is of it, and otherwise
 /// the count with each worn one added back as that does, one at a time. For
 /// a stack the bag holds.
+/// Write the stored stack.
 /// Time O(n^2 + T), space O(bytes + S) (including addItem() and dumpTo()).
 void writeStoredStack(const PlayerRecord& record, const std::string& tier, const std::string& item,
                       std::string& out) {
@@ -597,6 +619,7 @@ void writeStoredStack(const PlayerRecord& record, const std::string& tier, const
 /// The stored inventory (the bag with every worn petal added back, exactly as
 /// playerToJson builds it) written straight to `out`. Only the rarity tiers a
 /// worn petal lands in are copied; the rest are dumped where they stand.
+/// Write the stored inventory.
 /// Time O(n^2 + T), space O(bytes + slots + S) (amortized).
 void writeStoredInventory(const PlayerRecord& record, std::string& out,
                           PlayerRecord::RenderedParts* cache = nullptr) {
@@ -610,6 +633,7 @@ void writeStoredInventory(const PlayerRecord& record, std::string& out,
         // A tier at a time, each rendered once and kept until something
         // changes it: what the tree path below writes, byte for byte -- its
         // tiers in the bag's order, then the ones only a worn petal names.
+        // Format the tier text.
         // Callback time O(bytes + items + T), space O(S) (including tier() and renderStoredTier()).
         const auto tierText = [&](const std::string& tier) -> const std::string& {
             if (const std::string* kept = cache->tier(tier)) return *kept;
@@ -618,6 +642,7 @@ void writeStoredInventory(const PlayerRecord& record, std::string& out,
             return cache->tiers.back().second;
         };
         char separator = '{';
+        // Store the next value.
         // Callback time O(bytes + T), space O(bytes + S).
         const auto put = [&](const std::string& tier) {
             out += separator;
@@ -666,6 +691,7 @@ void writeStoredInventory(const PlayerRecord& record, std::string& out,
             static_cast<std::size_t>(std::find(tiers.begin(), tiers.end(), tier) - tiers.begin());
         touched[i].addItem(slot->rarity, "petal_" + slot->petalType, 1);
     }
+    // Format the tier text.
     // Callback time O(items + log fields), space O(1).
     const auto tierText = [&](const std::string& tier) -> const Json& {
         const std::size_t i =
@@ -697,6 +723,7 @@ void writeStoredInventory(const PlayerRecord& record, std::string& out,
 /// Byte for byte playerToJson(record).dump(0), without building the copies of
 /// the inventory and the kill counts that tree is mostly made of. What every
 /// save and every journal line writes a player row with.
+/// Serialize the player as text.
 /// Time O(n^2 + T), space O(kills + bytes + S).
 std::string playerToText(const PlayerRecord& record) {
     // An unknown key of the same name would have replaced the placeholder.
@@ -737,6 +764,7 @@ std::string playerToText(const PlayerRecord& record) {
     return out;
 }
 
+// Read the account from JSON.
 // Time O(fields + items + bytes + T), space O(bytes + S) (including nested records).
 Account accountFromJson(const Json& value, const std::string& storedKey) {
     Account account;
@@ -821,6 +849,7 @@ Account accountFromJson(const Json& value, const std::string& storedKey) {
     return account;
 }
 
+// Serialize the account as JSON.
 // Time O(n^2), space O(bytes).
 Json accountToJson(const Account& account) {
     Json out = Json::object();
@@ -880,6 +909,7 @@ Json accountToJson(const Account& account) {
     return out;
 }
 
+// Read the session from JSON.
 // Time O(bytes + log fields), space O(bytes).
 Database::Session sessionFromJson(const Json& value, const std::string& storedKey) {
     Database::Session session;
@@ -891,6 +921,7 @@ Database::Session sessionFromJson(const Json& value, const std::string& storedKe
     return session;
 }
 
+// Serialize the session as JSON.
 // Time O(log fields + bytes), space O(bytes).
 Json sessionToJson(const Database::Session& session) {
     Json out = Json::object();
@@ -908,6 +939,7 @@ Json sessionToJson(const Database::Session& session) {
 // StoredItem
 // ---------------------------------------------------------------------------
 
+// Read the saved item from JSON.
 // Time O(fields + bytes + T), space O(bytes + S) (including nested values).
 StoredItem StoredItem::fromJson(const Json& value) {
     StoredItem item;
@@ -928,6 +960,7 @@ StoredItem StoredItem::fromJson(const Json& value) {
     return item;
 }
 
+// Convert the value to JSON.
 // Time O(bytes + keys * log fields), space O(bytes).
 Json StoredItem::toJson() const {
     Json out = Json::object();
@@ -944,6 +977,7 @@ Json StoredItem::toJson() const {
 // PlayerRecord
 // ---------------------------------------------------------------------------
 
+// Get the stack count.
 // Time O(1), space O(1).
 int PlayerRecord::stackCount(const Json& stored) {
     const double count = stored.asDouble(0);
@@ -953,6 +987,7 @@ int PlayerRecord::stackCount(const Json& stored) {
     return static_cast<int>(count);
 }
 
+// Get the item count.
 // Time O(log fields + bytes), space O(bytes).
 int PlayerRecord::itemCount(Rarity rarity, const std::string& itemType) const {
     const Json& bucket = inventory[std::string(raritySaveKey(rarity))];
@@ -960,6 +995,7 @@ int PlayerRecord::itemCount(Rarity rarity, const std::string& itemType) const {
     return stackCount(bucket[itemType]);
 }
 
+// Set the item count.
 // Time O(log fields + fields * bytes), space O(bytes).
 void PlayerRecord::setItemCount(Rarity rarity, const std::string& itemType, int count) {
     const std::string tier = raritySaveKey(rarity);
@@ -977,6 +1013,7 @@ void PlayerRecord::setItemCount(Rarity rarity, const std::string& itemType, int 
     inventory[tier][itemType] = count;
 }
 
+// Add the item.
 // Time O(log fields + fields * bytes), space O(bytes).
 void PlayerRecord::addItem(Rarity rarity, const std::string& itemType, int delta) {
     // Summed wide: a full stack plus one is past int, and the wrapped result
@@ -985,6 +1022,7 @@ void PlayerRecord::addItem(Rarity rarity, const std::string& itemType, int delta
     setItemCount(rarity, itemType, static_cast<int>(std::min<std::int64_t>(sum, kMaxStackCount)));
 }
 
+// Get the kill count.
 // Time O(log fields + bytes), space O(bytes).
 int PlayerRecord::killCount(const std::string& mobType, Rarity rarity) const {
     const Json& bucket = mobKills[mobType];
@@ -992,17 +1030,20 @@ int PlayerRecord::killCount(const std::string& mobType, Rarity rarity) const {
     return bucket[std::string(raritySaveKey(rarity))].asInt(0);
 }
 
+// Record the kill.
 // Time O(bytes + log fields), space O(bytes).
 void PlayerRecord::recordKill(const std::string& mobType, Rarity rarity) {
     const std::string tier = raritySaveKey(rarity);
     mobKills[mobType][tier] = killCount(mobType, rarity) + 1;
 }
 
+// Get the talent points.
 // Time O(tiers + items), space O(1).
 int PlayerRecord::talentPoints() const {
     return availableTalentPoints(levelFromTotalXp(totalXp).level, skills);
 }
 
+// Get the maze talent points.
 // Time O(tiers + items), space O(1).
 int PlayerRecord::mazeTalentPoints() const {
     return availableTalentPoints(levelFromTotalXp(mazeTotalXp).level, mazeSkills);
@@ -1012,6 +1053,7 @@ int PlayerRecord::mazeTalentPoints() const {
 // Database: lifecycle and persistence
 // ---------------------------------------------------------------------------
 
+// Release resources held by the database.
 // Time O(T), space O(S) (including save() and flushJournal()).
 Database::~Database() {
     // The rate limit means the last change of a session is usually still in
@@ -1024,6 +1066,7 @@ Database::~Database() {
     closeJournal();
 }
 
+// Clear the in-memory database.
 // Time O(n + T), space O(S).
 void Database::reset() {
     abandonBackgroundSave();
@@ -1051,6 +1094,7 @@ void Database::reset() {
     lastSaveBytes_ = 0;
     chatTerms_ = ChatTerms::builtIn();
     replica_ = false;
+    // Decode a stored record.
     // Callback time O(T), space O(S) (including playerFromJson() and parseOrNull()).
     players_.parseWith([](const std::string& text, const std::string&) {
         return playerFromJson(Json::parseOrNull(text));
@@ -1062,29 +1106,35 @@ void Database::reset() {
     lastWriteMillis_ = 0;
 }
 
+// Serialize the account as text.
 // Time O(n^2), space O(depth + bytes).
 static std::string accountToText(const Account& account);
+// Serialize the session as text.
 // Time O(bytes + nodes * log fields), space O(depth + bytes).
 static std::string sessionToText(const Database::Session& session);
 
+// Open the replica.
 // Time O(T), space O(S) (including reset()).
 void Database::openReplica() {
     reset();
     replica_ = true;
 }
 
+// Store the progress text.
 // Time O(1), space O(1).
 void Database::putProgressText(const std::string& userId, std::string text, bool touched) {
     players_.insertText(userId, std::move(text), touched);
     if (touched) markDirty();
 }
 
+// Format the progress text.
 // Time O(bytes), space O(bytes).
 std::string Database::progressText(const std::string& userId) const {
     if (!players_.contains(userId)) return {};
     return players_.text(userId, playerToText);
 }
 
+// Store the account.
 // Time O(bytes + T), space O(bytes + S) (including forgetAccount()).
 void Database::putAccount(const Account& account) {
     if (const auto had = usersById_.find(account.id);
@@ -1096,6 +1146,7 @@ void Database::putAccount(const Account& account) {
     usersById_[account.id] = account.username;
 }
 
+// Forget the account.
 // Time O(bytes + T), space O(bytes + S) (including forget()).
 void Database::forgetAccount(const std::string& userId) {
     const auto found = usersById_.find(userId);
@@ -1109,6 +1160,7 @@ void Database::forgetAccount(const std::string& userId) {
     users_.forget(name);
 }
 
+// Store the table.
 // Time O(bytes + log fields + T), space O(S) (including touchTop() and reloadChatTerms()).
 void Database::putTable(const std::string& key, Json value, bool touched) {
     otherTopText_.erase(key);
@@ -1123,6 +1175,7 @@ void Database::putTable(const std::string& key, Json value, bool touched) {
     if (key == "chatTerms") reloadChatTerms();
 }
 
+// Drain the replica.
 // Time O(keys * log fields + T), space O(S).
 void Database::drainReplica(const std::function<void(const std::string&, const std::string&)>& row,
                             const std::function<void(const std::string&, const std::string&)>& table) {
@@ -1138,6 +1191,7 @@ void Database::drainReplica(const std::function<void(const std::string&, const s
     }
 }
 
+// Visit every row.
 // Time O(keys + sessions), space O(sessions + keys) (amortized).
 std::vector<std::pair<Database::Part, std::string>> Database::everyRow() const {
     std::vector<std::pair<Part, std::string>> rows;
@@ -1154,6 +1208,7 @@ std::vector<std::pair<Database::Part, std::string>> Database::everyRow() const {
     return rows;
 }
 
+// Format the row text.
 // Time O(bytes + nodes * log fields), space O(bytes + depth) (expected).
 bool Database::rowText(Part part, const std::string& key, std::string& out) const {
     switch (part) {
@@ -1182,11 +1237,13 @@ bool Database::rowText(Part part, const std::string& key, std::string& out) cons
     return false;
 }
 
+// Open the copy.
 // Time O(T), space O(S) (including reset()).
 void Database::openCopy() {
     reset();
 }
 
+// Store the row.
 // Time O(log fields + bytes + items), space O(bytes) (expected, amortized).
 void Database::putRow(Part part, const std::string& key, std::string text) {
     // Touched only once there is a file for the journal to follow.
@@ -1214,6 +1271,7 @@ void Database::putRow(Part part, const std::string& key, std::string text) {
     if (kept) markDirty();
 }
 
+// Erase the row.
 // Time O(bytes + T), space O(S) (expected).
 void Database::eraseRow(Part part, const std::string& key) {
     const bool kept = !path_.empty();
@@ -1247,6 +1305,7 @@ void Database::eraseRow(Part part, const std::string& key) {
     if (kept) markDirty();
 }
 
+// Copy the complete.
 // Time O(bytes + sections), space O(bytes + sections).
 void Database::copyComplete(const std::string& path) {
     path_ = path;
@@ -1256,6 +1315,7 @@ void Database::copyComplete(const std::string& path) {
     beginBackgroundSave();
 }
 
+// Load the database and replay pending changes.
 // Time O(bytes + users * log users + T), space O(bytes + records + S).
 // Including parsing and journal replay.
 bool Database::load(const std::string& path, std::string& errorOut) {
@@ -1313,6 +1373,7 @@ bool Database::load(const std::string& path, std::string& errorOut) {
     // and stops at its window.
     for (auto& entry : usersByCreator_) {
         std::stable_sort(
+            // Compare second by created at time in milliseconds.
             // Callback time O(bytes), space O(1).
             entry.second.begin(), entry.second.end(), [&](const std::string& a, const std::string& b) {
                 const Account* left = std::as_const(*this).findUserById(a);
@@ -1339,6 +1400,7 @@ bool Database::load(const std::string& path, std::string& errorOut) {
     return true;
 }
 
+// Read the top-level database tables.
 // Time O(rows * log rows + T), space O(records + S) (including row decoding).
 bool Database::parseRoot(Json& root, std::string& errorOut) {
     if (!root.isObject()) {
@@ -1390,6 +1452,7 @@ bool Database::parseRoot(Json& root, std::string& errorOut) {
     return true;
 }
 
+// Get the raw array table.
 // Time O(bytes + log fields + items), space O(1) (expected, amortized).
 Json& Database::rawArrayTable(const std::string& key) {
     otherTopText_.erase(key);
@@ -1402,6 +1465,7 @@ Json& Database::rawArrayTable(const std::string& key) {
     return table;
 }
 
+// Get the raw table.
 // Time O(bytes + log fields + items), space O(1) (expected, amortized).
 Json& Database::rawTable(const std::string& key) {
     otherTopText_.erase(key);
@@ -1414,6 +1478,7 @@ Json& Database::rawTable(const std::string& key) {
     return table;
 }
 
+// Read the stored table names.
 // Time O(keys * log fields), space O(keys) (amortized).
 std::vector<std::string> Database::storedTableNames() const {
     std::vector<std::string> names;
@@ -1425,12 +1490,14 @@ std::vector<std::string> Database::storedTableNames() const {
     return names;
 }
 
+// Get the chat term edits.
 // Time O(log fields + T), space O(S) (including fromJson()).
 ChatTermEdits Database::chatTermEdits() const {
     // The const read: the table's cached text stays good.
     return ChatTermEdits::fromJson(otherTop_["chatTerms"]);
 }
 
+// Set the chat term edits.
 // Time O(T), space O(S) (including rawTable() and toJson()).
 void Database::setChatTermEdits(const ChatTermEdits& edits) {
     rawTable("chatTerms") = edits.toJson();
@@ -1438,11 +1505,13 @@ void Database::setChatTermEdits(const ChatTermEdits& edits) {
     reloadChatTerms();
 }
 
+// Reload the chat terms.
 // Time O(T), space O(S) (including applied() and chatTermEdits()).
 void Database::reloadChatTerms() {
     chatTerms_ = chatTermEdits().applied();
 }
 
+// Check whether the address is blocked.
 // Time O(log fields + bytes), space O(bytes).
 bool Database::addressBlocked(const char* table, const std::string& addressHash) const {
     if (addressHash.empty()) return false;
@@ -1451,6 +1520,7 @@ bool Database::addressBlocked(const char* table, const std::string& addressHash)
     return blocks.isObject() && blocks.contains(addressHash);
 }
 
+// Add the address block.
 // Time O(log fields + bytes + items), space O(bytes).
 bool Database::addAddressBlock(const char* table, const std::string& addressHash,
                                const std::string& by) {
@@ -1463,6 +1533,7 @@ bool Database::addAddressBlock(const char* table, const std::string& addressHash
     return true;
 }
 
+// Remove the address block.
 // Time O(log fields + fields * bytes + items), space O(bytes).
 bool Database::removeAddressBlock(const char* table, const std::string& addressHash) {
     if (!addressBlocked(table, addressHash)) return false;
@@ -1471,6 +1542,7 @@ bool Database::removeAddressBlock(const char* table, const std::string& addressH
     return true;
 }
 
+// Get the address blocks.
 // Time O(n^2), space O(bytes + keys + blocks) (amortized).
 std::vector<Database::AddressBlock> Database::addressBlocks(const char* table) const {
     std::vector<AddressBlock> blocks;
@@ -1480,6 +1552,7 @@ std::vector<Database::AddressBlock> Database::addressBlocks(const char* table) c
         const Json& entry = stored[hash];
         blocks.push_back({hash, entry["by"].asString(), entry["at"].asInt64()});
     }
+    // Compare blocks by at time in milliseconds.
     // Callback time O(1), space O(1).
     std::stable_sort(blocks.begin(), blocks.end(), [](const AddressBlock& a, const AddressBlock& b) {
         return a.atMillis < b.atMillis;
@@ -1487,74 +1560,91 @@ std::vector<Database::AddressBlock> Database::addressBlocks(const char* table) c
     return blocks;
 }
 
+// Check whether the guest creation is blocked.
 // Time O(log fields + bytes), space O(bytes).
 bool Database::guestCreationBlocked(const std::string& addressHash) const {
     return addressBlocked("guestBlocks", addressHash);
 }
+// Block the guest creation.
 // Time O(log fields + bytes + items), space O(bytes).
 bool Database::blockGuestCreation(const std::string& addressHash, const std::string& by) {
     return addAddressBlock("guestBlocks", addressHash, by);
 }
+// Unblock the guest creation.
 // Time O(T), space O(S) (including removeAddressBlock()).
 bool Database::unblockGuestCreation(const std::string& addressHash) {
     return removeAddressBlock("guestBlocks", addressHash);
 }
+// Get the guest blocks.
 // Time O(n^2), space O(bytes + keys + blocks).
 std::vector<Database::AddressBlock> Database::guestBlocks() const {
     return addressBlocks("guestBlocks");
 }
 
+// Check whether the signups are blocked.
 // Time O(log fields + bytes), space O(bytes).
 bool Database::signupsBlocked(const std::string& addressHash) const {
     return addressBlocked("signupBlocks", addressHash);
 }
+// Block the signups.
 // Time O(log fields + bytes + items), space O(bytes).
 bool Database::blockSignups(const std::string& addressHash, const std::string& by) {
     return addAddressBlock("signupBlocks", addressHash, by);
 }
+// Unblock the signups.
 // Time O(T), space O(S) (including removeAddressBlock()).
 bool Database::unblockSignups(const std::string& addressHash) {
     return removeAddressBlock("signupBlocks", addressHash);
 }
+// Register the blocks.
 // Time O(n^2), space O(bytes + keys + blocks).
 std::vector<Database::AddressBlock> Database::signupBlocks() const {
     return addressBlocks("signupBlocks");
 }
 
+// Serialize the account as text.
 // Time O(n^2), space O(depth + bytes).
 static std::string accountToText(const Account& account) {
     return accountToJson(account).dump(0);
 }
+// Serialize the session as text.
 // Time O(bytes + nodes * log fields), space O(depth + bytes).
 static std::string sessionToText(const Database::Session& session) {
     return sessionToJson(session).dump(0);
 }
 
+// Get the player record JSON.
 // Time O(T), space O(S) (including playerToJson()).
 Json playerRecordJson(const PlayerRecord& record) {
     return playerToJson(record);
 }
+// Get the player record text.
 // Time O(T), space O(S) (including playerToText()).
 std::string playerRecordText(const PlayerRecord& record) {
     return playerToText(record);
 }
+// Parse the player record.
 // Time O(T), space O(S) (including playerFromJson()).
 PlayerRecord parsePlayerRecord(const Json& value) {
     return playerFromJson(value);
 }
+// Get the account record JSON.
 // Time O(n^2), space O(bytes).
 Json accountRecordJson(const Account& account) {
     return accountToJson(account);
 }
+// Parse the account record.
 // Time O(fields + items + bytes + T), space O(bytes + S) (including account decoding).
 Account parseAccountRecord(const Json& value, const std::string& storedKey) {
     return accountFromJson(value, storedKey);
 }
 
+// Collect the sections to include in the snapshot.
 // Time O(sections + keyBytes), space O(sections + keyBytes).
 std::vector<std::string> Database::snapshotSections() const {
     // Keep the file's original order. Older databases may have no sessions.
     auto sections = topKeyOrder_;
+    // Check for a missing entry.
     // Callback time O(bytes + sections), space O(1).
     const auto missing = [&](const char* name) {
         return std::find(sections.begin(), sections.end(), name) == sections.end();
@@ -1565,6 +1655,7 @@ std::vector<std::string> Database::snapshotSections() const {
     return sections;
 }
 
+// Build the JSON representation of the database.
 // Time O(rows * log rows + bytes + T), space O(bytes + S) (including row conversion).
 Json Database::toJson() const {
     Json root = Json::object();
@@ -1589,10 +1680,12 @@ Json Database::toJson() const {
     return root;
 }
 
+// Encode the database as JSON.
 // Time O(rows + bytes + T), space O(bytes + S) (including row formatting).
 std::string Database::serialise() const {
     std::string text;
     text.reserve(lastSaveBytes_ + lastSaveBytes_ / 16);
+    // Write a block of the snapshot.
     // Callback time O(bytes), space O(bytes).
     writeSnapshot({}, SnapshotFormat::Compact, [&](const std::string& chunk) {
         text += chunk;
@@ -1601,12 +1694,14 @@ std::string Database::serialise() const {
     return text;
 }
 
+// Write a complete database snapshot.
 // Time O(rows + bytes + T), space O(largestChunk + cacheGrowth + S) (including row formatting and writes).
 std::size_t Database::writeSnapshot(const std::string& journalId, SnapshotFormat format,
                                     const std::function<bool(const std::string&)>& consume) const {
     const bool pretty = format == SnapshotFormat::Pretty;
     std::size_t written = 0;
     std::string out;
+    // Write the pending output.
     // Callback time O(T), space O(S).
     const auto flush = [&] {
         if (consume && !consume(out)) return false;
@@ -1614,6 +1709,7 @@ std::size_t Database::writeSnapshot(const std::string& journalId, SnapshotFormat
         out.clear();
         return true;
     };
+    // Build the key.
     // Callback time O(bytes), space O(bytes).
     const auto key = [&](const std::string& name, int depth, bool first) {
         if (!first) out += ',';
@@ -1627,6 +1723,7 @@ std::size_t Database::writeSnapshot(const std::string& journalId, SnapshotFormat
 
     // Backups use the same two-space indentation as toJson().dump(2).
     // Only one row needs a temporary JSON tree. Ordinary saves reuse cached text.
+    // Check the database table.
     // Callback time O(keys + T), space O(S).
     const auto table = [&](const auto& rows, const auto& toText, const auto& toJson) {
         out += '{';
@@ -1677,12 +1774,15 @@ std::size_t Database::writeSnapshot(const std::string& journalId, SnapshotFormat
 }
 
 namespace {
+// Synchronize the descriptor.
 // Time O(1), space O(1).
 void syncDescriptor(int fd);
+// Get the sync directory.
 // Time O(bytes), space O(bytes).
 void syncDirectoryOf(const std::string& path, bool wait);
 } // namespace
 
+// Save the database.
 // Time O(rows + bytes + T), space O(largestChunk + cacheGrowth + S) (including row formatting and I/O).
 bool Database::save() {
     // Nothing of a replica's is its own to save: the link has it, or will.
@@ -1759,6 +1859,7 @@ namespace {
 /// Under emscripten the filesystem layer's fsync is a no-op (NODEFS has no
 /// fsync in its stream_ops), so the real Node descriptor behind the wasm one
 /// is synced directly.
+/// Synchronize the descriptor.
 /// Time O(1), space O(1).
 void syncDescriptor(int fd) {
 #ifdef __EMSCRIPTEN__
@@ -1782,6 +1883,7 @@ void syncDescriptor(int fd) {
 /// new, empty journal, which loses everything since the snapshot before.
 /// `wait` false starts the sync on Node's thread pool and returns at once,
 /// for a path the tick is on.
+/// Get the sync directory.
 /// Time O(bytes), space O(bytes).
 void syncDirectoryOf(const std::string& path, bool wait) {
     const std::size_t slash = path.find_last_of('/');
@@ -1821,6 +1923,7 @@ void syncDirectoryOf(const std::string& path, bool wait) {
 /// to wait for -- natively (done here, synchronously: no native build is a
 /// production server) and in a page, which has no disk. Opens the file by
 /// path rather than borrowing a descriptor, so closing ours meanwhile is safe.
+/// Start the path sync.
 /// Time O(1), space O(1).
 int startPathSync(const std::string& path) {
 #ifdef __EMSCRIPTEN__
@@ -1854,6 +1957,7 @@ int startPathSync(const std::string& path) {
 
 /// 0 while the sync `ticket` is still running, 1 once it succeeded, 2 if it
 /// failed. A ticket of 0 is one that never had to wait.
+/// Poll the path sync.
 /// Time O(1), space O(1).
 int pollPathSync(int ticket) {
 #ifdef __EMSCRIPTEN__
@@ -1879,6 +1983,7 @@ int pollPathSync(int ticket) {
 /// megabytes inside rename(2) was the slowest thing left on the tick. True
 /// when `retired` exists and dropRetired must follow; false changes nothing
 /// (natively, in a page, or when the link fails) and the rename simply pays.
+/// Retire for rename.
 /// Time O(1), space O(1).
 bool retireForRename(const std::string& path, const std::string& retired) {
 #ifdef __EMSCRIPTEN__
@@ -1897,6 +2002,7 @@ bool retireForRename(const std::string& path, const std::string& retired) {
 #endif
 }
 
+// Drop the retired.
 // Time O(1), space O(1).
 void dropRetired(const std::string& retired) {
 #ifdef __EMSCRIPTEN__
@@ -1911,6 +2017,7 @@ void dropRetired(const std::string& retired) {
 }
 
 /// rename(from, to), with `to`'s old blocks freed off the tick (see above).
+/// Rename the retiring.
 /// Time O(1), space O(1).
 bool renameRetiring(const std::string& from, const std::string& to, const std::string& retired) {
     const bool kept = retireForRename(to, retired);
@@ -1923,6 +2030,7 @@ bool renameRetiring(const std::string& from, const std::string& to, const std::s
 /// short write the file is cut back to `length` -- half a line followed by
 /// the next whole one would read as one damaged line -- and false returned;
 /// `fdOut` is closed and set to -1 when even that fails.
+/// Append the whole.
 /// Time O(bytes^2), space O(1).
 bool appendWhole(int& fd, std::uint64_t& length, const std::string& text) {
     if (fd < 0) return false;
@@ -1946,6 +2054,7 @@ bool appendWhole(int& fd, std::uint64_t& length, const std::string& text) {
 
 /// Reads one '\n'-terminated line into `line` (without the '\n'). False at
 /// the end of the file; `complete` says whether the line had its '\n'.
+/// Read the journal line.
 /// Time O(bytes^2), space O(bytes).
 bool readJournalLine(std::FILE* file, std::string& line, bool& complete) {
     line.clear();
@@ -1968,6 +2077,7 @@ bool readJournalLine(std::FILE* file, std::string& line, bool& complete) {
 /// One journal line onto the snapshot's tree. Each section is optional; a row
 /// of null is an erased one. A section the snapshot holds as something other
 /// than an object is left for parseRoot to refuse.
+/// Apply the journal line.
 /// Time O(bytes + T), space O(bytes + S) (including parsing and applying changes).
 void applyJournalLine(Json& root, Json& line) {
     for (const char* name : {"players", "users", "sessions"}) {
@@ -2045,6 +2155,7 @@ void applyJournalLine(Json& root, Json& line) {
     }
 }
 
+// Get the journal header.
 // Time O(bytes), space O(bytes).
 std::string journalHeader(const std::string& id) {
     return "{\"journal\":" + jsonEscape(id) + "}\n";
@@ -2054,14 +2165,17 @@ std::string journalHeader(const std::string& id) {
 
 namespace durable {
 
+// Append the whole.
 // Time O(bytes^2), space O(1).
 bool appendWhole(int& fd, std::uint64_t& length, const std::string& text) {
     return flix::appendWhole(fd, length, text);
 }
+// Start the sync.
 // Time O(1), space O(1).
 int beginSync(const std::string& path) {
     return startPathSync(path);
 }
+// Synchronize the state.
 // Time O(1), space O(1).
 int syncState(int ticket) {
     return pollPathSync(ticket);
@@ -2070,12 +2184,14 @@ int syncState(int ticket) {
 } // namespace durable
 
 /// The size of `path` as this process's filesystem sees it, or -1.
+/// Get the journal file size.
 /// Time O(1), space O(1).
 static double journalFileSize(const std::string& path) {
     struct stat info{};
     return ::stat(path.c_str(), &info) == 0 ? static_cast<double>(info.st_size) : -1.0;
 }
 
+// Touch the top.
 // Time O(bytes + items), space O(1) (amortized).
 void Database::touchTop(const std::string& key) {
     if (std::find(touchedTop_.begin(), touchedTop_.end(), key) == touchedTop_.end()) {
@@ -2083,6 +2199,7 @@ void Database::touchTop(const std::string& key) {
     }
 }
 
+// Close the journal.
 // Time O(1), space O(1).
 void Database::closeJournal() {
     // Not synced on the way out: whatever closes a journal either has a
@@ -2093,6 +2210,7 @@ void Database::closeJournal() {
     journalUnsynced_ = false;
 }
 
+// Start the journal.
 // Time O(bytes), space O(bytes).
 bool Database::startJournal(const std::string& id) {
     const std::string path = journalPath();
@@ -2117,6 +2235,7 @@ bool Database::startJournal(const std::string& id) {
     return true;
 }
 
+// Apply changes recorded in the journal.
 // Time O(n^2 + T), space O(bytes + S) (amortized).
 void Database::replayJournal(Json& root) {
     const std::string path = journalPath();
@@ -2168,6 +2287,7 @@ void Database::replayJournal(Json& root) {
             std::remove(next.c_str());
         }
     }
+    // Set the aside.
     // Callback time O(bytes), space O(bytes).
     const auto setAside = [&](const char* why) {
         const std::string aside = path + "." + why + "-" + std::to_string(stamp);
@@ -2260,6 +2380,7 @@ void Database::replayJournal(Json& root) {
     journalBytes_ = goodBytes;
 }
 
+// Append the journal.
 // Time O(bytes), space O(1).
 bool Database::appendJournal(const std::string& text) {
     if (!appendWhole(journalFd_, journalBytes_, text)) return false;
@@ -2275,12 +2396,14 @@ bool Database::appendJournal(const std::string& text) {
     return true;
 }
 
+// Check whether the journal is pending.
 // Time O(1), space O(1).
 bool Database::journalPending() const {
     return players_.anyTouched() || users_.anyTouched() || sessions_.anyTouched() ||
            !patchOrder_.empty() || !touchedTop_.empty() || !journalBacklog_.empty();
 }
 
+// Write pending changes to the journal.
 // Time O(changes + bytes + T), space O(bytes + S) (including serialization).
 bool Database::flushJournal() {
     // A replica's changes are the link's to take (drainReplica).
@@ -2301,6 +2424,7 @@ bool Database::flushJournal() {
     const std::size_t lineStart = line.size();
     line += '{';
     bool any = false;
+    // Build the section.
     // Callback time O(bytes), space O(bytes).
     const auto section = [&](const char* name, auto& table, const auto& toJson) {
         if (!table.anyTouched()) return;
@@ -2370,6 +2494,7 @@ bool Database::flushJournal() {
     return true;
 }
 
+// Synchronize the journal.
 // Time O(bytes), space O(bytes).
 void Database::syncJournal(std::int64_t nowMillis) {
     if (!journalUnsynced_ || journalFd_ < 0) return;
@@ -2382,6 +2507,7 @@ void Database::syncJournal(std::int64_t nowMillis) {
     journalUnsynced_ = false;
 }
 
+// Check the wants save now.
 // Time O(1), space O(1).
 bool Database::wantsSaveNow() const {
     if (loadFailed_ || path_.empty()) return false;
@@ -2395,6 +2521,7 @@ bool Database::wantsSaveNow() const {
 
 namespace {
 
+// Get the steady time in milliseconds now.
 // Time O(1), space O(1).
 double steadyMillisNow() {
     return std::chrono::duration<double, std::milli>(
@@ -2404,6 +2531,7 @@ double steadyMillisNow() {
 
 } // namespace
 
+// Prepare an incremental database save.
 // Time O(sections + keyBytes), space O(sections + keyBytes).
 bool Database::beginBackgroundSave() {
     if (save_ != nullptr || loadFailed_ || path_.empty()) return false;
@@ -2446,6 +2574,7 @@ bool Database::beginBackgroundSave() {
     return true;
 }
 
+// Abandon the background save.
 // Time O(bytes), space O(bytes).
 void Database::abandonBackgroundSave() {
     if (save_ == nullptr) return;
@@ -2464,6 +2593,7 @@ void Database::abandonBackgroundSave() {
     dirty_ = true;
 }
 
+// Get the fail background save.
 // Time O(bytes), space O(bytes).
 Database::SaveProgress Database::failBackgroundSave(const std::string& why) {
     saveError_ = why;
@@ -2471,6 +2601,7 @@ Database::SaveProgress Database::failBackgroundSave(const std::string& why) {
     return SaveProgress::Failed;
 }
 
+// Write the staged.
 // Time O(bytes), space O(1).
 bool Database::writeStaged() {
     BackgroundSave& job = *save_;
@@ -2482,12 +2613,15 @@ bool Database::writeStaged() {
     return true;
 }
 
+// Build the next part of the database snapshot.
 // Time O(bytes + rows + T), space O(largestChunk + cacheGrowth + S) (per slice).
 bool Database::assembleSlice(double budgetMillis) {
     BackgroundSave& job = *save_;
     const double started = steadyMillisNow();
+    // Get the over budget.
     // Callback time O(1), space O(1).
     const auto overBudget = [&] { return steadyMillisNow() - started >= budgetMillis; };
+    // Build the key.
     // Callback time O(bytes), space O(bytes).
     const auto key = [&](const std::string& name) {
         job.staged += job.firstKey ? '{' : ',';
@@ -2499,6 +2633,7 @@ bool Database::assembleSlice(double budgetMillis) {
     // back for an erase ahead of it (watchCursor). Rows inserted since the
     // start are appended, so they are reached too; a row is read as it is
     // when the walk gets to it.
+    // Write the next part of the database snapshot.
     // Callback time O(bytes^2), space O(bytes).
     const auto walk = [&](auto& rows, const auto& toText) -> int { // 1 done, 0 out of time, -1 failed
         if (!job.inTable) {
@@ -2562,6 +2697,7 @@ bool Database::assembleSlice(double budgetMillis) {
     return true;
 }
 
+// Advance the pending database save.
 // Time O(bytes + T), space O(bytes + S).
 Database::SaveProgress Database::serviceBackgroundSave(double budgetMillis) {
     if (save_ == nullptr) return SaveProgress::Idle;
@@ -2588,6 +2724,7 @@ Database::SaveProgress Database::serviceBackgroundSave(double budgetMillis) {
     return finishBackgroundSave();
 }
 
+// Finish the background save.
 // Time O(bytes), space O(bytes).
 Database::SaveProgress Database::finishBackgroundSave() {
     BackgroundSave& job = *save_;
@@ -2624,6 +2761,7 @@ Database::SaveProgress Database::finishBackgroundSave() {
     return SaveProgress::Saved;
 }
 
+// Find the backup directory.
 // Time O(bytes), space O(bytes).
 std::string Database::backupDirectoryFor(const std::string& databasePath) {
     // One level above the runtime directory, which is what puts snapshots
@@ -2645,6 +2783,7 @@ std::string Database::backupDirectoryFor(const std::string& databasePath) {
     return directory.substr(0, parent) + "/db_backups";
 }
 
+// Match the name against this server's snapshots.
 // Time O(bytes), space O(bytes).
 bool Database::isOwnSnapshotName(const std::string& name) {
     // inventory-YYYY-MM-DDTHH-MM-SS-mmmZ-<label>.snapshot.json, exactly as
@@ -2674,6 +2813,7 @@ bool Database::isOwnSnapshotName(const std::string& name) {
     return true;
 }
 
+// Write a backup of the database.
 // Time O(rows + bytes + T), space O(largestChunk + backups + S) (including pretty printing and pruning).
 bool Database::backup(const std::string& label, BackupInfo& out, std::string& errorOut) {
     // Same latch as save(): the in-memory database is the empty default when a
@@ -2776,6 +2916,7 @@ bool Database::backup(const std::string& label, BackupInfo& out, std::string& er
     return true;
 }
 
+// List the backups.
 // Time O(files + backups * log backups), space O(backups).
 std::vector<Database::BackupInfo> Database::listBackups() const {
     std::vector<BackupInfo> out;
@@ -2795,6 +2936,7 @@ std::vector<Database::BackupInfo> Database::listBackups() const {
     ::closedir(dir);
     // Newest first, which is the order somebody looking for the last good one
     // wants to read.
+    // Compare entries by modified time in milliseconds and file.
     // Callback time O(bytes), space O(1).
     std::sort(out.begin(), out.end(), [](const BackupInfo& a, const BackupInfo& b) {
         if (a.modifiedMillis != b.modifiedMillis) return a.modifiedMillis > b.modifiedMillis;
@@ -2803,6 +2945,7 @@ std::vector<Database::BackupInfo> Database::listBackups() const {
     return out;
 }
 
+// Check the maybe save.
 // Time O(T), space O(S) (including save()).
 bool Database::maybeSave(std::int64_t nowMillis) {
     if (!dirty_ || loadFailed_ || path_.empty()) return false;
@@ -2816,6 +2959,7 @@ bool Database::maybeSave(std::int64_t nowMillis) {
     return ok;
 }
 
+// Read the clock in milliseconds.
 // Time O(1), space O(1).
 std::int64_t Database::nowMillis() const {
     if (clock_) return clock_();
@@ -2828,6 +2972,7 @@ std::int64_t Database::nowMillis() const {
 // Database: accounts
 // ---------------------------------------------------------------------------
 
+// Index the user.
 // Time O(bytes), space O(bytes) (expected).
 void Database::indexUser(const std::string& storedKey, const Account& account) {
     // emplace, not assignment: a legacy file may contain both "Bob" and "bob"
@@ -2841,6 +2986,7 @@ void Database::indexUser(const std::string& storedKey, const Account& account) {
     }
 }
 
+// Find an account by username.
 // Time O(keyBytes), space O(1) (expected).
 Account* Database::findUser(const std::string& username) {
     if (username.empty()) return nullptr;
@@ -2850,6 +2996,7 @@ Account* Database::findUser(const std::string& username) {
     return users_.find(it->second);
 }
 
+// Find an account by username.
 // Time O(keyBytes), space O(1) (expected).
 const Account* Database::findUser(const std::string& username) const {
     // Through the const Table::find, which leaves the row's cached text alone:
@@ -2861,6 +3008,7 @@ const Account* Database::findUser(const std::string& username) const {
     return users_.find(it->second);
 }
 
+// Find an account by user ID.
 // Time O(keyBytes), space O(1) (expected).
 Account* Database::findUserById(const std::string& userId) {
     auto it = usersById_.find(userId);
@@ -2868,6 +3016,7 @@ Account* Database::findUserById(const std::string& userId) {
     return users_.find(it->second);
 }
 
+// Find an account by user ID.
 // Time O(keyBytes), space O(1) (expected).
 const Account* Database::findUserById(const std::string& userId) const {
     auto it = usersById_.find(userId);
@@ -2875,12 +3024,14 @@ const Account* Database::findUserById(const std::string& userId) const {
     return users_.find(it->second);
 }
 
+// Get the canonical username.
 // Time O(bytes), space O(bytes).
 std::string Database::canonicalUsername(const std::string& username) const {
     const Account* account = findUser(username);
     return account ? account->username : std::string();
 }
 
+// Validate the username.
 // Time O(bytes + T), space O(S) (including blockedWordInName()).
 bool Database::validUsername(const std::string& username, std::string& reasonOut,
                              const ChatTerms& terms) {
@@ -2919,6 +3070,7 @@ bool Database::validUsername(const std::string& username, std::string& reasonOut
     return true;
 }
 
+// Validate the password.
 // Time O(bytes), space O(1).
 bool Database::validPassword(const std::string& password, std::string& reasonOut) {
     if (password.size() < 8) {
@@ -2943,11 +3095,13 @@ bool Database::validPassword(const std::string& password, std::string& reasonOut
     return true;
 }
 
+// Set the password cost.
 // Time O(1), space O(1).
 void Database::setPasswordCost(int cost) {
     passwordCost_ = clamp(cost, crypto::kBcryptMinCost, crypto::kBcryptMaxCost);
 }
 
+// Create a new user ID.
 // Time O(bytes), space O(1) (expected, amortized).
 std::string Database::newUserId() {
     static const char kAlphabet[] = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -2965,6 +3119,7 @@ std::string Database::newUserId() {
     return {};
 }
 
+// Get the server secret.
 // Time O(bytes + log fields + items), space O(bytes) (expected, amortized).
 std::string Database::serverSecret() {
     std::string salt = otherTop_["ipSalt"].asString();
@@ -2981,6 +3136,7 @@ std::string Database::serverSecret() {
     return salt;
 }
 
+// Get the account address hash.
 // Time O(bytes + log fields + items), space O(bytes).
 std::string Database::accountAddressHash(const std::string& addressKey) {
     if (addressKey.empty()) return {};
@@ -2991,6 +3147,7 @@ std::string Database::accountAddressHash(const std::string& addressKey) {
     return crypto::sha256Hex(salt + "|" + addressKey).substr(0, 24);
 }
 
+// Get the creator standing.
 // Time O(items * bytes + T), space O(1) (expected).
 Database::CreatorStanding Database::creatorStanding(const std::string& addressHash,
                                                     std::int64_t idleWindowMillis,
@@ -3014,12 +3171,14 @@ Database::CreatorStanding Database::creatorStanding(const std::string& addressHa
     return standing;
 }
 
+// Create a user account.
 // Time O(T), space O(S) (including createAccount()).
 CreateResult Database::createUser(const std::string& username, const std::string& password,
                                   const std::string& createdFromHash) {
     return createAccount(username, password, createdFromHash, passwordCost_);
 }
 
+// Create the account.
 // Time O(bytes + T), space O(bytes + S).
 CreateResult Database::createAccount(const std::string& username, const std::string& password,
                                      const std::string& createdFromHash, int cost) {
@@ -3060,6 +3219,7 @@ CreateResult Database::createAccount(const std::string& username, const std::str
     return result;
 }
 
+// Check for a guest username.
 // Time O(items), space O(1).
 bool Database::isGuestUsername(const std::string& username) {
     if (username.size() != 12 || username.compare(0, 4, "User") != 0) return false;
@@ -3069,6 +3229,7 @@ bool Database::isGuestUsername(const std::string& username) {
     return true;
 }
 
+// Create the guest.
 // Time O(bytes + T), space O(bytes + S).
 CreateResult Database::createGuest(const std::string& createdFromHash) {
     CreateResult result;
@@ -3107,6 +3268,7 @@ CreateResult Database::createGuest(const std::string& createdFromHash) {
     return result;
 }
 
+// Rename the user.
 // Time O(keys * bytes + T), space O(bytes + S) (expected).
 bool Database::renameUser(const std::string& userId, const std::string& username,
                           std::string& reasonOut, bool keepGuest) {
@@ -3159,6 +3321,7 @@ bool Database::renameUser(const std::string& userId, const std::string& username
     return true;
 }
 
+// Erase the user.
 // Time O(n^2 + T), space O(bytes + keys + S) (including findUser() and erase()).
 bool Database::eraseUser(const std::string& username) {
     // Resolve through findUser so any spelling works, then delete by the key
@@ -3196,6 +3359,7 @@ bool Database::eraseUser(const std::string& username) {
     return true;
 }
 
+// Check for a starter progress.
 // Time O(slots + log fields), space O(1).
 bool Database::isStarterProgress(const PlayerRecord& record) {
     if (record.totalXp > 0) return false;
@@ -3226,6 +3390,7 @@ bool Database::isStarterProgress(const PlayerRecord& record) {
     return true;
 }
 
+// Check the supplied password.
 // Time O(bytes + rounds + passwordBytes), space O(bytes).
 bool Database::verifyPassword(const std::string& username, const std::string& password) {
     Account* account = findUser(username);
@@ -3254,6 +3419,7 @@ bool Database::verifyPassword(const std::string& username, const std::string& pa
     return true;
 }
 
+// Change the account password.
 // Time O(bytes + rounds + passwordBytes), space O(bytes).
 bool Database::setPassword(const std::string& username, const std::string& password,
                            std::string& reasonOut) {
@@ -3296,6 +3462,7 @@ bool Database::setPassword(const std::string& username, const std::string& passw
 // Database: sessions
 // ---------------------------------------------------------------------------
 
+// Create the session.
 // Time O(bytes + T), space O(bytes + S).
 std::string Database::createSession(const std::string& userId, const std::string& username) {
     // 32 bytes: a token has to be unguessable in the whole keyspace, since a
@@ -3317,6 +3484,7 @@ std::string Database::createSession(const std::string& userId, const std::string
     return token;
 }
 
+// Resolve the session.
 // Time O(bytes + T), space O(S).
 const Database::Session* Database::resolveSession(const std::string& token) {
     if (token.empty()) return nullptr;
@@ -3351,12 +3519,14 @@ const Database::Session* Database::resolveSession(const std::string& token) {
     return session;
 }
 
+// Revoke the session.
 // Time O(T), space O(S) (including erase() and sha256Hex()).
 void Database::revokeSession(const std::string& token) {
     if (token.empty()) return;
     if (sessions_.erase(crypto::sha256Hex(token))) markDirty();
 }
 
+// Revoke the sessions for user.
 // Time O(strings + keys * bytes + T), space O(keys + S) (including erase()).
 int Database::revokeSessionsForUser(const std::string& username) {
     std::vector<std::string> doomed;
@@ -3370,6 +3540,7 @@ int Database::revokeSessionsForUser(const std::string& username) {
     return static_cast<int>(doomed.size());
 }
 
+// Remove stale the expired sessions.
 // Time O(keys + strings + T), space O(keys + S) (including erase()).
 int Database::pruneExpiredSessions() {
     const std::int64_t now = nowMillis();
@@ -3388,6 +3559,7 @@ int Database::pruneExpiredSessions() {
 // Database: progress
 // ---------------------------------------------------------------------------
 
+// Get the progress.
 // Time O(1), space O(1).
 PlayerRecord& Database::progress(const std::string& userId) {
     const bool fresh = players_.find(userId) == nullptr;
@@ -3396,6 +3568,7 @@ PlayerRecord& Database::progress(const std::string& userId) {
     return record;
 }
 
+// Patch the row.
 // Time O(log fields + bytes), space O(1) (expected, amortized).
 PlayerRecord* Database::patchRow(const std::string& userId, RowPatch*& patch) {
     patch = nullptr;
@@ -3417,6 +3590,7 @@ PlayerRecord* Database::patchRow(const std::string& userId, RowPatch*& patch) {
     return record;
 }
 
+// Collect the pending database changes.
 // Time O(changes + bytes + T), space O(bytes + S) (including row conversion).
 void Database::takePatches(std::string& line, bool& any) {
     if (patchOrder_.empty()) return;
@@ -3437,6 +3611,7 @@ void Database::takePatches(std::string& line, bool& any) {
         jsonEscapeTo(line, key);
         line += ':';
         char separator = '{';
+        // Build the field.
         // Callback time O(bytes), space O(bytes).
         const auto field = [&](const char* name) {
             line += separator;
@@ -3521,6 +3696,7 @@ void Database::takePatches(std::string& line, bool& any) {
     patchOrder_.clear();
 }
 
+// Record the kill.
 // Time O(kills + log fields + bytes), space O(bytes) (amortized).
 PlayerRecord& Database::recordKill(const std::string& userId, const std::string& mobType,
                                    Rarity rarity) {
@@ -3540,6 +3716,7 @@ PlayerRecord& Database::recordKill(const std::string& userId, const std::string&
     return *record;
 }
 
+// Add the item.
 // Time O(n + T), space O(bytes + S) (amortized).
 void Database::addItem(const std::string& userId, Rarity rarity, const std::string& itemType,
                        int delta) {
@@ -3547,6 +3724,7 @@ void Database::addItem(const std::string& userId, Rarity rarity, const std::stri
     PlayerRecord* record = patchRow(userId, patch);
     if (record == nullptr) record = &progress(userId);
     const std::string tier = raritySaveKey(rarity);
+    // Check whether the record contains the value.
     // Callback time O(log fields), space O(1).
     const auto holds = [&] {
         if (!record->inventory.isObject() || !record->inventory.contains(tier)) return false;
@@ -3573,6 +3751,7 @@ void Database::addItem(const std::string& userId, Rarity rarity, const std::stri
             // stack of it noted alone before.
             if (!wholeTier) patch->tiers.push_back(tier);
             patch->items.erase(std::remove_if(patch->items.begin(), patch->items.end(),
+                                              // Choose which items to remove.
                                               // Callback time O(1), space O(1).
                                               [&](const auto& item) { return item.first == tier; }),
                                patch->items.end());
@@ -3585,6 +3764,7 @@ void Database::addItem(const std::string& userId, Rarity rarity, const std::stri
     markDirty();
 }
 
+// Set the live progress.
 // Time O(log fields + bytes), space O(1).
 void Database::setLiveProgress(const std::string& userId, bool maze, double totalXp, double stars) {
     RowPatch* patch = nullptr;
@@ -3600,6 +3780,7 @@ void Database::setLiveProgress(const std::string& userId, bool maze, double tota
     markDirty();
 }
 
+// Set the logout spot.
 // Time O(1), space O(1).
 void Database::setLogoutSpot(const std::string& userId, const LogoutSpot& spot) {
     LogoutSpot& held = progress(userId).logoutSpot;
@@ -3608,6 +3789,7 @@ void Database::setLogoutSpot(const std::string& userId, const LogoutSpot& spot) 
     markDirty();
 }
 
+// Take the logout spot.
 // Time O(bytes), space O(1).
 LogoutSpot Database::takeLogoutSpot(const std::string& userId) {
     const PlayerRecord* found = findProgress(userId);
@@ -3621,11 +3803,13 @@ LogoutSpot Database::takeLogoutSpot(const std::string& userId) {
     return spot;
 }
 
+// Find the progress.
 // Time O(keyBytes), space O(1) (expected).
 const PlayerRecord* Database::findProgress(const std::string& userId) const {
     return players_.find(userId);
 }
 
+// Process the daily streak.
 // Time O(bytes), space O(bytes).
 DailyStreakResult Database::processDailyStreak(const std::string& userId) {
     constexpr std::int64_t kMillisPerDay = 86400000;

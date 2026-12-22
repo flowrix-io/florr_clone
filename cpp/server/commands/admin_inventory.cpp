@@ -11,6 +11,7 @@
 namespace flix {
 using namespace command;
 
+// Give the XP.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::giveXp() {
     // Reuse the existing give permission, including full lower-tier
@@ -71,6 +72,7 @@ void GameServer::AdminCommand::giveXp() {
     audit("gave " + words[1] + (maze ? " maze XP to " : " XP to ") + account->username);
 }
 
+// Give the petals.
 // Time O(n^3 + T), space O(bytes + S).
 void GameServer::AdminCommand::givePetals() {
     // A tier that may give petals gives them to anyone. A database admin
@@ -87,6 +89,7 @@ void GameServer::AdminCommand::givePetals() {
     }
     // Asked before "not found", so a refused tier learns nothing of which
     // offline accounts exist.
+    // Check the reason for the refusal.
     // Callback time O(bytes + frames), space O(bytes).
     const auto refusedFor = [&](const std::string& userId) {
         if (toAnyone || (!userId.empty() && userId == session.userId)) return false;
@@ -211,6 +214,7 @@ void GameServer::AdminCommand::givePetals() {
     target.session = server.sessionForUser(words[1]);
     const bool online = target.session != nullptr;
     if (online) target.name = target.session->username;
+    // Find the account for the selected player.
     // Callback time O(bytes), space O(bytes).
     const std::string userId = online ? target.session->userId : [&] {
         const Account* account = server.database_.findUser(words[1]);
@@ -236,6 +240,7 @@ void GameServer::AdminCommand::givePetals() {
           (online ? target.name : server.database_.canonicalUsername(words[1]) + " (offline)"));
 }
 
+// Take the petals.
 // Time O(items * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::takePetals() {
     // The reverse of give, under the same power: tiers that may give to

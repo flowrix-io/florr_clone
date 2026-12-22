@@ -11,6 +11,7 @@ namespace flix {
 
 // The encounter no longer has stat phases, a domain wave, or lasers. The only
 // health-triggered change is a single, persistent ring at half health.
+// Process the universal petal rings.
 // Time O(entities + bosses * (petals + players)), space O(bosses + players + petals).
 void GameServer::serviceUniversalPetalRings(double nowMillis) {
     std::vector<Entity> roots;
@@ -55,6 +56,7 @@ void GameServer::serviceUniversalPetalRings(double nowMillis) {
         world_.get<UniversalBoss>(root).petalRingActivated = true;
         const auto spec = universalPetalRingSpec(ring.encounterPetals);
         spawnMobRingSeeds(
+            // Allocate a network ID for the new entity.
             // Callback time O(1), space O(1).
             world_, content(), root, spec, 0, 0, Rarity::Universal, [this]() { return netIds_.next(); },
             nowMillis);

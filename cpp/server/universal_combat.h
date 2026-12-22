@@ -20,6 +20,7 @@ struct UniversalDefenseCharges {
 struct UniversalDefenses {
     std::vector<UniversalDefenseCharges> encounters;
 
+    // Find the matching entry in the universal defenses.
     // Time O(entries), space O(1).
     const UniversalDefenseCharges* find(Entity root) const {
         for (const auto& entry : encounters)

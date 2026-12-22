@@ -26,6 +26,7 @@ constexpr int kTextCapacity = 8192;
 // is, and the server must go on ticking while it runs -- players are still in
 // the world until the restart at the end of it.
 // clang-format off
+// Start downloading the update.
 // Time O(archiveBytes + files), space O(archiveBytes + files) (including the update task).
 EM_JS(void, flix_update_start, (const char* urlPtr), {
   const url = UTF8ToString(urlPtr);
@@ -218,6 +219,7 @@ EM_JS(void, flix_update_start, (const char* urlPtr), {
 // built with it. Returns how many files it moved into place; -1 when the
 // pending client belongs to another server build and was thrown away.
 // clang-format off
+// Install the downloaded client.
 // Time O(archiveBytes + files), space O(archiveBytes + files) (including the update task).
 EM_JS(int, flix_update_install_pending_client, (), {
   if (typeof process === 'undefined' || !process.versions || !process.versions.node) return 0;
@@ -263,6 +265,7 @@ EM_JS(int, flix_update_install_pending_client, (), {
 // point below answers for that case too rather than throwing on the first
 // `process` it touches.
 // clang-format off
+// Check whether the game is running under Node.js.
 // Time O(1), space O(1).
 EM_JS(int, flix_update_host_is_node, (), {
   return typeof process !== 'undefined' && process.versions && process.versions.node ? 1 : 0;
@@ -270,6 +273,7 @@ EM_JS(int, flix_update_host_is_node, (), {
 // clang-format on
 
 // clang-format off
+// Check whether an update is in progress.
 // Time O(1), space O(1).
 EM_JS(int, flix_update_running, (), {
   return Module.flixUpdate && Module.flixUpdate.running ? 1 : 0;
@@ -277,6 +281,7 @@ EM_JS(int, flix_update_running, (), {
 // clang-format on
 
 // clang-format off
+// Collect the result of the last update.
 // Time O(bytes), space O(bytes).
 EM_JS(int, flix_update_take_outcome, (), {
   if (!Module.flixUpdate) return 0;
@@ -287,6 +292,7 @@ EM_JS(int, flix_update_take_outcome, (), {
 // clang-format on
 
 // clang-format off
+// Collect new lines from the update log.
 // Time O(bytes), space O(bytes).
 EM_JS(void, flix_update_drain, (char* out, int capacity), {
   const lines = Module.flixUpdate ? Module.flixUpdate.log.splice(0) : [];
@@ -295,6 +301,7 @@ EM_JS(void, flix_update_drain, (char* out, int capacity), {
 // clang-format on
 
 // clang-format off
+// Read the current update status.
 // Time O(bytes), space O(bytes).
 EM_JS(void, flix_update_status, (char* out, int capacity), {
   const node = typeof process !== 'undefined' && process.versions && process.versions.node;
@@ -308,6 +315,7 @@ EM_JS(void, flix_update_status, (char* out, int capacity), {
 // clang-format on
 
 // clang-format off
+// Get the default update URL.
 // Time O(bytes), space O(bytes).
 EM_JS(void, flix_update_default_url, (char* out, int capacity), {
   const env = (typeof process !== 'undefined' && process.env) || {};
@@ -319,19 +327,23 @@ EM_JS(void, flix_update_default_url, (char* out, int capacity), {
 });
 // clang-format on
 
+// Check whether the host supports this feature.
 // Time O(1), space O(1).
 bool supported() {
     return flix_update_host_is_node() != 0;
 }
+// Install the pending client.
 // Time O(files + bytes), space O(bytes) (when an update is pending).
 int installPendingClient() {
     return flix_update_install_pending_client();
 }
+// Check whether the operation is still running.
 // Time O(1), space O(1).
 bool inProgress() {
     return flix_update_running() != 0;
 }
 
+// Get last status.
 // Time O(bytes), space O(bytes).
 std::string lastStatus() {
     std::vector<char> buffer(kTextCapacity, 0);
@@ -339,6 +351,7 @@ std::string lastStatus() {
     return std::string(buffer.data());
 }
 
+// Get the default URL.
 // Time O(bytes), space O(bytes).
 std::string defaultUrl() {
     std::vector<char> buffer(kTextCapacity, 0);
@@ -346,6 +359,7 @@ std::string defaultUrl() {
     return std::string(buffer.data());
 }
 
+// Start the auto update.
 // Time O(urlBytes), space O(urlBytes) (scheduling only).
 bool start(const std::string& url) {
     if (!supported() || inProgress()) return false;
@@ -353,6 +367,7 @@ bool start(const std::string& url) {
     return true;
 }
 
+// Drain the log.
 // Time O(bytes), space O(bytes).
 std::vector<std::string> drainLog() {
     std::vector<char> buffer(kTextCapacity, 0);
@@ -369,6 +384,7 @@ std::vector<std::string> drainLog() {
     return lines;
 }
 
+// Take the outcome.
 // Time O(1), space O(1).
 Outcome takeOutcome() {
     switch (flix_update_take_outcome()) {
@@ -387,38 +403,46 @@ Outcome takeOutcome() {
 // zipball carries a JavaScript build, and there is no version of "install it"
 // that produces a native binary.
 
+// Check whether the host supports this feature.
 // Time O(1), space O(1) (native stub).
 bool supported() {
     return false;
 }
+// Check whether the operation is still running.
 // Time O(1), space O(1) (native stub).
 bool inProgress() {
     return false;
 }
 
+// Get last status.
 // Time O(bytes), space O(bytes).
 std::string lastStatus() {
     return "This server was not installed from a build archive, so it cannot update itself.";
 }
 
+// Get the default URL.
 // Time O(bytes), space O(bytes).
 std::string defaultUrl() {
     if (const char* fromEnv = std::getenv("FLORR_UPDATE_URL")) return fromEnv;
     return "https://codeload.github.com/flowrix-io/florr_clone/zip/refs/heads/web";
 }
 
+// Start the auto update.
 // Time O(urlBytes), space O(urlBytes) (scheduling only).
 bool start(const std::string&) {
     return false;
 }
+// Install the pending client.
 // Time O(files + bytes), space O(bytes) (when an update is pending).
 int installPendingClient() {
     return 0;
 }
+// Drain the log.
 // Time O(bytes), space O(bytes).
 std::vector<std::string> drainLog() {
     return {};
 }
+// Take the outcome.
 // Time O(1), space O(1) (native stub).
 Outcome takeOutcome() {
     return Outcome::None;

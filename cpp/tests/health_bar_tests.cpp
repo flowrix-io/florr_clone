@@ -26,6 +26,7 @@ constexpr double kFrameSeconds = 1.0 / 60.0;
 constexpr double kFrameMillis = 1000.0 / 60.0;
 
 /// Steps `bar` toward `health` (no shield) for `millis`, from `now`.
+/// Run the health bar.
 /// Time O(items), space O(1).
 double run(HealthBarEase& bar, double health, double now, double millis) {
     for (const double end = now + millis; now < end; now += kFrameMillis) {
@@ -42,6 +43,7 @@ constexpr std::uint32_t kPlate = 0x1C1C1Cu;
 
 /// A bar 220 by 20 in a plate 4 proud of it, on a grey ground, drawn at
 /// `alpha`.
+/// Get the bar frame.
 /// Time O(items), space O(1).
 std::vector<std::uint8_t> barFrame(double health, double lag, double alpha) {
     Canvas canvas = Canvas::createVirtual(kWidth, kHeight);
@@ -66,6 +68,7 @@ std::vector<std::uint8_t> barFrame(double health, double lag, double alpha) {
 }
 
 /// One channel of the pixel at (x, 30), the bar's centre line.
+/// Get the channel.
 /// Time O(1), space O(1).
 int channel(const std::vector<std::uint8_t>& pixels, int x, int c) {
     return pixels[(static_cast<std::size_t>(30) * kWidth + static_cast<std::size_t>(x)) * 4 +
@@ -73,6 +76,7 @@ int channel(const std::vector<std::uint8_t>& pixels, int x, int c) {
 }
 
 /// `colour` laid once over the ground at `alpha`, channel `c`.
+/// Check whether the pointer is over the health bar.
 /// Time O(1), space O(1).
 double over(std::uint32_t colour, double alpha, int c) {
     const int shift = 16 - 8 * c;
@@ -81,6 +85,7 @@ double over(std::uint32_t colour, double alpha, int c) {
 
 } // namespace
 
+// Check that a hit leaves a red trail that holds and then drains.
 // Time O(items), space O(1).
 TEST(a_hit_leaves_a_red_trail_that_holds_and_then_drains) {
     HealthBarEase bar;
@@ -107,6 +112,7 @@ TEST(a_hit_leaves_a_red_trail_that_holds_and_then_drains) {
     CHECK_NEAR(bar.lag, held, 1e-9);
 }
 
+// Check that healing pulls the red trail up with the green.
 // Time O(items), space O(1).
 TEST(healing_pulls_the_red_trail_up_with_the_green) {
     HealthBarEase bar;
@@ -117,6 +123,7 @@ TEST(healing_pulls_the_red_trail_up_with_the_green) {
     CHECK_EQ(bar.lag, bar.health);
 }
 
+// Check that a health bar shows its red trail only while there is one.
 // Time O(items), space O(1).
 TEST(a_health_bar_shows_its_red_trail_only_while_there_is_one) {
     const std::vector<std::uint8_t> trail = barFrame(0.5, 0.75, 1.0);
@@ -136,6 +143,7 @@ TEST(a_health_bar_shows_its_red_trail_only_while_there_is_one) {
     }
 }
 
+// Check that a see through health bar blends each line with the ground once.
 // Time O(items), space O(1).
 TEST(a_see_through_health_bar_blends_each_line_with_the_ground_once) {
     // Under the HUD's layer alpha every line is laid over the GROUND, as a
@@ -152,11 +160,13 @@ TEST(a_see_through_health_bar_blends_each_line_with_the_ground_once) {
     }
 }
 
+// Check that a health bar sits in the plate its caller gives it.
 // Time O(items), space O(1).
 TEST(a_health_bar_sits_in_the_plate_its_caller_gives_it) {
     // Every bar keeps the plate it always had: the rim above and below the
     // fill, and the plate's own end past the fill's, are the caller's colour.
     const std::vector<std::uint8_t> full = barFrame(1.0, 1.0, 1.0);
+    // Look up the entry at these coordinates.
     // Callback time O(1), space O(1).
     const auto at = [&](int x, int y, int c) {
         return full[(static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)) * 4 +
@@ -178,6 +188,7 @@ TEST(a_health_bar_sits_in_the_plate_its_caller_gives_it) {
 namespace {
 
 /// Steps `plate` toward `health` (no shield), shown, for `millis`.
+/// Run the health bar.
 /// Time O(items), space O(1).
 void run(MobPlateEase& plate, double health, double millis) {
     for (double t = 0; t < millis; t += kFrameMillis) plate.step(health, 0.0, true, kFrameSeconds);
@@ -185,6 +196,7 @@ void run(MobPlateEase& plate, double health, double millis) {
 
 } // namespace
 
+// Check that a mob's plate fades in over an empty bar that fills.
 // Time O(items), space O(1).
 TEST(a_mobs_plate_fades_in_over_an_empty_bar_that_fills) {
     MobPlateEase plate;
@@ -202,6 +214,7 @@ TEST(a_mobs_plate_fades_in_over_an_empty_bar_that_fills) {
     CHECK(plate.lag <= plate.health + 1e-9);
 }
 
+// Check that a mob's red trail holds until the green has landed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mobs_red_trail_holds_until_the_green_has_landed) {
     MobPlateEase plate;
@@ -220,6 +233,7 @@ TEST(a_mobs_red_trail_holds_until_the_green_has_landed) {
     CHECK_NEAR(plate.lag, 0.4, 1e-3);
 }
 
+// Check that a hidden mob plate fades out.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hidden_mob_plate_fades_out) {
     MobPlateEase plate;

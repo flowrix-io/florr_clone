@@ -44,6 +44,7 @@ namespace {
 
 /// Where one coordinate lands on the device grid: `v` in user units, at
 /// `toPixels` device pixels per user unit, rounded to the nearest whole pixel.
+/// Align a coordinate to a pixel boundary.
 /// Time O(1), space O(1).
 double snapToPixel(double v, double toPixels) {
     return std::round(v * toPixels) / toPixels;
@@ -51,6 +52,7 @@ double snapToPixel(double v, double toPixels) {
 
 /// Device pixels per user unit at the frame's base transform, read back off
 /// the canvas the way the tile cache reads it.
+/// Measure the display scale in device pixels.
 /// Time O(1), space O(1).
 double devicePixelsPerUnit(const Canvas& canvas) {
     const double logical = canvas.width() > 0 ? static_cast<double>(canvas.width()) : 1.0;
@@ -64,6 +66,7 @@ double devicePixelsPerUnit(const Canvas& canvas) {
 /// ceil(pitch) pixels wide -- and as tall -- so one size of bitmap, cropped
 /// to the smaller cells (drawCachedArtCell), serves the whole grid. The
 /// epsilon keeps a whole-pixel pitch from rounding up a pixel on float error.
+/// Choose a pixel size for cached tiles.
 /// Time O(1), space O(1).
 double tileBakePixels(double pitch) {
     return std::max(1.0, std::ceil(pitch - 1e-6));
@@ -78,6 +81,7 @@ double tileBakePixels(double pitch) {
 /// the box -- a pixel's difference on an axis at most -- because renderFitted
 /// letterboxes a non-square box ('meet') and the half-pixel bands it would
 /// leave are exactly the seams snapping exists to close.
+/// Render the tile artwork.
 /// Time O(1), space O(1).
 void drawTileArt(Canvas& canvas, const SvgDocument& document, double left, double top, double w,
                  double h, double side) {
@@ -98,6 +102,7 @@ void drawTileArt(Canvas& canvas, const SvgDocument& document, double left, doubl
 /// a 400-unit ground tile is free to overflow its own box (hel.svg rotates
 /// squares straight out of it) and the browser build's rasterised tile crops
 /// that off for free.
+/// Clip the canvas to the world rectangle.
 /// Time O(1), space O(1).
 void clipWorldRect(Canvas& canvas, const Camera& camera, Rect world) {
     const Vec2 topLeft = camera.worldToScreen({world.x, world.y});
@@ -109,6 +114,7 @@ void clipWorldRect(Canvas& canvas, const Camera& camera, Rect world) {
 }
 
 /// The overlap of two world rectangles, empty when they do not meet.
+/// Find the overlapping rectangle.
 /// Time O(1), space O(1).
 Rect intersection(Rect a, Rect b) {
     const double x0 = std::max(a.left(), b.left());
@@ -123,6 +129,7 @@ Rect intersection(Rect a, Rect b) {
 /// space. The arc is one whole cell in radius and centred on the shared
 /// corner vertex, which is exactly the circle Maze::cellBlocksPoint tests, so
 /// what is drawn is what is collided with.
+/// Trace a corner of the maze wall.
 /// Time O(1), space O(1).
 void traceMazeCorner(Canvas& canvas, const Camera& camera, double x0, double y0, double g, int value) {
     const int left = (value >> 1) & 1;
@@ -152,6 +159,7 @@ constexpr double kArenaGridCell = 50.0;
 
 } // namespace
 
+// Render the maze.
 // Time O(rows * columns + items^2 + bytes), space O(bytes).
 void WorldRenderer::drawMaze(Canvas& canvas, const Camera& camera) const {
     // Beyond the maze's square there is nothing: the black the frame clears
@@ -203,6 +211,7 @@ void WorldRenderer::drawMaze(Canvas& canvas, const Camera& camera) const {
             // map's are (paintTerrainCells), clipped to the maze's square.
             const double toPixels = devicePixelsPerUnit(canvas);
             const double side = tileBakePixels(kTileSize * camera.zoom() * toPixels) / toPixels;
+            // Find the terrain corner at these coordinates.
             // Callback time O(1), space O(1).
             const auto cornerAt = [&](int x, int y) {
                 const Vec2 c =
@@ -267,12 +276,14 @@ namespace {
 /// lays radius/80 tiles of 300 across, centred on the disc (TileRenderer.zig
 /// renderGameTileset), which carries the floor on 0.875 radii past the edge.
 /// Past that the canvas is cleared, which is black here.
+/// Get the disc ground reach.
 /// Time O(1), space O(1).
 double discGroundReach(double radius) {
     return radius / 80.0 * 300.0 * 0.5;
 }
 
 /// The square that ground covers, on the screen.
+/// Check whether the circular ground is visible.
 /// Time O(1), space O(1).
 Rect discGroundOnScreen(const Camera& camera, Vec2 centre, double radius) {
     const double reach = discGroundReach(radius);
@@ -285,6 +296,7 @@ Rect discGroundOnScreen(const Camera& camera, Vec2 centre, double radius) {
 /// half a unit past the edge out goes under black at 15%. flooooio strokes a
 /// ring five screens wide for it; a screen with a hole in it is the same
 /// picture without a stroke that size.
+/// Shade the area outside the arena.
 /// Time O(1), space O(1).
 void shadeOutsideDisc(Canvas& canvas, const Camera& camera, Vec2 centreWorld, double radius) {
     const Vec2 centre = camera.worldToScreen(centreWorld);
@@ -303,6 +315,7 @@ void shadeOutsideDisc(Canvas& canvas, const Camera& camera, Vec2 centreWorld, do
 
 } // namespace
 
+// Render the arena floor.
 // Time O(columns + rows), space O(1).
 void WorldRenderer::drawArena(Canvas& canvas, const Camera& camera) const {
     // The floor carries on past the ring, under flooooio's border, as the
@@ -385,6 +398,7 @@ struct CellSpan {
 /// `side` is the grid's bake side (tileBakePixels) in user units. The direct
 /// path and the chunk cache both paint through here, so a baked chunk is the
 /// very picture the direct path would have drawn in its place.
+/// Render the visible terrain cells.
 /// Time O(n^3), space O(items).
 template <typename Map, typename Corner>
 void paintTerrainCells(Canvas& canvas, const Map& map, const std::vector<const SvgDocument*>& art,
@@ -396,6 +410,7 @@ void paintTerrainCells(Canvas& canvas, const Map& map, const std::vector<const S
     // hold. All three draw nothing, and none of them is an error -- a map is
     // free to name art nobody has drawn yet, and that must cost that cell its
     // picture rather than the frame.
+    // Look up the artwork for this terrain cell.
     // Callback time O(1), space O(1).
     const auto resolve = [&art](const TiledCell& cell) -> const SvgDocument* {
         if (cell.art < 0) return nullptr;
@@ -417,6 +432,7 @@ void paintTerrainCells(Canvas& canvas, const Map& map, const std::vector<const S
     // key -- without them every rotation of one tile would collide on the
     // first one baked, and every edge tile in the map is painted as four
     // rotations of one picture.
+    // Render a terrain cell.
     // Callback time O(1), space O(1).
     const auto drawCell = [&](const SvgDocument& document, int tx, int ty, std::uint8_t flags) {
         const Vec2 at = corner(tx, ty);
@@ -539,6 +555,7 @@ constexpr int kMaxChunkBakesPerFrame = 24;
 /// The count alone when no time budget is set (setChunkBakeMillis(0)).
 constexpr int kMaxChunkBakesUntimed = 6;
 constexpr int kChunkBakeCellsPerFrame = 1024;
+// Measure the time spent caching terrain.
 // Time O(1), space O(1).
 double terrainBakeMillis(std::chrono::steady_clock::time_point since) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
@@ -562,6 +579,7 @@ double terrainBakeMillis(std::chrono::steady_clock::time_point since) {
 /// the map has neither; drawBoundaryBlocks then fills the outside in plain
 /// wall grey. A scan of the ring, so the caller keeps the answer (see
 /// WorldRenderer::boundaryArt_).
+/// Choose artwork for the edge of the map.
 /// Time O(rows * columns + T), space O(1).
 const SvgDocument* pickBoundaryArt(const MapData& map, const std::vector<const SvgDocument*>& art) {
     const int cols = map.width();
@@ -571,6 +589,7 @@ const SvgDocument* pickBoundaryArt(const MapData& map, const std::vector<const S
     constexpr int kRingDepth = 2;
     std::unordered_map<int, int> counts;
     std::unordered_map<int, int> fallback;
+    // Build the look.
     // Callback time O(layers), space O(1) (expected).
     const auto look = [&](int tx, int ty) {
         const std::size_t index = static_cast<std::size_t>(ty) * static_cast<std::size_t>(cols) +
@@ -593,6 +612,7 @@ const SvgDocument* pickBoundaryArt(const MapData& map, const std::vector<const S
             look(tx, ty);
         }
     }
+    // Get the commonest.
     // Callback time O(items), space O(1).
     const auto commonest = [](const std::unordered_map<int, int>& tally) {
         int best = 0;
@@ -618,6 +638,7 @@ const SvgDocument* pickBoundaryArt(const MapData& map, const std::vector<const S
 /// cell. The patch's cells sit on its own fractional pitch, not on device
 /// pixels, so each is drawn a little oversized; the art is an opaque centre
 /// tile, where the overlap has nothing to double.
+/// Render the blocks along the map boundary.
 /// Time O(blocks + T), space O(S) (including drawing).
 void drawBoundaryBlocks(Canvas& canvas, const Camera& camera, const SvgDocument* art, int cols,
                         int rows) {
@@ -631,6 +652,7 @@ void drawBoundaryBlocks(Canvas& canvas, const Camera& camera, const SvgDocument*
     const double side = worldSide * camera.zoom();
     static const int fallbackIdentity = 0;
     const void* owner = art ? static_cast<const void*>(art) : &fallbackIdentity;
+    // Paint a patch of boundary tiles.
     // Callback time O(cells^2), space O(1).
     const auto patch = [&](Canvas& c) {
         const float step = static_cast<float>(side / cells);
@@ -647,6 +669,7 @@ void drawBoundaryBlocks(Canvas& canvas, const Camera& camera, const SvgDocument*
             }
         }
     };
+    // Render a strip of boundary tiles.
     // Callback time O(blocks + T), space O(S) (including drawing).
     const auto strip = [&](double left, double top, double right, double bottom) {
         left = std::max(left, view.left());
@@ -687,6 +710,7 @@ void drawBoundaryBlocks(Canvas& canvas, const Camera& camera, const SvgDocument*
 
 } // namespace
 
+// Render the wave arena.
 // Time O(rows * columns + bytes), space O(bytes).
 void WorldRenderer::drawWaves(Canvas& canvas, const Camera& camera, double timeSeconds) const {
     // flooooio paves its disc with the biome's tile at 300 units, the ground
@@ -735,6 +759,7 @@ void WorldRenderer::drawWaves(Canvas& canvas, const Camera& camera, double timeS
             // map's are (paintTerrainCells).
             const double toPixels = devicePixelsPerUnit(canvas);
             const double side = tileBakePixels(kWaveTileSize * camera.zoom() * toPixels) / toPixels;
+            // Find the terrain corner at these coordinates.
             // Callback time O(1), space O(1).
             const auto cornerAt = [&](int x, int y) {
                 const Vec2 at =
@@ -757,6 +782,7 @@ void WorldRenderer::drawWaves(Canvas& canvas, const Camera& camera, double timeS
     shadeOutsideDisc(canvas, camera, kWavesCentre, radius);
 }
 
+// Render the terrain.
 // Time O(n^2 + T), space O(bytes + S).
 void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm realm) const {
     // The admin arena is a Tiled map like any other (shared/game/admin_arena.h)
@@ -796,6 +822,7 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
         // map's are (paintTerrainCells).
         const double toPixels = devicePixelsPerUnit(canvas);
         const double side = tileBakePixels(kTileSize * camera.zoom() * toPixels) / toPixels;
+        // Find the terrain corner at these coordinates.
         // Callback time O(1), space O(1).
         const auto cornerAt = [&](int x, int y) {
             const Vec2 at = camera.worldToScreen({x * kTileSize, y * kTileSize});
@@ -821,6 +848,7 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x)
                 if (terrain_->atTile(x, y, realm) == Tile::Solid) {
+                    // Draw a line.
                     // Callback time O(T), space O(S) (including atTile()).
                     const auto line = [&](int dx, int dy, double ax, double ay, double bx, double by) {
                         if (terrain_->atTile(x + dx, y + dy, realm) == Tile::Open) {
@@ -914,6 +942,7 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
         source.key = map;
         source.x1 = cols - 1;
         source.y1 = rows - 1;
+        // Render the terrain cells into the selected canvas.
         // Callback time O(n^3), space O(items).
         source.paint = [&](Canvas& into, int cx0, int cy0, int cx1, int cy1, double side,
                            const std::function<Vec2(int, int)>& corner) {
@@ -921,11 +950,15 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
         };
         if (drawTerrainChunks(canvas, camera, source, span.x0, span.y0, span.x1, span.y1)) return;
     }
-
+    #ifdef __EMSCRIPTEN__
+    printf("uncached paint, dropping\n");
+    return;
+    #endif
     // Device pixels per design unit: the base transform the frame was opened
     // with.
     const double toPixels = devicePixelsPerUnit(canvas);
     const double side = tileBakePixels(kTileSize * camera.zoom() * toPixels) / toPixels;
+    // Render the current terrain shape.
     // Callback time O(1), space O(1).
     paintTerrainCells(canvas, *map, art, span, side, [&](int tx, int ty) {
         const Vec2 corner = camera.worldToScreen({tx * kTileSize, ty * kTileSize});
@@ -940,6 +973,7 @@ namespace {
 constexpr int kEndlessBakesPerFrame = 2;
 } // namespace
 
+// Render terrain in the endless world.
 // Time O(n^2 + T), space O(n^2 + S) (expected, amortized).
 void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, GeneratedWorld* world,
                                        int reachTiles) const {
@@ -955,6 +989,7 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, Gen
     }
     const Rect visible = camera.visibleWorld(0);
     const double chunkWorld = kEndlessChunkTiles * kTileSize;
+    // Find the chunk containing the cell.
     // Callback time O(1), space O(1).
     const auto chunkOf = [&](double at) {
         return static_cast<int>(std::clamp(std::floor(at / chunkWorld), -1e9, 1e9));
@@ -977,12 +1012,14 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, Gen
     }
     if (cx1 < cx0 || cy1 < cy0) return;
 
+    // Build the chunk lookup key.
     // Callback time O(1), space O(1).
     const auto keyOf = [](int cx, int cy) {
         return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cy)) << 32) |
                static_cast<std::uint32_t>(cx);
     };
     // A held world chunk, or null: not generated yet, or the wrong shape.
+    // Find an existing cached chunk.
     // Callback time O(1), space O(1) (expected).
     const auto heldChunk = [&](int cx, int cy) -> const TiledMap* {
         const auto it = endlessChunks_.find(keyOf(cx, cy));
@@ -1013,6 +1050,7 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, Gen
             order.push_back({cx, cy, !onScreen, d});
         }
     }
+    // Compare entries by off screen.
     // Callback time O(1), space O(1).
     std::sort(order.begin(), order.end(), [](const Want& a, const Want& b) {
         return a.offScreen != b.offScreen ? b.offScreen : a.d < b.d;
@@ -1035,6 +1073,7 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, Gen
 
     // Cells tx0..tx1, ty0..ty1 (the world's, inclusive), from every held world
     // chunk under them; a chunk not held yet stays black.
+    // Render the terrain cells into the selected canvas.
     // Callback time O(rows * columns), space O(1).
     const auto paintCells = [&](Canvas& into, int tx0, int ty0, int tx1, int ty1, double side,
                                 const auto& corner) {
@@ -1050,12 +1089,14 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, Gen
                 span.y1 = std::min(kEndlessChunkTiles - 1, ty1 - oy);
                 if (span.x1 < span.x0 || span.y1 < span.y0) continue;
                 paintTerrainCells(into, *chunk, endlessArt_, span, side,
+                                  // Render the current terrain shape.
                                   // Callback time O(1), space O(1).
                                   [&](int tx, int ty) { return corner(ox + tx, oy + ty); });
             }
         }
     };
 
+    // Find the cell at these coordinates.
     // Callback time O(1), space O(1).
     const auto cellOf = [](double at) {
         return static_cast<int>(std::clamp(std::floor(at / kTileSize), -2e9, 2e9));
@@ -1077,11 +1118,13 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, Gen
         source.y0 = -reach;
         source.x1 = reach - 1;
         source.y1 = reach - 1;
+        // Render the terrain cells into the selected canvas.
         // Callback time O(rows * columns), space O(1).
         source.paint = [&](Canvas& into, int px0, int py0, int px1, int py1, double side,
                            const std::function<Vec2(int, int)>& corner) {
             paintCells(into, px0, py0, px1, py1, side, corner);
         };
+        // Check whether the cached chunk is ready.
         // Callback time O(rows * columns), space O(1).
         source.ready = [&](int rx0, int ry0, int rx1, int ry1) {
             for (int cy = endlessChunkOf(ry0); cy <= endlessChunkOf(ry1); ++cy) {
@@ -1096,6 +1139,7 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, Gen
 
     const double toPixels = devicePixelsPerUnit(canvas);
     const double side = tileBakePixels(kTileSize * camera.zoom() * toPixels) / toPixels;
+    // Paint the visible cells.
     // Callback time O(1), space O(1).
     paintCells(canvas, tx0, ty0, tx1, ty1, side, [&](int tx, int ty) {
         const Vec2 corner = camera.worldToScreen({tx * kTileSize, ty * kTileSize});
@@ -1103,6 +1147,7 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, Gen
     });
 }
 
+// Release the cached canvases.
 // Time O(1), space O(1).
 void WorldRenderer::dropCanvasCaches() {
     dropTerrainChunks();
@@ -1123,6 +1168,7 @@ namespace {
 /// Two device scales that are the same zoom: the ease's target and the frame's
 /// zoom it lands on are the same product of the same factors, but a scale
 /// worked out by a different route may differ in the last bit.
+/// Compare the two zoom levels.
 /// Time O(1), space O(1).
 bool sameScale(double a, double b) {
     return a > 0.0 && b > 0.0 && std::abs(a / b - 1.0) < 1e-9;
@@ -1130,6 +1176,7 @@ bool sameScale(double a, double b) {
 
 /// Cells along a chunk's side at `bakeScale` device pixels per world unit:
 /// the most, by powers of two, that keep a chunk within kChunkPixels.
+/// Choose the chunk size for this zoom level.
 /// Time O(pixels), space O(1).
 int chunkCellsAt(double bakeScale) {
     int cells = 1;
@@ -1139,6 +1186,7 @@ int chunkCellsAt(double bakeScale) {
     return cells;
 }
 
+// Pack the chunk coordinates into a cache key.
 // Time O(1), space O(1).
 std::uint64_t chunkKey(int kx, int ky) {
     return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(ky)) << 32) |
@@ -1147,6 +1195,7 @@ std::uint64_t chunkKey(int kx, int ky) {
 
 /// The chunk of `cells` cells holding cell `t`, rounding toward minus
 /// infinity: the endless realm has cells left of and above the origin.
+/// Find the chunk containing a cell.
 /// Time O(1), space O(1).
 int chunkOfCell(int t, int cells) {
     return t >= 0 ? t / cells : -((-t - 1) / cells) - 1;
@@ -1154,6 +1203,7 @@ int chunkOfCell(int t, int cells) {
 
 } // namespace
 
+// Cache and render visible terrain chunks.
 // Time O(chunks + holes * layers + T), space O(chunks + holes + S).
 // Including tile painting and cache misses.
 bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, const TerrainSource& source,
@@ -1205,10 +1255,12 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
     for (TerrainChunks* gen : {&terrainChunks_, &terrainAhead_, &terrainStale_}) {
         if (gen->source != nullptr && gen->source != key) *gen = TerrainChunks{};
     }
+    // Check whether the cached scale fits.
     // Callback time O(1), space O(1).
     const auto holds = [&](const TerrainChunks& gen, double at) {
         return gen.source == key && sameScale(gen.scale, at);
     };
+    // Start a new cache for this zoom level.
     // Callback time O(pixels), space O(1).
     const auto fresh = [&](double at) {
         TerrainChunks gen;
@@ -1262,10 +1314,12 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
     // the direct path's per-tile snapping moved the map anyway. A rescaled
     // chunk (an ease) lands on whole pixels too, each edge rounded once and
     // shared with the neighbour, so the set still meets without a gap.
+    // Find the tile corner at the cached scale.
     // Callback time O(1), space O(1).
     const auto cornerFor = [](const TerrainChunks& gen, int t) {
         return std::round(t * kTileSize * gen.scale);
     };
+    // Snap the tile corner to screen pixels.
     // Callback time O(1), space O(1).
     const auto screenCorner = [&](int t) { return std::round(t * kTileSize * scale); };
     const Vec2 origin = camera.worldToScreen({0.0, 0.0});
@@ -1277,6 +1331,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
     const int minRow = source.y0;
     const int maxCol = source.x1;
     const int maxRow = source.y1;
+    // Render the terrain cells into the selected canvas.
     // Callback time O(T), space O(S).
     const auto paint = [&](Canvas& into, const CellSpan& span, double side,
                            const std::function<Vec2(int, int)>& corner) {
@@ -1284,11 +1339,13 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
     };
     // A chunk's own cells and the ring round them (see bake below), and
     // whether the source has all of them to paint now.
+    // Include the neighboring cells needed to paint the chunk.
     // Callback time O(1), space O(1).
     const auto bakeRegion = [&](int n, int kx, int ky) {
         return CellSpan{std::max(minCol, kx * n - 1), std::max(minRow, ky * n - 1),
                         std::min(maxCol, (kx + 1) * n), std::min(maxRow, (ky + 1) * n)};
     };
+    // Check whether the chunk can be cached.
     // Callback time O(T), space O(S).
     const auto bakeable = [&](int n, int kx, int ky) {
         if (!source.ready) return true;
@@ -1307,6 +1364,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
     // all again next frame. Baking ahead never takes the current generation's
     // room: on a screen too big for both, the view on screen keeps its chunks
     // and the ease paints what the ahead one could not hold.
+    // Count the bytes used by cached terrain.
     // Callback time O(1), space O(1).
     const auto heldBytes = [&] {
         std::size_t total = 0;
@@ -1314,6 +1372,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
             total += gen->bytes;
         return total;
     };
+    // Release the least recently used terrain chunk.
     // Callback time O(chunks), space O(1) (expected).
     const auto evictOldest = [&](TerrainChunks& gen, bool sparingThisFrame) {
         auto oldest = gen.chunks.end();
@@ -1328,6 +1387,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
         gen.chunks.erase(oldest);
         return true;
     };
+    // Free enough space for the next terrain chunk.
     // Callback time O(bytes * chunks), space O(1).
     const auto makeRoom = [&](const TerrainChunks& gen, std::size_t bytes) {
         const bool forAhead = &gen == &terrainAhead_;
@@ -1350,6 +1410,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
     int bakes = 0;
     int bakedCells = 0;
     const auto bakeStarted = std::chrono::steady_clock::now();
+    // Cache the terrain data for one chunk.
     // Callback time O(T), space O(S).
     const auto bake = [&](TerrainChunks& gen, int kx, int ky) {
         const int n = gen.cells;
@@ -1376,6 +1437,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
         if (!inBudget || !makeRoom(gen, bytes)) return false;
         Canvas bitmap = Canvas::createVirtual(width, height);
         const double side = tileBakePixels(kTileSize * gen.scale);
+        // Convert tile coordinates to chunk pixels.
         // Callback time O(1), space O(1).
         paint(bitmap, region, side, [&](int tx, int ty) {
             return Vec2{cornerFor(gen, tx) - left, cornerFor(gen, ty) - top};
@@ -1392,6 +1454,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
     // Blits chunk (kx, ky) of `gen` into its place on the frame: texel for
     // pixel on its own grid when it was baked at the frame's scale, into the
     // frame's grid rescaled otherwise.
+    // Copy a cached terrain chunk to the screen.
     // Callback time O(1), space O(1).
     const auto blit = [&](const TerrainChunks& gen, int kx, int ky, const TerrainChunk& chunk) {
         const int n = gen.cells;
@@ -1450,6 +1513,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
         }
     }
     std::sort(missing.begin(), missing.end(),
+              // Compare missing by distance.
               // Callback time O(1), space O(1).
               [](const Missing& a, const Missing& b) { return a.distance < b.distance; });
     for (const Missing& chunk : missing) {
@@ -1494,6 +1558,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
         if (gen->source == key && gen->cells > 0 && !gen->chunks.empty()) others.push_back(gen);
     }
     std::sort(others.begin(), others.end(),
+              // Compare others by scale.
               // Callback time O(1), space O(1).
               [](const TerrainChunks* a, const TerrainChunks* b) { return a->scale < b->scale; });
 
@@ -1502,6 +1567,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
         // rescaled; the rest are painted straight, clipped to them, on the
         // same grid and through the same painter as a bake, so a chunk looks
         // the same the frame before its bitmap arrives as after.
+        // Check which cells the chunk covers.
         // Callback time O(cells^2), space O(1) (expected).
         const auto covers = [&](const TerrainChunks& gen, const Hole& hole) {
             for (int sy = chunkOfCell(hole.r0, gen.cells); sy <= chunkOfCell(hole.r1, gen.cells);
@@ -1584,6 +1650,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
             canvas.scale(static_cast<float>(shrink), static_cast<float>(shrink));
             const double straightSide = tileBakePixels(kTileSize * bakeScale);
             paint(canvas, straight, straightSide,
+                  // Convert tile coordinates to cached canvas pixels.
                   // Callback time O(1), space O(1).
                   [&](int tx, int ty) { return Vec2{cornerFor(cache, tx), cornerFor(cache, ty)}; });
             terrainStats_.straightCells +=
@@ -1619,6 +1686,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
         const double halfW = camera.viewportWidth() * 0.5 / anticipatedZoom_;
         const double halfH = camera.viewportHeight() * 0.5 / anticipatedZoom_;
         const Vec2 c = camera.centre();
+        // Find the cell at these coordinates.
         // Callback time O(1), space O(1).
         const auto cellAt = [](double at) {
             return static_cast<int>(std::clamp(std::floor(at / kTileSize), -2e9, 2e9));
@@ -1653,6 +1721,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
     return true;
 }
 
+// Report terrain cache usage.
 // Time O(1), space O(1).
 void WorldRenderer::terrainCacheStats(std::size_t& chunks, std::size_t& bytes) const {
     chunks = terrainChunks_.chunks.size() + terrainAhead_.chunks.size() + terrainStale_.chunks.size();

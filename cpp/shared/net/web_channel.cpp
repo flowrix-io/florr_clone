@@ -25,6 +25,7 @@
 // and neither can the protocol.
 
 // clang-format off
+// Initialize browser networking.
 // Time O(1), space O(1).
 EM_JS(void, flix_net_init, (), {
   if (Module.flixNet) return;
@@ -115,6 +116,7 @@ EM_JS(void, flix_net_init, (), {
 // --- client ----------------------------------------------------------------
 
 // clang-format off
+// Connect the browser to the server.
 // Time O(bytes), space O(bytes).
 EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr, int wss), {
   const net = Module.flixNet;
@@ -336,6 +338,7 @@ EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr,
 // --- server ----------------------------------------------------------------
 
 // clang-format off
+// Listen for incoming connections.
 // Time O(bytes), space O(bytes).
 EM_JS(int, flix_ch_listen,
       (int port, const char* hostPtr, const char* certPtr, const char* keyPtr, const char* rootPtr), {
@@ -1077,6 +1080,7 @@ EM_JS(int, flix_ch_listen,
 // clang-format on
 
 // clang-format off
+// Accept the next pending connection.
 // Time O(pending), space O(1).
 EM_JS(int, flix_ch_accept, (int listenerId), {
   const listener = Module.flixNet.get(listenerId);
@@ -1088,6 +1092,7 @@ EM_JS(int, flix_ch_accept, (int listenerId), {
 // --- both ------------------------------------------------------------------
 
 // clang-format off
+// Read the connection state.
 // Time O(1), space O(1).
 EM_JS(int, flix_ch_state, (int id), {
   const slot = Module.flixNet.get(id);
@@ -1096,6 +1101,7 @@ EM_JS(int, flix_ch_state, (int id), {
 // clang-format on
 
 // clang-format off
+// Copy incoming bytes into the game buffer.
 // Time O(bytes + queued), space O(bytes).
 EM_JS(int, flix_ch_recv, (int id, char* out, int capacity, double* agePtr), {
   const channel = Module.flixNet.get(id);
@@ -1121,6 +1127,7 @@ EM_JS(int, flix_ch_recv, (int id, char* out, int capacity, double* agePtr), {
 // clang-format on
 
 // clang-format off
+// Send bytes over the network channel.
 // Time O(bytes), space O(bytes).
 EM_JS(int, flix_ch_send, (int id, const char* data, int size), {
   const channel = Module.flixNet.get(id);
@@ -1142,6 +1149,7 @@ EM_JS(int, flix_ch_send, (int id, const char* data, int size), {
 // clang-format on
 
 // clang-format off
+// Count the bytes waiting to be sent.
 // Time O(1), space O(1).
 EM_JS(double, flix_ch_buffered, (int id), {
   const channel = Module.flixNet.get(id);
@@ -1151,6 +1159,7 @@ EM_JS(double, flix_ch_buffered, (int id), {
 // clang-format on
 
 // clang-format off
+// Close the network channel.
 // Time O(connections), space O(1).
 EM_JS(void, flix_ch_close, (int id), {
   const net = Module.flixNet;
@@ -1176,6 +1185,7 @@ EM_JS(void, flix_ch_close, (int id), {
 // needs _malloc exported to JavaScript, which is a link setting a caller of
 // this header would have no reason to expect it imposes.
 // clang-format off
+// Read text from the channel.
 // Time O(bytes), space O(bytes).
 EM_JS(void, flix_ch_text, (int id, int which, char* out, int capacity), {
   const slot = Module.flixNet.get(id);
@@ -1190,6 +1200,7 @@ namespace flix::net::web {
 namespace {
 
 /// One init, lazily, so nothing has to be sequenced against startup order.
+/// Ensure the init.
 /// Time O(1), space O(1).
 void ensureInit() {
     static bool done = false;
@@ -1203,6 +1214,7 @@ void ensureInit() {
 /// a JavaScript exception, which is worth truncating rather than allocating
 /// for. `which` indexes flix_ch_text's field list: 0 the peer, 1 the close
 /// reason, 2-4 the forwarding headers, 5 the WebSocket's path.
+/// Get the text.
 /// Time O(bytes), space O(bytes).
 std::string text(int channel, int which) {
     char buffer[512] = {0};
@@ -1212,12 +1224,14 @@ std::string text(int channel, int which) {
 
 } // namespace
 
+// Open a network connection.
 // Time O(bytes), space O(bytes).
 int connect(const std::string& host, std::uint16_t port, const std::string& path, bool secure) {
     ensureInit();
     return flix_ch_connect(host.c_str(), static_cast<int>(port), path.c_str(), secure ? 1 : 0);
 }
 
+// Listen for incoming connections.
 // Time O(bytes), space O(bytes).
 int listen(std::uint16_t port, const std::string& bindHost, const std::string& certPath,
            const std::string& keyPath, const std::string& webRoot) {
@@ -1226,46 +1240,55 @@ int listen(std::uint16_t port, const std::string& bindHost, const std::string& c
                           webRoot.c_str());
 }
 
+// Accept the next incoming connection.
 // Time O(pending), space O(1).
 int accept(int listener) {
     return flix_ch_accept(listener);
 }
 
+// Read the state of the web channel.
 // Time O(1), space O(1).
 State state(int channel) {
     return static_cast<State>(flix_ch_state(channel));
 }
 
+// Read the next network message.
 // Time O(bytes + queued), space O(bytes).
 int recv(int channel, void* buffer, int capacity, double& ageMillis) {
     return flix_ch_recv(channel, static_cast<char*>(buffer), capacity, &ageMillis);
 }
 
+// Send the message.
 // Time O(bytes), space O(bytes).
 bool send(int channel, const void* data, int size) {
     return flix_ch_send(channel, static_cast<const char*>(data), size) != 0;
 }
 
+// Measure the queued network data.
 // Time O(1), space O(1).
 std::size_t buffered(int channel) {
     const double bytes = flix_ch_buffered(channel);
     return bytes > 0 ? static_cast<std::size_t>(bytes) : 0;
 }
 
+// Close the web channel.
 // Time O(connections), space O(1).
 void close(int channel) {
     flix_ch_close(channel);
 }
 
+// Get the peer.
 // Time O(bytes), space O(bytes).
 std::string peer(int channel) {
     return text(channel, 0);
 }
+// Get the error.
 // Time O(bytes), space O(bytes).
 std::string error(int channel) {
     return text(channel, 1);
 }
 
+// Read the forwarded address information.
 // Time O(bytes), space O(bytes).
 ForwardedHeaders forwarded(int channel) {
     ForwardedHeaders headers;
@@ -1275,6 +1298,7 @@ ForwardedHeaders forwarded(int channel) {
     return headers;
 }
 
+// Get the path.
 // Time O(bytes), space O(bytes).
 std::string path(int channel) {
     return text(channel, 5);
@@ -1289,50 +1313,62 @@ namespace flix::net::web {
 // Natively there is no JavaScript runtime and transport.cpp uses real sockets;
 // these exist so the API links on both builds and a caller can use it without
 // an #ifdef of its own. Every one of them fails.
+// Open a network channel.
 // Time O(1), space O(1) (native stub).
 int connect(const std::string&, std::uint16_t, const std::string&, bool) {
     return kInvalid;
 }
+// Listen for incoming connections.
 // Time O(1), space O(1) (native stub).
 int listen(std::uint16_t, const std::string&, const std::string&, const std::string&,
            const std::string&) {
     return kInvalid;
 }
+// Accept the next incoming connection.
 // Time O(1), space O(1) (native stub).
 int accept(int) {
     return kInvalid;
 }
+// Read the channel's connection state.
 // Time O(1), space O(1) (native stub).
 State state(int) {
     return State::Closed;
 }
+// Read the next network message.
 // Time O(1), space O(1) (native stub).
 int recv(int, void*, int) {
     return -1;
 }
+// Send the message.
 // Time O(1), space O(1) (native stub).
 bool send(int, const void*, int) {
     return false;
 }
+// Count bytes waiting to be sent.
 // Time O(1), space O(1) (native stub).
 std::size_t buffered(int) {
     return 0;
 }
+// Close the network channel.
 // Time O(1), space O(1) (native stub).
 void close(int) {
 }
+// Get the remote peer address.
 // Time O(1), space O(1) (native stub).
 std::string peer(int) {
     return {};
 }
+// Read the last channel error.
 // Time O(1), space O(1) (native stub).
 std::string error(int) {
     return {};
 }
+// Read the forwarded address information.
 // Time O(1), space O(1) (native stub).
 ForwardedHeaders forwarded(int) {
     return {};
 }
+// Get the requested channel path.
 // Time O(1), space O(1) (native stub).
 std::string path(int) {
     return {};

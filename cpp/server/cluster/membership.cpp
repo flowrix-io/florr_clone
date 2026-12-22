@@ -21,12 +21,14 @@ namespace {
 /// What a database is on disk (Database::replayJournal).
 constexpr const char* kDatabaseFiles[] = {"", ".journal", ".journal.next"};
 
+// Check whether the entry exists.
 // Time O(1), space O(1).
 bool exists(const std::string& path) {
     struct stat info{};
     return ::stat(path.c_str(), &info) == 0;
 }
 
+// Move the membership.
 // Time O(1), space O(1).
 bool move(const std::string& from, const std::string& to) {
     return std::rename(from.c_str(), to.c_str()) == 0;
@@ -34,15 +36,18 @@ bool move(const std::string& from, const std::string& to) {
 
 } // namespace
 
+// Find the membership path.
 // Time O(bytes), space O(bytes).
 std::string membershipPathFor(const std::string& databasePath) {
     return databasePath + ".cluster";
 }
+// Find the copy path.
 // Time O(bytes), space O(bytes).
 std::string copyPathFor(const std::string& databasePath) {
     return databasePath + ".replica";
 }
 
+// Get the server name.
 // Time O(bytes + iterations), space O(bytes).
 std::string serverName(const std::string& name) {
     std::string out;
@@ -60,6 +65,7 @@ std::string serverName(const std::string& name) {
     return out.empty() ? std::string("server") : out;
 }
 
+// Parse the address.
 // Time O(bytes), space O(bytes).
 bool parseAddress(const std::string& text, std::string& host, std::uint16_t& port) {
     const std::size_t colon = text.rfind(':');
@@ -76,6 +82,7 @@ bool parseAddress(const std::string& text, std::string& host, std::uint16_t& por
     return true;
 }
 
+// Load the membership.
 // Time O(bytes^2 + bytes * log fields), space O(bytes + depth).
 Membership Membership::load(const std::string& path, std::string& note) {
     Membership m;
@@ -108,6 +115,7 @@ Membership Membership::load(const std::string& path, std::string& note) {
     return m;
 }
 
+// Save the membership.
 // Time O(bytes + nodes * log fields), space O(bytes + depth).
 bool Membership::save(const std::string& path, std::string& errorOut) const {
     Json root = Json::object();
@@ -139,6 +147,7 @@ bool Membership::save(const std::string& path, std::string& errorOut) const {
     return true;
 }
 
+// Promote the membership.
 // Time O(bytes + T), space O(bytes + S).
 bool promote(const std::string& databasePath, std::string& note) {
     const std::string copy = copyPathFor(databasePath);
@@ -185,6 +194,7 @@ bool promote(const std::string& databasePath, std::string& note) {
     return true;
 }
 
+// Unlink the membership.
 // Time O(n^2), space O(bytes + depth).
 bool unlink(const std::string& databasePath, std::string& note) {
     const std::string path = membershipPathFor(databasePath);
@@ -199,6 +209,7 @@ bool unlink(const std::string& databasePath, std::string& note) {
     return m.save(path, note);
 }
 
+// Set the aside.
 // Time O(items * bytes), space O(bytes).
 std::string setAside(const std::string& path) {
     const std::size_t slash = path.rfind('/');
@@ -228,6 +239,7 @@ std::string setAside(const std::string& path) {
     return target;
 }
 
+// Check whether the database is a copy of the original.
 // Time O(bytes), space O(bytes).
 bool isCopyOf(const std::string& path, const std::string& lineage) {
     if (lineage.empty()) return false;
@@ -242,6 +254,7 @@ bool isCopyOf(const std::string& path, const std::string& lineage) {
     return false;
 }
 
+// Get the mark copy.
 // Time O(bytes), space O(bytes).
 bool markCopyOf(const std::string& path, const std::string& lineage) {
     std::FILE* file = std::fopen((path + ".of").c_str(), "wb");
@@ -252,6 +265,7 @@ bool markCopyOf(const std::string& path, const std::string& lineage) {
     return written && closed;
 }
 
+// Retire the copy.
 // Time O(bytes), space O(bytes).
 void retireCopy(const std::string& databasePath) {
     const std::string copy = copyPathFor(databasePath);

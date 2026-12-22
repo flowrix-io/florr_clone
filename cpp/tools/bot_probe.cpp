@@ -93,6 +93,7 @@ struct BotTrace {
 
 /// An admin account, seeded before the server opens the database. `dense` mode
 /// needs the console, and the console needs an admin.
+/// Set up the admin.
 /// Time O(T), space O(S) (including load() and createUser()).
 void seedAdmin(const std::string& path) {
     Database db;
@@ -123,6 +124,7 @@ constexpr int kBossSpawnInterval = 300; // ten seconds
 /// Nearer than this and the bot has arrived: see where bossInRange is set.
 constexpr double kBossApproachFloor = 500.0;
 
+// Get the cell key.
 // Time O(1), space O(1).
 std::uint64_t cellKey(Vec2 at) {
     const auto x = static_cast<std::int32_t>(std::floor(at.x / kCellSize));
@@ -133,6 +135,7 @@ std::uint64_t cellKey(Vec2 at) {
 
 } // namespace
 
+// Run the bot probe tool.
 // Time O(n^4 + T), space O(bytes + ticks * items + S) (expected, amortized).
 int main(int argc, char** argv) {
     const double seconds = argc > 1 ? std::atof(argv[1]) : 120.0;
@@ -155,6 +158,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         client.requestLogin("probeboss", "password7");
+        // Check whether the client is signed in.
         // Callback time O(1), space O(1).
         if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
             std::fprintf(stderr, "bot_probe: could not log the admin in\n");
@@ -165,6 +169,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     client.joinGame(1280, 720, {}, dense ? "probeboss" : "probewatcher");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; })) {
         std::fprintf(stderr, "bot_probe: the watcher never reached the world\n");
@@ -237,6 +242,7 @@ int main(int argc, char** argv) {
         // realm the operator is standing in, so a point taken off a bot in
         // another biome puts the mob at those coordinates in the wrong map --
         // nowhere near the bot it was meant for, and beside somebody else.
+        // Get the staging bot.
         // Callback time O(items), space O(items) (amortized).
         const auto stagingBot = [&](bool& ok) {
             ok = false;
@@ -284,6 +290,7 @@ int main(int argc, char** argv) {
         humanAt.clear();
         humanRealm.clear();
         Query<PlayerTag, PlayerAccount, Transform> players{world};
+        // Collect bodies belonging to the player.
         // Callback time O(1), space O(1) (amortized).
         players.each([&](Entity e, PlayerTag&, PlayerAccount& account, Transform& transform) {
             if (!account.userId.empty()) {
@@ -304,6 +311,7 @@ int main(int argc, char** argv) {
         mobHunting.clear();
         std::unordered_set<Entity> liveMobs;
         Query<MobTag, Transform, Body> mobs{world};
+        // Collect matching mobs.
         // Callback time O(1), space O(1) (expected, amortized).
         mobs.each([&](Entity e, MobTag&, Transform& transform, Body& body) {
             if (world.has<Pet>(e)) return;
@@ -503,6 +511,7 @@ int main(int argc, char** argv) {
             Realm watcherRealm = Realm::Overworld;
             bool haveWatcher = false;
             Query<PlayerTag, PlayerAccount, Transform> humans{world};
+            // Find the player by account.
             // Callback time O(1), space O(1).
             humans.each([&](Entity, PlayerTag&, PlayerAccount& account, Transform& transform) {
                 if (account.userId.empty()) return;
@@ -694,6 +703,7 @@ int main(int argc, char** argv) {
     {
         std::unordered_map<std::string, int> perBiome;
         Query<PlayerTag, PlayerAccount, Transform> census{world};
+        // Count matching census.
         // Callback time O(bytes), space O(bytes) (expected).
         census.each([&](Entity, PlayerTag&, PlayerAccount& account, Transform& transform) {
             if (!account.userId.empty()) return;
@@ -737,12 +747,14 @@ int main(int argc, char** argv) {
         if (std::FILE* out = std::fopen(dump, "w")) {
             std::fprintf(out, "kind,x,y\n");
             Query<PlayerTag, PlayerAccount, Transform> players{world};
+            // Find the player by account.
             // Callback time O(bytes), space O(1).
             players.each([&](Entity, PlayerTag&, PlayerAccount& account, Transform& transform) {
                 std::fprintf(out, "%s,%.1f,%.1f\n", account.userId.empty() ? "bot" : "human",
                              transform.position.x, transform.position.y);
             });
             Query<MobTag, Transform> allMobs{world};
+            // Check the matching mob.
             // Callback time O(1), space O(1).
             allMobs.each([&](Entity e, MobTag&, Transform& transform) {
                 if (world.has<Pet>(e) || transform.realm != Realm::Overworld) return;

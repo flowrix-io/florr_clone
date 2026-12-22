@@ -37,16 +37,19 @@ inline constexpr const char* kBootToolDirectory = "/boot";
 
 /// Whether this page reads a boot script at all: both shells do, and say so
 /// by installing Module.flixBoot. False natively, where there is no page.
+/// Check the boot scripts supported.
 /// Time O(1), space O(1).
 bool bootScriptsSupported();
 
 /// Why a choice cannot be stored, or empty when it can: no page to run one,
 /// or no browser storage to keep it in.
+/// Get the boot unavailable reason.
 /// Time O(1), space O(1).
 std::string bootUnavailableReason();
 
 /// The path of the script this page load ran in place of the game, or empty
 /// when it started the game directly.
+/// Get the booted.
 /// Time O(bytes), space O(bytes).
 std::string bootedThrough();
 
@@ -54,22 +57,27 @@ std::string bootedThrough();
 struct BootChoice {
     std::string path;
     std::string source;
+    // Check whether the boot choice is empty.
     // Time O(1), space O(1).
     bool empty() const { return source.empty(); }
 };
+// Read the stored boot choice.
 // Time O(bytes), space O(bytes).
 BootChoice storedBootChoice();
 
 /// Makes `source` -- the file at `path`, as it reads now -- what the next page
 /// load runs.
+/// Store the boot choice.
 /// Time O(bytes), space O(bytes).
 bool storeBootChoice(const std::string& path, const std::string& source, std::string& error);
 
 /// Makes the next page load start the game again.
+/// Clear the boot choice.
 /// Time O(1), space O(1).
 bool clearBootChoice(std::string& error);
 
 /// Reloads the page, which is what puts a new choice into effect.
+/// Reload the page.
 /// Time O(1), space O(1).
 void reloadPage();
 

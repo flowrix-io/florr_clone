@@ -22,11 +22,13 @@ using flix::chatRepeatKey;
 
 namespace {
 
+// Check whether access is blocked.
 // Time O(T), space O(S) (including blockedWordIn()).
 bool blocked(const std::string& line) { return !blockedWordIn(line).empty(); }
 
 } // namespace
 
+// Check that a listed word is found wherever it sits in the line.
 // Time O(bytes + T), space O(bytes + S) (including blockedWordIn() and blocked()).
 TEST(a_listed_word_is_found_wherever_it_sits_in_the_line) {
     CHECK_EQ(blockedWordIn("what the fuck is that"), std::string("fuck"));
@@ -38,6 +40,7 @@ TEST(a_listed_word_is_found_wherever_it_sits_in_the_line) {
     CHECK(!blocked("hello there"));
 }
 
+// Check that the ways people spell round a filter are read through.
 // Time O(T), space O(S) (including blocked()).
 TEST(the_ways_people_spell_round_a_filter_are_read_through) {
     // Stand-ins, a held letter, punctuation, spaces, an invisible character.
@@ -65,6 +68,7 @@ TEST(the_ways_people_spell_round_a_filter_are_read_through) {
     CHECK(blocked("s\xCC\xB6h\xCC\xB6i\xCC\xB6t\xCC\xB6"));
 }
 
+// Check that a word hidden in markup is found.
 // Time O(T), space O(S) (including blocked()).
 TEST(a_word_hidden_in_markup_is_found) {
     // Each draws "fuck".
@@ -80,6 +84,7 @@ TEST(a_word_hidden_in_markup_is_found) {
     CHECK(!blocked("<span style=\"color: red\" title=\"shit\">hi</span>"));
 }
 
+// Check that real words that contain a listed one are not blocked.
 // Time O(bytes + T), space O(bytes + S) (including blockedWordIn()).
 TEST(real_words_that_contain_a_listed_one_are_not_blocked) {
     const char* const kInnocent[] = {
@@ -120,6 +125,7 @@ TEST(real_words_that_contain_a_listed_one_are_not_blocked) {
     for (const char* line : kInnocent) CHECK_EQ(blockedWordIn(line), std::string());
 }
 
+// Check that a real name is let through backwards only in plain letters.
 // Time O(T), space O(S) (including blocked()).
 TEST(a_real_name_is_let_through_backwards_only_in_plain_letters) {
     CHECK(blocked("3sra"));
@@ -127,6 +133,7 @@ TEST(a_real_name_is_let_through_backwards_only_in_plain_letters) {
     CHECK(blocked("Hugg1n"));
 }
 
+// Check that only the exact innocent pair gets past the read across spaces.
 // Time O(T), space O(S) (including blocked()).
 TEST(only_the_exact_innocent_pair_gets_past_the_read_across_spaces) {
     // The same letters cut anywhere else are spelled round the filter.
@@ -140,6 +147,7 @@ TEST(only_the_exact_innocent_pair_gets_past_the_read_across_spaces) {
     CHECK(blocked("gook"));
 }
 
+// Check that a name is read for words run together.
 // Time O(bytes + T), space O(bytes + S) (including blockedWordInName()).
 TEST(a_name_is_read_for_words_run_together) {
     const char* const kRefused[] = {
@@ -155,6 +163,7 @@ TEST(a_name_is_read_for_words_run_together) {
     for (const char* name : kRefused) CHECK(!blockedWordInName(name).empty());
 }
 
+// Check that a name is plain text so markup hides nothing in it.
 // Time O(bytes + T), space O(bytes + S) (including blocked() and blockedWordInName()).
 TEST(a_name_is_plain_text_so_markup_hides_nothing_in_it) {
     // A client would drop this tag and its content from a chat line, and a
@@ -165,6 +174,7 @@ TEST(a_name_is_plain_text_so_markup_hides_nothing_in_it) {
     CHECK(blockedWordInName("f&#117;ck").empty());
 }
 
+// Check that a name with a real word in it is not refused.
 // Time O(bytes + T), space O(bytes + S) (including blockedWordInName()).
 TEST(a_name_with_a_real_word_in_it_is_not_refused) {
     const char* const kInnocent[] = {
@@ -183,6 +193,7 @@ TEST(a_name_with_a_real_word_in_it_is_not_refused) {
     for (const char* name : kInnocent) CHECK_EQ(blockedWordInName(name), std::string());
 }
 
+// Check that a repeat is the same drawn line whatever its dress.
 // Time O(T), space O(S) (including chatRepeatKey()).
 TEST(a_repeat_is_the_same_drawn_line_whatever_its_dress) {
     CHECK_EQ(chatRepeatKey("Hi!!"), chatRepeatKey("hi"));
@@ -201,6 +212,7 @@ TEST(a_repeat_is_the_same_drawn_line_whatever_its_dress) {
           chatRepeatKey("<img src=\"https://i.giphy.com/b.png\">"));
 }
 
+// Check that a line that is mostly one stretch over and over floods.
 // Time O(bytes + T), space O(bytes + S) (including chatLineFloods()).
 TEST(a_line_that_is_mostly_one_stretch_over_and_over_floods) {
     CHECK(chatLineFloods(std::string(20, 'a')));
@@ -223,6 +235,7 @@ TEST(a_line_that_is_mostly_one_stretch_over_and_over_floods) {
     CHECK(!chatLineFloods("left" + std::string(30, ' ') + "right"));
 }
 
+// Check that a line of nothing but dropped markup draws nothing.
 // Time O(T), space O(S) (including chatLineDrawsNothing()).
 TEST(a_line_of_nothing_but_dropped_markup_draws_nothing) {
     CHECK(chatLineDrawsNothing("<x>hidden</x>"));
@@ -234,6 +247,7 @@ TEST(a_line_of_nothing_but_dropped_markup_draws_nothing) {
     CHECK(!chatLineDrawsNothing("<img src=\"https://i.giphy.com/a.png\">"));
 }
 
+// Check that a line that would start a row of its own breaks rows.
 // Time O(T), space O(S) (including chatLineBreaksRows()).
 TEST(a_line_that_would_start_a_row_of_its_own_breaks_rows) {
     // The forged System line: a break, then a row dressed as the server.
@@ -251,6 +265,7 @@ TEST(a_line_that_would_start_a_row_of_its_own_breaks_rows) {
     CHECK(!chatLineBreaksRows("a br b"));
 }
 
+// Check that a control that reorders the letters is found however it is written.
 // Time O(T), space O(S) (including chatLineReversesText()).
 TEST(a_control_that_reorders_the_letters_is_found_however_it_is_written) {
     // The four a browser reverses Latin letters under: RLO, RLE, RLI, FSI.
@@ -283,6 +298,7 @@ TEST(a_control_that_reorders_the_letters_is_found_however_it_is_written) {
     CHECK(!chatLineReversesText("\xE2\x81\xA6" "ok\xE2\x81\xA9"));
 }
 
+// Check that chunked filter evasion preserves ordinary word boundaries.
 // Time O(bytes + T), space O(bytes + S) (including blocked()).
 TEST(chunked_filter_evasion_preserves_ordinary_word_boundaries) {
     for (const char* line : {"fu ck", "sh it", "bi tch", "kill your self", "hey fu ck you", "f uck"})
@@ -291,6 +307,7 @@ TEST(chunked_filter_evasion_preserves_ordinary_word_boundaries) {
         CHECK(!blocked(line));
 }
 
+// Check that unicode dress does not hide a repetitive flood.
 // Time O(bytes + T), space O(bytes + S) (including chatLineFloods()).
 TEST(unicode_dress_does_not_hide_a_repetitive_flood) {
     std::string line;
@@ -298,6 +315,7 @@ TEST(unicode_dress_does_not_hide_a_repetitive_flood) {
     CHECK(chatLineFloods(line));
 }
 
+// Check that additional slurs are blocked including disguised and chunked forms.
 // Time O(bytes + T), space O(bytes + S) (including blocked()).
 TEST(additional_slurs_are_blocked_including_disguised_and_chunked_forms) {
     for (const char* line : {"niglet", "NIGLETS", "n1glet", "nig let", "nig.let",
@@ -307,6 +325,7 @@ TEST(additional_slurs_are_blocked_including_disguised_and_chunked_forms) {
         CHECK(!blocked(line));
 }
 
+// Check that expanded chat filter covers sexual language slurs and harassment.
 // Time O(bytes + T), space O(bytes + S) (including blocked() and blockedWordIn()).
 TEST(expanded_chat_filter_covers_sexual_language_slurs_and_harassment) {
     for(const char* line:{"semen","s3m3n","s e m e n","se.men","SPERM","masturbating",
@@ -317,6 +336,7 @@ TEST(expanded_chat_filter_covers_sexual_language_slurs_and_harassment) {
         CHECK_EQ(blockedWordIn(line),std::string());
     }
 }
+// Check that chat filter ignores hidden unicode and recognizes backwards and glyph leet.
 // Time O(bytes + T), space O(bytes + S) (including blocked() and chatLineReversesText()).
 TEST(chat_filter_ignores_hidden_unicode_and_recognizes_backwards_and_glyph_leet) {
     for(const char* line:{u8"s\u200Ce\u200Cm\u200Ce\u200Cn",u8"n\u034Fig\u2060let",
@@ -327,6 +347,7 @@ TEST(chat_filter_ignores_hidden_unicode_and_recognizes_backwards_and_glyph_leet)
     for(const char* line:{"desserts","parts","level","100% at 1.5x, +1, c++","I have 455 coins",
         "a scaffold","kernel","skeleton","hello 200c","drat","drats"})CHECK(!blocked(line));
 }
+// Check that chinese chat filter handles traditional simplified and obfuscation.
 // Time O(bytes + T), space O(bytes + S) (including blocked()).
 TEST(chinese_chat_filter_handles_traditional_simplified_and_obfuscation) {
     for(const char* line:{u8"你是傻逼",u8"傻 比",u8"傻\u200C逼",u8"操你妈",u8"操你媽",
@@ -335,6 +356,7 @@ TEST(chinese_chat_filter_handles_traditional_simplified_and_obfuscation) {
         u8"中文聊天没问题",u8"游戏角色和技能",u8"鸡蛋炒饭",u8"乌龟和小鸟",u8"我在学习中文"})CHECK(!blocked(line));
 }
 
+// Check that chat filter applies obfuscation rules across the expanded dictionary.
 // Time O(bytes^2 + T), space O(bytes + S) (including blocked()).
 TEST(chat_filter_applies_obfuscation_rules_across_the_expanded_dictionary) {
     for(const char* raw:{"fuck","shit","bitch","niglet","nigger","faggot","semen","sperm",
@@ -356,6 +378,7 @@ using flix::ChatTermEdits;
 using flix::ChatTerms;
 using flix::TermFit;
 
+// Find the blocked by its key.
 // Time O(T), space O(S) (including blockedWordIn() and applied()).
 bool blockedBy(const ChatTermEdits& edits, const std::string& line) {
     return !blockedWordIn(line, edits.applied()).empty();
@@ -363,6 +386,7 @@ bool blockedBy(const ChatTermEdits& edits, const std::string& line) {
 
 } // namespace
 
+// Check that a term added here blocks what its fit says with every spelling rule.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_term_added_here_blocks_what_its_fit_says_with_every_spelling_rule) {
     ChatTermEdits edits;
@@ -388,6 +412,7 @@ TEST(a_term_added_here_blocks_what_its_fit_says_with_every_spelling_rule) {
     CHECK(edits.empty());
 }
 
+// Check that a built in term is switched off refitted and back on.
 // Time O(T), space O(S) (including unblock() and blockedBy()).
 TEST(a_built_in_term_is_switched_off_refitted_and_back_on) {
     ChatTermEdits edits;
@@ -412,6 +437,7 @@ TEST(a_built_in_term_is_switched_off_refitted_and_back_on) {
     CHECK(edits.empty());
 }
 
+// Check that an allowed word lets the blocked term inside it through.
 // Time O(T), space O(S) (including block() and blockedBy()).
 TEST(an_allowed_word_lets_the_blocked_term_inside_it_through) {
     ChatTermEdits edits;
@@ -437,6 +463,7 @@ TEST(an_allowed_word_lets_the_blocked_term_inside_it_through) {
     CHECK(!blockedBy(edits, "he sniggered"));
 }
 
+// Check that a term is plain letters.
 // Time O(bytes + items), space O(bytes).
 TEST(a_term_is_plain_letters) {
     std::string reason;
@@ -449,6 +476,7 @@ TEST(a_term_is_plain_letters) {
     CHECK(!reason.empty());
 }
 
+// Check that a name is held to the edited lists too.
 // Time O(T), space O(S) (including block() and applied()).
 TEST(a_name_is_held_to_the_edited_lists_too) {
     ChatTermEdits edits;
@@ -463,6 +491,7 @@ TEST(a_name_is_held_to_the_edited_lists_too) {
     CHECK(!blockedWordInName("BigDick").empty());
 }
 
+// Check that the stored edits read back and a bad hand edit is dropped.
 // Time O(bytes + T), space O(bytes + S).
 TEST(the_stored_edits_read_back_and_a_bad_hand_edit_is_dropped) {
     ChatTermEdits edits;

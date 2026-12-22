@@ -21,6 +21,7 @@ constexpr int kFrameSize = 160;
 constexpr Vec2 kAt{1000.0, 1000.0};
 constexpr std::uint32_t kPetalNetId = 31;
 
+// Look up the petal at this position.
 // Time O(1), space O(1).
 RemoteEntity petalAt(Vec2 at) {
     RemoteEntity petal;
@@ -35,6 +36,7 @@ RemoteEntity petalAt(Vec2 at) {
 
 /// One frame `age` seconds after the snapshot erased the petal, cued as killed
 /// or -- `cued` false -- simply gone, as a petal that left view is.
+/// Get the frame after erasing.
 /// Time O(T), space O(S) (including setRealm() and ingestEvents()).
 std::vector<std::uint8_t> frameAfterErasing(double age, bool cued = true) {
     WorldView view;
@@ -57,6 +59,7 @@ std::vector<std::uint8_t> frameAfterErasing(double age, bool cued = true) {
 
 } // namespace
 
+// Check that a killed petal fades out where it was growing by half.
 // Time O(T), space O(S) (including frameAfterErasing() and differingPixels()).
 TEST(a_killed_petal_fades_out_where_it_was_growing_by_half) {
     // Erased with no cue: it left view, and nothing is drawn for it.
@@ -71,6 +74,7 @@ TEST(a_killed_petal_fades_out_where_it_was_growing_by_half) {
     CHECK_EQ(testsupport::differingPixels(nothing, frameAfterErasing(0.13)), 0);
 }
 
+// Check that a petal that left view plays no death.
 // Time O(T), space O(S) (including setRealm() and ingestEvents()).
 TEST(a_petal_that_left_view_plays_no_death) {
     WorldView view;

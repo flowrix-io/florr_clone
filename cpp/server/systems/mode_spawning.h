@@ -149,6 +149,7 @@ class ModeSpawner {
     /// nothing keeps its distance from them. `grid` is the tick's broadphase,
     /// for the too-close checks -- at maze density a linear scan per placement
     /// attempt is what made the reference's fill quadratic.
+    /// Spawn mobs for the current game mode.
     /// Time O(T), space O(S) (including resolvePools() and runArena()).
     void run(World& world, const Terrain& terrain, const ContentRegistry& content, SpawnSystem& spawner,
              const SpatialGrid& grid, const std::vector<RealmPoint>& players,
@@ -157,17 +158,21 @@ class ModeSpawner {
     /// When the Custom mode's next apex design is due (0 until somebody has
     /// played it), and a way to move that: the tests' handle on a five-minute
     /// clock.
+    /// Get next custom apex time in milliseconds.
     /// Time O(1), space O(1).
     double nextCustomApexMillis() const { return nextCustomApexMillis_; }
+    // Schedule the custom apex.
     // Time O(1), space O(1).
     void scheduleCustomApex(double atMillis) { nextCustomApexMillis_ = atMillis; }
 
     /// Destroys every mob in the maze. Called on rotation: yesterday's mobs
     /// would be standing inside today's walls.
+    /// Clear the maze.
     /// Time O(entities + mobs), space O(1).
     void clearMaze(World& world, CommandBuffer& commands);
 
     /// The maze's live population target for the active layout.
+    /// Get the maze population target.
     /// Time O(values), space O(1).
     static int mazePopulationTarget();
 
@@ -191,36 +196,47 @@ class ModeSpawner {
         double weight = 1.0;
     };
 
+    // Resolve the pools.
     // Time O(n^2), space O(bytes) (amortized).
     void resolvePools(const ContentRegistry& content);
+    // Pick the weighted.
     // Time O(entries), space O(1).
     std::uint16_t pickWeighted(const std::vector<PoolEntry>& pool, Rng& rng) const;
 
+    // Count the entries in the mode spawner.
     // Time O(players + mobs + values), space O(1).
     void count(World& world, const std::vector<RealmPoint>& players,
                const std::vector<RealmPoint>& laps);
+    // Run the arena.
     // Time O(items + T), space O(S).
     void runArena(World& world, const Terrain& terrain, const ContentRegistry& content,
                   SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis);
+    // Run the custom.
     // Time O(items + T), space O(S).
     void runCustom(World& world, const Terrain& terrain, const ContentRegistry& content,
                    SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis);
+    // Run the maze.
     // Time O(items + T), space O(S).
     void runMaze(World& world, const Terrain& terrain, const ContentRegistry& content,
                  SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis);
+    // Run the maze bosses.
     // Time O(points * mobs + T), space O(S).
     void runMazeBosses(World& world, const Terrain& terrain, const ContentRegistry& content,
                        SpawnSystem& spawner, Rng& rng, double nowMillis);
 
+    // Check the near player.
     // Time O(items), space O(1).
     bool nearPlayer(Realm realm, Vec2 at, double gap) const;
+    // Check the near mob.
     // Time O(candidates + cells + entries), space O(hits).
     bool nearMob(World& world, const SpatialGrid& grid, Realm realm, Vec2 at, double radius,
                  double gap);
     /// The centre and four compass points all on floor: the reference's
     /// mazeBodyFits.
+    /// Check the maze body fits.
     /// Time O(1), space O(1).
     static bool mazeBodyFits(const Maze& maze, Vec2 at, double radius);
+    // Get the roll arena tier.
     // Time O(1), space O(1).
     Rarity rollArenaTier(Rng& rng) const;
 
@@ -233,10 +249,12 @@ class ModeSpawner {
     /// When the next apex design is due; 0 until somebody first plays.
     double nextCustomApexMillis_ = 0.0;
 
+    // Get the roll custom tier.
     // Time O(1), space O(1).
     Rarity rollCustomTier(Rng& rng) const;
     /// A random open point on the Custom square a body of `radius` fits at,
     /// clear of the flowers and the mobs; false when none turned up.
+    /// Check the custom spot.
     /// Time O(T), space O(S) (including blocked() and resolveCircle()).
     bool customSpot(World& world, const Terrain& terrain, const SpatialGrid& grid, Rng& rng,
                     double radius, Vec2& out);

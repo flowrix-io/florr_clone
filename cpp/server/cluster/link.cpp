@@ -10,21 +10,25 @@ namespace flix::cluster {
 
 namespace {
 
+// Write the realm.
 // Time O(1), space O(1).
 void writeRealm(ByteWriter& w, Realm realm) {
     w.u8(static_cast<std::uint8_t>(realm));
 }
+// Read the realm.
 // Time O(1), space O(1).
 Realm readRealm(ByteReader& r) {
     return realmFromByte(r.u8());
 }
 
 /// A point that has to survive the trip exactly: position() is an f32 pair.
+/// Write the point.
 /// Time O(1), space O(1).
 void writePoint(ByteWriter& w, Vec2 p) {
     w.f64(p.x);
     w.f64(p.y);
 }
+// Read the point.
 // Time O(1), space O(1).
 Vec2 readPoint(ByteReader& r) {
     const double x = r.f64();
@@ -32,6 +36,7 @@ Vec2 readPoint(ByteReader& r) {
     return {x, y};
 }
 
+// Update the hmac SHA-256.
 // Time O(bytes), space O(1).
 void hmacSha256(const std::string& key, const std::string& message, std::uint8_t digest[32]) {
     std::uint8_t block[64] = {};
@@ -56,6 +61,7 @@ void hmacSha256(const std::string& key, const std::string& message, std::uint8_t
     second.finish(digest);
 }
 
+// Update the frame nonce.
 // Time O(items), space O(1).
 void frameNonce(std::uint64_t counter, std::uint8_t nonce[12]) {
     std::fill(nonce, nonce + 4, std::uint8_t{0});
@@ -65,6 +71,7 @@ void frameNonce(std::uint64_t counter, std::uint8_t nonce[12]) {
 
 } // namespace
 
+// Link the proof.
 // Time O(bytes), space O(bytes).
 std::string linkProof(const std::string& secret, const char* who, const std::string& nonce,
                       const std::string& otherNonce) {
@@ -73,6 +80,7 @@ std::string linkProof(const std::string& secret, const char* who, const std::str
     return crypto::toHex(digest, sizeof digest);
 }
 
+// Start the link cipher.
 // Time O(bytes), space O(bytes).
 void LinkCipher::start(const std::string& secret, const std::string& serverNonce,
                        const std::string& gatewayNonce, bool gateway) {
@@ -83,6 +91,7 @@ void LinkCipher::start(const std::string& secret, const std::string& serverNonce
     started_ = true;
 }
 
+// Get the seal.
 // Time O(bytes + items), space O(bytes).
 ByteWriter LinkCipher::seal(const ByteWriter& message) {
     if (!started_) return message;
@@ -95,6 +104,7 @@ ByteWriter LinkCipher::seal(const ByteWriter& message) {
     return sealed;
 }
 
+// Open the link cipher.
 // Time O(items + bytes), space O(items + bytes).
 bool LinkCipher::open(const std::byte* data, std::size_t size, std::vector<std::byte>& out) {
     if (!started_) {
@@ -113,6 +123,7 @@ bool LinkCipher::open(const std::byte* data, std::size_t size, std::vector<std::
     return true;
 }
 
+// Find the server responsible for the message.
 // Time O(1), space O(1).
 Where whereHandled(net::ClientMessage id) {
     switch (id) {
@@ -170,12 +181,14 @@ Where whereHandled(net::ClientMessage id) {
     }
 }
 
+// Check the awaits gateway.
 // Time O(1), space O(1).
 bool awaitsGateway(net::ClientMessage id) {
     // The market's admin tools sell from the bag too.
     return whereHandled(id) == Where::Fenced || id == net::ClientMessage::AdminTools;
 }
 
+// Write the greeting.
 // Time O(bytes), space O(bytes).
 void Greeting::write(ByteWriter& w) const {
     w.u32(linkVersion);
@@ -192,6 +205,7 @@ void Greeting::write(ByteWriter& w) const {
     w.u16(port);
 }
 
+// Read the greeting.
 // Time O(bytes), space O(bytes).
 Greeting Greeting::read(ByteReader& r) {
     Greeting g;
@@ -212,6 +226,7 @@ Greeting Greeting::read(ByteReader& r) {
     return g;
 }
 
+// Get the digest.
 // Time O(bytes), space O(bytes).
 std::string Greeting::digest() const {
     ByteWriter w;
@@ -221,6 +236,7 @@ std::string Greeting::digest() const {
     return crypto::toHex(digest, sizeof digest);
 }
 
+// Get the refusal.
 // Time O(1), space O(1).
 std::string Greeting::refusal() const {
     if (linkVersion != kLinkVersion || protocol != net::kProtocolVersion) {
@@ -231,6 +247,7 @@ std::string Greeting::refusal() const {
     return {};
 }
 
+// Write the client info.
 // Time O(bytes), space O(bytes).
 void ClientInfo::write(ByteWriter& w) const {
     w.str(userId);
@@ -245,6 +262,7 @@ void ClientInfo::write(ByteWriter& w) const {
     w.str(elsewhere);
 }
 
+// Read the client info.
 // Time O(bytes), space O(bytes).
 ClientInfo ClientInfo::read(ByteReader& r) {
     ClientInfo c;
@@ -261,6 +279,7 @@ ClientInfo ClientInfo::read(ByteReader& r) {
     return c;
 }
 
+// Write the flower state.
 // Time O(items^2 + bytes), space O(bytes).
 void FlowerState::write(ByteWriter& w) const {
     w.u8(static_cast<std::uint8_t>(how));
@@ -306,6 +325,7 @@ void FlowerState::write(ByteWriter& w) const {
     w.f64(corruptionHarmlessLeft);
 }
 
+// Read the flower state.
 // Time O(slots * items + bytes), space O(bytes) (amortized).
 FlowerState FlowerState::read(ByteReader& r) {
     FlowerState s;
@@ -355,6 +375,7 @@ FlowerState FlowerState::read(ByteReader& r) {
     return s;
 }
 
+// Write the client state.
 // Time O(1), space O(1).
 void ClientState::write(ByteWriter& w) const {
     w.boolean(playing);
@@ -370,6 +391,7 @@ void ClientState::write(ByteWriter& w) const {
     w.f64(traderWait);
 }
 
+// Read the client state.
 // Time O(1), space O(1).
 ClientState ClientState::read(ByteReader& r) {
     ClientState s;
@@ -387,6 +409,7 @@ ClientState ClientState::read(ByteReader& r) {
     return s;
 }
 
+// Write the squad state.
 // Time O(members + bytes), space O(bytes).
 void SquadState::write(ByteWriter& w) const {
     w.str(id);
@@ -397,6 +420,7 @@ void SquadState::write(ByteWriter& w) const {
         w.u32(member);
 }
 
+// Read the squad state.
 // Time O(items + bytes), space O(bytes) (amortized).
 SquadState SquadState::read(ByteReader& r) {
     SquadState s;
@@ -409,6 +433,7 @@ SquadState SquadState::read(ByteReader& r) {
     return s;
 }
 
+// Write the server stats.
 // Time O(items + clocks * bytes), space O(bytes).
 void ServerStats::write(ByteWriter& w) const {
     w.f64(tickMillis);
@@ -428,6 +453,7 @@ void ServerStats::write(ByteWriter& w) const {
     }
 }
 
+// Read the server stats.
 // Time O(items + clocks * bytes), space O(bytes) (amortized).
 ServerStats ServerStats::read(ByteReader& r) {
     ServerStats s;

@@ -39,6 +39,7 @@ constexpr int kFirstLoginStars = 1;
 
 /// Writes an account with the given stars and kills straight into a database
 /// file, for the cases a test cannot reach by playing.
+/// Set up the account.
 /// Time O(T), space O(S) (including load() and createUser()).
 void seedAccount(const std::string& path, const std::string& username,
                  const std::string& password, double stars, double totalXp) {
@@ -60,6 +61,7 @@ void seedAccount(const std::string& path, const std::string& username,
 
 /// Puts a star code into the database's own `codes` table -- the key the
 /// TypeScript build's admin commands wrote, which this one reads and writes.
+/// Set up the code.
 /// Time O(log fields + bytes + T), space O(bytes + S).
 void seedCode(const std::string& path, const std::string& code, int stars, int maxUses) {
     Database db;
@@ -77,8 +79,10 @@ void seedCode(const std::string& path, const std::string& code, int stars, int m
 
 /// Waits for the shop's reply channel to answer, and hands the answer back
 /// with `pending` cleared, as the panel reads it.
+/// Wait for the shop answer.
 /// Time O(T), space O(S) (including stepUntil()).
 bool awaitShopAnswer(Harness& h, NetClient& client, ShopOutcome& out) {
+    // Check the shop transaction result.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.shopOutcome().pending; }, 200)) return false;
     out = client.shopOutcome();
@@ -87,9 +91,11 @@ bool awaitShopAnswer(Harness& h, NetClient& client, ShopOutcome& out) {
 }
 
 /// Waits for the newest page of the global feed to land.
+/// Wait for the feed.
 /// Time O(T), space O(S) (including requestNotifications() and stepUntil()).
 bool awaitFeed(Harness& h, NetClient& client) {
     client.requestNotifications(50, 0);
+    // Check the notification request.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return !client.notificationsPending(); }, 200);
 }
@@ -99,6 +105,7 @@ bool awaitFeed(Harness& h, NetClient& client) {
 /// one, or with none at all -- loads that content itself, from the directory a
 /// harness would boot on, instead of pricing against whatever the test before
 /// it happened to leave there (or nothing, when it runs alone).
+/// Make sure the shipped game data is loaded.
 /// Time O(T), space O(S) (including loadContent() and dataDir()).
 bool ensureShippedContent() {
     std::string error;
@@ -133,6 +140,7 @@ const char* const kShopFixturePetals = R"JSON({
 })JSON";
 
 /// The catalogue above in the process-wide registry for as long as it lives.
+/// Get the shop fixture.
 /// Time O(bytes + T), space O(bytes + S) (including FixtureContent() and tempDir()).
 test::FixtureContent shopFixture() {
     return test::FixtureContent(testsupport::tempDir("flix_menu_shop_fixture"), kShopFixtureMobs,
@@ -145,6 +153,7 @@ test::FixtureContent shopFixture() {
 // Talent points
 // ---------------------------------------------------------------------------
 
+// Check that talent points are the level minus what the tree holds.
 // Time O(tiers), space O(1).
 TEST(talent_points_are_the_level_minus_what_the_tree_holds) {
     SkillSet skills;
@@ -161,6 +170,7 @@ TEST(talent_points_are_the_level_minus_what_the_tree_holds) {
     CHECK_EQ(availableTalentPoints(2, skills), 0);
 }
 
+// Check that a talent multiplier is neutral until a tier is bought.
 // Time O(1), space O(1).
 TEST(a_talent_multiplier_is_neutral_until_a_tier_is_bought) {
     SkillSet skills;
@@ -170,6 +180,7 @@ TEST(a_talent_multiplier_is_neutral_until_a_tier_is_bought) {
     CHECK_NEAR(skills.effectScale(SkillId::Healing), 1.0, 1e-9);
 }
 
+// Check that a common talent tier is worth something.
 // Time O(1), space O(1).
 TEST(a_common_talent_tier_is_worth_something) {
     // Common is the first tier bought (index 0), so it has to move the number.
@@ -186,6 +197,7 @@ TEST(a_common_talent_tier_is_worth_something) {
     CHECK(kReloadSkillScale[0] > kReloadSkillScale[1]);
 }
 
+// Check that talents are bought one tier at a time.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(talents_are_bought_one_tier_at_a_time) {
     Harness h("talent-order");
@@ -202,6 +214,7 @@ TEST(talents_are_bought_one_tier_at_a_time) {
     CHECK_EQ(client.profile().skills.level(SkillId::Damage), -1);
 
     client.requestUpgradeSkill(SkillId::Damage, 0);
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) {
         return p.skills.level(SkillId::Damage) == 0;
@@ -214,6 +227,7 @@ TEST(talents_are_bought_one_tier_at_a_time) {
     CHECK_EQ(client.profile().skills.level(SkillId::Damage), 0);
 }
 
+// Check that the reload branch is bought over the wire like any other.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_reload_branch_is_bought_over_the_wire_like_any_other) {
     Harness h("talent-reload");
@@ -227,6 +241,7 @@ TEST(the_reload_branch_is_bought_over_the_wire_like_any_other) {
     // the same table, so buying the new branch and finding the fork untouched
     // is what says they still agree.
     client.requestUpgradeSkill(SkillId::Reload, 0);
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) {
         return p.skills.level(SkillId::Reload) == 0;
@@ -235,6 +250,7 @@ TEST(the_reload_branch_is_bought_over_the_wire_like_any_other) {
     CHECK_NEAR(client.profile().skills.reloadScale(), kReloadSkillScale[0], 1e-12);
 }
 
+// Check that the pet health branch is bought over the wire like any other.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_pet_health_branch_is_bought_over_the_wire_like_any_other) {
     Harness h("talent-pet");
@@ -248,6 +264,7 @@ TEST(the_pet_health_branch_is_bought_over_the_wire_like_any_other) {
     // both of its neighbours on the wire untouched is what says the two
     // halves still read the same table.
     client.requestUpgradeSkill(SkillId::PetHealth, 0);
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) {
         return p.skills.level(SkillId::PetHealth) == 0;
@@ -257,6 +274,7 @@ TEST(the_pet_health_branch_is_bought_over_the_wire_like_any_other) {
     CHECK_EQ(client.profile().talentPoints(), 0);
 }
 
+// Check that second chance stays locked until flower health is rare.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(second_chance_stays_locked_until_flower_health_is_rare) {
     Harness h("talent-fork");
@@ -272,6 +290,7 @@ TEST(second_chance_stays_locked_until_flower_health_is_rare) {
     CHECK(!client.profile().skills.secondChanceUnlocked());
 }
 
+// Check that duplicator is priced on its own and hangs off mythic absorption.
 // Time O(bytes + tiers), space O(bytes).
 TEST(duplicator_is_priced_on_its_own_and_hangs_off_mythic_absorption) {
     SkillSet skills;
@@ -294,6 +313,7 @@ TEST(duplicator_is_priced_on_its_own_and_hangs_off_mythic_absorption) {
     CHECK_EQ(std::string(skillTierLabel(SkillId::Duplicator, 1)), std::string("Triplicator"));
 }
 
+// Check that duplicator adds copies only to petals that already have two.
 // Time O(1), space O(1).
 TEST(duplicator_adds_copies_only_to_petals_that_already_have_two) {
     SkillSet skills;
@@ -316,8 +336,10 @@ TEST(duplicator_adds_copies_only_to_petals_that_already_have_two) {
     CHECK_EQ(skills.petalCopies(4), 4);
 }
 
+// Check that duplicator and triplicator are bought over the wire after mythic absorption.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(duplicator_and_triplicator_are_bought_over_the_wire_after_mythic_absorption) {
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount()).
     Harness h("talent-duplicator", [](const std::string& path) {
         seedAccount(path, "copycat", "password7", 0, 1e15);
@@ -327,8 +349,10 @@ TEST(duplicator_and_triplicator_are_bought_over_the_wire_after_mythic_absorption
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("copycat", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) { return p.level > 100; }));
 
@@ -339,6 +363,7 @@ TEST(duplicator_and_triplicator_are_bought_over_the_wire_after_mythic_absorption
 
     for (int tier = 0; tier <= rarityIndex(Rarity::Mythic); ++tier) {
         client.requestUpgradeSkill(SkillId::Absorbing, tier);
+        // Check whether the player has reached the expected level.
         // Callback time O(1), space O(1).
         CHECK(awaitProfile(h, client, [tier](const Profile& p) {
             return p.skills.level(SkillId::Absorbing) == tier;
@@ -347,6 +372,7 @@ TEST(duplicator_and_triplicator_are_bought_over_the_wire_after_mythic_absorption
 
     const int before = client.profile().talentPoints();
     client.requestUpgradeSkill(SkillId::Duplicator, 0);
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) {
         return p.skills.level(SkillId::Duplicator) == 0;
@@ -354,6 +380,7 @@ TEST(duplicator_and_triplicator_are_bought_over_the_wire_after_mythic_absorption
     CHECK_EQ(client.profile().talentPoints(), before - 15);
 
     client.requestUpgradeSkill(SkillId::Duplicator, 1);
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) {
         return p.skills.level(SkillId::Duplicator) == 1;
@@ -361,6 +388,7 @@ TEST(duplicator_and_triplicator_are_bought_over_the_wire_after_mythic_absorption
     CHECK_EQ(client.profile().talentPoints(), before - 15 - 20);
 }
 
+// Check that magnetism hangs off legendary absorption and is priced on its own.
 // Time O(tiers + bytes), space O(1).
 TEST(magnetism_hangs_off_legendary_absorption_and_is_priced_on_its_own) {
     SkillSet skills;
@@ -385,6 +413,7 @@ TEST(magnetism_hangs_off_legendary_absorption_and_is_priced_on_its_own) {
     CHECK(skillFromKey("magnetism") == SkillId::Magnetism);
 }
 
+// Check that luck is a root branch that only adds dice luck.
 // Time O(bytes + tiers), space O(1).
 TEST(luck_is_a_root_branch_that_only_adds_dice_luck) {
     SkillSet skills;
@@ -403,6 +432,7 @@ TEST(luck_is_a_root_branch_that_only_adds_dice_luck) {
     CHECK_NEAR(skills.diceLuckBonus(), 0.0, 1e-12);
 }
 
+// Check that poison is a root branch on the petal damage curve.
 // Time O(bytes + tiers), space O(1).
 TEST(poison_is_a_root_branch_on_the_petal_damage_curve) {
     SkillSet skills;
@@ -423,8 +453,10 @@ TEST(poison_is_a_root_branch_on_the_petal_damage_curve) {
     CHECK_NEAR(skills.poisonScale(), 1.0, 1e-12);
 }
 
+// Check that magnetism is bought over the wire after legendary absorption.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(magnetism_is_bought_over_the_wire_after_legendary_absorption) {
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount()).
     Harness h("talent-magnetism", [](const std::string& path) {
         seedAccount(path, "magneto", "password7", 0, 1e15);
@@ -434,8 +466,10 @@ TEST(magnetism_is_bought_over_the_wire_after_legendary_absorption) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("magneto", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) { return p.level > 100; }));
 
@@ -445,6 +479,7 @@ TEST(magnetism_is_bought_over_the_wire_after_legendary_absorption) {
 
     for (int tier = 0; tier <= rarityIndex(Rarity::Legendary); ++tier) {
         client.requestUpgradeSkill(SkillId::Absorbing, tier);
+        // Check whether the player has reached the expected level.
         // Callback time O(1), space O(1).
         CHECK(awaitProfile(h, client, [tier](const Profile& p) {
             return p.skills.level(SkillId::Absorbing) == tier;
@@ -454,6 +489,7 @@ TEST(magnetism_is_bought_over_the_wire_after_legendary_absorption) {
     const int before = client.profile().talentPoints();
     for (int tier = 0; tier < 3; ++tier) {
         client.requestUpgradeSkill(SkillId::Magnetism, tier);
+        // Check whether the player has reached the expected level.
         // Callback time O(1), space O(1).
         CHECK(awaitProfile(h, client, [tier](const Profile& p) {
             return p.skills.level(SkillId::Magnetism) == tier;
@@ -462,6 +498,7 @@ TEST(magnetism_is_bought_over_the_wire_after_legendary_absorption) {
     CHECK_EQ(client.profile().talentPoints(), before - 2 - 4 - 6);
 }
 
+// Check that a purchase path runs through every missing tier parent first.
 // Time O(items + tiers), space O(items + tiers).
 TEST(a_purchase_path_runs_through_every_missing_tier_parent_first) {
     SkillSet skills;
@@ -486,8 +523,10 @@ TEST(a_purchase_path_runs_through_every_missing_tier_parent_first) {
     CHECK_EQ(skillPurchaseCost(skills, SkillId::PlayerHealth, rarityIndex(Rarity::Mythic)), 5 + 7);
 }
 
+// Check that a held node buys its whole path in one burst of requests.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_held_node_buys_its_whole_path_in_one_burst_of_requests) {
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount()).
     Harness h("talent-path", [](const std::string& path) {
         seedAccount(path, "pathfinder", "password7", 0, 1e15);
@@ -497,8 +536,10 @@ TEST(a_held_node_buys_its_whole_path_in_one_burst_of_requests) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("pathfinder", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) { return p.level > 100; }));
 
@@ -510,6 +551,7 @@ TEST(a_held_node_buys_its_whole_path_in_one_burst_of_requests) {
          skillPurchasePath(client.profile().skills, SkillId::Duplicator, 0)) {
         client.requestUpgradeSkill(step.id, step.tier);
     }
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) {
         return p.skills.level(SkillId::Duplicator) == 0;
@@ -518,6 +560,7 @@ TEST(a_held_node_buys_its_whole_path_in_one_burst_of_requests) {
     CHECK_EQ(client.profile().talentPoints(), before - cost);
 }
 
+// Check that resetting talents hands every point back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(resetting_talents_hands_every_point_back) {
     Harness h("talent-reset");
@@ -526,6 +569,7 @@ TEST(resetting_talents_hands_every_point_back) {
     NetClient client;
     CHECK(loginNew(h, client, "resetta", "password7"));
     client.requestUpgradeSkill(SkillId::PetalHealth, 0);
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) {
         return p.skills.level(SkillId::PetalHealth) == 0;
@@ -533,6 +577,7 @@ TEST(resetting_talents_hands_every_point_back) {
     CHECK_EQ(client.profile().talentPoints(), 0);
 
     client.requestResetSkills();
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [](const Profile& p) {
         return p.skills.level(SkillId::PetalHealth) == -1;
@@ -540,6 +585,7 @@ TEST(resetting_talents_hands_every_point_back) {
     CHECK_EQ(client.profile().talentPoints(), 1);
 }
 
+// Check that a bought talent survives a reconnect.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bought_talent_survives_a_reconnect) {
     Harness h("talent-persist");
@@ -548,6 +594,7 @@ TEST(a_bought_talent_survives_a_reconnect) {
     NetClient first;
     CHECK(loginNew(h, first, "lasting", "password7"));
     first.requestUpgradeSkill(SkillId::PlayerHealth, 0);
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, first, [](const Profile& p) {
         return p.skills.level(SkillId::PlayerHealth) == 0;
@@ -558,8 +605,10 @@ TEST(a_bought_talent_survives_a_reconnect) {
     NetClient second;
     CHECK(connectClient(h, second));
     second.requestLogin("lasting", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&second}, [&] { return second.status() == NetClient::Status::LoggedIn; }));
+    // Check whether the player has reached the expected level.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, second, [](const Profile& p) {
         return p.skills.level(SkillId::PlayerHealth) == 0;
@@ -570,6 +619,7 @@ TEST(a_bought_talent_survives_a_reconnect) {
 // The shop
 // ---------------------------------------------------------------------------
 
+// Check that the shop never stocks a sacrifice or an admin petal.
 // Time O(offers + bytes + T), space O(bytes + S).
 TEST(the_shop_never_stocks_a_sacrifice_or_an_admin_petal) {
     // Hel's alone to hand out: a sacrifice at a tier the market deals in
@@ -593,6 +643,7 @@ TEST(the_shop_never_stocks_a_sacrifice_or_an_admin_petal) {
     }
 }
 
+// Check that the shop never offers a petal below its floor.
 // Time O(offers + T), space O(S).
 TEST(the_shop_never_offers_a_petal_below_its_floor) {
     // A minRarity of super: it only ever lands on a super or eternal card,
@@ -617,6 +668,7 @@ TEST(the_shop_never_offers_a_petal_below_its_floor) {
     CHECK(offered > 0);
 }
 
+// Check that every rotation is two mythic two ultra four super two eternal.
 // Time O(offers * items + T), space O(S).
 TEST(every_rotation_is_two_mythic_two_ultra_four_super_two_eternal) {
     CHECK(ensureShippedContent());
@@ -642,6 +694,7 @@ TEST(every_rotation_is_two_mythic_two_ultra_four_super_two_eternal) {
     }
 }
 
+// Check that shop prices climb by tier and top tiers are not for sale.
 // Time O(items + offers + T), space O(S).
 TEST(shop_prices_climb_by_tier_and_top_tiers_are_not_for_sale) {
     CHECK(ensureShippedContent());
@@ -678,6 +731,7 @@ TEST(shop_prices_climb_by_tier_and_top_tiers_are_not_for_sale) {
     }
 }
 
+// Check that the store rotates hourly and both sides derive the same ten cards.
 // Time O(items + T), space O(S).
 TEST(the_store_rotates_hourly_and_both_sides_derive_the_same_ten_cards) {
     CHECK(ensureShippedContent());
@@ -718,6 +772,7 @@ TEST(the_store_rotates_hourly_and_both_sides_derive_the_same_ten_cards) {
     }
 }
 
+// Check that a watched petal is found the first hour it is offered.
 // Time O(T), space O(S) (including ensureShippedContent() and shopOffers()).
 TEST(a_watched_petal_is_found_the_first_hour_it_is_offered) {
     CHECK(ensureShippedContent());
@@ -749,6 +804,7 @@ TEST(a_watched_petal_is_found_the_first_hour_it_is_offered) {
     CHECK(!shopMayOffer(kInvalidIndex, kShopWatchAnyTier));
 }
 
+// Check that the store locks itself on a watched petal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_store_locks_itself_on_a_watched_petal) {
     CHECK(ensureShippedContent());
@@ -762,6 +818,7 @@ TEST(the_store_locks_itself_on_a_watched_petal) {
     for (const std::uint16_t index : content().petalDisplayOrder()) {
         if (!shopMayOffer(index, kShopWatchAnyTier)) continue;
         if (std::none_of(offers.begin(), offers.end(),
+                         // Check the entry against the requested petal index.
                          // Callback time O(1), space O(1).
                          [&](const ShopOffer& o) { return o.petalIndex == index; })) {
             absent = index;
@@ -770,6 +827,7 @@ TEST(the_store_locks_itself_on_a_watched_petal) {
     }
     if (absent == kNoPetal) { CHECK(false); return; }
 
+    // Create the test accounts.
     // Callback time O(n^2 + T), space O(bytes + nodes + S).
     Harness h("shop-watch", [&](const std::string& path) {
         seedAccount(path, "wanda", "password7", 0, 0);
@@ -803,6 +861,7 @@ TEST(the_store_locks_itself_on_a_watched_petal) {
     });
     if (!h.ready) { CHECK(false); return; }
 
+    // Request the shop data and wait for a new revision.
     // Callback time O(log fields + bytes + T), space O(bytes + S).
     const auto ask = [&](NetClient& client, const char* action, std::uint16_t petal, int tier,
                          bool on) -> const Json& {
@@ -814,17 +873,20 @@ TEST(the_store_locks_itself_on_a_watched_petal) {
         q["tier"] = static_cast<double>(tier);
         q["on"] = on;
         client.requestAdminTools(q);
+        // Check for a new revision of the admin panel.
         // Callback time O(log fields), space O(1).
         CHECK(h.stepUntil({&client}, [&] {
             return client.adminTools("shop")["revision"].asDouble(0) > before;
         }));
         return client.adminTools("shop");
     };
+    // Look up the sign.
     // Callback time O(bytes + T), space O(bytes + S).
     const auto signIn = [&](NetClient& client, const char* name) {
         CHECK(connectClient(h, client));
         client.requestLogin(name, "password7");
         CHECK(h.stepUntil({&client},
+                          // Check whether the client is signed in.
                           // Callback time O(1), space O(1).
                           [&] { return client.status() == NetClient::Status::LoggedIn; }));
     };
@@ -868,6 +930,7 @@ TEST(the_store_locks_itself_on_a_watched_petal) {
     CHECK_EQ(away["rotation"].asDouble(), static_cast<double>(rotation - 3));
 }
 
+// Check that an offer is charged its discounted price and a wrong slot is refused.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_offer_is_charged_its_discounted_price_and_a_wrong_slot_is_refused) {
     CHECK(ensureShippedContent());
@@ -882,6 +945,7 @@ TEST(an_offer_is_charged_its_discounted_price_and_a_wrong_slot_is_refused) {
     const ShopOffer& offer = offers[slot];
     const int price = static_cast<int>(offer.price);
 
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount()).
     Harness h("shop-offer", [&](const std::string& path) {
         seedAccount(path, "olive", "password7", price + 5, 0);
@@ -891,8 +955,10 @@ TEST(an_offer_is_charged_its_discounted_price_and_a_wrong_slot_is_refused) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("olive", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stars == price + 5 + kFirstLoginStars;
@@ -900,6 +966,7 @@ TEST(an_offer_is_charged_its_discounted_price_and_a_wrong_slot_is_refused) {
 
     const std::uint32_t before = client.profile().stackCount(offer.petalIndex, offer.rarity);
     client.requestBuyPetal(offer.petalIndex, offer.rarity, static_cast<int>(slot));
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stars == 5 + kFirstLoginStars;
@@ -917,6 +984,7 @@ TEST(an_offer_is_charged_its_discounted_price_and_a_wrong_slot_is_refused) {
     CHECK_EQ(client.profile().stars, stars);
 }
 
+// Check that an eternal card sells the eternal the ladder will not.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_eternal_card_sells_the_eternal_the_ladder_will_not) {
     CHECK(ensureShippedContent());
@@ -932,6 +1000,7 @@ TEST(an_eternal_card_sells_the_eternal_the_ladder_will_not) {
     const ShopOffer& offer = offers[slot];
     const double price = offer.price;
 
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount()).
     Harness h("shop-eternal", [&](const std::string& path) {
         seedAccount(path, "una", "password7", price + 5, 0);
@@ -941,8 +1010,10 @@ TEST(an_eternal_card_sells_the_eternal_the_ladder_will_not) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("una", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stars == price + 5 + kFirstLoginStars;
@@ -957,6 +1028,7 @@ TEST(an_eternal_card_sells_the_eternal_the_ladder_will_not) {
 
     // Bought from the card, it is, at the card's price.
     client.requestBuyPetal(offer.petalIndex, Rarity::Eternal, static_cast<int>(slot));
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stars == 5 + kFirstLoginStars;
@@ -964,6 +1036,7 @@ TEST(an_eternal_card_sells_the_eternal_the_ladder_will_not) {
     CHECK_EQ(client.profile().stackCount(offer.petalIndex, Rarity::Eternal), 1u);
 }
 
+// Check that a magic petal is drawn at the size of the petal it is the form of.
 // Time O(items * bytes + T), space O(S).
 TEST(a_magic_petal_is_drawn_at_the_size_of_the_petal_it_is_the_form_of) {
     // A magic petal's artwork IS its ordinary form's document in cyan, down to
@@ -1007,6 +1080,7 @@ TEST(a_magic_petal_is_drawn_at_the_size_of_the_petal_it_is_the_form_of) {
     }
 }
 
+// Check that a petal gardn lacks is drawn as large as basic.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 TEST(a_petal_gardn_lacks_is_drawn_as_large_as_basic) {
     // An unscaled petal no table row measures is fitted to basic by its
@@ -1039,6 +1113,7 @@ TEST(a_petal_gardn_lacks_is_drawn_as_large_as_basic) {
     }
 }
 
+// Check that the totem tile shows florrs picture at florrs size.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
 TEST(the_totem_tile_shows_florrs_picture_at_florrs_size) {
     // florr's totem draws 38.3 across, and the tile puts that picture on the
@@ -1059,6 +1134,7 @@ TEST(the_totem_tile_shows_florrs_picture_at_florrs_size) {
                icon.diameter, 1e-9);
 }
 
+// Check that a balance past 32 bits reaches the client and is debited exactly.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_balance_past_32_bits_reaches_the_client_and_is_debited_exactly) {
     // The balance is a JS number on the reference and a JSON number in the
@@ -1072,6 +1148,7 @@ TEST(a_balance_past_32_bits_reaches_the_client_and_is_debited_exactly) {
     const double price = shopPrice("rose", Rarity::Common);
     constexpr double kBalance = 10'000'000'000.0;   // > 2^32
 
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount()).
     Harness h("shop-rich", [&](const std::string& path) {
         seedAccount(path, "croesus", "password7", kBalance, 0);
@@ -1081,8 +1158,10 @@ TEST(a_balance_past_32_bits_reaches_the_client_and_is_debited_exactly) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("croesus", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stars == kBalance + kFirstLoginStars;
@@ -1091,12 +1170,14 @@ TEST(a_balance_past_32_bits_reaches_the_client_and_is_debited_exactly) {
     // And the purchase takes the price off THAT, rather than off whatever a
     // narrowing cast of it happened to produce.
     client.requestBuyPetal(rose, Rarity::Common);
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stars == kBalance + kFirstLoginStars - price;
     }));
 }
 
+// Check that a purchase without the stars is refused.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_purchase_without_the_stars_is_refused) {
     Harness h("shop-broke");
@@ -1114,6 +1195,7 @@ TEST(a_purchase_without_the_stars_is_refused) {
     CHECK_EQ(client.profile().stars, kFirstLoginStars);
 }
 
+// Check that a purchase spends the servers price not the clients.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_purchase_spends_the_servers_price_not_the_clients) {
     CHECK(ensureShippedContent());
@@ -1121,6 +1203,7 @@ TEST(a_purchase_spends_the_servers_price_not_the_clients) {
     if (rose == kInvalidIndex) { CHECK(false); return; }
     const int price = static_cast<int>(shopPrice("rose", Rarity::Common));
 
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount()).
     Harness h("shop-buy", [&](const std::string& path) {
         seedAccount(path, "richard", "password7", price + 5, 0);
@@ -1130,8 +1213,10 @@ TEST(a_purchase_spends_the_servers_price_not_the_clients) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("richard", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stars == price + 5 + kFirstLoginStars;
@@ -1139,6 +1224,7 @@ TEST(a_purchase_spends_the_servers_price_not_the_clients) {
 
     const std::uint32_t before = client.profile().stackCount(rose, Rarity::Common);
     client.requestBuyPetal(rose, Rarity::Common);
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stars == 5 + kFirstLoginStars;
@@ -1152,8 +1238,10 @@ TEST(a_purchase_spends_the_servers_price_not_the_clients) {
     CHECK_EQ(client.profile().stackCount(rose, Rarity::Eternal), 0u);
 }
 
+// Check that a star code pays once and names its refusals.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_star_code_pays_once_and_names_its_refusals) {
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount() and seedCode()).
     Harness h("shop-code", [](const std::string& path) {
         seedAccount(path, "coder", "password7", 0, 0);
@@ -1164,8 +1252,10 @@ TEST(a_star_code_pays_once_and_names_its_refusals) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("coder", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) { return p.stars == kFirstLoginStars; }));
 
@@ -1176,6 +1266,7 @@ TEST(a_star_code_pays_once_and_names_its_refusals) {
     CHECK(answer.redeem);
     CHECK(answer.ok);
     CHECK_EQ(answer.stars, 250);
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) { return p.stars == 250 + kFirstLoginStars; }));
 
@@ -1192,8 +1283,10 @@ TEST(a_star_code_pays_once_and_names_its_refusals) {
     CHECK_EQ(client.profile().stars, 250 + kFirstLoginStars);
 }
 
+// Check that a refused purchase answers on the shops own channel.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_refused_purchase_answers_on_the_shops_own_channel) {
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount()).
     Harness h("shop-refuse", [](const std::string& path) {
         seedAccount(path, "pauper", "password7", 0, 0);
@@ -1206,6 +1299,7 @@ TEST(a_refused_purchase_answers_on_the_shops_own_channel) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("pauper", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
 
@@ -1217,8 +1311,10 @@ TEST(a_refused_purchase_answers_on_the_shops_own_channel) {
     CHECK_EQ(answer.message, std::string("Not enough stars."));
 }
 
+// Check that a craft request is pooled and answered once.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_craft_request_is_pooled_and_answered_once) {
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedAccount() and seedStack()).
     Harness h("craft-pool", [](const std::string& path) {
         seedAccount(path, "smith", "password7", 0, 0);
@@ -1232,8 +1328,10 @@ TEST(a_craft_request_is_pooled_and_answered_once) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("smith", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Common) == 15u;
@@ -1243,6 +1341,7 @@ TEST(a_craft_request_is_pooled_and_answered_once) {
     // what a failure hands back until fewer than five are left, and answers
     // with a single result rather than one per batch.
     client.requestCraft(rose, Rarity::Common, 15);
+    // Check whether the crafting result has arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.craftOutcome().pending; }, 200));
     const CraftOutcome outcome = client.craftOutcome();
@@ -1252,6 +1351,7 @@ TEST(a_craft_request_is_pooled_and_answered_once) {
     // the two counts the panel draws from are the account's actual holdings.
     CHECK(outcome.petalsReturned < 5);
     CHECK_EQ(outcome.success, outcome.crafted > 0);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Common) ==
@@ -1265,6 +1365,7 @@ TEST(a_craft_request_is_pooled_and_answered_once) {
     CHECK(!client.craftOutcome().pending);
 }
 
+// Check that a full stack crafts whole in one request.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_full_stack_crafts_whole_in_one_request) {
     // Two ways a deep stack broke the forge. The count went over the wire as a
@@ -1273,6 +1374,7 @@ TEST(a_full_stack_crafts_whole_in_one_request) {
     // time: a full stack is ~800 million rolls, seconds of frozen tick. The
     // stack above is seeded just short of full so the upgrades have to stop
     // at the cap rather than wrap it negative and erase it.
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedAccount() and seedStack()).
     Harness h("craft-deep", [](const std::string& path) {
         seedAccount(path, "smith", "password7", 0, 0);
@@ -1288,14 +1390,17 @@ TEST(a_full_stack_crafts_whole_in_one_request) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("smith", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Common) == full;
     }));
 
     client.requestCraft(rose, Rarity::Common, kMaxStackCount);
+    // Check whether the crafting result has arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.craftOutcome().pending; }, 200));
     const CraftOutcome outcome = client.craftOutcome();
@@ -1307,6 +1412,7 @@ TEST(a_full_stack_crafts_whole_in_one_request) {
     CHECK(outcome.success);
     CHECK(outcome.crafted > 300000000);
     CHECK(outcome.petalsReturned < 5);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Common) ==
@@ -1315,6 +1421,7 @@ TEST(a_full_stack_crafts_whole_in_one_request) {
     }));
 }
 
+// Check that a stack badge stays short however deep the stack.
 // Time O(bytes), space O(bytes).
 TEST(a_stack_badge_stays_short_however_deep_the_stack) {
     CHECK_EQ(ui::stackCountText(0), std::string("0"));
@@ -1331,8 +1438,10 @@ TEST(a_stack_badge_stays_short_however_deep_the_stack) {
     CHECK_EQ(ui::stackCountText(4294967295u), std::string("4.2B"));
 }
 
+// Check that the forge refuses a universal stack and keeps every petal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_forge_refuses_a_universal_stack_and_keeps_every_petal) {
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedAccount() and seedStack()).
     Harness h("craft-universal", [](const std::string& path) {
         seedAccount(path, "smith", "password7", 0, 0);
@@ -1346,8 +1455,10 @@ TEST(the_forge_refuses_a_universal_stack_and_keeps_every_petal) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("smith", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Universal) == 50u;
@@ -1356,6 +1467,7 @@ TEST(the_forge_refuses_a_universal_stack_and_keeps_every_petal) {
     // A client that asks anyway -- the panel never stages one -- is refused
     // whole: nothing taken, nothing made.
     client.requestCraft(rose, Rarity::Universal, 50);
+    // Check whether the crafting result has arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.craftOutcome().pending; }, 200));
     const CraftOutcome outcome = client.craftOutcome();
@@ -1367,8 +1479,10 @@ TEST(the_forge_refuses_a_universal_stack_and_keeps_every_petal) {
     CHECK_EQ(client.profile().stackCount(rose, Rarity::Universal), 50u);
 }
 
+// Check that a super craft is announced in chat and written to the feed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_super_craft_is_announced_in_chat_and_written_to_the_feed) {
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedAccount() and seedStack()).
     Harness h("craft-notice", [](const std::string& path) {
         seedAccount(path, "smith", "password7", 0, 0);
@@ -1387,8 +1501,10 @@ TEST(a_super_craft_is_announced_in_chat_and_written_to_the_feed) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("smith", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Ultra) == 20000u;
@@ -1396,6 +1512,7 @@ TEST(a_super_craft_is_announced_in_chat_and_written_to_the_feed) {
 
     const std::size_t chatBefore = client.chat().size();
     client.requestCraft(rose, Rarity::Ultra, 20000);
+    // Check whether the crafting result has arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.craftOutcome().pending; }, 400));
     CHECK(client.craftOutcome().crafted > 0);
@@ -1405,6 +1522,7 @@ TEST(a_super_craft_is_announced_in_chat_and_written_to_the_feed) {
     // announced, not each petal it yielded.
     const int count = client.craftOutcome().crafted;
     const std::string made = count > 1 ? name + " x" + std::to_string(count) : name;
+    // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.chat().size() > chatBefore; }, 200));
     CHECK_EQ(client.chat().size(), chatBefore + 1);
@@ -1428,6 +1546,7 @@ TEST(a_super_craft_is_announced_in_chat_and_written_to_the_feed) {
     CHECK_EQ(notice.subject, rose);
 }
 
+// Check that a feed row from before subjects finds its petal or mob in its sentence.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_feed_row_from_before_subjects_finds_its_petal_or_mob_in_its_sentence) {
     // The sentences are written from the shipped names before a server is up.
@@ -1438,12 +1557,14 @@ TEST(a_feed_row_from_before_subjects_finds_its_petal_or_mob_in_its_sentence) {
     const std::string rosePetal = content().petal(rose).name;
     const std::string beeMob = content().mob(bee).name;
 
+    // Create the test account.
     // Callback time O(bytes + T), space O(bytes + S).
     Harness h("feed-legacy", [&](const std::string& path) {
         Database db;
         std::string error;
         db.load(path, error);
         Json& feed = db.rawArrayTable("notifications");
+        // Process one row.
         // Callback time O(log fields + bytes), space O(bytes).
         const auto row = [&](const std::string& id, const std::string& type,
                              const std::string& message, double stamp) {
@@ -1471,6 +1592,7 @@ TEST(a_feed_row_from_before_subjects_finds_its_petal_or_mob_in_its_sentence) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("reader", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     CHECK(awaitFeed(h, client));
@@ -1485,8 +1607,10 @@ TEST(a_feed_row_from_before_subjects_finds_its_petal_or_mob_in_its_sentence) {
     CHECK_EQ(feed[4].subject, rose);
 }
 
+// Check that a craft below super is announced to nobody.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_craft_below_super_is_announced_to_nobody) {
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedAccount() and seedStack()).
     Harness h("craft-quiet", [](const std::string& path) {
         seedAccount(path, "smith", "password7", 0, 0);
@@ -1500,8 +1624,10 @@ TEST(a_craft_below_super_is_announced_to_nobody) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("smith", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Common) == 500u;
@@ -1509,6 +1635,7 @@ TEST(a_craft_below_super_is_announced_to_nobody) {
 
     const std::size_t chatBefore = client.chat().size();
     client.requestCraft(rose, Rarity::Common, 500);
+    // Check whether the crafting result has arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.craftOutcome().pending; }, 400));
     CHECK(client.craftOutcome().crafted > 0);
@@ -1521,8 +1648,10 @@ TEST(a_craft_below_super_is_announced_to_nobody) {
     CHECK_EQ(client.chat().size(), chatBefore);
 }
 
+// Check that a redeemed star code is written to the feed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_redeemed_star_code_is_written_to_the_feed) {
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount() and seedCode()).
     Harness h("code-notice", [](const std::string& path) {
         seedAccount(path, "coder", "password7", 0, 0);
@@ -1533,6 +1662,7 @@ TEST(a_redeemed_star_code_is_written_to_the_feed) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("coder", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
 
@@ -1553,6 +1683,7 @@ TEST(a_redeemed_star_code_is_written_to_the_feed) {
     CHECK_EQ(notice.subject, kInvalidIndex);
 }
 
+// Check that a mythic kill is worth stars and a common one is not.
 // Time O(1), space O(1).
 TEST(a_mythic_kill_is_worth_stars_and_a_common_one_is_not) {
     CHECK_EQ(starsForKill(Rarity::Common), 0);
@@ -1565,8 +1696,10 @@ TEST(a_mythic_kill_is_worth_stars_and_a_common_one_is_not) {
 // The kill ledger and the board
 // ---------------------------------------------------------------------------
 
+// Check that the kill ledger reaches the gallery.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_kill_ledger_reaches_the_gallery) {
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedAccount()).
     Harness h("kills", [](const std::string& path) {
         seedAccount(path, "hunter", "password7", 0, 500);
@@ -1576,11 +1709,13 @@ TEST(the_kill_ledger_reaches_the_gallery) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("hunter", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
 
     const std::uint16_t bee = content().mobIndex("bee");
     if (bee == kInvalidIndex) { CHECK(false); return; }
+    // Check the updated player profile.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.killCount(bee, Rarity::Common) == 2;
@@ -1589,8 +1724,10 @@ TEST(the_kill_ledger_reaches_the_gallery) {
     CHECK_EQ(client.profile().killCount(bee, Rarity::Mythic), 0u);
 }
 
+// Check that the leaderboard ranks accounts by lifetime XP.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_leaderboard_ranks_accounts_by_lifetime_xp) {
+    // Create the test accounts.
     // Callback time O(T), space O(S) (including seedAccount()).
     Harness h("board", [](const std::string& path) {
         seedAccount(path, "small", "password7", 0, 10);
@@ -1601,10 +1738,12 @@ TEST(the_leaderboard_ranks_accounts_by_lifetime_xp) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("small", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
 
     client.requestLeaderboard();
+    // Check whether the leaderboard has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.leaderboard().empty(); }, 200));
     CHECK_EQ(client.leaderboard().size(), static_cast<std::size_t>(2));
@@ -1615,8 +1754,10 @@ TEST(the_leaderboard_ranks_accounts_by_lifetime_xp) {
     CHECK(client.leaderboard()[0].level > client.leaderboard()[1].level);
 }
 
+// Check that admins rank on the leaderboard only when asked for.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admins_rank_on_the_leaderboard_only_when_asked_for) {
+    // Create the test accounts.
     // Callback time O(T), space O(S) (including seedAccount() and load()).
     Harness h("board-admins", [](const std::string& path) {
         seedAccount(path, "player", "password7", 0, 10);
@@ -1633,11 +1774,13 @@ TEST(admins_rank_on_the_leaderboard_only_when_asked_for) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("player", "password7");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
 
     // Off by default: the admin outranks everyone and still is not shown.
     client.requestLeaderboard();
+    // Check whether the leaderboard request finished.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.leaderboardPending(); }, 200));
     CHECK_EQ(client.leaderboard().size(), static_cast<std::size_t>(1));
@@ -1646,12 +1789,14 @@ TEST(admins_rank_on_the_leaderboard_only_when_asked_for) {
     // The settings switch: asked for by a non-admin, and honoured, as the
     // TypeScript server honoured ?includeAdmins=true for any caller.
     client.requestLeaderboard(true);
+    // Check whether the leaderboard request finished.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.leaderboardPending(); }, 200));
     CHECK_EQ(client.leaderboard().size(), static_cast<std::size_t>(2));
     CHECK_EQ(client.leaderboard()[0].name, std::string("staff"));
 }
 
+// Check that killing a mob credits the ledger and pays its stars.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(killing_a_mob_credits_the_ledger_and_pays_its_stars) {
     Harness h("kill-credit");
@@ -1660,6 +1805,7 @@ TEST(killing_a_mob_credits_the_ledger_and_pays_its_stars) {
     NetClient client;
     CHECK(loginNew(h, client, "slayer", "password7"));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
 
@@ -1683,14 +1829,17 @@ TEST(killing_a_mob_credits_the_ledger_and_pays_its_stars) {
     Entity mob = NULL_ENTITY;
     Query<MobTag, MobType, Transform> mobs{world};
     Query<PetalInstance, Transform> petals{world};
+    // Check the matching mob.
     // Callback time O(mobs + petals), space O(1).
     const bool armed = h.stepUntil({&client}, [&] {
         mob = NULL_ENTITY;
+        // Find the matching mob.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity e, MobTag&, MobType&, Transform& at) {
             if (mob == NULL_ENTITY && at.realm == realm) mob = e;
         });
         bool anyPetal = false;
+        // Inspect each petal.
         // Callback time O(1), space O(1).
         petals.each([&](Entity, PetalInstance&, Transform&) { anyPetal = true; });
         return mob != NULL_ENTITY && anyPetal;
@@ -1707,6 +1856,7 @@ TEST(killing_a_mob_credits_the_ledger_and_pays_its_stars) {
     // ledger; armour has its own tests.
     if (world.has<Armor>(mob)) world.get<Armor>(mob).amount = 0.0;
 
+    // Check whether the entity was removed.
     // Callback time O(1), space O(1).
     const bool credited = h.stepUntil({&client}, [&] {
         if (client.profile().killCount(mobIndex, Rarity::Mythic) > 0) return true;
@@ -1733,6 +1883,7 @@ TEST(killing_a_mob_credits_the_ledger_and_pays_its_stars) {
 // Persistence
 // ---------------------------------------------------------------------------
 
+// Check that a talent tree round trips through the database.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_talent_tree_round_trips_through_the_database) {
     const std::string path = flix::testsupport::tempPath("skill-json");
@@ -1781,6 +1932,7 @@ TEST(a_talent_tree_round_trips_through_the_database) {
     std::remove(path.c_str());
 }
 
+// Check that a saved tier past the top of its branch loads clamped.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_saved_tier_past_the_top_of_its_branch_loads_clamped) {
     // Reload used to go to apex. An account saved back then keeps the eternal
@@ -1820,6 +1972,7 @@ TEST(a_saved_tier_past_the_top_of_its_branch_loads_clamped) {
     std::remove(path.c_str());
 }
 
+// Check that number abbreviations cover every thousand tier through 10 to 57.
 // Time O(digits * bytes), space O(bytes).
 TEST(number_abbreviations_cover_every_thousand_tier_through_10_to_57) {
     const char* suffixes[] = {"K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No",
@@ -1838,6 +1991,7 @@ TEST(number_abbreviations_cover_every_thousand_tier_through_10_to_57) {
     CHECK(ui::withSeparators(1e57).size() > 60);
 }
 
+// Check that two to 64 displays without signed integer overflow.
 // Time O(digits * bytes), space O(bytes).
 TEST(two_to_64_displays_without_signed_integer_overflow) {
     CHECK_EQ(ui::abbreviate(0x1p64), std::string("18.4Qi"));
@@ -1845,12 +1999,14 @@ TEST(two_to_64_displays_without_signed_integer_overflow) {
     CHECK_EQ(ui::withSeparators(0x1p64), std::string("18,446,744,073,709,551,616"));
 }
 
+// Check that an egg or a stick card shows the wait before its pet comes out.
 // Time O(bytes + T), space O(bytes + S).
 TEST(an_egg_or_a_stick_card_shows_the_wait_before_its_pet_comes_out) {
     // An egg or a stick reloads, then sits on the ring for its reload AGAIN
     // before the pet hatches, so its card reads "reload + reload" the way a
     // dahlia's reads "reload + charge". A plain petal still shows one figure.
     CHECK(ensureShippedContent());
+    // Get the badge.
     // Callback time O(bytes), space O(bytes).
     const auto badge = [](const char* id) {
         const std::uint16_t index = content().petalIndex(id);
@@ -1859,6 +2015,7 @@ TEST(an_egg_or_a_stick_card_shows_the_wait_before_its_pet_comes_out) {
         if (lines.empty() || lines.front().badges.empty()) return std::string("<none>");
         return lines.front().badges.back().text;
     };
+    // Get the seconds.
     // Callback time O(bytes), space O(bytes).
     const auto seconds = [](double millis) {
         char buffer[32];
@@ -1878,6 +2035,7 @@ TEST(an_egg_or_a_stick_card_shows_the_wait_before_its_pet_comes_out) {
     CHECK(badge("basic").find('+') == std::string::npos);
 }
 
+// Check that elemental petal cards show damage at the selected rarity.
 // Time O(items * bytes + items * lines + T), space O(bytes + S).
 TEST(holding_alt_shows_a_petals_exact_reload) {
     CHECK(ensureShippedContent());
@@ -1902,9 +2060,11 @@ TEST(holding_alt_shows_a_petals_exact_reload) {
 
 TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
     CHECK(ensureShippedContent());
+    // Check the contents of the menu.
     // Callback time O(bytes + lines), space O(bytes).
     const auto shows = [](const char* id, Rarity rarity, const char* label) {
         const auto lines = ui::petalTooltip(content().petalIndex(id), rarity, SkillSet{}, 1.0, 100.0);
+        // Check the entry against the requested text.
         // Callback time O(1), space O(1).
         return std::any_of(lines.begin(), lines.end(), [label](const auto& line) {
             return line.text == label;
@@ -1926,6 +2086,7 @@ TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
         const auto& element = elementalLabel(type);
         const auto lines = ui::petalTooltip(index, Rarity::Common, SkillSet{}, 1.0, 100.0);
         const auto label = std::string(element.name) + " elemental damage";
+        // Check the entry against the requested label color and color.
         // Callback time O(1), space O(1).
         CHECK(std::any_of(lines.begin(), lines.end(), [&](const auto& line) {
             return line.labelColor == element.color && line.text.find(label) == 0 &&
@@ -1934,11 +2095,13 @@ TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
     }
 }
 
+// Check that a multi piece petal card shows the whole slots damage.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_multi_piece_petal_card_shows_the_whole_slots_damage) {
     // Sand fields several grains per slot; its card's damage is every grain's
     // hit added up, not one grain's. A single-piece petal is unchanged.
     CHECK(ensureShippedContent());
+    // Damage the row.
     // Callback time O(bytes^2), space O(bytes).
     const auto damageRow = [](const char* id) {
         const std::uint16_t index = content().petalIndex(id);
@@ -1977,12 +2140,14 @@ TEST(a_multi_piece_petal_card_shows_the_whole_slots_damage) {
     }
 }
 
+// Check that the cards show what scripted petals actually do.
 // Time O(bytes^2 + T), space O(S).
 TEST(the_cards_show_what_scripted_petals_actually_do) {
     // Petals whose effect is code rather than a stat still show their numbers:
     // the glitch lightning's reach, a bomb's blast, a battery's charges, an
     // egg's pets, a volley's shot count.
     CHECK(ensureShippedContent());
+    // Check the contents of the menu.
     // Callback time O(n^3), space O(bytes).
     const auto shows = [](const char* id, const std::string& needle) {
         const std::uint16_t index = content().petalIndex(id);

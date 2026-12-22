@@ -3,6 +3,7 @@
 
 namespace flix {
 
+// Try to parse the rarity.
 // Time O(bytes), space O(1).
 bool tryParseRarity(const std::string& name, Rarity& out) {
     for (int i = 0; i < kRarityCount; ++i) {
@@ -15,6 +16,7 @@ bool tryParseRarity(const std::string& name, Rarity& out) {
     return false;
 }
 
+// Parse the rarity.
 // Time O(bytes), space O(1).
 Rarity parseRarity(const std::string& name) {
     Rarity rarity = Rarity::Common;

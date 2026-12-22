@@ -94,6 +94,7 @@ struct TrialPickerLayout {
     std::vector<Rect> claims;
 };
 
+// Get the trial picker layout.
 // Time O(height + items + claims), space O(items + claims) (amortized).
 TrialPickerLayout trialPickerLayout(double viewWidth, double viewHeight, bool refreshing) {
     TrialPickerLayout out;
@@ -134,6 +135,7 @@ constexpr std::uint32_t kStreakPanel = 0x66FFFFu;
 constexpr double kStreakPulseSeconds = 3.0;
 
 /// "17h 34m" / "4m 12s" / "9s", as the streak widget formats a countdown.
+/// Format the duration.
 /// Time O(bytes), space O(bytes).
 std::string formatDuration(std::int64_t millis) {
     if (millis <= 0) return "0s";
@@ -147,6 +149,7 @@ std::string formatDuration(std::int64_t millis) {
 }
 
 // Keep the default button width until the row runs out of space.
+// Calculate the picker button width.
 // Time O(1), space O(1).
 double pickerButtonWidth(std::size_t count, double rowSpace) {
     if (count == 0) return kPickerNaturalWidth;
@@ -157,6 +160,7 @@ double pickerButtonWidth(std::size_t count, double rowSpace) {
 
 /// One row of `count` buttons of `width` by `height`, centred on centreX at
 /// `y`.
+/// Get the lay picker row.
 /// Time O(height), space O(height) (amortized).
 void layPickerRow(std::vector<Rect>& out, std::size_t count, double width, double centreX, double y,
                   double height = kPickerRowHeight) {
@@ -170,6 +174,7 @@ void layPickerRow(std::vector<Rect>& out, std::size_t count, double width, doubl
 /// How far through its level an XP total is, for the title gauge. Clamped,
 /// unlike the in-game bar: here there is no plate for an over-full fill to
 /// overhang.
+/// Get the level fraction.
 /// Time O(1), space O(1).
 double levelFraction(const LevelProgress& progress) {
     return progress.xpForNext > 0 ? clamp(progress.xpIntoLevel / progress.xpForNext, 0.0, 1.0) : 0.0;
@@ -177,6 +182,7 @@ double levelFraction(const LevelProgress& progress) {
 
 } // namespace
 
+// Update the lobby.
 // Time O(items * bytes + doors * bytes + T), space O(bytes + S).
 void App::updateLobby() {
     // Who hears the Custom mode's news off the title screen is whoever has it
@@ -305,6 +311,7 @@ void App::updateLobby() {
             if (insideInclusive(layout.trials, mouse)) pressedControl_ = "trials";
         }
         if (window_.mouseReleased(MouseButton::Left)) {
+            // Choose the next candidate.
             // Callback time O(bytes), space O(bytes).
             const auto choose = [&](std::size_t choice) {
                 if (spawnChoices_[choice].id == kTrialsSpawnChoice) return;
@@ -378,6 +385,7 @@ void App::updateLobby() {
     }
 }
 
+// Enter the game.
 // Time O(loot + entities * samples), space O(1).
 void App::enterGame() {
     net_.view().snapAll();
@@ -398,6 +406,7 @@ void App::enterGame() {
     }
 }
 
+// Enter the game from the lobby.
 // Time O(bytes + frames), space O(bytes).
 void App::startGame() {
     // One join in flight at a time. Ready cannot be pressed through the
@@ -430,6 +439,7 @@ void App::startGame() {
     nameField_.blur();
 }
 
+// Render the loading screen.
 // Time O(T), space O(S) (including drawTitleStatus()).
 void App::drawLoading(Canvas& canvas, double time) {
     // The connecting screen's layout -- the title and one static line under
@@ -444,6 +454,7 @@ void App::drawLoading(Canvas& canvas, double time) {
 // The backdrop
 // ---------------------------------------------------------------------------
 
+// Get the title background.
 // Time O(bytes), space O(bytes) (expected).
 const SvgDocument* App::titleBackground(const std::string& backdrop) {
     // Use the spawn point's ID as its default backdrop. Unknown IDs fall back to Garden.
@@ -481,6 +492,7 @@ const SvgDocument* App::titleBackground(const std::string& backdrop) {
     return cached->second->empty() ? nullptr : cached->second.get();
 }
 
+// Render the title background.
 // Time O(tiles^2 + choices * bytes + T), space O(bytes + S).
 void App::drawTitleBackground(Canvas& canvas, double time) {
     // The chosen door's own artwork, so the title screen shows the ground the
@@ -556,6 +568,7 @@ void App::drawTitleBackground(Canvas& canvas, double time) {
     drawTitlePetals(canvas, time);
 }
 
+// Render the title petals.
 // Time O(petals + T), space O(S) (including drawPetal()).
 void App::drawTitlePetals(Canvas& canvas, double time) {
     if (titlePetalTypes_.empty()) return;
@@ -584,6 +597,7 @@ void App::drawTitlePetals(Canvas& canvas, double time) {
         petal.rotation += petal.rotationSpeed;
     }
     titlePetals_.erase(std::remove_if(titlePetals_.begin(), titlePetals_.end(),
+                                      // Choose which title petals to remove.
                                       // Callback time O(1), space O(1).
                                       [exit](const TitlePetal& p) { return p.x > exit; }),
                        titlePetals_.end());
@@ -602,6 +616,7 @@ void App::drawTitlePetals(Canvas& canvas, double time) {
 // Layout and drawing
 // ---------------------------------------------------------------------------
 
+// Get the picker tabs.
 // Time O(n^3), space O(bytes + choices) (amortized).
 std::vector<App::PickerTab> App::pickerTabs() const {
     // Every biome the doors are filed under, in the order the doors were
@@ -656,11 +671,13 @@ std::vector<App::PickerTab> App::pickerTabs() const {
     return tabs;
 }
 
+// Check whether prestige is active.
 // Time O(1), space O(1).
 bool App::prestigeOn() const {
     return menus_.settings().prestige && net_.profile().skills.prestigeUnlocked();
 }
 
+// Get the picker tab.
 // Time O(n^3), space O(bytes + choices).
 std::string App::pickerTabOf(const std::string& choiceId) const {
     const std::vector<PickerTab> tabs = pickerTabs();
@@ -672,6 +689,7 @@ std::string App::pickerTabOf(const std::string& choiceId) const {
     return tabs.empty() ? std::string() : tabs.front().id;
 }
 
+// Get the default spawn choice.
 // Time O(n^3), space O(bytes + choices).
 std::string App::defaultSpawnChoice() const {
     // There is no Default button any more: no choice means the first tab's
@@ -682,6 +700,7 @@ std::string App::defaultSpawnChoice() const {
     return {};
 }
 
+// Lay out the lobby.
 // Time O(n^3), space O(bytes + choices + height).
 App::LobbyLayout App::lobbyLayout(int viewWidth, int viewHeight) const {
     // Center the name and Ready button together above the spawn picker.
@@ -753,6 +772,7 @@ App::LobbyLayout App::lobbyLayout(int viewWidth, int viewHeight) const {
     return layout;
 }
 
+// Render the lobby.
 // Time O(items * bytes + choices * bytes + T), space O(bytes + S).
 void App::drawLobby(Canvas& canvas, double time) {
     const double centreX = canvas.width() * 0.5;
@@ -804,6 +824,7 @@ void App::drawLobby(Canvas& canvas, double time) {
     // tab. The chosen one in each row is drawn darker with a heavier
     // outline, rather than brighter: hover already means brighter, and two
     // states that both brighten are two states nobody can tell apart.
+    // Update the picker button.
     // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto pickerButton = [&](const Rect& box, const std::string& text_, std::uint32_t colour,
                                   bool chosen, const std::string& id) {
@@ -874,6 +895,7 @@ void App::drawLobby(Canvas& canvas, double time) {
     if (statsVisible()) drawStatsCounters(canvas, true);
 }
 
+// Update the trial picker.
 // Time O(items + T), space O(S).
 void App::updateTrialPicker() {
     if (window_.keyPressed(Key::Escape)) {
@@ -922,6 +944,7 @@ void App::updateTrialPicker() {
     }
 }
 
+// Render the trial picker.
 // Time O(items * bytes + T), space O(bytes + S).
 void App::drawTrialPicker(Canvas& canvas) {
     canvas.save();
@@ -1050,6 +1073,7 @@ void App::drawTrialPicker(Canvas& canvas) {
     canvas.restore();
 }
 
+// Render the prestige button.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void App::drawPrestigeButton(Canvas& canvas, const Rect& box, bool hovered, bool pressed) {
     if (box.w <= 0.0) return;
@@ -1088,6 +1112,7 @@ constexpr const char* kTrophyIconPath = "M256.156 21.625c-45.605 0-86.876 2.852-
 
 } // namespace
 
+// Render the trials button.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void App::drawTrialsButton(Canvas& canvas, const Rect& box, bool hovered, bool pressed) {
     if (box.w <= 0.0) return;
@@ -1108,6 +1133,7 @@ void App::drawTrialsButton(Canvas& canvas, const Rect& box, bool hovered, bool p
     canvas.restore();
 }
 
+// Render the title XP bar.
 // Time O(bytes + items + pixels), space O(bytes + pixels).
 void App::drawTitleXpBar(Canvas& canvas, const Rect& track) {
     // Gauge.ts strokes a line along the track's middle with round caps: the
@@ -1152,6 +1178,7 @@ void App::drawTitleXpBar(Canvas& canvas, const Rect& track) {
 // The daily-login card
 // ---------------------------------------------------------------------------
 
+// Get the streak star.
 // Time O(bytes), space O(bytes) (expected).
 const SvgDocument* App::streakStar(std::uint32_t fill) {
     auto cached = streakStars_.find(fill);
@@ -1177,6 +1204,7 @@ const SvgDocument* App::streakStar(std::uint32_t fill) {
     return cached->second->empty() ? nullptr : cached->second.get();
 }
 
+// Render the daily streak.
 // Time O(bytes + T), space O(bytes + S).
 void App::drawDailyStreak(Canvas& canvas, double time) {
     const DailyStreak& streak = net_.dailyStreak();

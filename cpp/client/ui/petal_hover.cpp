@@ -61,12 +61,14 @@ struct HoverState {
 constexpr double kFadeInSeconds = 0.12;
 constexpr double kFadeOutSeconds = 0.12;
 
+// Read the state of the petal hover.
 // Time O(1), space O(1).
 HoverState& state() {
     static HoverState s;
     return s;
 }
 
+// Reverse the direction.
 // Time O(1), space O(1).
 bool invert(const Matrix& m, Matrix& out) {
     const double det = static_cast<double>(m[0]) * m[3] - static_cast<double>(m[1]) * m[2];
@@ -84,6 +86,7 @@ bool invert(const Matrix& m, Matrix& out) {
 /// `rect` as drawn under `transform`, in design units: the box around its four
 /// corners, which is the rect itself for anything merely moved or scaled, and
 /// a little larger for a tile that is rocking.
+/// Convert the coordinates to design units.
 /// Time O(1), space O(1).
 Rect toDesign(const Matrix& transform, Rect rect) {
     const HoverState& s = state();
@@ -109,6 +112,7 @@ Rect toDesign(const Matrix& transform, Rect rect) {
 /// changes to another petal or another tile, and carries on while it does not.
 /// The box is rounded coarsely: a tile easing the last pixel into its slot is
 /// still the same tile.
+/// Get the hover key.
 /// Time O(1), space O(1).
 int hoverKey(const HoverState& s) {
     if (!s.have) return -1;
@@ -123,6 +127,7 @@ int hoverKey(const HoverState& s) {
 
 } // namespace
 
+// Start the petal hover.
 // Time O(1), space O(1).
 void beginPetalHover(const Canvas& screen, double mouseX, double mouseY) {
     HoverState& s = state();
@@ -133,6 +138,7 @@ void beginPetalHover(const Canvas& screen, double mouseX, double mouseY) {
     s.clipped = false;
 }
 
+// Look up the note petal hover at the given position.
 // Time O(1), space O(1).
 void notePetalHoverAt(Rect designRect, std::uint16_t petalIndex, Rarity rarity) {
     HoverState& s = state();
@@ -144,6 +150,7 @@ void notePetalHoverAt(Rect designRect, std::uint16_t petalIndex, Rarity rarity) 
     s.rarity = rarity;
 }
 
+// Note the petal hover.
 // Time O(1), space O(1).
 void notePetalHover(const Canvas& canvas, Rect rect, std::uint16_t petalIndex, Rarity rarity) {
     HoverState& s = state();
@@ -151,12 +158,14 @@ void notePetalHover(const Canvas& canvas, Rect rect, std::uint16_t petalIndex, R
     notePetalHoverAt(toDesign(canvas.currentTransform(), rect), petalIndex, rarity);
 }
 
+// Update the cover petal hover.
 // Time O(1), space O(1).
 void coverPetalHover(Rect designRect) {
     HoverState& s = state();
     if (designRect.contains(s.mouse)) s.have = false;
 }
 
+// Initialize the petal hover clip.
 // Time O(1), space O(1).
 PetalHoverClip::PetalHoverClip(const Canvas& canvas, Rect rect) {
     HoverState& s = state();
@@ -175,6 +184,7 @@ PetalHoverClip::PetalHoverClip(const Canvas& canvas, Rect rect) {
     s.clip = clip;
 }
 
+// Release resources held by the petal hover clip.
 // Time O(1), space O(1).
 PetalHoverClip::~PetalHoverClip() {
     HoverState& s = state();
@@ -182,6 +192,7 @@ PetalHoverClip::~PetalHoverClip() {
     s.clip = previous_;
 }
 
+// Render the petal hover.
 // Time O(events + T), space O(S).
 void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag, const Profile& profile,
                      double timeSeconds) {
@@ -262,6 +273,7 @@ void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag, cons
     if (!s.showing || s.shownPetal == kNoPetal || s.shownPetal >= content().petalCount()) return;
 
     // The reload the bar would actually run, as the slot wedge times it.
+    // Look up the petal equipped in this slot.
     // Callback time O(items * bytes), space O(bytes).
     const ReloadScale reloadScale(profile.skills.reloadScale(), barReloadCut(content(), [&](int i) {
                                       return profile.equipped(content(), i);

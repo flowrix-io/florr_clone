@@ -26,12 +26,14 @@ constexpr int kSize = 600;
 constexpr Vec2 kAt{1000, 1000};
 constexpr double kRadius = 220;
 
+// Save the visual.
 // Time O(bytes), space O(bytes).
 void saveVisual(Canvas& canvas, const std::string& name) {
     if (const char* dir = std::getenv("FLIX_UNIVERSAL_VISUAL_DIR"))
         canvas.savePPM(std::string(dir) + "/" + name + ".ppm");
 }
 
+// Get the echo frame.
 // Time O(items + bytes + T), space O(bytes + S) (amortized).
 std::vector<std::uint8_t> echoFrame(double age, bool realmChanged = false,
                                    bool fillCombatPool = false) {
@@ -74,6 +76,7 @@ std::vector<std::uint8_t> echoFrame(double age, bool realmChanged = false,
     return canvas.getImageData(0, 0, kSize, kSize);
 }
 
+// Get the farthest difference.
 // Time O(1), space O(1).
 double farthestDifference(const std::vector<std::uint8_t>& a,
                           const std::vector<std::uint8_t>& b) {
@@ -87,8 +90,10 @@ double farthestDifference(const std::vector<std::uint8_t>& a,
     return farthest;
 }
 
+// Get the spin content.
 // Time O(T), space O(S).
 const ContentRegistry& spinContent() {
+    // Load the shared content registry.
     // Callback time O(bytes + T), space O(bytes + S) (including loadFixtureContent() and tempDir()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
@@ -108,6 +113,7 @@ const ContentRegistry& spinContent() {
     return registry;
 }
 
+// Get the spin frame.
 // Time O(bytes + T), space O(bytes + S).
 std::vector<std::uint8_t> spinFrame(const char* type, std::uint8_t phase, double angle,
                                    net::EntityKind kind = net::EntityKind::Mob) {
@@ -139,6 +145,7 @@ std::vector<std::uint8_t> spinFrame(const char* type, std::uint8_t phase, double
 }
 } // namespace
 
+// Check that universal echo expands then fades and survives a full combat effect pool.
 // Time O(T), space O(S) (including echoFrame() and differingPixels()).
 TEST(universal_echo_expands_then_fades_and_survives_a_full_combat_effect_pool) {
     const auto bare = echoFrame(-1);
@@ -152,6 +159,7 @@ TEST(universal_echo_expands_then_fades_and_survives_a_full_combat_effect_pool) {
     CHECK_EQ(testsupport::differingPixels(bare, echoFrame(0.3, true)), 0);
 }
 
+// Check that universal phases preserve species hidden rotation.
 // Time O(T), space O(S) (including spinFrame() and differingPixels()).
 TEST(universal_phases_preserve_species_hidden_rotation) {
     const auto ordinary = spinFrame("shooter", 0, 0);
@@ -165,6 +173,7 @@ TEST(universal_phases_preserve_species_hidden_rotation) {
                     spinFrame("shooter", 3, 1.57, net::EntityKind::Npc)), 0);
 }
 
+// Check that universal late phase three visibility does not replay a wave.
 // Time O(T), space O(S) (including differingPixels() and spinFrame()).
 TEST(universal_late_phase_three_visibility_does_not_replay_a_wave) {
     // The same full-health, non-shooting body at phase 1 and at phase 3 draws
@@ -173,6 +182,8 @@ TEST(universal_late_phase_three_visibility_does_not_replay_a_wave) {
                                          spinFrame("walker", 3, 0)), 0);
 }
 
+// Check that universal captions use exact words fade and draw the crossed fingers without a new
+// font.
 // Time O(bytes + T), space O(bytes + S).
 TEST(universal_captions_use_exact_words_fade_and_draw_the_crossed_fingers_without_a_new_font) {
     CHECK(testsupport::fontsReady());
@@ -200,9 +211,11 @@ TEST(universal_captions_use_exact_words_fade_and_draw_the_crossed_fingers_withou
     saveVisual(gesture, "universal-crossed-fingers");
 }
 
+// Check that universal echo is cleared on same realm rejoin even at a higher server tick.
 // Time O(T), space O(S) (including shippedContent() and ingestEvents()).
 TEST(universal_echo_is_cleared_on_same_realm_rejoin_even_at_a_higher_server_tick) {
     WorldView view;
+    // Build the snapshot.
     // Callback time O(T), space O(S) (including applySnapshot()).
     const auto snapshot = [&](std::uint32_t tick) {
         ByteWriter bytes;
@@ -246,6 +259,7 @@ TEST(universal_echo_is_cleared_on_same_realm_rejoin_even_at_a_higher_server_tick
 
 
 namespace {
+// Get the laser frame.
 // Time O(bytes + T), space O(bytes + S).
 std::vector<std::uint8_t> laserFrame(std::uint8_t phase, double age, const char* species = "shooter") {
     const auto& content = spinContent();
@@ -273,16 +287,19 @@ std::vector<std::uint8_t> laserFrame(std::uint8_t phase, double age, const char*
 }
 }
 
+// Check that universal encounters never render rotating lasers.
 // Time O(T), space O(S) (including differingPixels() and laserFrame()).
 TEST(universal_encounters_never_render_rotating_lasers) {
     for(std::uint8_t phase:{1,2,3,4})
         CHECK_EQ(testsupport::differingPixels(laserFrame(1,7000),laserFrame(phase,7000)),0);
 }
 
+// Check that universal ring petals render above overlapping giant mob art.
 // Time O(T), space O(S) (including spinContent() and build()).
 TEST(universal_ring_petals_render_above_overlapping_giant_mob_art) {
     const auto& content=spinContent();
     SpriteCache sprites;CHECK(sprites.build(content,testsupport::dataDir()));
+    // Render the next frame.
     // Callback time O(T), space O(S) (including mobIndex() and petalIndex()).
     const auto frame=[&](bool ring,Rarity rarity){
         WorldView view;

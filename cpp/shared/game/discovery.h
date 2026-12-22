@@ -48,10 +48,12 @@ inline constexpr double kDiscoveryPersistMillis = 10000.0;
 /// three or four bytes where its keys written out in hex were about twenty.
 /// Duplicates are dropped and the order of `keys` does not matter; a key that
 /// no section could have (its biome byte 0 or past 64) is left out.
+/// Encode the discovered areas.
 /// Time O(n^2), space O(keys + zones + bytes) (amortized).
 std::string encodeDiscoveredAreas(std::vector<std::uint64_t> keys);
 /// Reads encodeDiscoveredAreas's string back. False, with `out` holding what
 /// was read before the fault, for anything else.
+/// Decode the discovered areas.
 /// Time O(bytes), space O(bytes) (amortized).
 bool decodeDiscoveredAreas(const std::string& text, std::vector<std::uint64_t>& out);
 

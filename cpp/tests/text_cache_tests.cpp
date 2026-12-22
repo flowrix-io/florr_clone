@@ -37,6 +37,7 @@ struct Shot {
     std::vector<std::uint8_t> rgba;
 };
 
+// Tally the style.
 // Time O(1), space O(1).
 ui::TextStyle tallyStyle() {
     ui::TextStyle style;
@@ -50,6 +51,7 @@ ui::TextStyle tallyStyle() {
 
 /// Draws one run at `angle` radians about (x, y), either through the cache or
 /// straight at the rasterizer.
+/// Render a test frame.
 /// Time O(bytes + pixels + points), space O(bytes + pixels + points).
 Shot render(const std::string& s, double angle, bool cached) {
     Canvas canvas = Canvas::createVirtual(kWidth, kHeight);
@@ -74,6 +76,7 @@ struct Diff {
     std::size_t inkPixels = 0;
 };
 
+// Get the compare.
 // Time O(items), space O(1).
 Diff compare(const Shot& a, const Shot& b) {
     Diff d;
@@ -95,6 +98,7 @@ Diff compare(const Shot& a, const Shot& b) {
 
 } // namespace
 
+// Check that text cache bakes a rotated run where the rasterizer would put it.
 // Time O(T), space O(S) (including fontsReady() and clearTextCache()).
 TEST(text_cache_bakes_a_rotated_run_where_the_rasterizer_would_put_it) {
     CHECK(fontsReady());
@@ -120,6 +124,7 @@ TEST(text_cache_bakes_a_rotated_run_where_the_rasterizer_would_put_it) {
     }
 }
 
+// Check that text cache reuses one entry for a repeated rotated run.
 // Time O(n), space O(bytes + pixels + points).
 TEST(text_cache_reuses_one_entry_for_a_repeated_rotated_run) {
     CHECK(fontsReady());
@@ -135,6 +140,7 @@ TEST(text_cache_reuses_one_entry_for_a_repeated_rotated_run) {
     CHECK(bytes > 0);
 }
 
+// Check that text cache still declines a sheared transform.
 // Time O(n), space O(bytes + pixels).
 TEST(text_cache_still_declines_a_sheared_transform) {
     CHECK(fontsReady());

@@ -21,6 +21,7 @@ struct Entry {
     std::uint64_t lastAsked = 0;
 };
 
+// Access the remote image cache.
 // Time O(1), space O(1).
 std::unordered_map<std::string, Entry>& entries() {
     static std::unordered_map<std::string, Entry> map;
@@ -29,6 +30,7 @@ std::unordered_map<std::string, Entry>& entries() {
 
 std::uint64_t gClock = 0;
 
+// Evict the oldest.
 // Time O(entries), space O(1).
 void evictOldest() {
     auto& map = entries();
@@ -41,6 +43,7 @@ void evictOldest() {
     map.erase(oldest);
 }
 
+// Find or create a remote image cache entry.
 // Time O(urlBytes + entries), space O(urlBytes) (eviction scans the cache).
 Entry& entryFor(const std::string& url) {
     auto& map = entries();
@@ -55,6 +58,7 @@ Entry& entryFor(const std::string& url) {
 
 } // namespace
 
+// Get the remote image.
 // Time O(urlBytes + entries), space O(urlBytes) (eviction scans the cache).
 RemoteImage remoteImage(const std::string& url) {
     RemoteImage out;
@@ -65,6 +69,7 @@ RemoteImage remoteImage(const std::string& url) {
     return out;
 }
 
+// Render the remote image.
 // Time O(urlBytes + entries), space O(urlBytes) (eviction scans the cache).
 void drawRemoteImage(Canvas& canvas, const std::string& url, double x, double y, double w, double h) {
     canvas.drawRemoteImage(entryFor(url).handle, static_cast<float>(x), static_cast<float>(y),
@@ -73,11 +78,13 @@ void drawRemoteImage(Canvas& canvas, const std::string& url, double x, double y,
 
 #else
 
+// Get the remote image.
 // Time O(1), space O(1) (native stub).
 RemoteImage remoteImage(const std::string&) {
     return {};
 }
 
+// Render the remote image.
 // Time O(1), space O(1) (native stub).
 void drawRemoteImage(Canvas&, const std::string&, double, double, double, double) {
 }

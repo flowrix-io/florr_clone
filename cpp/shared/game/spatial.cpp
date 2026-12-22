@@ -10,6 +10,7 @@
 
 namespace flix {
 
+// Resize the layer.
 // Time O(rows + oldRows), space O(rows) (row indices only).
 void SpatialGrid::Layer::resize(double span, double invCellSize) {
     const double side = std::isfinite(span) && span > 0 ? span : kWorldSize;
@@ -21,6 +22,7 @@ void SpatialGrid::Layer::resize(double span, double invCellSize) {
     slots.resize(rows);
 }
 
+// Set up the spatial index.
 // Time O(realms + rows), space O(rows).
 SpatialGrid::SpatialGrid(double cellSize, Storage storage) : storage_(storage) {
     if (std::isfinite(cellSize) && cellSize > 1.0) cellSize_ = cellSize;
@@ -44,6 +46,7 @@ SpatialGrid::SpatialGrid(double cellSize, Storage storage) : storage_(storage) {
     }
 }
 
+// Size the grid to fit the realms.
 // Time O(realms + rows), space O(rows).
 void SpatialGrid::sizeToRealms(const Terrain& terrain) {
     for (int i = 0; i < kMaxRealms; ++i) {
@@ -56,6 +59,7 @@ void SpatialGrid::sizeToRealms(const Terrain& terrain) {
     clear();
 }
 
+// Find a cell without allocating storage.
 // Time O(1), space O(1).
 const SpatialGrid::Bucket* SpatialGrid::findBucket(const Layer& source, int cx, int cy) const {
     const int y = source.coordinate(cy, source.rows);
@@ -67,6 +71,7 @@ const SpatialGrid::Bucket* SpatialGrid::findBucket(const Layer& source, int cx, 
     return &buckets_[slot];
 }
 
+// Get or create a cell bucket.
 // Time O(1), space O(1) (amortized after row allocation).
 SpatialGrid::Bucket& SpatialGrid::getBucket(Layer& target, int cx, int cy) {
     const int y = target.coordinate(cy, target.rows);
@@ -86,6 +91,7 @@ SpatialGrid::Bucket& SpatialGrid::getBucket(Layer& target, int cx, int cy) {
     return bucket;
 }
 
+// Convert cell coordinates to a bucket index.
 // Time O(1), space O(1).
 int SpatialGrid::cellIndex(double offset, double invCellSize, int axisCells) {
     const double c = std::floor(offset * invCellSize);
@@ -96,6 +102,7 @@ int SpatialGrid::cellIndex(double offset, double invCellSize, int axisCells) {
     return static_cast<int>(c);
 }
 
+// Wrap the cell coordinate into range.
 // Time O(1), space O(1).
 int SpatialGrid::wrappedCell(double offset, double invCellSize) {
     const double c = std::floor(offset * invCellSize);
@@ -107,6 +114,7 @@ int SpatialGrid::wrappedCell(double offset, double invCellSize) {
     return static_cast<int>(c);
 }
 
+// Start a new grid pass.
 // Time O(1), space O(1) (amortized over epoch rollover).
 void SpatialGrid::clear() {
     used_ = 0;
@@ -119,6 +127,7 @@ void SpatialGrid::clear() {
     }
 }
 
+// Index a body in the cells it overlaps.
 // Time O(cells + newSlots), space O(cells + newSlots) (amortized over buffer growth).
 void SpatialGrid::insert(Entity e, Realm realm, Vec2 position, double radius) {
     if (e == NULL_ENTITY) return;
@@ -152,6 +161,7 @@ void SpatialGrid::insert(Entity e, Realm realm, Vec2 position, double radius) {
     ++inserted_;
 }
 
+// Find nearby bodies.
 // Time O(cells + entries), space O(hits) (amortized, counting the output).
 void SpatialGrid::query(Realm realm, Vec2 center, double radius, std::vector<Entity>& out) const {
     if (!std::isfinite(radius) || radius < 0.0) radius = 0.0;
@@ -159,11 +169,13 @@ void SpatialGrid::query(Realm realm, Vec2 center, double radius, std::vector<Ent
               Vec2{center.x + radius, center.y + radius}, out);
 }
 
+// Find bodies in a rectangular area.
 // Time O(cells + entries), space O(hits) (amortized, counting the output).
 void SpatialGrid::queryRect(Realm realm, const Rect& area, std::vector<Entity>& out) const {
     queryRect(realm, Vec2{area.left(), area.top()}, Vec2{area.right(), area.bottom()}, out);
 }
 
+// Find bodies in a rectangular area.
 // Time O(cells + entries), space O(hits) (amortized, counting the output).
 void SpatialGrid::queryRect(Realm realm, Vec2 min, Vec2 max, std::vector<Entity>& out) const {
     out.clear();
@@ -215,11 +227,13 @@ void SpatialGrid::queryRect(Realm realm, Vec2 min, Vec2 max, std::vector<Entity>
     }
 }
 
+// Find the subcell index.
 // Time O(1), space O(1).
 int SpatialGrid::fineIndex(double offset) const {
     return cellIndex(offset, invCellSize_ * kFineSplit, kFineSplit);
 }
 
+// Split a crowded cell into smaller buckets.
 // Time O(entries + subcellRefs), space O(subcellRefs) (constant for a cached split).
 const SpatialGrid::FineBucket& SpatialGrid::fineBucket(const Layer& source, const Bucket& bucket,
                                                        int cx, int cy) const {
@@ -236,6 +250,7 @@ const SpatialGrid::FineBucket& SpatialGrid::fineBucket(const Layer& source, cons
 
     const Vec2 corner{cx * cellSize_, cy * cellSize_};
     const auto& members = bucket.members;
+    // Build the span.
     // Callback time O(1), space O(1).
     const auto span = [&](const FiledCircle& circle, int& x0, int& x1, int& y0, int& y1) {
         // insert()'s own clamp, so a sub-cell covers what its bucket does.
@@ -277,6 +292,7 @@ const SpatialGrid::FineBucket& SpatialGrid::fineBucket(const Layer& source, cons
     return split;
 }
 
+// Find bodies overlapping the query circle.
 // Time O(cells + entries + splitWork), space O(hits + newRefs) (including lazy splits).
 void SpatialGrid::queryOverlapping(Realm realm, Vec2 center, double radius,
                                    std::vector<Entity>& out) const {
@@ -333,6 +349,7 @@ void SpatialGrid::queryOverlapping(Realm realm, Vec2 center, double radius,
     }
 }
 
+// Count the entries reserved in pooled buckets.
 // Time O(pooledBuckets), space O(1).
 std::size_t SpatialGrid::reservedEntries() const {
     std::size_t total = 0;

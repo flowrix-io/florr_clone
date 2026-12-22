@@ -51,6 +51,7 @@ const char* kAnimatedChild = R"SVG(<svg xmlns="http://www.w3.org/2000/svg" viewB
 
 } // namespace
 
+// Check that SVG document reports whether it animates.
 // Time O(bytes), space O(bytes).
 TEST(svg_document_reports_whether_it_animates) {
     CHECK(!SvgDocument::fromString(kStatic).animated());
@@ -58,6 +59,7 @@ TEST(svg_document_reports_whether_it_animates) {
     CHECK(SvgDocument::fromString(kAnimatedChild).animated());
 }
 
+// Check that art cache is a no op off the web.
 // Time O(bytes), space O(bytes).
 TEST(art_cache_is_a_no_op_off_the_web) {
 #ifndef __EMSCRIPTEN__
@@ -88,8 +90,10 @@ namespace {
 constexpr std::uint32_t kSquareFill = 0xFFE869u;
 constexpr std::uint32_t kSquareStroke = 0xCFBC55u;
 constexpr std::uint32_t kSuperSquareFill = 0x8AFF69u;
+// Get the square content.
 // Time O(T), space O(S).
 const ContentRegistry& squareContent() {
+    // Load the shared content registry.
     // Callback time O(bytes + T), space O(S) (including loadFixtureContent() and tempDir()).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
@@ -113,6 +117,7 @@ const ContentRegistry& squareContent() {
 
 } // namespace
 
+// Check that the icosahedron art animates in the actual petal renderer.
 // Time O(T), space O(S) (including loadFixtureContent() and tempDir()).
 TEST(icosahedron_art_animates_in_the_actual_petal_renderer) {
     // An animated document of the icosahedron's kind -- a body turning on an
@@ -137,6 +142,7 @@ TEST(icosahedron_art_animates_in_the_actual_petal_renderer) {
     CHECK(art.animated());
     SpriteCache sprites;
     sprites.build(content, testsupport::dataDir());
+    // Render the next frame.
     // Callback time O(n^2), space O(bytes).
     const auto frame = [&](double time) {
         Canvas canvas = Canvas::createVirtual(64, 64);
@@ -146,6 +152,7 @@ TEST(icosahedron_art_animates_in_the_actual_petal_renderer) {
     CHECK(frame(0.0) != frame(0.75));
 }
 
+// Check that every procedural marker in the shipped mobs compiles.
 // Time O(items * bytes + T), space O(S).
 TEST(every_procedural_marker_in_the_shipped_mobs_compiles) {
     // The failure this pins is SILENT. An `image` naming a painter this build
@@ -180,6 +187,7 @@ TEST(every_procedural_marker_in_the_shipped_mobs_compiles) {
     CHECK(markers >= 7);
 }
 
+// Check that the procedural markers name painters this build has.
 // Time O(bytes), space O(bytes).
 TEST(the_procedural_markers_name_painters_this_build_has) {
     // `$sponge:` is the odd one out: a palette marker expanded into a document
@@ -198,6 +206,7 @@ TEST(the_procedural_markers_name_painters_this_build_has) {
     CHECK(mobArtFor("") == MobArt::None);
 }
 
+// Check that a super square is repainted green with a derived outline.
 // Time O(T), space O(S) (including squareContent() and petalIndex()).
 TEST(a_super_square_is_repainted_green_with_a_derived_outline) {
     // A square repainted from super up (`rarityFills`): one fill colour named,
@@ -210,11 +219,13 @@ TEST(a_super_square_is_repainted_green_with_a_derived_outline) {
     SpriteCache sprites;
     sprites.build(content, testsupport::dataDir());
 
+    // Sample the color at the given position.
     // Callback time O(n^2), space O(bytes).
     const auto pixelsAt = [&](Rarity rarity) {
         Canvas canvas = Canvas::createVirtual(64, 64);
         sprites.drawPetal(canvas, square, rarity, 32, 32, 64, 0, 0);
         const std::vector<std::uint8_t> image = canvas.getImageData(0, 0, 64, 64);
+        // Get the RGB.
         // Callback time O(1), space O(1).
         const auto rgb = [&](int x, int y) {
             const std::size_t at = (static_cast<std::size_t>(y) * 64 + x) * 4;
@@ -235,6 +246,7 @@ TEST(a_super_square_is_repainted_green_with_a_derived_outline) {
     CHECK(outlineOf(0x8AFF69u) == 0x6ECC54u);
 }
 
+// Check that the square mob is drawn as the square petal is at every tier.
 // Time O(T), space O(S) (including squareContent() and mobIndex()).
 TEST(the_square_mob_is_drawn_as_the_square_petal_is_at_every_tier) {
     // A mob drawn as the square petal (`$petal:square`) is the petal's own
@@ -250,6 +262,7 @@ TEST(the_square_mob_is_drawn_as_the_square_petal_is_at_every_tier) {
     SpriteCache sprites;
     sprites.build(content, testsupport::dataDir());
 
+    // Get the pixels.
     // Callback time O(T), space O(S).
     const auto pixels = [](const std::function<void(Canvas&)>& paint) {
         Canvas canvas = Canvas::createVirtual(64, 64);
@@ -258,9 +271,11 @@ TEST(the_square_mob_is_drawn_as_the_square_petal_is_at_every_tier) {
     };
     for (const Rarity tier : {Rarity::Common, Rarity::Ultra, Rarity::Super, Rarity::Apex}) {
         const std::vector<std::uint8_t> asPetal =
+            // Inspect the rendered pixels.
             // Callback time O(n^2), space O(bytes).
             pixels([&](Canvas& c) { sprites.drawPetal(c, petal, tier, 32, 32, 64, 0, 0); });
         const std::vector<std::uint8_t> asMob =
+            // Inspect the rendered pixels.
             // Callback time O(T), space O(S) (including drawMob()).
             pixels([&](Canvas& c) { sprites.drawMob(c, mob, tier, 32, 32, 64, 0, 0); });
         CHECK(asMob == asPetal);
@@ -272,9 +287,11 @@ TEST(the_square_mob_is_drawn_as_the_square_petal_is_at_every_tier) {
     }
 
     // The bestiary's picture wears the tier of its cell.
+    // Get the tile.
     // Callback time O(T), space O(S).
     const auto tile = [&](Rarity tier) {
         const std::vector<std::uint8_t> image = pixels(
+            // Inspect the rendered pixels.
             // Callback time O(T), space O(S) (including drawMobPicture()).
             [&](Canvas& c) { sprites.drawMobPicture(c, mob, tier, 32, 32, 64, 48, 0); });
         const std::size_t middle = (32u * 64u + 32u) * 4u;
@@ -285,6 +302,7 @@ TEST(the_square_mob_is_drawn_as_the_square_petal_is_at_every_tier) {
     CHECK(tile(Rarity::Eternal) == kSuperSquareFill);
 }
 
+// Check that a mob drawn as a petal that does not exist is a plain disc.
 // Time O(sprites * bytes + T), space O(S).
 TEST(a_mob_drawn_as_a_petal_that_does_not_exist_is_a_plain_disc) {
     ContentRegistry content;

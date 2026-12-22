@@ -48,6 +48,7 @@ constexpr std::uint32_t kStrangerNetId = 8;
 /// spin, so what is left on screen after it tells the two animations apart.
 constexpr double kPastTheFlight = 0.2;
 
+// Get the pickup cue.
 // Time O(1), space O(1).
 ViewEvent pickupCue(std::uint16_t petalIndex, Rarity rarity,
                     std::uint32_t takerNetId = kTakerNetId) {
@@ -63,6 +64,7 @@ ViewEvent pickupCue(std::uint16_t petalIndex, Rarity rarity,
 }
 
 /// The taker, so the item has somewhere to fly to.
+/// Look up the flower at the given position.
 /// Time O(1), space O(1).
 RemoteEntity flowerAt(Vec2 position, std::uint32_t netId = kTakerNetId) {
     RemoteEntity flower;
@@ -75,6 +77,7 @@ RemoteEntity flowerAt(Vec2 position, std::uint32_t netId = kTakerNetId) {
 }
 
 /// The drop, lying where the cue says it is.
+/// Get the item on the ground.
 /// Time O(1), space O(1).
 RemoteEntity itemOnTheGround(std::uint16_t petalIndex, Rarity rarity) {
     RemoteEntity item;
@@ -90,6 +93,7 @@ RemoteEntity itemOnTheGround(std::uint16_t petalIndex, Rarity rarity) {
 
 /// A view holding the viewer's flower and one stranger's, both beside the
 /// drop. kTakerNetId is the VIEWER here, which is what a cue naming it means.
+/// Set up the flowers.
 /// Time O(entities + events), space O(1).
 void seedFlowers(WorldView& view) {
     view.setRealm(Realm::Overworld);
@@ -99,6 +103,7 @@ void seedFlowers(WorldView& view) {
 }
 
 /// One frame, and how many drops it drew.
+/// Get the items drawn.
 /// Time O(T), space O(S) (including draw()).
 int itemsDrawn(WorldRenderer& renderer, const WorldView& view) {
     Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
@@ -107,6 +112,7 @@ int itemsDrawn(WorldRenderer& renderer, const WorldView& view) {
 }
 
 /// How many drops the renderer drew in one frame `age` seconds after the cue.
+/// Get the items drawn after cue.
 /// Time O(T), space O(S) (including seedFlowers() and ingestEvents()).
 int itemsDrawnAfterCue(const ViewEvent& cue, double age) {
     WorldView view;
@@ -123,6 +129,7 @@ int itemsDrawnAfterCue(const ViewEvent& cue, double age) {
 
 // ---------------------------------------------------------------------------
 
+// Check that a pickup cue for a drop the client never saw still draws the item.
 // Time O(T), space O(S) (including itemsDrawnAfterCue()).
 TEST(a_pickup_cue_for_a_drop_the_client_never_saw_still_draws_the_item) {
     // Nothing was on screen and nothing was in the entity table: the whole
@@ -134,6 +141,7 @@ TEST(a_pickup_cue_for_a_drop_the_client_never_saw_still_draws_the_item) {
     CHECK_EQ(itemsDrawnAfterCue(pickupCue(3, Rarity::Legendary), 1.0), 0);
 }
 
+// Check that a pickup cue for a drop the client held animates it once.
 // Time O(T), space O(S) (including seedFlowers() and ingestEvents()).
 TEST(a_pickup_cue_for_a_drop_the_client_held_animates_it_once) {
     WorldView view;
@@ -162,6 +170,7 @@ TEST(a_pickup_cue_for_a_drop_the_client_held_animates_it_once) {
 // ---------------------------------------------------------------------------
 // Somebody else's pickup.
 
+// Check that a stranger s pickup of a drop this client never saw draws nothing.
 // Time O(T), space O(S) (including itemsDrawnAfterCue()).
 TEST(a_stranger_s_pickup_of_a_drop_this_client_never_saw_draws_nothing) {
     // A flower out in the fog collects loot no snapshot ever sent here.
@@ -173,6 +182,7 @@ TEST(a_stranger_s_pickup_of_a_drop_this_client_never_saw_draws_nothing) {
              0);
 }
 
+// Check that a stranger s copy of a shared drop leaves the item lying there.
 // Time O(T), space O(S) (including seedFlowers() and ingestEvents()).
 TEST(a_stranger_s_copy_of_a_shared_drop_leaves_the_item_lying_there) {
     // The drop is still on the wire after the cue, so it went to one eligible
@@ -198,6 +208,7 @@ TEST(a_stranger_s_copy_of_a_shared_drop_leaves_the_item_lying_there) {
     CHECK_EQ(itemsDrawn(renderer, view), 1);
 }
 
+// Check that a stranger s pickup that removes the drop flies it to them.
 // Time O(T), space O(S) (including seedFlowers() and ingestEvents()).
 TEST(a_stranger_s_pickup_that_removes_the_drop_flies_it_to_them) {
     // The last eligible flower collects: the entity is destroyed in the tick
@@ -222,6 +233,7 @@ TEST(a_stranger_s_pickup_that_removes_the_drop_flies_it_to_them) {
     CHECK_EQ(itemsDrawn(renderer, view), 0);
 }
 
+// Check that a drop that simply times out still spins out where it lay.
 // Time O(T), space O(S) (including seedFlowers() and ingestEvents()).
 TEST(a_drop_that_simply_times_out_still_spins_out_where_it_lay) {
     // The same absence with no cue behind it. The longer animation is the

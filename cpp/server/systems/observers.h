@@ -33,8 +33,10 @@ inline constexpr double kObserverViewportReach = 2.0;
 /// The streamed box's half extents for a client drawing `viewport` world
 /// units, by the rule Replicator::build applies: the drawn half, plus a margin
 /// that scales with the viewport up to the default screen and stops there.
+/// Get the streamed half extent.
 /// Time O(1), space O(1).
 inline Vec2 streamedHalfExtent(Vec2 viewport, double reach = kObserverViewportReach) {
+    // Calculate the position along one axis.
     // Callback time O(1), space O(1).
     const auto axis = [&](double drawn, double defaultAxis) {
         return drawn * 0.5 + std::fmin(drawn, defaultAxis) * (reach - 0.5);
@@ -58,6 +60,7 @@ struct ViewBox {
 /// nobody to save the work for, and a test or bench that never adds a player
 /// sees the unmodified rules. (On a live server an empty world's band mobs
 /// are asleep as records anyway; see SpawnSystem.)
+/// Check the seen by any.
 /// Time O(views), space O(1).
 inline bool seenByAny(Vec2 position, double radius, Realm realm, const std::vector<ViewBox>& views) {
     if (views.empty()) return true;
@@ -75,10 +78,12 @@ inline bool seenByAny(Vec2 position, double radius, Realm realm, const std::vect
 /// Every flower's streamed box, bots and corpses included (a dead flower
 /// respawns where it stands, and its client is still being sent the area).
 /// `reach` is Replicator::viewportReach.
+/// Collect the view boxes.
 /// Time O(items + players), space O(1).
 inline void collectViewBoxes(World& world, double reach, std::vector<ViewBox>& out) {
     out.clear();
     Query<PlayerTag, Transform> players{world};
+    // Collect matching players.
     // Callback time O(1), space O(1) (amortized).
     players.each([&](Entity e, PlayerTag&, Transform& transform) {
         if (!std::isfinite(transform.position.x) || !std::isfinite(transform.position.y)) return;
@@ -98,6 +103,7 @@ inline void collectViewBoxes(World& world, double reach, std::vector<ViewBox>& o
 /// and a pet left behind has to walk back) and anything on the waves disc
 /// (a wave ends when its disc is clear; its hunters must walk in from the
 /// far side whether anyone sees them yet or not).
+/// Check the mob simulated.
 /// Time O(views), space O(1).
 inline bool mobSimulated(World& world, Entity e, Vec2 position, double radius, Realm realm,
                          const std::vector<ViewBox>& views) {

@@ -32,6 +32,7 @@ flix::ServerHost* g_wasmServer = nullptr;
 
 /// Handles what has just arrived, between two passes of the main loop. Called
 /// from JavaScript only, from the hook armWakeOnArrival installs.
+/// Get the flix server wake.
 /// Time O(1), space O(1).
 extern "C" EMSCRIPTEN_KEEPALIVE void flix_server_wake() {
     if (g_wasmServer) g_wasmServer->serviceArrivals();
@@ -45,6 +46,7 @@ bool g_tickArmed = false;
 /// Those passes come every 16 to 17 ms and a tick is due every 33, so whether
 /// a tick lands two passes after the last or one, or three, is decided by a
 /// millisecond of timer noise: ticks measured 12 to 60 ms apart.
+/// Arm the tick timer.
 /// Time O(1), space O(1).
 void armTickTimer() {
     if (g_tickArmed || !g_wasmServer) return;
@@ -53,6 +55,7 @@ void armTickTimer() {
     const double wait = std::max(flix::kMinPassMillis, g_wasmServer->millisUntilTick());
     g_tickArmed = true;
     emscripten_async_call(
+        // Continue on the next browser frame.
         // Callback time O(1), space O(1).
         [](void*) {
             g_tickArmed = false;
@@ -70,6 +73,7 @@ namespace {
 #ifndef __EMSCRIPTEN__
 flix::ServerHost* g_server = nullptr;
 
+// Respond to a shutdown signal.
 // Time O(1), space O(1).
 void onSignal(int) {
     // Only an atomic flag is stored here; flushing the database and telling
@@ -80,6 +84,7 @@ void onSignal(int) {
 
 /// An environment variable, or empty. Node's under emscripten, whose own
 /// environment is made up.
+/// Get the environment value.
 /// Time O(bytes), space O(bytes).
 std::string environmentValue(const char* name) {
 #ifdef __EMSCRIPTEN__
@@ -102,6 +107,7 @@ std::string environmentValue(const char* name) {
 /// stop_exit_codes -- read exit 0 as "this one was meant to end" and leave the
 /// server down, so the exit that is supposed to be followed by a start must
 /// not look like a clean shutdown (GameServer::exitCode).
+/// Report the exit.
 /// Time O(1), space O(1).
 int reportExit(int code) {
     if (code == 0) {
@@ -114,6 +120,7 @@ int reportExit(int code) {
     return code;
 }
 
+// Report the start.
 // Time O(1), space O(1).
 void reportStart(flix::ServerHost& host, const flix::ServerConfig& config) {
     switch (host.server()->role()) {
@@ -130,6 +137,7 @@ void reportStart(flix::ServerHost& host, const flix::ServerConfig& config) {
     }
 }
 
+// Promote the copy.
 // Time O(bytes + T), space O(S) (including promote()).
 bool promoteCopy(const flix::ServerConfig& config) {
     std::string note;
@@ -141,6 +149,7 @@ bool promoteCopy(const flix::ServerConfig& config) {
     return true;
 }
 
+// Unlink the server.
 // Time O(n^2), space O(bytes + depth).
 bool unlinkServer(const flix::ServerConfig& config) {
     std::string note;
@@ -152,6 +161,7 @@ bool unlinkServer(const flix::ServerConfig& config) {
     return true;
 }
 
+// Print command-line help.
 // Time O(bytes), space O(1).
 void usage(const char* program) {
     std::printf("usage: %s [options]\n"
@@ -224,6 +234,7 @@ void usage(const char* program) {
 /// saves to nowhere, and says nothing about either, which is how a database
 /// comes to look wiped while sitting intact beside the process that is
 /// ignoring it.
+/// Mount the database directory.
 /// Time O(pathBytes), space O(pathBytes).
 bool mountDatabaseDirectory(std::string& databasePath, std::string& errorOut) {
     // The caller owns the buffer, as in shared/net/web_channel.cpp: a path or
@@ -280,6 +291,7 @@ bool mountDatabaseDirectory(std::string& databasePath, std::string& errorOut) {
 /// words, and never a phantom. The mount is tried once, here, so the refusals
 /// last until a restart finds the directory reachable: putting it right on
 /// the host while the server runs mounts nothing.
+/// Mount the backup directory.
 /// Time O(pathBytes), space O(pathBytes).
 void mountBackupDirectory(const std::string& databasePath) {
     const std::string backups = flix::Database::backupDirectoryFor(databasePath);
@@ -327,6 +339,7 @@ void mountBackupDirectory(const std::string& databasePath) {
 /// the native handler makes, so the final save is written by the ordinary way
 /// out.
 // clang-format off
+// Register handlers for server shutdown.
 // Time O(1), space O(1).
 EM_JS(void, flix_catch_stop_signals, (), {
     Module.flixStopSignal = "";
@@ -340,6 +353,7 @@ EM_JS(void, flix_catch_stop_signals, (), {
 
 /// Whether one of those signals has arrived since the listeners went in.
 // clang-format off
+// Check whether the host requested shutdown.
 // Time O(1), space O(1).
 EM_JS(int, flix_stop_signalled, (), { return Module.flixStopSignal ? 1 : 0; });
 // clang-format on
@@ -352,6 +366,7 @@ EM_JS(int, flix_stop_signalled, (), { return Module.flixStopSignal ? 1 : 0; });
 /// the I/O it found, which is also what keeps the wake outside any callback
 /// that is itself inside the module. Off again with 0.
 // clang-format off
+// Wake the server when a packet arrives.
 // Time O(1), space O(1).
 EM_JS(void, flix_wake_on_arrival, (int on), {
     const net = Module.flixNet;
@@ -372,6 +387,7 @@ EM_JS(void, flix_wake_on_arrival, (int on), {
 
 } // namespace
 
+// Start the game server.
 // Time O(setup + ticks * tickCost), space O(state) (over the session).
 int main(int argc, char** argv) {
     // Line-buffer stdout. It is fully buffered by default whenever it is not a
@@ -388,6 +404,7 @@ int main(int argc, char** argv) {
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
+        // Read the next value.
         // Callback time O(bytes), space O(1).
         const auto next = [&](const char* name) -> const char* {
             if (i + 1 >= argc) {
@@ -561,6 +578,7 @@ int main(int argc, char** argv) {
     server->serviceArrivals();
     flix_wake_on_arrival(1);
     emscripten_set_main_loop_arg(
+        // Run one browser frame.
         // Callback time O(1), space O(1).
         [](void* handle) {
             auto* running = static_cast<flix::ServerHost*>(handle);

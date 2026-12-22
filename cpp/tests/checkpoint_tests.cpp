@@ -27,11 +27,13 @@ namespace {
 
 /// Sends one request and steps until its answer lands; then a second of
 /// ticks, which refills the request allowance it spent.
+/// Ask the checkpoint.
 /// Time O(T), space O(S) (including requestCheckpoint() and stepUntil()).
 bool ask(Harness& h, NetClient& client, CheckpointOp op, int slot = 0) {
     const std::uint32_t before = client.checkpoints().revision;
     client.requestCheckpoint(op, slot);
     const bool answered =
+        // Check the expected revision.
         // Callback time O(1), space O(1).
         h.stepUntil({&client}, [&] { return client.checkpoints().revision != before; }, 100);
     h.step(net::kTicksPerSecond, {&client});
@@ -39,15 +41,18 @@ bool ask(Harness& h, NetClient& client, CheckpointOp op, int slot = 0) {
 }
 
 /// The flower's body.
+/// Get the body.
 /// Time O(players), space O(1).
 Transform* bodyOf(Harness& h) {
     Transform* found = nullptr;
     Query<PlayerTag, Transform> people{h.server.world()};
+    // Find the matching player.
     // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { found = &t; });
     return found;
 }
 
+// Get the endless world.
 // Time O(maps), space O(1).
 GeneratedWorld* endlessWorld(Harness& h) {
     for (const MapData& map : h.server.worldMaps().maps())
@@ -57,6 +62,7 @@ GeneratedWorld* endlessWorld(Harness& h) {
 
 /// An open point, searched outward from `from` along a spiral of tile
 /// centres, whose section passes `want`.
+/// Find the open.
 /// Time O(tiles * steps + T), space O(S).
 template <class F>
 bool findOpen(Harness& h, Realm realm, Vec2 from, double maxTiles, F want, Vec2& out) {
@@ -80,8 +86,10 @@ bool findOpen(Harness& h, Realm realm, Vec2 from, double maxTiles, F want, Vec2&
 
 } // namespace
 
+// Check that infinite checkpoints place teleport cool down and remove.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(infinite_checkpoints_place_teleport_cool_down_and_remove) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("checkpoints", [](const std::string& path) {
         seedUser(path, "marker", "password7", false);
@@ -94,6 +102,7 @@ TEST(infinite_checkpoints_place_teleport_cool_down_and_remove) {
     client.setWorldMaps(&clientMaps);
     CHECK(loginAs(h, client, "marker", "password7"));
     client.joinGame(1920, 1080, "infinite", "Marker");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     h.step(net::kTicksPerSecond * 2, {&client});
@@ -111,6 +120,7 @@ TEST(infinite_checkpoints_place_teleport_cool_down_and_remove) {
     // second; whatever lives there must not end a test about checkpoints by
     // killing it ("Not while dead").
     Query<PlayerTag, Health> flowers{h.server.world()};
+    // Inspect the health of the flower.
     // Callback time O(1), space O(1).
     flowers.each([](Entity, PlayerTag&, Health& health) { health.invulnerableUntilMillis = 1e300; });
 
@@ -136,6 +146,7 @@ TEST(infinite_checkpoints_place_teleport_cool_down_and_remove) {
 
     // Another easy section takes one.
     Vec2 second;
+    // Check whether the position is open.
     // Callback time O(1), space O(1).
     CHECK(findOpen(h, realm, door, 200, [&](const GeneratedSection& s) {
         return s.key != 0 && s.key != doorSection.key && s.difficulty < kCheckpointDifficultyLimit;
@@ -148,6 +159,7 @@ TEST(infinite_checkpoints_place_teleport_cool_down_and_remove) {
 
     // Hard ground takes none.
     Vec2 hard;
+    // Check whether the position is open.
     // Callback time O(1), space O(1).
     if (findOpen(h, realm, door, 1500, [&](const GeneratedSection& s) {
             return s.key != 0 && s.difficulty >= kCheckpointDifficultyLimit;
@@ -180,6 +192,7 @@ TEST(infinite_checkpoints_place_teleport_cool_down_and_remove) {
 
     // A third, then the cap.
     Vec2 third;
+    // Check whether the position is open.
     // Callback time O(entries), space O(1).
     CHECK(findOpen(h, realm, door, 300, [&](const GeneratedSection& s) {
         if (s.key == 0 || s.difficulty >= kCheckpointDifficultyLimit) return false;
@@ -192,6 +205,7 @@ TEST(infinite_checkpoints_place_teleport_cool_down_and_remove) {
     CHECK(ask(h, client, CheckpointOp::Place));
     CHECK_EQ(client.checkpoints().entries.size(), std::size_t{3});
     Vec2 fourth;
+    // Check whether the position is open.
     // Callback time O(entries), space O(1).
     CHECK(findOpen(h, realm, door, 400, [&](const GeneratedSection& s) {
         if (s.key == 0 || s.difficulty >= kCheckpointDifficultyLimit) return false;
@@ -222,6 +236,7 @@ TEST(infinite_checkpoints_place_teleport_cool_down_and_remove) {
     if (record != nullptr) CHECK_EQ(record->checkpoints.size(), std::size_t{2});
 }
 
+// Check that infinite checkpoints survive a save and a load.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(infinite_checkpoints_survive_a_save_and_a_load) {
     const std::string path = tempPath("checkpoints-db");
@@ -273,8 +288,10 @@ TEST(infinite_checkpoints_survive_a_save_and_a_load) {
     std::remove((path + ".journal").c_str());
 }
 
+// Check that infinite checkpoints are refused outside the infinite.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(infinite_checkpoints_are_refused_outside_the_infinite) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("checkpoints-elsewhere", [](const std::string& path) {
         seedUser(path, "garden", "password7", false);
@@ -283,6 +300,7 @@ TEST(infinite_checkpoints_are_refused_outside_the_infinite) {
     NetClient client;
     CHECK(loginAs(h, client, "garden", "password7"));
     client.joinGame(1920, 1080, "", "Garden");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
     CHECK(ask(h, client, CheckpointOp::Place));

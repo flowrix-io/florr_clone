@@ -3,6 +3,7 @@
 
 namespace flix::net {
 
+// Write the admin dashboard player.
 // Time O(bytes), space O(bytes).
 void writeAdminDashboardPlayer(ByteWriter& w, const AdminDashboardPlayer& row) {
     w.u32(row.connection);
@@ -12,6 +13,7 @@ void writeAdminDashboardPlayer(ByteWriter& w, const AdminDashboardPlayer& row) {
     w.u8(row.flags);
 }
 
+// Read the admin dashboard player.
 // Time O(bytes), space O(bytes).
 bool readAdminDashboardPlayer(ByteReader& r, AdminDashboardPlayer& out) {
     out.connection = r.u32();
@@ -24,6 +26,7 @@ bool readAdminDashboardPlayer(ByteReader& r, AdminDashboardPlayer& out) {
     return r.ok();
 }
 
+// Write the admin dashboard stack.
 // Time O(1), space O(1).
 void writeAdminDashboardStack(ByteWriter& w, const AdminDashboardStack& stack) {
     w.u16(stack.petalIndex);
@@ -31,6 +34,7 @@ void writeAdminDashboardStack(ByteWriter& w, const AdminDashboardStack& stack) {
     w.u32(stack.count);
 }
 
+// Read the admin dashboard stack.
 // Time O(1), space O(1).
 bool readAdminDashboardStack(ByteReader& r, AdminDashboardStack& out) {
     out.petalIndex = r.u16();

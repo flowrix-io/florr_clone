@@ -29,15 +29,19 @@ struct TrialProgressData {
         int claimedRooms = 0;
         bool claimedBonus = false;
 
+        // Get the cleared rooms.
         // Time O(items), space O(1).
         int clearedRooms() const {
             if (legacyCleared) return kTrialChambersPerFloor;
             return static_cast<int>(
+                // Check whether the entry matches.
                 // Callback time O(1), space O(1).
                 std::count_if(rooms.begin(), rooms.end(), [](int stars) { return stars >= 0; }));
         }
+        // Check whether the room has been cleared.
         // Time O(items), space O(1).
         bool cleared() const { return clearedRooms() == kTrialChambersPerFloor; }
+        // Get the best stars.
         // Time O(1), space O(1).
         int bestStars() const {
             int total = 0;
@@ -45,12 +49,15 @@ struct TrialProgressData {
                 total += std::max(0, stars);
             return std::max(legacyBest, total);
         }
+        // Check the unlocks next.
         // Time O(items), space O(1).
         bool unlocksNext() const {
             return grandfatheredUnlock || (cleared() && bestStars() >= kTrialStarsToUnlockNextFloor);
         }
+        // Check the earned bonus.
         // Time O(items), space O(1).
         bool earnedBonus() const { return cleared() && bestStars() == 9; }
+        // Check whether the reward can be claimed.
         // Time O(items), space O(1).
         bool claimable() const {
             return claimedRooms < clearedRooms() || (earnedBonus() && !claimedBonus);
@@ -63,6 +70,7 @@ struct TrialProgressData {
 // arrays of booleans for clears and bonuses, and 0/1/2 for claimed rewards.
 static_assert(kTrialFloorCount <= 32, "trial floor masks are stored as u32");
 
+// Get the saved floor flag.
 // Time O(1), space O(1).
 int savedFloorFlag(const Json& flags, std::size_t index) {
     if (flags.isArray()) {
@@ -75,6 +83,7 @@ int savedFloorFlag(const Json& flags, std::size_t index) {
     return (static_cast<std::uint32_t>(mask) >> index) & 1u;
 }
 
+// Read the progress.
 // Time O(items + log fields), space O(1).
 TrialProgressData readProgress(const PlayerRecord& record, int season) {
     TrialProgressData out;
@@ -123,6 +132,7 @@ TrialProgressData readProgress(const PlayerRecord& record, int season) {
     return out;
 }
 
+// Write the progress.
 // Time O(log fields + items), space O(1).
 void writeProgress(PlayerRecord& record, const TrialProgressData& data) {
     Json root = Json::object();
@@ -162,6 +172,7 @@ void writeProgress(PlayerRecord& record, const TrialProgressData& data) {
     record.extra["trialGrounds"] = std::move(root);
 }
 
+// Get the unlocked floor.
 // Time O(iterations + items), space O(1).
 int unlockedFloor(const TrialProgressData& data) {
     int unlocked = 1;
@@ -170,6 +181,7 @@ int unlockedFloor(const TrialProgressData& data) {
     return unlocked;
 }
 
+// Check the safe trial mob.
 // Time O(bytes), space O(bytes).
 bool safeTrialMob(std::string_view id) {
     // Chains, nests and fixtures can create bodies that are not part of the
@@ -179,6 +191,7 @@ bool safeTrialMob(std::string_view id) {
            id != "tomb";
 }
 
+// Get the trial mob ID.
 // Time O(mobs * bytes + rules), space O(mobs + bytes + rules) (amortized).
 const char* trialMobId(WaveBiome biome, int floor, int chamber, int wave, Rng& roster) {
     if (floor == 20) {
@@ -206,6 +219,7 @@ const char* trialMobId(WaveBiome biome, int floor, int chamber, int wave, Rng& r
     return candidates[pick];
 }
 
+// Get the chamber stars.
 // Time O(1), space O(1).
 int chamberStars(int floor, int chamber, int deaths, double elapsedSeconds) {
     if (trialChallenge(floor, chamber) == TrialChallenge::Defeat) {
@@ -237,6 +251,7 @@ struct ParkedTrialRun {
     std::vector<std::pair<Vec2, double>> mobs; // offset from kWavesCentre, health fraction
 };
 
+// Read the parked run.
 // Time O(bytes + mobs * log fields), space O(bytes) (amortized).
 ParkedTrialRun readParkedRun(const PlayerRecord& record) {
     ParkedTrialRun out;
@@ -275,12 +290,14 @@ ParkedTrialRun readParkedRun(const PlayerRecord& record) {
 
 } // namespace
 
+// Get the unlocked trial floor.
 // Time O(n), space O(1).
 int GameServer::unlockedTrialFloor(Session& session) {
     const PlayerRecord* record = database_.findProgress(session.userId);
     return record != nullptr ? unlockedFloor(readProgress(*record, kTrialSeason)) : 1;
 }
 
+// Check whether the trial grounds are unlocked.
 // Time O(log fields + bytes), space O(1).
 bool GameServer::trialGroundsUnlocked(Session& session) {
     if (!session.authenticated()) return false;
@@ -290,6 +307,7 @@ bool GameServer::trialGroundsUnlocked(Session& session) {
     return record != nullptr && record->extra["trialGrounds"]["unlocked"].asBool(false);
 }
 
+// Advance the trial secret discovery.
 // Time O(sessions * log fields + T), space O(S).
 void GameServer::stepTrialSecretDiscovery() {
     bool gardenFound = false;
@@ -329,6 +347,7 @@ void GameServer::stepTrialSecretDiscovery() {
     }
 }
 
+// Send the trial progress.
 // Time O(T), space O(S) (including findProgress() and readProgress()).
 void GameServer::sendTrialProgress(Session& session, net::Connection* connection) {
     if (!session.authenticated()) return;
@@ -355,6 +374,7 @@ void GameServer::sendTrialProgress(Session& session, net::Connection* connection
     connection->send(w);
 }
 
+// Start the trial.
 // Time O(n^2 + T), space O(bytes + mobs + S) (amortized).
 void GameServer::startTrial(Session& session, int floor) {
     const int slot = trialRealmIndex(session.trialRealm);
@@ -447,6 +467,7 @@ void GameServer::startTrial(Session& session, int floor) {
     }
 }
 
+// Park the trial runs.
 // Time O(n log n), space O(bytes) (expected).
 void GameServer::parkTrialRuns() {
     for (TrialRun& trial : trials_) {
@@ -482,6 +503,7 @@ void GameServer::parkTrialRuns() {
             Json mobs = Json::array();
             if (!trial.awaitingWave) {
                 Query<TrialMob> standing{world_};
+                // Inspect the health of the standing.
                 // Callback time O(log fields), space O(1).
                 standing.each([&](Entity mob, TrialMob&) {
                     const BodySegment* segment = world_.tryGet<BodySegment>(mob);
@@ -507,6 +529,7 @@ void GameServer::parkTrialRuns() {
     }
 }
 
+// Prepare the trial chamber.
 // Time O(n^2), space O(bytes) (expected).
 void GameServer::prepareTrialChamber(TrialRun& trial, double nowMillis, bool playTransition) {
     auto found = sessions_.find(trial.owner);
@@ -533,6 +556,7 @@ void GameServer::prepareTrialChamber(TrialRun& trial, double nowMillis, bool pla
     sendTrialState(session, trial);
 }
 
+// Spawn the trial chamber.
 // Time O(T), space O(S) (including clearTrialMobs() and spawnTrialWave()).
 void GameServer::spawnTrialChamber(TrialRun& trial, double nowMillis) {
     auto found = sessions_.find(trial.owner);
@@ -552,6 +576,7 @@ void GameServer::spawnTrialChamber(TrialRun& trial, double nowMillis) {
     sendTrialState(found->second, trial);
 }
 
+// Handle a request to start a trial chamber.
 // Time O(T), space O(S) (including spawnTrialChamber()).
 void GameServer::handleStartTrialChamber(Session& session, ByteReader& reader) {
     const int chamber = reader.u8();
@@ -565,6 +590,7 @@ void GameServer::handleStartTrialChamber(Session& session, ByteReader& reader) {
     if (phase == TrialPhase::Preparing) spawnTrialChamber(trial, clockMillis_);
 }
 
+// Spawn the trial wave.
 // Time O(items * iterations + T), space O(S) (including clearTrialMobs() and spawnMob()).
 void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis,
                                 const std::vector<TrialMobSpot>* resume) {
@@ -630,6 +656,7 @@ void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis,
         // boss multiplier is not applied by spawnMob here.
         const double healthScale = trialMobHealthScale(rarity);
         const double left = resume != nullptr ? (*resume)[static_cast<std::size_t>(i)].health : 1.0;
+        // Register the body as a trial mob and adjust its health.
         // Callback time O(1), space O(1).
         const auto enlist = [&](Entity body) {
             world_.add<TrialMob>(body);
@@ -652,6 +679,7 @@ void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis,
     }
 }
 
+// Advance the trials.
 // Time O(T), space O(S) (including stepTrial()).
 void GameServer::stepTrials(double nowMillis) {
     for (TrialRun& trial : trials_) {
@@ -659,6 +687,7 @@ void GameServer::stepTrials(double nowMillis) {
     }
 }
 
+// Advance the trial.
 // Time O(items + mobs + T), space O(S) (expected).
 void GameServer::stepTrial(TrialRun& trial, double nowMillis) {
     auto found = sessions_.find(trial.owner);
@@ -707,6 +736,7 @@ void GameServer::stepTrial(TrialRun& trial, double nowMillis) {
 
     int living = 0;
     Query<TrialMob> mobs{world_};
+    // Process each mob.
     // Callback time O(1), space O(1).
     mobs.each([&](Entity mob, TrialMob&) {
         const Transform* at = world_.tryGet<Transform>(mob);
@@ -744,6 +774,7 @@ void GameServer::stepTrial(TrialRun& trial, double nowMillis) {
     }
 }
 
+// Save the trial chamber.
 // Time O(T), space O(S) (including readProgress() and writeProgress()).
 void GameServer::saveTrialChamber(Session& session, TrialRun& trial, int stars) {
     PlayerRecord& record = database_.progress(session.userId);
@@ -758,6 +789,7 @@ void GameServer::saveTrialChamber(Session& session, TrialRun& trial, int stars) 
     sendTrialProgress(session);
 }
 
+// Leave the trial.
 // Time O(T), space O(S) (including finishTrial()).
 bool GameServer::leaveTrial(Session& session) {
     const int slot = trialRealmIndex(session.trialRealm);
@@ -768,6 +800,7 @@ bool GameServer::leaveTrial(Session& session) {
     return true;
 }
 
+// Finish the trial.
 // Time O(bytes + T), space O(bytes + S) (expected).
 void GameServer::finishTrial(TrialRun& trial, bool success, const std::string& reason) {
     auto found = sessions_.find(trial.owner);
@@ -802,6 +835,7 @@ void GameServer::finishTrial(TrialRun& trial, bool success, const std::string& r
     }
 }
 
+// Handle the request for the trial reward.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::handleClaimTrialReward(Session& session, net::Connection& connection,
                                         ByteReader& reader) {
@@ -829,6 +863,7 @@ void GameServer::handleClaimTrialReward(Session& session, net::Connection& conne
                 // Cumulative shares keep the exact floor total even when a
                 // reward cannot be divided evenly into three whole items.
                 const int unpaid = cleared - saved.claimedRooms;
+                // Get the share.
                 // Callback time O(1), space O(1).
                 const auto share = [&](int total) {
                     return static_cast<std::uint32_t>(total * cleared / kTrialChambersPerFloor -
@@ -902,6 +937,7 @@ void GameServer::handleClaimTrialReward(Session& session, net::Connection& conne
     sendTrialProgress(session, &connection);
 }
 
+// Abandon the trial.
 // Time O(n^2), space O(1).
 void GameServer::abandonTrial(Session& session) {
     const int slot = trialRealmIndex(session.trialRealm);
@@ -915,6 +951,7 @@ void GameServer::abandonTrial(Session& session) {
     terrain_->trialRadii[static_cast<std::size_t>(slot)] = kTrialArenaRadius;
 }
 
+// Clear the trial mobs.
 // Time O(n^2), space O(1).
 void GameServer::clearTrialMobs(TrialRun& trial) {
     // Every wild mob in the chamber, not only the TrialMob roster: what the
@@ -923,6 +960,7 @@ void GameServer::clearTrialMobs(TrialRun& trial) {
     std::vector<Entity> remove;
     Query<MobTag> mobs{world_};
     mobs.without<Pet>();
+    // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     mobs.each([&](Entity entity, MobTag&) {
         const Transform* at = world_.tryGet<Transform>(entity);
@@ -932,6 +970,7 @@ void GameServer::clearTrialMobs(TrialRun& trial) {
         destroyBody(entity);
 }
 
+// Send the trial state.
 // Time O(connections + bytes + frames), space O(bytes).
 void GameServer::sendTrialState(Session& session, const TrialRun& trial) {
     net::Connection* connection = listener_.find(session.connection);

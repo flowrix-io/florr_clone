@@ -94,6 +94,7 @@ inline constexpr int kMenuIconCount = sizeof(kMenuIcons) / sizeof(kMenuIcons[0])
 /// Looked up by name rather than by a hand-kept index: the strip's order and
 /// this table's order are different, and an index that silently shifts when a
 /// glyph is inserted puts the wrong picture on a button with nothing to fail.
+/// Get the menu icon index.
 /// Time O(iterations), space O(1).
 constexpr int menuIconIndex(const char* name) {
     for (int i = 0; i < kMenuIconCount; ++i) {

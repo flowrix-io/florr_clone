@@ -26,6 +26,7 @@ namespace {
 constexpr int kFrameSize = 200;
 constexpr Vec2 kAt{1000.0, 1000.0};
 
+// Get the entity.
 // Time O(1), space O(1).
 RemoteEntity entityOf(net::EntityKind kind, double radius) {
     RemoteEntity entity;
@@ -36,6 +37,7 @@ RemoteEntity entityOf(net::EntityKind kind, double radius) {
     return entity;
 }
 
+// Get the mob.
 // Time O(bytes + T), space O(bytes + S) (including mobIndex() and shippedContent()).
 RemoteEntity mobOf(const char* id, double radius) {
     RemoteEntity mob = entityOf(net::EntityKind::Mob, radius);
@@ -43,6 +45,7 @@ RemoteEntity mobOf(const char* id, double radius) {
     return mob;
 }
 
+// Get the petal.
 // Time O(bytes), space O(bytes).
 RemoteEntity petalOf(net::EntityKind kind, const ContentRegistry& content, const char* id,
                      Rarity rarity, double radius) {
@@ -53,12 +56,14 @@ RemoteEntity petalOf(net::EntityKind kind, const ContentRegistry& content, const
 }
 
 /// The colour at (`x`, `y`) of an RGBA frame `kFrameSize` across.
+/// Look up the pixel at the given position.
 /// Time O(1), space O(1).
 Color pixelAt(const std::vector<std::uint8_t>& rgba, int x, int y) {
     const std::size_t at = (static_cast<std::size_t>(y) * kFrameSize + x) * 4;
     return Color{rgba[at], rgba[at + 1], rgba[at + 2]};
 }
 
+// Check whether the values are close enough.
 // Time O(1), space O(1).
 bool near(Color a, Color b, int tolerance = 1) {
     return std::abs(a.r - b.r) <= tolerance && std::abs(a.g - b.g) <= tolerance &&
@@ -66,6 +71,7 @@ bool near(Color a, Color b, int tolerance = 1) {
 }
 
 /// A white frame with the pyramid's dark multiplied over it.
+/// Get the shaded frame.
 /// Time O(n^3), space O(items + height).
 std::vector<std::uint8_t> shadedFrame(DarkMap& dark, double timeSeconds) {
     Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
@@ -78,6 +84,7 @@ std::vector<std::uint8_t> shadedFrame(DarkMap& dark, double timeSeconds) {
 }
 
 /// One mob at `at` drawn on a dark map lit by `discs`, as a frame.
+/// Get the mob in the dark.
 /// Time O(T), space O(S) (including setRealm() and mobOf()).
 std::vector<std::uint8_t> mobInTheDark(Vec2 at, const std::vector<LightDisc>& discs) {
     WorldView view;
@@ -98,6 +105,7 @@ std::vector<std::uint8_t> mobInTheDark(Vec2 at, const std::vector<LightDisc>& di
 
 } // namespace
 
+// Check that a dark map lights what florr lights and how far.
 // Time O(T), space O(S) (including shippedContent() and mobOf()).
 TEST(a_dark_map_lights_what_florr_lights_and_how_far) {
     const ContentRegistry& content = testsupport::shippedContent();
@@ -127,6 +135,7 @@ TEST(a_dark_map_lights_what_florr_lights_and_how_far) {
     })",
                                    error));
     // florr: a dropped bulb, 200 and 100 more a rarity, 2000 from Eternal up.
+    // Check whether the target can be reached.
     // Callback time O(bytes), space O(bytes).
     const auto reach = [&](net::EntityKind kind, const char* id, Rarity rarity) {
         return lightReach(petalOf(kind, petals, id, rarity, 10), &petals);
@@ -145,6 +154,7 @@ TEST(a_dark_map_lights_what_florr_lights_and_how_far) {
     CHECK_NEAR(lightReach(sunPet, &content), 220.0, 1e-9);
 }
 
+// Check that a light eases in and out where it last was then is forgotten.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_light_eases_in_and_out_where_it_last_was_then_is_forgotten) {
     DarkMap dark;
@@ -167,6 +177,7 @@ TEST(a_light_eases_in_and_out_where_it_last_was_then_is_forgotten) {
     CHECK(dark.lights().count(5) == 0);
 }
 
+// Check that the dark is the maps colour multiplied in lifted by half white discs.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_dark_is_the_maps_colour_multiplied_in_lifted_by_half_white_discs) {
     // florr: the pyramid's #120D00 lifted a tenth toward white.
@@ -197,6 +208,7 @@ TEST(the_dark_is_the_maps_colour_multiplied_in_lifted_by_half_white_discs) {
     CHECK(near(pixelAt(two, 2, 2), Color{41, 37, 25}));
 }
 
+// Check that on a dark map nothing on the ground is drawn out of the light.
 // Time O(T), space O(S) (including mobInTheDark() and differingPixels()).
 TEST(on_a_dark_map_nothing_on_the_ground_is_drawn_out_of_the_light) {
     const std::vector<std::uint8_t> blank = mobInTheDark(kAt + Vec2{5000.0, 0.0}, {});

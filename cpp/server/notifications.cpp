@@ -26,6 +26,7 @@ constexpr std::size_t kNotificationHistory = 1000;
 // Outside the file's own namespace, and declared in game_server.h, because the
 // console's `notification` command (server/chat_commands.cpp) asks it which
 // tags are real.
+// Get the notification kind.
 // Time O(1), space O(1).
 net::NotificationKind notificationKind(const std::string& type) {
     if (type == "super_craft") return net::NotificationKind::SuperCraft;
@@ -42,6 +43,7 @@ net::NotificationKind notificationKind(const std::string& type) {
 
 namespace {
 
+// Check for a craft.
 // Time O(1), space O(1).
 bool isCraft(net::NotificationKind kind) {
     return kind == net::NotificationKind::SuperCraft || kind == net::NotificationKind::EternalCraft ||
@@ -51,6 +53,7 @@ bool isCraft(net::NotificationKind kind) {
 /// The petal a craft row written before rows carried a `subject` names, read
 /// back out of its sentence: "<A|An|The> <Tier> <Petal>[ xN] has been
 /// crafted|forged by ...". kNoPetal when the sentence is not that shape.
+/// Get the crafted petal.
 /// Time O(items * bytes), space O(bytes).
 std::uint16_t craftedPetalOf(const ContentRegistry& content, const std::string& message) {
     std::size_t end = message.find(" has been crafted by ");
@@ -76,6 +79,7 @@ std::uint16_t craftedPetalOf(const ContentRegistry& content, const std::string& 
 }
 
 /// The same, for a universal spawn: "A Universal <Mob> has spawned in ...".
+/// Get the spawned mob.
 /// Time O(items * bytes), space O(bytes).
 std::uint16_t spawnedMobOf(const ContentRegistry& content, const std::string& message) {
     const std::string lead = "A Universal ";
@@ -94,6 +98,7 @@ std::uint16_t spawnedMobOf(const ContentRegistry& content, const std::string& me
 /// What the panel draws a row's icon from: the index of the petal a craft
 /// made, or of the mob a universal spawn placed, and kInvalidIndex for
 /// anything else -- or for a subject this build's content no longer has.
+/// Get the subject index.
 /// Time O(log fields + items * bytes), space O(bytes).
 std::uint16_t subjectIndex(const ContentRegistry& content, const Json& entry,
                            net::NotificationKind kind) {
@@ -109,6 +114,7 @@ std::uint16_t subjectIndex(const ContentRegistry& content, const Json& entry,
 
 } // namespace
 
+// Add the notification.
 // Time O(n + T), space O(bytes + S) (including shNotify() and rawArrayTable()).
 void GameServer::addNotification(const std::string& type, const std::string& message,
                                  const std::string& subject) {
@@ -139,6 +145,7 @@ void GameServer::addNotification(const std::string& type, const std::string& mes
     database_.markDirty();
 }
 
+// Handle the request for the notifications.
 // Time O(n^2 + T), space O(n + S) (amortized).
 void GameServer::handleNotifications(net::Connection& connection, ByteReader& reader) {
     const std::uint16_t limit = reader.u16();
@@ -166,6 +173,7 @@ void GameServer::handleNotifications(net::Connection& connection, ByteReader& re
             rows.push_back({&entry, stamp});
         }
     }
+    // Compare rows by stamp.
     // Callback time O(1), space O(1).
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.stamp > b.stamp; });
 

@@ -30,6 +30,7 @@ constexpr int kFrameSize = 160;
 
 /// One plain disc of a colour of its own, so piles built of different petals
 /// read as different pixels.
+/// Get the disc petal.
 /// Time O(bytes), space O(bytes).
 std::string discPetal(const char* id, const char* fill) {
     return std::string("\"") + id + "\": {\"name\":\"" + id +
@@ -42,8 +43,10 @@ std::string discPetal(const char* id, const char* fill) {
 /// A garbage mob and eight petals for it to be built from. No egg: a
 /// synthesised garbage egg would sort first and paint the empty artwork, so
 /// any pile that picked it would be partly invisible.
+/// Get the pile content.
 /// Time O(T), space O(S).
 const ContentRegistry& pileContent() {
+    // Load the shared content registry.
     // Callback time O(bytes + T), space O(bytes + S).
     static const ContentRegistry registry = [] {
         ContentRegistry r;
@@ -69,8 +72,10 @@ const ContentRegistry& pileContent() {
     return registry;
 }
 
+// Get the pile sprites.
 // Time O(T), space O(S).
 const SpriteCache& pileSprites() {
+    // Prepare the test sprites.
     // Callback time O(T), space O(S) (including build() and pileContent()).
     static const SpriteCache sprites = [] {
         SpriteCache cache;
@@ -81,6 +86,7 @@ const SpriteCache& pileSprites() {
 }
 
 /// The frame with the camera on a garbage pile `netId` standing at `at`.
+/// Get the pile frame.
 /// Time O(bytes^2 + T), space O(bytes + S).
 std::vector<std::uint8_t> pileFrame(std::uint32_t netId, Vec2 at) {
     WorldView view;
@@ -115,6 +121,7 @@ std::vector<std::uint8_t> pileFrame(std::uint32_t netId, Vec2 at) {
 
 } // namespace
 
+// Check that a garbage pile stays the same pile when it is pushed.
 // Time O(T), space O(S) (including mobIndex() and pileContent()).
 TEST(a_garbage_pile_stays_the_same_pile_when_it_is_pushed) {
     if (pileContent().mobIndex("garbage") == kInvalidIndex) {

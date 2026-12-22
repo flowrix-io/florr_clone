@@ -20,6 +20,7 @@ FLIX_COMPONENT(flix::UniversalDash);
 namespace flix {
 // Run after AI and before movement. A dash locks its heading for 650 ms;
 // normal steering resumes afterwards. Only encounter roots get this attack.
+// Run the universal dashes.
 // Time O(entities + T), space O(entities + S) (including target checks).
 inline void runUniversalDashes(World& world, const ContentRegistry& content,
                                double nowMillis, Rng& rng) {
@@ -44,6 +45,7 @@ inline void runUniversalDashes(World& world, const ContentRegistry& content,
         double nearest = std::numeric_limits<double>::infinity();
         Vec2 direction{};
         Query<PlayerTag, Transform> players{world};
+        // Process each player.
         // Callback time O(1), space O(1).
         players.each([&](Entity player, PlayerTag&, Transform& target) {
             if (target.realm != at.realm || !isStanding(world, player) ||

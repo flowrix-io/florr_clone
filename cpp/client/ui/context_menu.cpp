@@ -39,6 +39,7 @@ constexpr double kScreenPad = 4.0;
 
 } // namespace
 
+// Open the context menu.
 // Time O(items * bytes), space O(bytes).
 void ContextMenu::open(Vec2 at, std::vector<Item> items, int viewWidth, int viewHeight) {
     items_ = std::move(items);
@@ -57,12 +58,14 @@ void ContextMenu::open(Vec2 at, std::vector<Item> items, int viewWidth, int view
     if (card.bottom() > viewHeight - kScreenPad) at_.y = std::max(kScreenPad, at_.y - card.h);
 }
 
+// Close the context menu.
 // Time O(items), space O(1).
 void ContextMenu::close() {
     open_ = false;
     items_.clear();
 }
 
+// Find the bounds of the context menu.
 // Time O(items * bytes), space O(bytes).
 Rect ContextMenu::bounds() const {
     double width = kMinWidth;
@@ -72,11 +75,13 @@ Rect ContextMenu::bounds() const {
     return {at_.x, at_.y, width, kPadY * 2 + static_cast<double>(items_.size()) * kRowHeight};
 }
 
+// Check whether the context menu contains the requested value.
 // Time O(items * bytes), space O(bytes).
 bool ContextMenu::contains(Vec2 point) const {
     return open_ && bounds().contains(point);
 }
 
+// Update the context menu.
 // Time O(items + T), space O(S).
 ContextAction ContextMenu::update(Canvas& canvas, Window& window) {
     if (!open_) return ContextAction::None;

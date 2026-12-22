@@ -15,6 +15,7 @@ inline constexpr char kFarmBoostTag[] = "\x01"
 inline constexpr char kFarmLootTag[] = "\x01"
                                        "farm-loot:";
 
+// Append the loot adjustment.
 // Time O(bytes), space O(bytes).
 inline void appendLootAdjustment(std::string& message, std::uint16_t petal, Rarity rarity, int delta) {
     if (delta == 0) return;

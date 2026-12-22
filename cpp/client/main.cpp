@@ -42,6 +42,7 @@ flix::App* g_app = nullptr;
 constexpr const char* kSessionName = "session";
 #endif
 
+// Print command-line help.
 // Time O(bytes), space O(1).
 void usage(const char* program) {
     std::printf("usage: %s [options]\n"
@@ -89,6 +90,7 @@ void usage(const char* program) {
 
 #ifdef __EMSCRIPTEN__
 /// The rest of main()'s work, run once the loader has been painted.
+/// Start the game client.
 /// Time O(contentBytes + T), space O(contentBytes + S) (including app startup).
 void startClient(const flix::AppConfig& config) {
     std::string error;
@@ -102,11 +104,13 @@ void startClient(const flix::AppConfig& config) {
 
     // The native client saves from run(), on its way out. A tab has no way
     // out, so the page's own teardown is what stands in for it.
+    // Save the client state when the page closes.
     // Callback time O(1), space O(1).
     flix::web::onPageHide([] {
         if (g_app) g_app->persist();
     });
     emscripten_set_main_loop_arg(
+        // Run one browser frame.
         // Callback time O(1), space O(1).
         [](void* handle) {
             auto* running = static_cast<flix::App*>(handle);
@@ -126,6 +130,7 @@ void startClient(const flix::AppConfig& config) {
 
 } // namespace
 
+// Start the game client.
 // Time O(setup + frames * frameCost), space O(state) (over the session).
 int main(int argc, char** argv) {
     flix::AppConfig config;
@@ -136,6 +141,7 @@ int main(int argc, char** argv) {
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
+        // Read the next value.
         // Callback time O(bytes), space O(1).
         const auto next = [&](const char* name) -> const char* {
             if (i + 1 >= argc) {
@@ -162,6 +168,7 @@ int main(int argc, char** argv) {
             // Matched against the menu's own label, lowercased and with the
             // spaces taken out, so "mobgallery" reaches "Mob Gallery" without
             // a second table of names to keep in step with the first.
+            // Get the slug.
             // Callback time O(bytes), space O(bytes).
             const auto slug = [](const std::string& text) {
                 std::string out;
@@ -304,6 +311,7 @@ int main(int argc, char** argv) {
     }
     static flix::AppConfig pending;
     pending = config;
+    // Start the client after the first paint.
     // Callback time O(1), space O(1).
     flix::web::afterPaint([] { startClient(pending); });
     return 0;

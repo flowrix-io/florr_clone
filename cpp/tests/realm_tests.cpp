@@ -36,19 +36,23 @@ using flix::testsupport::Harness;
 using flix::testsupport::playersVisibleTo;
 
 /// Logs a fresh account in and joins with a spawn choice.
+/// Join the game as the selected player.
 /// Time O(bytes + T), space O(bytes + S).
 bool joinAs(Harness& h, NetClient& client, const char* name, const std::string& choice) {
     if (!connectClient(h, client)) return false;
     client.requestRegister(name, "password9");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
         return false;
     }
     client.joinGame(1280, 720, choice, name);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; })) {
         return false;
     }
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.view().self().netId != 0; });
 }
@@ -59,6 +63,7 @@ bool joinAs(Harness& h, NetClient& client, const char* name, const std::string& 
 // Terrain answers per realm
 // ---------------------------------------------------------------------------
 
+// Check that the arena is a ring and the terrain keeps bodies inside it.
 // Time O(T), space O(S) (including blocked() and resolveWall()).
 TEST(the_arena_is_a_ring_and_the_terrain_keeps_bodies_inside_it) {
     Terrain terrain;   // ungenerated: the overworld is all ground here
@@ -85,6 +90,7 @@ TEST(the_arena_is_a_ring_and_the_terrain_keeps_bodies_inside_it) {
     CHECK(terrain.outside(outside, Realm::Arena));
 }
 
+// Check that the maze lives at its own origin and its walls answer for it.
 // Time O(items^2 + T), space O(S).
 TEST(the_maze_lives_at_its_own_origin_and_its_walls_answer_for_it) {
     Terrain terrain;
@@ -141,6 +147,7 @@ TEST(the_maze_lives_at_its_own_origin_and_its_walls_answer_for_it) {
 // Nothing crosses a realm
 // ---------------------------------------------------------------------------
 
+// Check that replication streams a viewer only its own realm.
 // Time O(T), space O(S) (including build() and applySnapshot()).
 TEST(replication_streams_a_viewer_only_its_own_realm) {
     World world;
@@ -149,6 +156,7 @@ TEST(replication_streams_a_viewer_only_its_own_realm) {
     ClientView view;
     EventQueue events;
 
+    // Add the body.
     // Callback time O(1), space O(1).
     const auto addBody = [&](Realm realm, bool player) {
         const Entity e = world.create();
@@ -201,6 +209,7 @@ TEST(replication_streams_a_viewer_only_its_own_realm) {
     }
 }
 
+// Check that the mode spawner fills only the realms someone is in.
 // Time O(bodies + T), space O(S).
 TEST(the_mode_spawner_fills_only_the_realms_someone_is_in) {
     // Every mob the arena and the maze are stocked with is looked up in the
@@ -218,17 +227,21 @@ TEST(the_mode_spawner_fills_only_the_realms_someone_is_in) {
     Rng rng(0xBEEF);
     setActiveMazeDay(3);
 
+    // Rebuild the grid.
     // Callback time O(bodies + T), space O(S).
     const auto rebuildGrid = [&] {
         grid.clear();
         Query<Transform, Body> bodies{world};
+        // Add the body to the spatial grid.
         // Callback time O(cells + newSlots), space O(S) (including insert()).
         bodies.each([&](Entity e, Transform& t, Body& b) { grid.insert(e, t.realm, t.position, b.radius); });
     };
+    // Count the matching entries.
     // Callback time O(mobs), space O(1).
     const auto countIn = [&](Realm realm) {
         int n = 0;
         Query<MobTag, Transform> mobs{world};
+        // Count matching mobs.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& t) { if (t.realm == realm) ++n; });
         return n;
@@ -259,6 +272,7 @@ TEST(the_mode_spawner_fills_only_the_realms_someone_is_in) {
     CHECK_EQ(countIn(Realm::Overworld), 0);
     CHECK_EQ(countIn(Realm::Maze), 0);
     Query<MobTag, Transform, Body> arenaBodies{world};
+    // Check each arena bodie against the expected state.
     // Callback time O(1), space O(1).
     arenaBodies.each([&](Entity, MobTag&, Transform& t, Body& body) {
         if (t.realm != Realm::Arena) return;
@@ -281,6 +295,7 @@ TEST(the_mode_spawner_fills_only_the_realms_someone_is_in) {
     CHECK_EQ(countIn(Realm::Overworld), 0);
     Query<MobTag, Transform, MobType> mazeBodies{world};
     int bosses = 0;
+    // Check each maze bodie against the expected state.
     // Callback time O(1), space O(1).
     mazeBodies.each([&](Entity e, MobTag&, Transform& t, MobType& type) {
         if (t.realm != Realm::Maze) return;
@@ -303,6 +318,7 @@ TEST(the_mode_spawner_fills_only_the_realms_someone_is_in) {
 // Over the wire
 // ---------------------------------------------------------------------------
 
+// Check that a client that picks the maze arrives in it and cannot walk through its walls.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_client_that_picks_the_maze_arrives_in_it_and_cannot_walk_through_its_walls) {
     Harness h("maze-join");
@@ -349,19 +365,23 @@ TEST(a_client_that_picks_the_maze_arrives_in_it_and_cannot_walk_through_its_wall
     // has since walked over to the flower is a mob doing its job. The
     // ModeSpawner test above measures the stand-off where it applies.)
     Query<MobTag, Transform> mobs{world};
+    // Count the maze mobs.
     // Callback time O(mobs), space O(1).
     const auto countMazeMobs = [&] {
         int n = 0;
+        // Count matching mobs.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& t) { if (t.realm == Realm::Maze) ++n; });
         return n;
     };
+    // Check whether the maze population passed the threshold.
     // Callback time O(mobs), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return countMazeMobs() > 100; }, 900));
     const Vec2 me = world.get<Transform>(body).position;
     Entity nearest = NULL_ENTITY;
     double nearestDist = 1e18;
     double farthestDist = 0;
+    // Check each mob against the expected state.
     // Callback time O(1), space O(1).
     mobs.each([&](Entity e, MobTag&, Transform& t) {
         if (t.realm != Realm::Maze) return;
@@ -384,6 +404,7 @@ TEST(a_client_that_picks_the_maze_arrives_in_it_and_cannot_walk_through_its_wall
         world.get<Transform>(nearest).position =
             h.server.terrain().findOpenSpawn(h.probeRng, me, 200.0, Realm::Maze);
         const std::uint32_t nearestNetId = world.get<NetId>(nearest).value;
+        // Check whether the client view reflects the change.
         // Callback time O(1), space O(1) (expected).
         CHECK(h.stepUntil({&client}, [&] {
             return client.view().entities().count(nearestNetId) == 1;
@@ -391,6 +412,7 @@ TEST(a_client_that_picks_the_maze_arrives_in_it_and_cannot_walk_through_its_wall
     }
 }
 
+// Check that a saved PvP choice starts in the overworld.
 // Time O(setup + T), space O(state + S).
 TEST(a_saved_pvp_choice_starts_in_the_overworld) {
     Harness h("retired-arena");
@@ -405,11 +427,13 @@ TEST(a_saved_pvp_choice_starts_in_the_overworld) {
     CHECK(!h.server.world().get<Faction>(body).friendlyFireEnabled);
 }
 
+// Check that a maze run is played one rarity down on the mazes own track.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_maze_run_is_played_one_rarity_down_on_the_mazes_own_track) {
     // The maze plays the account's ring a tier lower, locks it for the run,
     // and keeps its XP and talents on a track of their own -- so a maze run
     // can neither inflate nor spend the outside level.
+    // Prepare the test database.
     // Callback time O(bytes), space O(1).
     Harness h("maze-track", [](const std::string& path) {
         // An account with a rare ring, a super in an orbiting slot, and a
@@ -432,14 +456,17 @@ TEST(a_maze_run_is_played_one_rarity_down_on_the_mazes_own_track) {
     NetClient client;
     CHECK(connectClient(h, client));
     client.requestLogin("weaver", "mazepass9");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     const int outsideLevel = client.profile().level;
     CHECK(outsideLevel > 1);
 
     client.joinGame(1280, 720, kMazeSpawnChoice, "weaver");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().self().netId != 0; }));
 
@@ -460,6 +487,7 @@ TEST(a_maze_run_is_played_one_rarity_down_on_the_mazes_own_track) {
 
     // And the bar the client draws says the same thing, or it would advertise
     // a rarity the flower is not swinging.
+    // Check the updated loadout.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.profile().loadout.size() == kLoadoutSlots; }));
     CHECK(client.profile().loadout[0].rarity == Rarity::Uncommon);
@@ -482,6 +510,7 @@ TEST(a_maze_run_is_played_one_rarity_down_on_the_mazes_own_track) {
     // XP earned inside lands on the maze track, never on the outside total.
     world.get<PlayerProgress>(body).totalXp += 5000;
     client.leaveGame();
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
     const PlayerRecord* saved = h.server.database().findProgress("u-weaver");
@@ -491,6 +520,7 @@ TEST(a_maze_run_is_played_one_rarity_down_on_the_mazes_own_track) {
         CHECK_NEAR(saved->mazeTotalXp, 5000.0, 1e-6);
     }
     // Back on the title screen the account's own ring is what is shown again.
+    // Check the updated loadout.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         return !client.profile().loadout.empty() &&
@@ -499,6 +529,7 @@ TEST(a_maze_run_is_played_one_rarity_down_on_the_mazes_own_track) {
     CHECK_EQ(client.profile().level, outsideLevel);
 }
 
+// Check that the desert portal still takes a player into the pyramid.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_desert_portal_still_takes_a_player_into_the_pyramid) {
     Harness h("pyramid-portal", {}, flix::testsupport::dataDir(), 0);
@@ -515,6 +546,7 @@ TEST(the_desert_portal_still_takes_a_player_into_the_pyramid) {
     for (const MapElement& pad : desert->elements()) {
         if (pad.kind != MapElementKind::Teleporter || pad.targetMap != "pyramid") continue;
         h.server.world().get<Transform>(body).position = pad.centre();
+        // Check which realm the client sees.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client}, [&] {
             const MapData* current = maps.forRealm(client.view().realm());
@@ -525,6 +557,7 @@ TEST(the_desert_portal_still_takes_a_player_into_the_pyramid) {
     CHECK(false);
 }
 
+// Check that a maze flower and an overworld flower never see each other.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_maze_flower_and_an_overworld_flower_never_see_each_other) {
     // No bots: a bot can be born in the very door a joining player is put
@@ -556,9 +589,11 @@ TEST(a_maze_flower_and_an_overworld_flower_never_see_each_other) {
     if (body != NULL_ENTITY) {
         world.get<Health>(body).current = 0;
         world.add<Dead>(body, Dead{NULL_ENTITY});
+        // Check whether the player has died.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&outside, &inside}, [&] { return inside.dead(); }));
         inside.requestRespawn();
+        // Check the expected reborn.
         // Callback time O(players * bytes), space O(1).
         CHECK(h.stepUntil({&outside, &inside}, [&] {
             const Entity reborn = bodyNamed(world, "minotaur");
@@ -584,6 +619,7 @@ namespace {
 /// channel. Used for the two places a realm paints something genuinely dark:
 /// the void beyond a realm's bounds, which is the black the frame is cleared
 /// to, and the arena's surround.
+/// Get the dark fraction.
 /// Time O(items), space O(1).
 double darkFraction(Canvas& canvas, int threshold) {
     const std::vector<std::uint8_t> pixels =
@@ -604,6 +640,7 @@ double darkFraction(Canvas& canvas, int threshold) {
 /// the biome ground rather than a dark colour of its own, so no threshold
 /// separates it from the corridor beside it -- what does is that the wash is
 /// four fifths as bright as what it covers.
+/// Get the mean brightness.
 /// Time O(items), space O(1).
 double meanBrightness(Canvas& canvas) {
     const std::vector<std::uint8_t> pixels =
@@ -624,6 +661,7 @@ double meanBrightness(Canvas& canvas) {
 /// The frame is small by default because most of these questions are about
 /// what a whole screenful comes out like; the size widens for the ones that
 /// are about what a real 1920-wide window sees of a 1000-unit maze cell.
+/// Render the realm.
 /// Time O(T), space O(S) (including setRealm() and draw()).
 Canvas renderRealm(Realm realm, Vec2 at, double zoom = 1.0, int width = 320, int height = 180) {
     Canvas canvas = Canvas::createVirtual(width, height);
@@ -638,6 +676,7 @@ Canvas renderRealm(Realm realm, Vec2 at, double zoom = 1.0, int width = 320, int
     return canvas;
 }
 
+// Render the dark.
 // Time O(T), space O(S) (including renderRealm() and darkFraction()).
 double renderDark(Realm realm, Vec2 at, int threshold, double zoom = 1.0, int width = 320,
                   int height = 180) {
@@ -645,6 +684,7 @@ double renderDark(Realm realm, Vec2 at, int threshold, double zoom = 1.0, int wi
     return darkFraction(canvas, threshold);
 }
 
+// Render the brightness.
 // Time O(T), space O(S) (including renderRealm() and meanBrightness()).
 double renderBrightness(Realm realm, Vec2 at, double zoom = 1.0, int width = 320,
                         int height = 180) {
@@ -655,6 +695,7 @@ double renderBrightness(Realm realm, Vec2 at, double zoom = 1.0, int width = 320
 /// A cell of `value` well inside the maze, so a frame centred on it is not
 /// half filled with the black beyond the square. Returns false when the
 /// layout has none, which no shipped one does.
+/// Find the cell.
 /// Time O(items^2), space O(1).
 bool findCell(const Maze& maze, std::uint8_t value, int margin, Vec2& out) {
     for (int gy = margin; gy < maze.gridDim() - margin; ++gy) {
@@ -669,6 +710,7 @@ bool findCell(const Maze& maze, std::uint8_t value, int margin, Vec2& out) {
 
 } // namespace
 
+// Check that each realm draws its own ground.
 // Time O(items^2 + T), space O(S).
 TEST(each_realm_draws_its_own_ground) {
     setActiveMazeDay(3);
@@ -741,6 +783,7 @@ TEST(each_realm_draws_its_own_ground) {
 // A respawn that changes realm restates the map
 // ---------------------------------------------------------------------------
 
+// Check that a respawn into another realm sends the client that realms map.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_respawn_into_another_realm_sends_the_client_that_realms_map) {
     // Join the overworld, take the pad into the second map, die there,
@@ -784,22 +827,27 @@ TEST(a_respawn_into_another_realm_sends_the_client_that_realms_map) {
     CHECK(body != NULL_ENTITY);
     if (body == NULL_ENTITY) return;
     world.get<Transform>(body).position = pad->centre();
+    // Check the expected realm.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return world.get<Transform>(body).realm == warren; }, 120));
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().realm() == warren; }));
     CHECK_EQ(client.terrain().tileCols(warren), h.server.terrain().tileCols(warren));
     // The client's drawn body catches up with the arrival: it is placed by a
     // snapshot, and until then the arrival stands in for it.
+    // Check whether the local player has entered the world.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.selfPlaced(); }));
 
     // Death in the warren.
     world.get<Health>(body).current = 0;
     world.add<Dead>(body, Dead{NULL_ENTITY});
+    // Check whether the player has died.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.dead(); }));
     client.requestRespawn();
+    // Check the expected reborn.
     // Callback time O(players * bytes), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const Entity reborn = bodyNamed(world, "spelunker");
@@ -813,10 +861,12 @@ TEST(a_respawn_into_another_realm_sends_the_client_that_realms_map) {
     // The client followed: its realm, its grid and its drawn body all belong
     // to the overworld again, and the arrival it was handed is the new
     // body's spawn.
+    // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.view().realm() == Realm::Overworld; }));
     CHECK_EQ(client.terrain().tileCols(Realm::Overworld), h.server.terrain().tileCols(Realm::Overworld));
     CHECK_EQ(client.terrain().tileRows(Realm::Overworld), h.server.terrain().tileRows(Realm::Overworld));
+    // Check whether the local player has entered the world.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.selfPlaced(); }));
     CHECK_NEAR(client.arrival().x, world.get<Transform>(reborn).position.x, 1.0);
@@ -831,16 +881,19 @@ TEST(a_respawn_into_another_realm_sends_the_client_that_realms_map) {
 // petal attraction were most of the server tick (24 bots: 0.47 + 0.25 ms of a
 // 1.5 ms tick, worst ticks 21 ms and 11 ms). The hosted arena is resized at
 // run time, so that path is checked too.
+// Check that every broadphase the tick builds is fitted to every map realm.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(every_broadphase_the_tick_builds_is_fitted_to_every_map_realm) {
     using namespace flix::testsupport;
     Harness h("broadphase-sizes",
+              // Create the test account.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& path) { seedUser(path, "boss", "password7", true); },
               dataDir(), 0);
     CHECK(h.ready);
     if (!h.ready) return;
 
+    // Build the fitted.
     // Callback time O(bytes + realms + rows), space O(rows).
     const auto fitted = [&](const char* when) {
         const SpatialGrid* grids[] = {&GameServerPeer::grid(h.server),
@@ -874,6 +927,7 @@ TEST(every_broadphase_the_tick_builds_is_fitted_to_every_map_realm) {
     NetClient boss;
     CHECK(loginAs(h, boss, "boss", "password7"));
     boss.joinGame(1000, 800, kAdminArenaSpawnChoice, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.status() == NetClient::Status::Playing; }));
     const int before = GameServerPeer::grid(h.server).cols(kAdminArenaRealm);
@@ -882,9 +936,11 @@ TEST(every_broadphase_the_tick_builds_is_fitted_to_every_map_realm) {
     fitted("after an arena resize");
 }
 
+// Check that server keeps map geometry and doors without render layers.
 // Time O(setup + T), space O(state + S).
 TEST(server_keeps_map_geometry_and_doors_without_render_layers) {
     using namespace flix::testsupport;
+    // Prepare the test database.
     // Callback time O(1), space O(1).
     Harness h("server-map-storage", [](const std::string&) {}, dataDir(), 0);
     CHECK(h.ready);

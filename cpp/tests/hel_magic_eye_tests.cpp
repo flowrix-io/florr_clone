@@ -19,6 +19,7 @@ struct EyeRig {
     EventQueue events;
     Entity player;
     double now = 1000;
+    // Initialize the eye rig.
     // Time O(T), space O(S) (including loadContent() and dataDir()).
     EyeRig() {
         std::string error;
@@ -40,11 +41,13 @@ struct EyeRig {
         world.add<Afflictions>(player);
         world.add<HitCooldowns>(player);
     }
+    // Equip the selected petal.
     // Time O(bytes), space O(bytes).
     void equip(int slot, const char* id, Rarity rarity = Rarity::Mythic) {
         auto& item = world.get<Loadout>(player).slots[slot];
         item.configIndex = content().petalIndex(id); item.rarity = rarity;
     }
+    // Advance the eye rig by one tick.
     // Time O(items + T), space O(S) (including run() and flush()).
     void tick(int count = 1) {
         for (int i = 0; i < count; ++i) {
@@ -53,6 +56,7 @@ struct EyeRig {
             commands.flush();
         }
     }
+    // Look up the mob.
     // Time O(1), space O(1).
     Entity mob(int number = 0) {
         Entity e = world.create();
@@ -64,19 +68,23 @@ struct EyeRig {
         world.add<HitCooldowns>(e);
         return e;
     }
+    // Get the bursts.
     // Time O(entities), space O(1).
     std::vector<Entity> bursts() {
         std::vector<Entity> found;
         Query<LightningBurst> query{world};
+        // Collect matching entities.
         // Callback time O(1), space O(1) (amortized).
         query.each([&](Entity e, LightningBurst&) { found.push_back(e); });
         return found;
     }
+    // Check whether the eye rig is ready.
     // Time O(T), space O(S) (including equip() and tick()).
     void ready() { equip(0, "magic_third_eye"); equip(1, "magic_orb"); tick(100); }
 };
 }
 
+// Check that Hel magic eye spends half mana on attack and hits only seven targets.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_magic_eye_spends_half_mana_on_attack_and_hits_only_seven_targets) {
     EyeRig rig; rig.ready();
@@ -97,6 +105,7 @@ TEST(hel_magic_eye_spends_half_mana_on_attack_and_hits_only_seven_targets) {
     const double expected = mana * .5 * magicEyeDamagePerMana(Rarity::Mythic);
     SpatialGrid grid;
     Query<Transform, Body> bodies{rig.world};
+    // Add the body to the spatial grid.
     // Callback time O(cells + newSlots), space O(S) (including insert()).
     bodies.each([&](Entity e, Transform& at, Body& body) { grid.insert(e, at.realm, at.position, body.radius); });
     CombatSystem combat;
@@ -106,6 +115,7 @@ TEST(hel_magic_eye_spends_half_mana_on_attack_and_hits_only_seven_targets) {
         CHECK_NEAR(rig.world.get<Health>(mobs[i]).current, 1000000 - (i < 7 ? expected : 0), .001);
 }
 
+// Check that Hel magic eye uses the best copy and cannot bypass its reload with spares.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_magic_eye_uses_the_best_copy_and_cannot_bypass_its_reload_with_spares) {
     EyeRig rig;
@@ -131,6 +141,7 @@ TEST(hel_magic_eye_uses_the_best_copy_and_cannot_bypass_its_reload_with_spares) 
     CHECK(rig.bursts().size() >= 2);
 }
 
+// Check that Hel magic eye needs mana and a nearby enemy but grants no third eye range.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(hel_magic_eye_needs_mana_and_a_nearby_enemy_but_grants_no_third_eye_range) {
     EyeRig rig; rig.equip(0, "magic_third_eye"); rig.tick(100);
@@ -148,6 +159,7 @@ TEST(hel_magic_eye_needs_mana_and_a_nearby_enemy_but_grants_no_third_eye_range) 
     CHECK_NEAR(empty.world.get<ManaPool>(empty.player).current, mana, .001);
 }
 
+// Check that Hel magic eye has a mythic floor an orb conversion and clear mana tooltip.
 // Time O(lines * bytes + T), space O(S).
 TEST(hel_magic_eye_has_a_mythic_floor_an_orb_conversion_and_clear_mana_tooltip) {
     EyeRig rig;

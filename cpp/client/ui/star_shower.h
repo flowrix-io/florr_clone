@@ -24,16 +24,20 @@ class StarShower {
   public:
     /// Tops the sky up to twenty stars above the top edge of a view
     /// `viewWidth` wide. A shower already falling gets no more than that.
+    /// Spawn the test entity.
     /// Time O(items), space O(1) (amortized).
     void spawn(double viewWidth);
     /// Steps the shower `dt` seconds and draws it, dropping the stars that
     /// ran out of screen (`viewHeight` tall) or of life.
+    /// Render the star shower.
     /// Time O(items), space O(items) (amortized).
     void draw(Canvas&, double dt, double viewHeight);
+    // Check whether the star shower is empty.
     // Time O(1), space O(1).
     bool empty() const { return stars_.empty(); }
     /// The shower belongs to the moment of the reward; a panel that closes
     /// drops it rather than resuming it mid-air when it next opens.
+    /// Clear the star shower.
     /// Time O(items), space O(1).
     void clear() { stars_.clear(); }
 

@@ -58,15 +58,18 @@ class SpriteCache {
     /// content itself is unusable; an individual sprite that fails to parse is
     /// recorded as a warning and drawn as a coloured disc instead, so one bad
     /// document never takes the game down.
+    /// Build the sprite cache.
     /// Time O(n + T), space O(n + S) (including compilePetal() and compileMob()).
     bool build(const ContentRegistry& content, const std::string& dataDir = "data");
 
     /// Compiles mob `index` again from `content`, growing the cache to the
     /// registry first: a skin-studio design the server has just put there
     /// (ContentRegistry::putCreationMob), new or edited.
+    /// Refresh the mob.
     /// Time O(mobs + items + T), space O(mobs + items + S) (including compileMob()).
     void refreshMob(const ContentRegistry& content, std::uint16_t index);
     /// The same for petal `index` (ContentRegistry::putCreationPetal).
+    /// Refresh the petal.
     /// Time O(petals + items + T), space O(petals + items + S) (including compilePetal()).
     void refreshPetal(const ContentRegistry& content, std::uint16_t index);
 
@@ -82,11 +85,13 @@ class SpriteCache {
     /// `owner` is who installed it; clearRendererPainter(owner) removes it only
     /// if it is still theirs, so one of two renderers sharing a cache going
     /// away does not unhook the other.
+    /// Set the renderer painter.
     /// Time O(1), space O(1).
     void setRendererPainter(RendererPainter painter, const void* owner) const {
         rendererPainter_ = std::move(painter);
         rendererPainterOwner_ = owner;
     }
+    // Clear the renderer painter.
     // Time O(1), space O(1).
     void clearRendererPainter(const void* owner) const {
         if (rendererPainterOwner_ != owner) return;
@@ -117,6 +122,7 @@ class SpriteCache {
     ///
     /// `rarity` is the mob's tier. Only a mob drawn as a petal (`$petal:<id>`)
     /// reads it, to wear that petal's repaint for the tier as the petal does.
+    /// Render the mob.
     /// Time O(T), space O(S) (including drawMobSprite()).
     void drawMob(Canvas&, std::uint16_t index, Rarity rarity, double x, double y, double diameter,
                  double rotation, double timeSeconds, bool mirrored = false, double worldRadius = 0.0,
@@ -137,6 +143,7 @@ class SpriteCache {
     /// `worldRadius` is as for drawMob. The measurement is in multiples of
     /// the drawn radius, which a painter's detail does not move, so it is
     /// taken once whatever radius later calls pass.
+    /// Render the mob picture.
     /// Time O(T), space O(S) (including pictureBounds() and drawMobSprite()).
     void drawMobPicture(Canvas&, std::uint16_t index, Rarity rarity, double x, double y, double box,
                         double diameter, double timeSeconds, double worldRadius = 0.0) const;
@@ -146,6 +153,7 @@ class SpriteCache {
     /// it centres and fits by, so a caller can ask for a picture of a given
     /// span: `diameter = 2 * span / mobPictureSpan(...)`. `worldRadius` is as
     /// for drawMobPicture. 2 (the body's circle) for art that paints nothing.
+    /// Get the mob picture span.
     /// Time O(T), space O(S) (including pictureBounds()).
     double mobPictureSpan(std::uint16_t index, double worldRadius = 0.0) const;
 
@@ -153,11 +161,13 @@ class SpriteCache {
     /// painted mob (gardn's code), none for one drawn from an SVG document --
     /// its own or a petal's (`$petal:<id>`) -- nor for one the world renderer
     /// paints (a flower stands upright; a garbage pile was an SVG).
+    /// Get the mob picture tilt.
     /// Time O(1), space O(1).
     double mobPictureTilt(std::uint16_t index) const;
 
     /// Which painter draws mob `index`, or MobArt::None for a document. The
     /// world renderer asks so it can feed a painted eye the gaze it eases.
+    /// Get the mob art.
     /// Time O(1), space O(1).
     MobArt mobArt(std::uint16_t index) const;
 
@@ -169,18 +179,22 @@ class SpriteCache {
     /// `motion` is a petal IN THE WORLD (its clock and its id as the seed);
     /// only a painted petal reads it -- the dice rolls its face from it.
     /// Null is a picture: an icon, a drop, a card.
+    /// Render the petal.
     /// Time O(n^2), space O(bytes).
     void drawPetal(Canvas&, std::uint16_t index, Rarity rarity, double x, double y, double diameter,
                    double rotation, double timeSeconds, const MobMotion* motion = nullptr) const;
 
     /// True when the sprite compiled; false when the fallback disc is used.
+    /// Check the mob drawable.
     /// Time O(1), space O(1).
     bool mobDrawable(std::uint16_t index) const;
+    // Check the petal drawable.
     // Time O(1), space O(1).
     bool petalDrawable(std::uint16_t index) const;
 
     /// True when this petal's artwork moves on its own clock, in which case a
     /// caller must not bake it into a bitmap -- the bake would freeze it.
+    /// Check the petal animated.
     /// Time O(1), space O(1).
     bool petalAnimated(std::uint16_t index) const;
 
@@ -191,6 +205,7 @@ class SpriteCache {
     /// viewBox instead, and the two differ wherever the viewBox is lopsided --
     /// the stinger's is, by 1.75 of its 15.5 units. Zero for a symmetric box,
     /// and for art that is not a document. Assumes the default xMidYMid meet.
+    /// Get the petal origin.
     /// Time O(1), space O(1).
     Vec2 petalOrigin(std::uint16_t index) const;
 
@@ -202,6 +217,7 @@ class SpriteCache {
     /// Measured, not authored, as drawMobPicture's reach is: the common tier's
     /// art is rasterised once, over the same clock moments, the first time it
     /// is asked for. 1 for art that cannot be measured.
+    /// Get the petal coverage.
     /// Time O(n^2), space O(bytes).
     double petalCoverage(std::uint16_t index) const;
 
@@ -214,9 +230,11 @@ class SpriteCache {
     /// name, and the cell simply draws nothing. A map is free to name art that
     /// has not been drawn yet, and that must cost that cell its picture, never
     /// the frame.
+    /// Get the tile art.
     /// Time O(bytes), space O(bytes) (expected, amortized).
     const SvgDocument* tileArt(const std::string& file) const;
 
+    // Get the warnings.
     // Time O(1), space O(1).
     const std::vector<std::string>& warnings() const { return warnings_; }
 
@@ -229,9 +247,11 @@ class SpriteCache {
     /// frame, and at that size the stride is not readable anyway. Zero turns
     /// it off. Set by the world renderer each frame from how many mobs it is
     /// drawing; a mob flashing from a hit is always drawn live.
+    /// Set the mob bake below.
     /// Time O(1), space O(1).
     void setMobBakeBelow(double devicePixels) const { mobBakeBelow_ = devicePixels; }
 
+    // Forget the measurements.
     // Time O(items), space O(items).
     void forgetMeasurements() {
         mobPictureBounds_.assign(mobPictureBounds_.size(), PictureBounds{});
@@ -284,12 +304,14 @@ class SpriteCache {
         bool blank = false;
     };
 
+    // Render the sprite cache.
     // Time O(n^2), space O(bytes).
     void draw(Canvas&, const Sprite&, double x, double y, double diameter, double rotation,
               double timeSeconds, bool mirrored, double worldRadius, Vec2 gaze = {1.0, 0.0},
               const MobMotion* motion = nullptr) const;
 
     /// Parses one optional document, recording a warning instead of failing.
+    /// Compile the art.
     /// Time O(strings * bytes), space O(bytes) (amortized).
     std::shared_ptr<SvgDocument> compileArt(const std::string& source, const std::string& label);
 
@@ -301,18 +323,22 @@ class SpriteCache {
 
     /// Petal `index` as its `rarity` looks: the highest repaint at or below
     /// the tier, or the base artwork.
+    /// Get the petal sprite.
     /// Time O(items), space O(1).
     const Sprite& petalSprite(std::uint16_t index, Rarity rarity) const;
     /// Mob `index` as its `rarity` looks: its own artwork, or the petal's it
     /// is drawn as.
+    /// Get the mob sprite.
     /// Time O(items), space O(1).
     const Sprite& mobSprite(std::uint16_t index, Rarity rarity) const;
     /// The loaded volley a picture of mob `index` wears (Sprite::volley).
+    /// Get the loaded volley.
     /// Time O(bytes), space O(bytes).
     static std::optional<Sprite::LoadedVolley> loadedVolley(const ContentRegistry& content,
                                                             std::uint16_t index);
     /// Draws `volley` fanned on the tail of a body of `radius` centred on
     /// (x, y) and turned by `rotation`, as WorldRenderer::drawLoadedSting does.
+    /// Render the loaded volley.
     /// Time O(items + T), space O(S) (including drawPetal()).
     void drawLoadedVolley(Canvas&, const Sprite::LoadedVolley& volley, Rarity rarity, double x,
                           double y, double radius, double rotation, bool mirrored,
@@ -326,21 +352,26 @@ class SpriteCache {
         bool measured = false;
         double minX = -1.0, minY = -1.0, maxX = 1.0, maxY = 1.0;
     };
+    // Get the picture bounds.
     // Time O(rows * columns + T), space O(S) (including drawMobSprite()).
     const PictureBounds& pictureBounds(std::uint16_t index, double worldRadius) const;
 
     /// build()'s steps: one artwork into `out`, one petal's sprites (its
     /// repaints too), and one mob's sprite.
+    /// Compile the sprite.
     /// Time O(strings * bytes + items), space O(bytes) (amortized).
     void compileSprite(const std::string& source, std::uint32_t colorRgba, const std::string& label,
                        Sprite& out);
+    // Compile the petal.
     // Time O(items * bytes + T), space O(bytes + S).
     void compilePetal(const ContentRegistry& content, std::size_t index);
+    // Compile the mob.
     // Time O(items * bytes + T), space O(bytes + items + S) (amortized).
     void compileMob(const ContentRegistry& content, std::size_t index);
 
     /// draw() for mob `index` at `rarity`, except that a mob the world
     /// renderer paints (rendererDrawn) goes to the installed RendererPainter.
+    /// Render the mob sprite.
     /// Time O(T), space O(S) (including draw calls).
     void drawMobSprite(Canvas&, std::uint16_t index, Rarity rarity, double x, double y, double diameter,
                        double rotation, double timeSeconds, bool mirrored, double worldRadius,
@@ -357,6 +388,7 @@ class SpriteCache {
     mutable std::vector<PictureBounds> mobPictureBounds_;
     mutable double mobBakeBelow_ = 0.0;
     /// drawMobSprite's baked path; false when it drew nothing.
+    /// Render the mob baked.
     /// Time O(1), space O(1).
     bool drawMobBaked(Canvas&, std::uint16_t index, Rarity rarity, double x, double y, double diameter,
                       double rotation, bool mirrored, double worldRadius, Vec2 gaze,

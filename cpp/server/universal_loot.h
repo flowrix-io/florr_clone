@@ -23,6 +23,7 @@ struct UniversalParticipant {
     net::ConnectionId owner = 0;
 };
 
+// Compare the universal participants.
 // Time O(bytes), space O(1).
 inline bool sameUniversalParticipant(const UniversalParticipant& a, const UniversalParticipant& b) {
     if (!a.userId.empty() || !b.userId.empty()) return !a.userId.empty() && a.userId == b.userId;
@@ -49,6 +50,7 @@ struct UniversalDamageLedger {
 
 inline constexpr double kUniversalDamageFloorPercent = 1.5;
 
+// Get the universal damage floor percent.
 // Time O(1), space O(1).
 inline double universalDamageFloorPercent(std::size_t people) {
     if (people <= 1) return kUniversalDamageFloorPercent;
@@ -59,6 +61,7 @@ inline double universalDamageFloorPercent(std::size_t people) {
     return 90.0 - 7.5 * std::pow(0.5, static_cast<double>(people - 4));
 }
 
+// Get the universal cohort damage.
 // Time O(members), space O(1).
 inline double universalCohortDamage(const UniversalCohort& cohort) {
     double damage = 0.0;
@@ -69,11 +72,13 @@ inline double universalCohortDamage(const UniversalCohort& cohort) {
 
 namespace universal_detail {
 
+// Check whether the universal loot is valid.
 // Time O(1), space O(1).
 inline bool valid(const UniversalParticipant& participant) {
     return !participant.userId.empty() || participant.owner != 0 || participant.body != NULL_ENTITY;
 }
 
+// Add an entry to the universal loot.
 // Time O(members * bytes), space O(1) (amortized).
 inline void add(UniversalCohort& cohort, const UniversalContribution& incoming) {
     if (!valid(incoming.participant)) return;
@@ -90,6 +95,7 @@ inline void add(UniversalCohort& cohort, const UniversalContribution& incoming) 
     cohort.members.push_back(incoming);
 }
 
+// Check whether the two areas overlap.
 // Time O(members * items + T), space O(1) (including sameUniversalParticipant()).
 inline bool overlaps(const UniversalCohort& cohort, const std::vector<UniversalParticipant>& roster) {
     for (const UniversalContribution& member : cohort.members) {
@@ -100,6 +106,7 @@ inline bool overlaps(const UniversalCohort& cohort, const std::vector<UniversalP
     return false;
 }
 
+// Get the merge.
 // Time O(items * members + items^2 + T), space O(1) (including overlaps() and add()).
 inline std::size_t merge(UniversalDamageLedger& ledger, const std::vector<UniversalParticipant>& roster,
                          bool create) {
@@ -128,12 +135,14 @@ inline std::size_t merge(UniversalDamageLedger& ledger, const std::vector<Univer
 /// Run on current complete squad rosters before rewards are selected, as well
 /// as when damage lands. Joining a squad after the last hit still joins its
 /// requirement; members who have left remain in the historical cohort.
+/// Refresh the universal roster.
 /// Time O(T), space O(1) (including merge()).
 inline void refreshUniversalRoster(UniversalDamageLedger& ledger,
                                    const std::vector<UniversalParticipant>& currentRoster) {
     universal_detail::merge(ledger, currentRoster, false);
 }
 
+// Record damage dealt to a Universal.
 // Time O(items + T), space O(1) (including merge() and add()).
 inline void recordUniversalDamage(UniversalDamageLedger& ledger, const UniversalParticipant& actor,
                                   std::vector<UniversalParticipant> currentRoster, double applied,
@@ -144,6 +153,7 @@ inline void recordUniversalDamage(UniversalDamageLedger& ledger, const Universal
         ledger.initialMaxHealth = initialMaxHealth;
     }
     if (std::none_of(currentRoster.begin(), currentRoster.end(),
+                     // Check whether the entry matches.
                      // Callback time O(1), space O(1).
                      [&](const auto& member) { return sameUniversalParticipant(actor, member); }))
         currentRoster.push_back(actor);
@@ -156,17 +166,20 @@ inline void recordUniversalDamage(UniversalDamageLedger& ledger, const Universal
 }
 
 /// A contributor without a squad still has the same account-stable solo row.
+/// Record damage dealt to a Universal.
 /// Time O(T), space O(1).
 inline void recordUniversalDamage(UniversalDamageLedger& ledger, const UniversalParticipant& actor,
                                   double applied, double initialMaxHealth) {
     recordUniversalDamage(ledger, actor, {actor}, applied, initialMaxHealth);
 }
 
+// Get the universal damage floor.
 // Time O(1), space O(1).
 inline double universalDamageFloor(const UniversalDamageLedger& ledger) {
     return ledger.initialMaxHealth * kUniversalDamageFloorPercent / 100.0;
 }
 
+// Select the universal recipients.
 // Time O(items * members), space O(items * members) (amortized).
 inline std::vector<UniversalParticipant>
 selectUniversalRecipients(const UniversalDamageLedger& ledger) {
@@ -185,6 +198,7 @@ selectUniversalRecipients(const UniversalDamageLedger& ledger) {
     return recipients;
 }
 
+// Find the universal cohort damage.
 // Time O(n^3 + T), space O(1) (including universalCohortDamage()).
 inline double universalCohortDamageFor(const UniversalDamageLedger& ledger, const std::string& userId) {
     for (const UniversalCohort& cohort : ledger.cohorts) {
@@ -198,6 +212,7 @@ inline double universalCohortDamageFor(const UniversalDamageLedger& ledger, cons
 
 /// Individual contribution remains available for diagnostics; the HUD uses
 /// universalCohortDamageFor to show the share tested against the squad floor.
+/// Find the universal damage.
 /// Time O(n^3), space O(1).
 inline double universalDamageFor(const UniversalDamageLedger& ledger, const std::string& userId) {
     if (userId.empty()) return 0.0;

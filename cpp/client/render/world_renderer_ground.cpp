@@ -53,6 +53,7 @@ constexpr int kRadiationLayerMaxSide = 2048;
 
 /// The web at radius one, centred on the origin and unrotated: spokes out
 /// to the rim, then rings of quadratic segments sagging between them.
+/// Trace the web.
 /// Time O(1), space O(1).
 void traceWeb(Path2D& path) {
     for (int i = 0; i < kWebSpokes; ++i) {
@@ -77,6 +78,7 @@ void traceWeb(Path2D& path) {
 
 } // namespace
 
+// Render the web.
 // Time O(1), space O(1) (amortized).
 void WorldRenderer::drawWeb(Canvas& canvas, Vec2 screen, double radius, double angle) const {
     // Queued, not stroked here: drawWebs lays every web of the frame in one
@@ -90,6 +92,7 @@ namespace {
 /// A web drawn only a few dozen pixels across: the spokes and two straight
 /// rings. The full path's fifty curves cost the same to rasterize at any
 /// size, and at this size nobody can tell them from straight lines.
+/// Trace the web lite.
 /// Time O(1), space O(1).
 void traceWebLite(Path2D& path) {
     for (int i = 0; i < kWebSpokes; ++i) {
@@ -114,6 +117,7 @@ constexpr double kWebLitePixelRadius = 40.0;
 
 } // namespace
 
+// Render the webs.
 // Time O(items), space O(1).
 void WorldRenderer::drawWebs(Canvas& canvas, const Camera& camera) const {
     if (webs_.empty()) return;
@@ -163,11 +167,13 @@ void WorldRenderer::drawWebs(Canvas& canvas, const Camera& camera) const {
     webs_.clear();
 }
 
+// Queue the radiation.
 // Time O(1), space O(1) (amortized).
 void WorldRenderer::queueRadiation(Vec2 screen, double radius) const {
     if (radius > 0.0) radiationClouds_.push_back({screen, radius});
 }
 
+// Render the radiation.
 // Time O(items), space O(1).
 void WorldRenderer::drawRadiation(Canvas& canvas, const Camera& camera) const {
     const double viewW = camera.viewportWidth();
@@ -177,6 +183,7 @@ void WorldRenderer::drawRadiation(Canvas& canvas, const Camera& camera) const {
     // units of nothing. With none left the layer is not touched at all: an
     // offscreen surface redrawn costs the browser a flush even unread.
     radiationClouds_.erase(std::remove_if(radiationClouds_.begin(), radiationClouds_.end(),
+                                          // Choose which radiation clouds to remove.
                                           // Callback time O(1), space O(1).
                                           [&](const RadiationCloud& cloud) {
                                               return cloud.screen.x + cloud.radius < 0.0 ||

@@ -141,8 +141,10 @@ struct Fixture {
     std::string error;
 };
 
+// Get the fixture.
 // Time O(T), space O(S).
 const Fixture& fixture() {
+    // Read the current state.
     // Callback time O(bytes + T), space O(bytes + S) (including loadFixtureContent() and tempDir()).
     static const Fixture state = [] {
         Fixture f;
@@ -153,6 +155,7 @@ const Fixture& fixture() {
     return state;
 }
 
+// Check whether the content is loaded.
 // Time O(bytes + T), space O(bytes + S) (including fixture()).
 bool contentLoaded() {
     if (!fixture().ok) {
@@ -162,6 +165,7 @@ bool contentLoaded() {
     return fixture().ok;
 }
 
+// Get the petal ID.
 // Time O(bytes + T), space O(bytes + S) (including petalIndex() and fixture()).
 std::uint16_t petalId(const char* id) { return fixture().registry.petalIndex(id); }
 
@@ -189,6 +193,7 @@ struct Rig {
     /// needs one to keep the mob out of walls).
     bool passTerrain = false;
 
+    // Initialize the test rig.
     // Time O(1), space O(1).
     Rig() {
         player = world.create();
@@ -209,6 +214,7 @@ struct Rig {
         world.add<HitCooldowns>(player);
     }
 
+    // Equip the selected petal.
     // Time O(T), space O(S) (including petalId()).
     void equip(int slot, const char* id, Rarity rarity = Rarity::Common) {
         LoadoutSlot& s = world.get<Loadout>(player).slots[static_cast<std::size_t>(slot)];
@@ -216,17 +222,20 @@ struct Rig {
         s.rarity = rarity;
     }
 
+    // Build the unequip.
     // Time O(1), space O(1).
     void unequip(int slot) {
         LoadoutSlot& s = world.get<Loadout>(player).slots[static_cast<std::size_t>(slot)];
         s.configIndex = kNoPetal;
     }
 
+    // Set the flags.
     // Time O(1), space O(1).
     void setFlags(std::uint8_t flags) { world.get<PlayerInput>(player).current.flags = flags; }
 
     /// The direction the player is asking to travel in, as an input frame
     /// carries it. Strength 0 is a player asking for nothing.
+    /// Set the move.
     /// Time O(1), space O(1).
     void setMove(double angle, double strength = 1.0) {
         net::InputFrame& frame = world.get<PlayerInput>(player).current;
@@ -247,6 +256,7 @@ struct Rig {
     ///
     /// It costs the LAST active slot, and one place on the ring with it.
     static constexpr int kAnchorSlot = kLoadoutActiveSlots - 1;
+    // Set up the freeze ring.
     // Time O(T), space O(S) (including equip()).
     void freezeRing() { equip(kAnchorSlot, "anchor"); }
 
@@ -254,9 +264,11 @@ struct Rig {
     /// a frozen ring the target does not move, so this converges to the point
     /// itself rather than to an orbit around it. Eight seconds: gardn's swing
     /// keeps 0.794 of itself a tick, which this leaves far below a trillionth.
+    /// Settle the ring.
     /// Time O(T), space O(S) (including tick()).
     void settleRing(int ticks = ticksFor(8.0)) { tick(ticks); }
 
+    // Advance the test rig by one tick.
     // Time O(items + T), space O(S).
     void tick(int count = 1) {
         for (int i = 0; i < count; ++i) {
@@ -274,6 +286,7 @@ struct Rig {
 
     /// Runs player movement alongside the ring. Off by default: a test about
     /// where the ring puts a petal wants a flower that holds still.
+    /// Build a version with movement.
     /// Time O(1), space O(1).
     void withMovement() { stepMovement = true; }
 
@@ -282,6 +295,7 @@ struct Rig {
     /// petal killed there is still around to be seen next tick -- which is
     /// never true in production, where combat marks the kill and the reaper
     /// takes it the same tick.
+    /// Remove the test rig.
     /// Time O(entities), space O(entities).
     void reap() {
         Query<Dead> dead{world};
@@ -292,6 +306,7 @@ struct Rig {
 
     /// Steps until `done` holds, so a test can wait on a reload without
     /// hard-coding how many ticks that is.
+    /// Advance the simulation until the condition is met.
     /// Time O(ticks + T), space O(S) (including tick()).
     template <class F>
     bool tickUntil(F done, int maxTicks = 2000) {
@@ -307,12 +322,14 @@ struct Rig {
     /// `cooldownEndTime` on every newly equipped slot, and the spawn loadout is
     /// built the same way. A test whose subject is something else waits that
     /// out here instead of restating each petal's cooldown in ticks.
+    /// Settle the equips.
     /// Time O(T), space O(S) (including tick() and tickUntil()).
     void settleEquips(int maxTicks = 400) {
         // One tick first: `broken` reads false until the system has actually
         // seen the edit and stamped the slot's reload, so testing it before
         // that would call an unserved cooldown "ready".
         tick();
+        // Check whether the operation can proceed.
         // Callback time O(1), space O(1).
         const auto ready = [&] {
             for (int i = 0; i < kLoadoutActiveSlots; ++i) {
@@ -328,6 +345,7 @@ struct Rig {
         }
     }
 
+    // Look up the slot.
     // Time O(1), space O(1).
     const LoadoutSlot& slot(int index) const {
         return const_cast<World&>(world).get<Loadout>(player).slots[static_cast<std::size_t>(index)];
@@ -335,6 +353,7 @@ struct Rig {
 
     /// What the loadout bar drains its tile by: how much of the slot is still
     /// standing, whichever of the two health models it runs on.
+    /// Get the slot health.
     /// Time O(1), space O(1).
     double slotHealth(int index) const {
         return const_cast<World&>(world)
@@ -345,6 +364,7 @@ struct Rig {
 
     /// The number the loadout bar prints inside the slot's top border, and -1
     /// for a petal that has none.
+    /// Get the slot counter.
     /// Time O(1), space O(1).
     double slotCounter(int index) const {
         return const_cast<World&>(world)
@@ -353,23 +373,28 @@ struct Rig {
             .counter;
     }
 
+    // Get the ring.
     // Time O(1), space O(1).
     const PetalRing& ring() const { return const_cast<World&>(world).get<PetalRing>(player); }
+    // Get the modifiers.
     // Time O(1), space O(1).
     const PlayerModifiers& modifiers() const {
         return const_cast<World&>(world).get<PlayerModifiers>(player);
     }
 
+    // Get the petals.
     // Time O(petals + items log items), space O(log items).
     std::vector<Entity> petals(int slotIndex = -1) {
         std::vector<Entity> out;
         Query<PetalTag, PetalInstance> query{world};
+        // Collect matching petals.
         // Callback time O(1), space O(1) (amortized).
         query.each([&](Entity e, PetalTag&, PetalInstance& instance) {
             if (instance.owner != player) return;
             if (slotIndex >= 0 && instance.slot != slotIndex) return;
             out.push_back(e);
         });
+        // Compare entries for sorting.
         // Callback time O(1), space O(1).
         std::sort(out.begin(), out.end(), [&](Entity a, Entity b) {
             return world.get<PetalInstance>(a).subIndex < world.get<PetalInstance>(b).subIndex;
@@ -377,6 +402,7 @@ struct Rig {
         return out;
     }
 
+    // Get the petal with sub.
     // Time O(petals + items log items), space O(log items).
     Entity petalWithSub(int slotIndex, int subIndex) {
         for (const Entity e : petals(slotIndex)) {
@@ -385,10 +411,12 @@ struct Rig {
         return NULL_ENTITY;
     }
 
+    // Count the matching entries.
     // Time O(entities), space O(1).
     std::size_t countOf(net::EntityKind kind) {
         std::size_t n = 0;
         Query<Replicated> query{world};
+        // Count matching entities.
         // Callback time O(1), space O(1).
         query.each([&](Entity, Replicated& replicated) {
             if (replicated.kind == kind) ++n;
@@ -396,27 +424,35 @@ struct Rig {
         return n;
     }
 
+    // Get the pet count.
     // Time O(archetypes), space O(1).
     std::size_t petCount() {
         Query<Pet> query{world};
         return query.count();
     }
 
+    // Get the current position.
     // Time O(1), space O(1).
     Vec2 position(Entity e) { return world.get<Transform>(e).position; }
+    // Get the velocity.
     // Time O(1), space O(1).
     Vec2 velocity(Entity e) { return world.get<Motion>(e).velocity; }
+    // Get the radius.
     // Time O(1), space O(1).
     double radiusOf(Entity petal) { return (position(petal) - position(player)).length(); }
+    // Get the angle.
     // Time O(1), space O(1).
     double angleOf(Entity petal) { return (position(petal) - position(player)).angle(); }
+    // Get the health.
     // Time O(1), space O(1).
     double healthOf(Entity e) { return world.get<Health>(e).current; }
+    // Damage the test rig.
     // Time O(1), space O(1).
     void damage(Entity e, double amount) { world.get<Health>(e).current -= amount; }
 };
 
 /// Angular distance, so a comparison across the -pi/+pi seam is not a failure.
+/// Get the angular gap.
 /// Time O(1), space O(1).
 double angularGap(double a, double b) { return std::fabs(wrapAngle(a - b)); }
 
@@ -431,6 +467,7 @@ constexpr double kDefendOrbit = kPlayerBaseRadius + kPetalOrbitDefendGap;
 // Ring placement
 // ---------------------------------------------------------------------------
 
+// Check that petal ring places one petal per slot evenly.
 // Time O(petals + T), space O(S).
 TEST(petal_ring_places_one_petal_per_slot_evenly) {
     if (!contentLoaded()) return;
@@ -458,6 +495,7 @@ TEST(petal_ring_places_one_petal_per_slot_evenly) {
     }
 }
 
+// Check that petal ring rotates at the spin rate.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(petal_ring_rotates_at_the_spin_rate) {
     if (!contentLoaded()) return;
@@ -491,9 +529,11 @@ TEST(petal_ring_rotates_at_the_spin_rate) {
 /// gardn's yin yang (Server/Process/Flower.cc): the number worn, mod 3, turns
 /// the ring with its spin, against it, or not at all, and a bar of nothing
 /// else spins it five times as fast.
+/// Check that yin yangs turn the ring by how many are worn.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(yin_yangs_turn_the_ring_by_how_many_are_worn) {
     if (!contentLoaded()) return;
+    // Turn with the selected input.
     // Callback time O(items + T), space O(S) (including equip() and tick()).
     const auto turnWith = [](int yinYangs) {
         Rig rig;
@@ -517,6 +557,7 @@ TEST(yin_yangs_turn_the_ring_by_how_many_are_worn) {
 /// its point travels back the way gardn's would, second for second. gardn's
 /// own step is run beside it at its own 20 Hz, and the two are compared at
 /// every instant both clocks share (every tenth of a second).
+/// Check that the ring step moves a petal as gardns does.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(the_ring_step_moves_a_petal_on_its_own_bouncier_swing) {
     if (!contentLoaded()) return;
@@ -564,6 +605,7 @@ TEST(the_ring_step_moves_a_petal_on_its_own_bouncier_swing) {
 /// The buttons set the ring at once to one of gardn's three states, and the
 /// petals travel to it on the ring step: out past the extended ring and back,
 /// rather than gliding up to it.
+/// Check that attacking and defending set the ring and the petals travel to it.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(attacking_and_defending_set_the_ring_and_the_petals_travel_to_it) {
     if (!contentLoaded()) return;
@@ -626,6 +668,7 @@ TEST(attacking_and_defending_set_the_ring_and_the_petals_travel_to_it) {
 
 /// gardn's third eye: extra reach on the ATTACKING ring and nowhere else, and
 /// a second one on the bar adds nothing, since gardn sets the figure.
+/// Check that an attack range modifier reaches further only while attacking.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(an_attack_range_modifier_reaches_further_only_while_attacking) {
     if (!contentLoaded()) return;
@@ -645,6 +688,7 @@ TEST(an_attack_range_modifier_reaches_further_only_while_attacking) {
     CHECK_NEAR(rig.ring().radius, kAttackOrbit + 50.0, 1e-9);
 }
 
+// Check that a player radius modifier scales the body and preserves petal clearance.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_player_radius_modifier_scales_the_body_and_preserves_petal_clearance) {
     if (!contentLoaded()) return;
@@ -660,6 +704,7 @@ TEST(a_player_radius_modifier_scales_the_body_and_preserves_petal_clearance) {
                playerRadius + kPetalOrbitRestGap, 1e-9);
 }
 
+// Check that a clumped slot spawns a cluster around one ring position.
 // Time O(entities + items log items + T), space O(entities + log items + S) (amortized).
 TEST(a_clumped_slot_spawns_a_cluster_around_one_ring_position) {
     if (!contentLoaded()) return;
@@ -697,6 +742,7 @@ TEST(a_clumped_slot_spawns_a_cluster_around_one_ring_position) {
 /// gardn's clumps: every clump on the ring points its grains the same way in
 /// the world, whatever its place on the ring, and that bearing turns at a
 /// fifth of the ring's own rate.
+/// Check that clumps point their grains one way and turn at a fifth of the ring.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(clumps_point_their_grains_one_way_and_turn_at_a_fifth_of_the_ring) {
     if (!contentLoaded()) return;
@@ -722,6 +768,7 @@ TEST(clumps_point_their_grains_one_way_and_turn_at_a_fifth_of_the_ring) {
     CHECK_NEAR(wrapAngle(rig.ring().clumpSpin - clump), ringTurn * kPetalClumpSpinShare, 1e-9);
 }
 
+// Check that a clump spacing moves the grains that many radii out.
 // Time O(entities + T), space O(S).
 TEST(a_clump_spacing_moves_the_grains_that_many_radii_out) {
     if (!contentLoaded()) return;
@@ -742,6 +789,7 @@ TEST(a_clump_spacing_moves_the_grains_that_many_radii_out) {
     }
 }
 
+// Check that a clump outside the ring puts one grain on the orbit and the rest beyond.
 // Time O(entities + T), space O(S).
 TEST(a_clump_outside_the_ring_puts_one_grain_on_the_orbit_and_the_rest_beyond) {
     if (!contentLoaded()) return;
@@ -774,6 +822,7 @@ TEST(a_clump_outside_the_ring_puts_one_grain_on_the_orbit_and_the_rest_beyond) {
     CHECK_EQ(onOrbit, 1);
 }
 
+// Check that an empty loadout places nothing and leaves modifiers neutral.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_empty_loadout_places_nothing_and_leaves_modifiers_neutral) {
     if (!contentLoaded()) return;
@@ -785,6 +834,7 @@ TEST(an_empty_loadout_places_nothing_and_leaves_modifiers_neutral) {
     CHECK_NEAR(rig.ring().radius, kRestOrbit, 1e-9);
 }
 
+// Check that a worn cutter adds body damage and takes no ring place.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_worn_cutter_adds_body_damage_and_takes_no_ring_place) {
     if (!contentLoaded()) return;
@@ -795,6 +845,7 @@ TEST(a_worn_cutter_adds_body_damage_and_takes_no_ring_place) {
     rig.settleEquips();
 
     const int level = rig.world.get<PlayerProgress>(rig.player).level;
+    // Get the granted.
     // Callback time O(T), space O(S) (including fixture() and petalId()).
     const auto granted = [&](Rarity rarity) {
         return fixture().registry.petalStats(petalId("blade"), rarity).bodyDamage;
@@ -837,6 +888,7 @@ TEST(a_worn_cutter_adds_body_damage_and_takes_no_ring_place) {
     CHECK_NEAR(rig.world.get<ContactDamage>(rig.player).amount, bodyDamageForLevel(level), 1e-9);
 }
 
+// Check that petals worn on the flower leave no gap in the ring.
 // Time O(petals + T), space O(S).
 TEST(petals_worn_on_the_flower_leave_no_gap_in_the_ring) {
     if (!contentLoaded()) return;
@@ -873,6 +925,7 @@ namespace {
 
 /// A still, hard-to-kill mob of body radius `radius` at `at`, of the kind the
 /// attraction tests pull petals toward.
+/// Add the attractor.
 /// Time O(T), space O(S) (including mobIndex() and fixture()).
 Entity addAttractor(Rig& rig, Vec2 at, double radius, double jitter = 1.0) {
     const Entity mob = rig.world.create();
@@ -887,6 +940,7 @@ Entity addAttractor(Rig& rig, Vec2 at, double radius, double jitter = 1.0) {
 
 } // namespace
 
+// Check that a heaviest holds its place and moves the mob out of itself.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_heaviest_holds_its_place_and_moves_the_mob_out_of_itself) {
     // Every other petal is drawn onto a mob near its place and rides its edge
@@ -930,6 +984,7 @@ struct AttractionRest {
     Entity attractedTo = NULL_ENTITY;
     Entity mobEntity = NULL_ENTITY;
 };
+// Get the rest beside.
 // Time O(T), space O(S) (including equip() and freezeRing()).
 AttractionRest restBeside(double clear, double mobRadius, double jitter = 1.0) {
     Rig rig;
@@ -952,6 +1007,7 @@ AttractionRest restBeside(double clear, double mobRadius, double jitter = 1.0) {
 /// A mob whose edge is in reach of a petal's ring point takes the petal onto
 /// that edge -- the edge of the BODY the hit test uses, so a mob that rolled
 /// small is grazed too -- at the petal's own bearing from it.
+/// Check that a mob in reach draws a petal onto its edge.
 /// Time O(T), space O(S) (including contentLoaded() and mobIndex()).
 TEST(a_mob_in_reach_draws_a_petal_onto_its_edge) {
     if (!contentLoaded()) return;
@@ -1004,6 +1060,7 @@ TEST(an_attracted_petal_flies_to_a_far_mob_no_faster_than_the_cap) {
 }
 
 /// A petal whose ring point is buried in a mob is put on its edge too.
+/// Check that a petal inside a mob is put on its edge.
 /// Time O(T), space O(S) (including contentLoaded() and restBeside()).
 TEST(a_petal_inside_a_mob_is_put_on_its_edge) {
     if (!contentLoaded()) return;
@@ -1014,6 +1071,7 @@ TEST(a_petal_inside_a_mob_is_put_on_its_edge) {
 
 /// A ring point already on a mob's edge stays where it is, and a mob whose
 /// edge is out of reach of it takes nothing.
+/// Check that a mob moves nothing on its edge or beyond its reach.
 /// Time O(T), space O(S) (including contentLoaded() and restBeside()).
 TEST(a_mob_moves_nothing_on_its_edge_or_beyond_its_reach) {
     if (!contentLoaded()) return;
@@ -1031,6 +1089,7 @@ TEST(a_mob_moves_nothing_on_its_edge_or_beyond_its_reach) {
 /// in reach, and goes back onto the ring once it has turned on. It is the
 /// ring's own step aimed at the mob, and the circle runs with the ring where
 /// the two meet, so nothing in it jolts.
+/// Check that a petal orbits a mob its ring passes and goes back after.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_drags_along_a_mob_its_ring_passes_and_goes_back_after) {
     if (!contentLoaded()) return;
@@ -1126,6 +1185,7 @@ TEST(a_wide_ring_against_a_big_mob_does_not_leave_its_petal_stuck) {
 
 /// A pile of mobs on one spot takes a petal as one: it holds onto one of them and
 /// is not thrown about by the rest.
+/// Check that a pile of mobs holds a petal without flinging it.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pile_of_mobs_holds_a_petal_without_flinging_it) {
     if (!contentLoaded()) return;
@@ -1155,6 +1215,7 @@ TEST(a_pile_of_mobs_holds_a_petal_without_flinging_it) {
     CHECK(farthest < kRestOrbit + 5.0 + radius * 2.0 + 20.0);
 }
 
+// Check that a defend only petal is never attracted.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_defend_only_petal_is_never_attracted) {
     if (!contentLoaded()) return;
@@ -1197,6 +1258,7 @@ constexpr double kStrikeRadius = 1000.0;
 
 /// Puts a mob on the field with enough health to survive the strike, so what is
 /// being measured is the report and not the corpse.
+/// Add the mob.
 /// Time O(bytes + T), space O(bytes + S) (including mobIndex() and fixture()).
 Entity addMob(Rig& rig, Vec2 at, const char* type = "critter") {
     const std::uint16_t index = fixture().registry.mobIndex(type);
@@ -1210,10 +1272,12 @@ Entity addMob(Rig& rig, Vec2 at, const char* type = "critter") {
     return mob;
 }
 
+// Set up the ricochet combat tick.
 // Time O(bodies + T), space O(S).
 void ricochetCombatTick(Rig& rig, CombatSystem& combat) {
     SpatialGrid grid;
     Query<Transform, Body> bodies{rig.world};
+    // Add the body to the spatial grid.
     // Callback time O(cells + newSlots), space O(S) (including insert()).
     bodies.each([&](Entity e, Transform& at, Body& body) {
         grid.insert(e, at.realm, at.position, body.radius);
@@ -1223,6 +1287,7 @@ void ricochetCombatTick(Rig& rig, CombatSystem& combat) {
     rig.commands.flush();
 }
 
+// Check that the icosahedron ricochet hits at most four distinct mobs once then returns.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(icosahedron_ricochet_hits_at_most_four_distinct_mobs_once_then_returns) {
     if (!contentLoaded()) return;
@@ -1242,6 +1307,7 @@ TEST(icosahedron_ricochet_hits_at_most_four_distinct_mobs_once_then_returns) {
     ricochetCombatTick(rig, combat);
     CHECK(rig.world.get<PetalInstance>(petal).ricochet.active);
     double furthestTravel = 0.0;
+    // Check whether the effect is active.
     // Callback time O(T), space O(S) (including ricochetCombatTick()).
     CHECK(rig.tickUntil([&] {
         furthestTravel = std::max(furthestTravel, distance(rig.position(petal), start));
@@ -1270,6 +1336,7 @@ TEST(icosahedron_ricochet_hits_at_most_four_distinct_mobs_once_then_returns) {
     CHECK(!rig.world.get<PetalInstance>(petal).ricochet.active);
 }
 
+// Check that the icosahedron ricochet skips invalid targets and recovers when target dies.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(icosahedron_ricochet_skips_invalid_targets_and_recovers_when_target_dies) {
     if (!contentLoaded()) return;
@@ -1304,6 +1371,7 @@ TEST(icosahedron_ricochet_skips_invalid_targets_and_recovers_when_target_dies) {
     rig.tick();
     if (rig.world.get<PetalInstance>(petal).ricochet.active) {
         CHECK(rig.world.get<PetalInstance>(petal).ricochet.returning);
+        // Check whether the effect is active.
         // Callback time O(1), space O(1).
         CHECK(rig.tickUntil([&] {
             return !rig.world.get<PetalInstance>(petal).ricochet.active;
@@ -1312,6 +1380,7 @@ TEST(icosahedron_ricochet_skips_invalid_targets_and_recovers_when_target_dies) {
     CHECK(distanceSq(rig.position(petal), start) < 1.0);
 }
 
+// Check that the icosahedron ricochet only hits one overlapping mob per tick.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(icosahedron_ricochet_only_hits_one_overlapping_mob_per_tick) {
     if (!contentLoaded()) return;
@@ -1330,6 +1399,7 @@ TEST(icosahedron_ricochet_only_hits_one_overlapping_mob_per_tick) {
     CHECK_EQ(rig.world.get<PetalInstance>(petal).ricochet.hits, 1);
     CHECK_NEAR(rig.world.get<Health>(a).current + rig.world.get<Health>(b).current +
                    rig.world.get<Health>(c).current, 29990.0, 1e-9);
+    // Check whether the effect is active.
     // Callback time O(T), space O(S) (including ricochetCombatTick()).
     CHECK(rig.tickUntil([&] {
         ricochetCombatTick(rig, combat);
@@ -1339,6 +1409,7 @@ TEST(icosahedron_ricochet_only_hits_one_overlapping_mob_per_tick) {
                    rig.world.get<Health>(c).current, 29976.875, 1e-9);
 }
 
+// Check that the icosahedron guarantees a second hit against lethal contact then can break.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(icosahedron_guarantees_a_second_hit_against_lethal_contact_then_can_break) {
     if (!contentLoaded()) return;
@@ -1362,6 +1433,7 @@ TEST(icosahedron_guarantees_a_second_hit_against_lethal_contact_then_can_break) 
     // Incoming damage during the short flight cannot steal the promised hit.
     combat.applyDamage(rig.world, petal, first, 10000, rig.now, DamageKind::Poison);
     CHECK(!rig.world.has<Dead>(petal));
+    // Check whether the simulation reached the expected state.
     // Callback time O(T), space O(S) (including ricochetCombatTick()).
     CHECK(rig.tickUntil([&] {
         ricochetCombatTick(rig, combat);
@@ -1372,6 +1444,7 @@ TEST(icosahedron_guarantees_a_second_hit_against_lethal_contact_then_can_break) 
     CHECK(!rig.world.get<PetalInstance>(petal).ricochet.protectSecondHit);
 }
 
+// Check that the icosahedron does not gain protection when only one enemy is in range.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(icosahedron_does_not_gain_protection_when_only_one_enemy_is_in_range) {
     if (!contentLoaded()) return;
@@ -1390,6 +1463,7 @@ TEST(icosahedron_does_not_gain_protection_when_only_one_enemy_is_in_range) {
     CHECK(!rig.world.get<PetalInstance>(petal).ricochet.protectSecondHit);
 }
 
+// Check that the icosahedron second hit protection ends if its only next target disappears.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(icosahedron_second_hit_protection_ends_if_its_only_next_target_disappears) {
     if (!contentLoaded()) return;
@@ -1412,6 +1486,7 @@ TEST(icosahedron_second_hit_protection_ends_if_its_only_next_target_disappears) 
     CHECK(rig.world.has<Dead>(petal));
 }
 
+// Check that the icosahedron ricochet breaks and reloads with fresh flight state.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(icosahedron_ricochet_breaks_and_reloads_with_fresh_flight_state) {
     if (!contentLoaded()) return;
@@ -1429,6 +1504,7 @@ TEST(icosahedron_ricochet_breaks_and_reloads_with_fresh_flight_state) {
     rig.reap();
     rig.tick();
     CHECK(rig.petals(0).empty());
+    // Check whether the expected petals are present.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return !rig.petals(0).empty(); }, 120));
     const auto& flight = rig.world.get<PetalInstance>(rig.petals(0).front()).ricochet;
@@ -1437,6 +1513,7 @@ TEST(icosahedron_ricochet_breaks_and_reloads_with_fresh_flight_state) {
     CHECK_EQ(flight.hits, 0);
 }
 
+// Check that the icosahedron ricochet times out against an unconfirmed target.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(icosahedron_ricochet_times_out_against_an_unconfirmed_target) {
     if (!contentLoaded()) return;
@@ -1448,12 +1525,14 @@ TEST(icosahedron_ricochet_times_out_against_an_unconfirmed_target) {
     addMob(rig, rig.position(petal) + Vec2{100, 0});
     rig.world.get<PetalInstance>(petal).ricochet.landed(first, rig.now);
     // No combat tick ever confirms arrival: even an un-hittable chase must end.
+    // Check whether the effect is active.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] {
         return !rig.world.get<PetalInstance>(petal).ricochet.active;
     }, 120));
 }
 
+// Check that the icosahedron bounces continue when each hit kills its stationary target.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(icosahedron_bounces_continue_when_each_hit_kills_its_stationary_target) {
     if (!contentLoaded()) return;
@@ -1472,6 +1551,7 @@ TEST(icosahedron_bounces_continue_when_each_hit_kills_its_stationary_target) {
     ricochetCombatTick(rig, combat);
     rig.reap();
     CHECK(!rig.world.isAlive(a));
+    // Check whether the effect is active.
     // Callback time O(T), space O(S) (including ricochetCombatTick() and reap()).
     CHECK(rig.tickUntil([&] {
         ricochetCombatTick(rig, combat);
@@ -1483,6 +1563,7 @@ TEST(icosahedron_bounces_continue_when_each_hit_kills_its_stationary_target) {
     CHECK(distanceSq(rig.position(petal), start) < 1.0);
 }
 
+// Check that the icosahedron ricochet rearms after cooldown and unequips cleanly in flight.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(icosahedron_ricochet_rearms_after_cooldown_and_unequips_cleanly_in_flight) {
     if (!contentLoaded()) return;
@@ -1496,12 +1577,14 @@ TEST(icosahedron_ricochet_rearms_after_cooldown_and_unequips_cleanly_in_flight) 
     CombatSystem combat;
     ricochetCombatTick(rig, combat);
     CHECK(rig.world.get<PetalInstance>(petal).ricochet.active);
+    // Check whether the effect is active.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] {
         return !rig.world.get<PetalInstance>(petal).ricochet.active;
     }, 120));
     const double ready = rig.world.get<PetalInstance>(petal).ricochet.readyAtMillis;
     rig.world.destroy(first);
+    // Check whether the client is ready.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return rig.now >= ready; }, 120));
     const Entity next = addMob(rig, rig.position(petal));
@@ -1518,6 +1601,7 @@ TEST(icosahedron_ricochet_rearms_after_cooldown_and_unequips_cleanly_in_flight) 
     CHECK(rig.petals(0).empty());
 }
 
+// Get the first strike.
 // Time O(events), space O(1).
 const WireEvent* firstStrike(const Rig& rig) {
     for (const WireEvent& e : rig.events.events()) {
@@ -1526,6 +1610,7 @@ const WireEvent* firstStrike(const Rig& rig) {
     return nullptr;
 }
 
+// Check that a strike reports a bolt to every mob it hit.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_strike_reports_a_bolt_to_every_mob_it_hit) {
     if (!contentLoaded()) return;
@@ -1544,6 +1629,7 @@ TEST(a_strike_reports_a_bolt_to_every_mob_it_hit) {
     addMob(rig, {1400.0, 1000.0});
     addMob(rig, {1000.0, 1300.0});
 
+    // Check whether the first strike has landed.
     // Callback time O(events), space O(1).
     CHECK(rig.tickUntil([&] { return firstStrike(rig) != nullptr; }, 120));
     const WireEvent* strike = firstStrike(rig);
@@ -1559,6 +1645,7 @@ TEST(a_strike_reports_a_bolt_to_every_mob_it_hit) {
     far.settleRing();
     addMob(far, far.world.get<Transform>(far.petals(0).front()).position);
     addMob(far, {1000.0 + kStrikeRadius + 200.0, 1000.0});
+    // Check whether the first strike has landed.
     // Callback time O(events), space O(1).
     CHECK(far.tickUntil([&] { return firstStrike(far) != nullptr; }, 120));
     const WireEvent* nearOnly = firstStrike(far);
@@ -1568,15 +1655,18 @@ TEST(a_strike_reports_a_bolt_to_every_mob_it_hit) {
 
 /// Whether the one-tick burst `rig`'s strike left behind is a glitch strike's.
 /// -1 when there is no burst at all.
+/// Strike the burst is glitch.
 /// Time O(entities), space O(1).
 int strikeBurstIsGlitch(Rig& rig) {
     int glitch = -1;
     Query<LightningBurst> bursts{rig.world};
+    // Inspect each burst.
     // Callback time O(1), space O(1).
     bursts.each([&](Entity, LightningBurst& burst) { glitch = burst.glitch ? 1 : 0; });
     return glitch;
 }
 
+// Check that a glitch lightning strikes like lightning and its strike is marked glitch.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_glitch_lightning_strikes_like_lightning_and_its_strike_is_marked_glitch) {
     if (!contentLoaded()) return;
@@ -1594,6 +1684,7 @@ TEST(a_glitch_lightning_strikes_like_lightning_and_its_strike_is_marked_glitch) 
     addMob(rig, {1400.0, 1000.0});
     addMob(rig, {1000.0, 1300.0});
 
+    // Check whether the first strike has landed.
     // Callback time O(events), space O(1).
     CHECK(rig.tickUntil([&] { return firstStrike(rig) != nullptr; }, 120));
     const WireEvent* strike = firstStrike(rig);
@@ -1612,6 +1703,7 @@ TEST(a_glitch_lightning_strikes_like_lightning_and_its_strike_is_marked_glitch) 
     plain.settleEquips();
     plain.settleRing();
     addMob(plain, plain.world.get<Transform>(plain.petals(0).front()).position);
+    // Check whether the first strike has landed.
     // Callback time O(events), space O(1).
     CHECK(plain.tickUntil([&] { return firstStrike(plain) != nullptr; }, 120));
     const WireEvent* white = firstStrike(plain);
@@ -1620,6 +1712,7 @@ TEST(a_glitch_lightning_strikes_like_lightning_and_its_strike_is_marked_glitch) 
     CHECK_EQ(strikeBurstIsGlitch(plain), 0);
 }
 
+// Check that a strike into a pile keeps the nearest bolts.
 // Time O(points + T), space O(S).
 TEST(a_strike_into_a_pile_keeps_the_nearest_bolts) {
     if (!contentLoaded()) return;
@@ -1641,6 +1734,7 @@ TEST(a_strike_into_a_pile_keeps_the_nearest_bolts) {
         addMob(rig, {orbit.x + 5.0 * static_cast<double>(i), orbit.y + 20.0});
     }
 
+    // Check whether the first strike has landed.
     // Callback time O(events), space O(1).
     CHECK(rig.tickUntil([&] { return firstStrike(rig) != nullptr; }, 120));
     const WireEvent* strike = firstStrike(rig);
@@ -1652,6 +1746,7 @@ TEST(a_strike_into_a_pile_keeps_the_nearest_bolts) {
     }
 }
 
+// Check that a lightning strikes tier plus two mobs.
 // Time O(1), space O(1).
 TEST(a_lightning_strikes_tier_plus_two_mobs) {
     CHECK_EQ(lightningStrikeTargets(Rarity::Common), 2);
@@ -1663,6 +1758,7 @@ TEST(a_lightning_strikes_tier_plus_two_mobs) {
     CHECK_EQ(lightningStrikeTargets(Rarity::Admin), 11);
 }
 
+// Check that a lightning lands only on its nearest targets.
 // Time O(entities + T), space O(S).
 TEST(a_lightning_lands_only_on_its_nearest_targets) {
     if (!contentLoaded()) return;
@@ -1680,6 +1776,7 @@ TEST(a_lightning_lands_only_on_its_nearest_targets) {
     const Entity near = addMob(rig, orbit + Vec2{-200.0, 0.0});
     const Entity touched = addMob(rig, orbit);
 
+    // Check whether the first strike has landed.
     // Callback time O(events), space O(1).
     CHECK(rig.tickUntil([&] { return firstStrike(rig) != nullptr; }, 120));
     const WireEvent* strike = firstStrike(rig);
@@ -1689,8 +1786,10 @@ TEST(a_lightning_lands_only_on_its_nearest_targets) {
 
     std::vector<Entity> named;
     Query<LightningBurst> bursts{rig.world};
+    // Inspect each burst.
     // Callback time O(1), space O(1).
     bursts.each([&](Entity, LightningBurst& burst) { named = burst.targets; });
+    // Match the petal name.
     // Callback time O(items), space O(1).
     const auto names = [&](Entity mob) {
         return std::find(named.begin(), named.end(), mob) != named.end();
@@ -1703,6 +1802,7 @@ TEST(a_lightning_lands_only_on_its_nearest_targets) {
     // inside its reach and keep every point of health.
     CombatSystem combat;
     ricochetCombatTick(rig, combat);
+    // Check whether the mob took damage.
     // Callback time O(1), space O(1).
     const auto hurt = [&](Entity mob) {
         return rig.world.get<Health>(mob).current < rig.world.get<Health>(mob).max;
@@ -1713,6 +1813,7 @@ TEST(a_lightning_lands_only_on_its_nearest_targets) {
     CHECK(!hurt(farthest));
 }
 
+// Check that a lightning is spent by its one strike.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_lightning_is_spent_by_its_one_strike) {
     if (!contentLoaded()) return;
@@ -1722,6 +1823,7 @@ TEST(a_lightning_is_spent_by_its_one_strike) {
     rig.settleRing();
     const Entity petal = rig.petals(0).front();
     addMob(rig, rig.world.get<Transform>(petal).position);
+    // Get the strikes.
     // Callback time O(events), space O(1).
     const auto strikes = [&] {
         std::size_t count = 0;
@@ -1731,6 +1833,7 @@ TEST(a_lightning_is_spent_by_its_one_strike) {
         return count;
     };
 
+    // Check whether the simulation reached the expected state.
     // Callback time O(events), space O(1).
     CHECK(rig.tickUntil([&] { return strikes() > 0; }, 120));
     // Used up by the strike, so its body lands nothing on top of it...
@@ -1749,6 +1852,7 @@ TEST(a_lightning_is_spent_by_its_one_strike) {
 /// reason kStrikeRadius is.
 constexpr double kBlastRadiusPerSize = 120.0;
 
+// Get the explosions.
 // Time O(events), space O(events) (amortized).
 std::vector<const WireEvent*> explosions(const Rig& rig) {
     std::vector<const WireEvent*> out;
@@ -1760,15 +1864,18 @@ std::vector<const WireEvent*> explosions(const Rig& rig) {
 
 /// What the one-tick burst a blast left behind deals each victim, or -1 when
 /// there is none.
+/// Get the blast burst damage.
 /// Time O(entities), space O(1).
 double blastBurstDamage(Rig& rig) {
     double damage = -1.0;
     Query<GroundEffect> bursts{rig.world};
+    // Inspect each burst.
     // Callback time O(1), space O(1).
     bursts.each([&](Entity, GroundEffect& effect) { damage = effect.damagePerHit; });
     return damage;
 }
 
+// Check that a bomb goes off on contact and the client is told.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bomb_goes_off_on_contact_and_the_client_is_told) {
     if (!contentLoaded()) return;
@@ -1791,6 +1898,7 @@ TEST(a_bomb_goes_off_on_contact_and_the_client_is_told) {
     const Entity inside = addMob(rig, at + Vec2{reach * 0.5, 0});
     const Entity outside = addMob(rig, at + Vec2{reach + 300.0, 0});
 
+    // Check whether the collection is empty.
     // Callback time O(events), space O(events).
     CHECK(rig.tickUntil([&] { return !explosions(rig).empty(); }, 30));
     const auto blasts = explosions(rig);
@@ -1805,6 +1913,7 @@ TEST(a_bomb_goes_off_on_contact_and_the_client_is_told) {
 
     CombatSystem combat;
     ricochetCombatTick(rig, combat);
+    // Check whether the mob took damage.
     // Callback time O(1), space O(1).
     const auto hurt = [&](Entity mob) {
         return rig.world.get<Health>(mob).current < rig.world.get<Health>(mob).max;
@@ -1817,10 +1926,12 @@ TEST(a_bomb_goes_off_on_contact_and_the_client_is_told) {
     CHECK_EQ(explosions(rig).size(), std::size_t(1));
 }
 
+// Check that a blast climbs the rarity ladder and takes the damage talent.
 // Time O(T), space O(S) (including contentLoaded()).
 TEST(a_blast_climbs_the_rarity_ladder_and_takes_the_damage_talent) {
     if (!contentLoaded()) return;
     double talentScale = 0.0;
+    // Look up the blast.
     // Callback time O(T), space O(S) (including equip() and freezeRing()).
     const auto blastAt = [&](Rarity rarity, bool talented) {
         Rig rig;
@@ -1834,6 +1945,7 @@ TEST(a_blast_climbs_the_rarity_ladder_and_takes_the_damage_talent) {
         rig.settleEquips();
         rig.settleRing();
         addMob(rig, rig.position(rig.petals(0).front()));
+        // Check whether the collection is empty.
         // Callback time O(events), space O(events).
         rig.tickUntil([&] { return !explosions(rig).empty(); }, 30);
         if (talented) talentScale = rig.modifiers().petalDamageScale;
@@ -1847,6 +1959,7 @@ TEST(a_blast_climbs_the_rarity_ladder_and_takes_the_damage_talent) {
     CHECK_NEAR(talented, common * talentScale, 1e-6);
 }
 
+// Check that a test explosive goes off by itself and the client is told.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_test_explosive_goes_off_by_itself_and_the_client_is_told) {
     if (!contentLoaded()) return;
@@ -1854,6 +1967,7 @@ TEST(a_test_explosive_goes_off_by_itself_and_the_client_is_told) {
     rig.equip(0, "test_explosive");
     rig.settleEquips();
     // No mob anywhere: it needs none.
+    // Check whether the collection is empty.
     // Callback time O(events), space O(events).
     CHECK(rig.tickUntil([&] { return !explosions(rig).empty(); }, 300));
     const auto blasts = explosions(rig);
@@ -1863,6 +1977,7 @@ TEST(a_test_explosive_goes_off_by_itself_and_the_client_is_told) {
     CHECK_NEAR(blasts.front()->radius, reach, 1e-3);
     // And again on its interval, without breaking.
     const std::size_t first = explosions(rig).size();
+    // Check whether the count matches.
     // Callback time O(events), space O(events).
     CHECK(rig.tickUntil([&] { return explosions(rig).size() > first; }, 300));
 }
@@ -1878,6 +1993,7 @@ TEST(a_test_explosive_goes_off_by_itself_and_the_client_is_told) {
 constexpr int kBatteryCharges = 3;
 constexpr double kBatteryIntervalMillis = 500.0;
 
+// Count the strikes.
 // Time O(events), space O(1).
 std::size_t countStrikes(const Rig& rig) {
     std::size_t count = 0;
@@ -1889,6 +2005,7 @@ std::size_t countStrikes(const Rig& rig) {
 
 /// A mob overlapping the FLOWER's body without sitting on its centre, which
 /// touchesMob reads as a degenerate overlap rather than a hit.
+/// Get the ram mob.
 /// Time O(T), space O(S) (including addMob()).
 Entity ramMob(Rig& rig) {
     const Vec2 at = rig.world.get<Transform>(rig.player).position;
@@ -1899,6 +2016,7 @@ Entity ramMob(Rig& rig) {
 /// a spent one is still a live handle the world query returns: what has left
 /// the ring is what the slot pass has dropped from the loadout, which is
 /// exactly the petals carrying Dead.
+/// Get the live battery.
 /// Time O(petals + items log items), space O(log items).
 Entity liveBattery(Rig& rig, int slotIndex = 0) {
     for (const Entity petal : rig.petals(slotIndex)) {
@@ -1907,6 +2025,7 @@ Entity liveBattery(Rig& rig, int slotIndex = 0) {
     return NULL_ENTITY;
 }
 
+// Get the battery charges.
 // Time O(petals + items log items), space O(log items).
 int batteryCharges(Rig& rig, int slotIndex = 0) {
     const Entity petal = liveBattery(rig, slotIndex);
@@ -1914,6 +2033,7 @@ int batteryCharges(Rig& rig, int slotIndex = 0) {
     return rig.world.get<PetalInstance>(petal).charges;
 }
 
+// Check that a battery arrives with three charges and spends one per slam.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_battery_arrives_with_three_charges_and_spends_one_per_slam) {
     if (!contentLoaded()) return;
@@ -1934,6 +2054,7 @@ TEST(a_battery_arrives_with_three_charges_and_spends_one_per_slam) {
     CHECK_EQ(batteryCharges(rig), kBatteryCharges - 1);
 }
 
+// Check that a battery paces its strikes half a second apart.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_battery_paces_its_strikes_half_a_second_apart) {
     if (!contentLoaded()) return;
@@ -1948,12 +2069,14 @@ TEST(a_battery_paces_its_strikes_half_a_second_apart) {
 
     // Held against the mob the whole time: without the limiter this is one
     // strike per tick and the battery is flat in three of them.
+    // Check whether the expected number of strikes landed.
     // Callback time O(events), space O(1).
     CHECK(rig.tickUntil([&] { return countStrikes(rig) > 1; }, 60));
     CHECK(rig.now - first >= kBatteryIntervalMillis);
     CHECK(rig.now - first < kBatteryIntervalMillis + 2.0 * net::kTickMillis);
 }
 
+// Check that a battery reloads once its third charge is gone.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_battery_reloads_once_its_third_charge_is_gone) {
     if (!contentLoaded()) return;
@@ -1964,8 +2087,10 @@ TEST(a_battery_reloads_once_its_third_charge_is_gone) {
 
     // Three strikes, and the petal is off the ring: it has no health pool, so
     // spending the last charge is the only thing that can ever retire it.
+    // Check whether the expected number of strikes landed.
     // Callback time O(events), space O(1).
     CHECK(rig.tickUntil([&] { return countStrikes(rig) >= std::size_t(kBatteryCharges); }, 120));
+    // Check whether the simulation reached the expected state.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return liveBattery(rig) == NULL_ENTITY; }, 5));
     CHECK(rig.slot(0).broken);
@@ -1980,6 +2105,7 @@ TEST(a_battery_reloads_once_its_third_charge_is_gone) {
     // battery that arrives rather than the charge it would spend on the tick
     // it arrived.
     rig.world.destroy(mob);
+    // Check whether the slot has the expected contents.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken && liveBattery(rig) != NULL_ENTITY; },
                         200));
@@ -1987,6 +2113,7 @@ TEST(a_battery_reloads_once_its_third_charge_is_gone) {
 
     // And it is a working one.
     ramMob(rig);
+    // Check whether the expected number of strikes landed.
     // Callback time O(events), space O(1).
     CHECK(rig.tickUntil([&] { return countStrikes(rig) > spent; }, 60));
 }
@@ -1994,6 +2121,7 @@ TEST(a_battery_reloads_once_its_third_charge_is_gone) {
 // The nazar. Spent by combat, retired here, and shaped like a battery: the
 // helpers above read its instance as well as one.
 
+// Check that a nazar arrives with its charges and its last one sends it to reload.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_nazar_arrives_with_its_charges_and_its_last_one_sends_it_to_reload) {
     if (!contentLoaded()) return;
@@ -2014,21 +2142,25 @@ TEST(a_nazar_arrives_with_its_charges_and_its_last_one_sends_it_to_reload) {
 
     // The last charge takes it off the ring, on the slot's own cooldown.
     combat.applyDamage(rig.world, rig.player, mob, 1.0, rig.now);
+    // Check whether the simulation reached the expected state.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return liveBattery(rig) == NULL_ENTITY; }, 5));
     CHECK(rig.slot(0).broken);
 
     // And the reload hands back a full one.
+    // Check whether the slot has the expected contents.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken && liveBattery(rig) != NULL_ENTITY; }));
     CHECK_EQ(batteryCharges(rig), int(kNazarCharges));
 }
 
+// Check that a nazars reload loses thirty percent a tier up to florrs ceiling.
 // Time O(T), space O(S) (including contentLoaded() and fixture()).
 TEST(a_nazars_reload_loses_thirty_percent_a_tier_up_to_florrs_ceiling) {
     if (!contentLoaded()) return;
     const ContentRegistry& registry = fixture().registry;
     const std::uint16_t nazar = registry.petalIndex("nazar");
+    // Get the reload time for the chosen Nazar tier.
     // Callback time O(1), space O(1).
     const auto reload = [&](Rarity tier) { return registry.petalStats(nazar, tier).reloadMillis; };
     const double common = reload(Rarity::Common);
@@ -2041,10 +2173,12 @@ TEST(a_nazars_reload_loses_thirty_percent_a_tier_up_to_florrs_ceiling) {
 /// What the last strike left on the field. A strike's damage is not a number
 /// on the wire: it is a one-tick damage field, and this is the only place it
 /// can be read before combat resolves and destroys it.
+/// Get last strike damage.
 /// Time O(entities), space O(1).
 double lastStrikeDamage(Rig& rig) {
     double damage = -1.0;
     Query<GroundEffectTag, GroundEffect> query{rig.world};
+    // Check the matching entity.
     // Callback time O(1), space O(1).
     query.each([&](Entity, GroundEffectTag&, GroundEffect& effect) {
         if (effect.owner == rig.player) damage = effect.damagePerHit;
@@ -2058,6 +2192,7 @@ double lastStrikeDamage(Rig& rig) {
 /// worth at common.
 constexpr double kFallbackStrike = 25.0 * 3.0;
 
+// Check that a strike is paid at the petal damage rate.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_strike_is_paid_at_the_petal_damage_rate) {
     if (!contentLoaded()) return;
@@ -2065,6 +2200,7 @@ TEST(a_strike_is_paid_at_the_petal_damage_rate) {
     plain.equip(0, "battery");
     plain.settleEquips();
     ramMob(plain);
+    // Check whether the expected number of strikes landed.
     // Callback time O(events), space O(1).
     CHECK(plain.tickUntil([&] { return countStrikes(plain) > 0; }, 60));
     // An untalented common flower is the baseline the multiplier below is
@@ -2081,6 +2217,7 @@ TEST(a_strike_is_paid_at_the_petal_damage_rate) {
     talented.equip(0, "battery");
     talented.settleEquips();
     ramMob(talented);
+    // Check whether the expected number of strikes landed.
     // Callback time O(events), space O(1).
     CHECK(talented.tickUntil([&] { return countStrikes(talented) > 0; }, 60));
 
@@ -2089,6 +2226,7 @@ TEST(a_strike_is_paid_at_the_petal_damage_rate) {
     CHECK_NEAR(lastStrikeDamage(talented), kFallbackStrike * scale, 1e-9);
 }
 
+// Check that the poison talent is published on the flower and leaves damage alone.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(the_poison_talent_is_published_on_the_flower_and_leaves_damage_alone) {
     if (!contentLoaded()) return;
@@ -2108,6 +2246,7 @@ TEST(the_poison_talent_is_published_on_the_flower_and_leaves_damage_alone) {
     CHECK_NEAR(talented.modifiers().petalDamageScale, plain.modifiers().petalDamageScale, 1e-12);
 }
 
+// Check that a strike climbs the rarity ladder with the petal.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_strike_climbs_the_rarity_ladder_with_the_petal) {
     if (!contentLoaded()) return;
@@ -2118,6 +2257,7 @@ TEST(a_strike_climbs_the_rarity_ladder_with_the_petal) {
     bolt.settleEquips();
     bolt.settleRing();
     addMob(bolt, bolt.world.get<Transform>(bolt.petals(0).front()).position);
+    // Check whether the expected number of strikes landed.
     // Callback time O(events), space O(1).
     CHECK(bolt.tickUntil([&] { return countStrikes(bolt) > 0; }, 120));
     CHECK_NEAR(lastStrikeDamage(bolt), 25.0 * petalStatScale(Rarity::Apex), 1e-6);
@@ -2128,6 +2268,7 @@ TEST(a_strike_climbs_the_rarity_ladder_with_the_petal) {
     cell.equip(0, "battery", Rarity::Apex);
     cell.settleEquips();
     ramMob(cell);
+    // Check whether the expected number of strikes landed.
     // Callback time O(events), space O(1).
     CHECK(cell.tickUntil([&] { return countStrikes(cell) > 0; }, 60));
     CHECK_NEAR(lastStrikeDamage(cell), kFallbackStrike * petalStatScale(Rarity::Apex), 1e-6);
@@ -2137,11 +2278,13 @@ TEST(a_strike_climbs_the_rarity_ladder_with_the_petal) {
     common.equip(0, "battery");
     common.settleEquips();
     ramMob(common);
+    // Check whether the expected number of strikes landed.
     // Callback time O(events), space O(1).
     CHECK(common.tickUntil([&] { return countStrikes(common) > 0; }, 60));
     CHECK(lastStrikeDamage(cell) > lastStrikeDamage(common) * 1000.0);
 }
 
+// Check that a battery ignores a mob that only touches the ring.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_battery_ignores_a_mob_that_only_touches_the_ring) {
     if (!contentLoaded()) return;
@@ -2174,6 +2317,7 @@ constexpr double kCapacitorWindowMillis = 1000.0;
 
 /// A capacitor on a frozen ring, with a mob sitting on it. Off its centre by a
 /// few units, which touchesMob would otherwise read as a degenerate overlap.
+/// Touch the capacitor.
 /// Time O(T), space O(S) (including equip() and freezeRing()).
 Entity touchCapacitor(Rig& rig, Rarity rarity = Rarity::Common) {
     rig.equip(0, "capacitor", rarity);
@@ -2186,12 +2330,14 @@ Entity touchCapacitor(Rig& rig, Rarity rarity = Rarity::Common) {
 
 /// Take the mob off the capacitor without taking it out of the strike's reach,
 /// so the discharge still has a bolt to report.
+/// Pull the away.
 /// Time O(petals + items log items), space O(log items).
 void pullAway(Rig& rig, Entity mob) {
     const Vec2 petal = rig.position(rig.petals(0).front());
     rig.world.get<Transform>(mob).position = {petal.x + 300.0, petal.y};
 }
 
+// Check that a capacitor discharges what it banked when contact ends.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_capacitor_discharges_what_it_banked_when_contact_ends) {
     if (!contentLoaded()) return;
@@ -2224,6 +2370,7 @@ TEST(a_capacitor_discharges_what_it_banked_when_contact_ends) {
     CHECK_EQ(countStrikes(rig), std::size_t(1));
 }
 
+// Check that a capacitor holds no more than its cap.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_capacitor_holds_no_more_than_its_cap) {
     if (!contentLoaded()) return;
@@ -2238,6 +2385,7 @@ TEST(a_capacitor_holds_no_more_than_its_cap) {
     CHECK_NEAR(lastStrikeDamage(rig), kCapacitorMaxCharge, 1e-6);
 }
 
+// Check that a capacitor that never leaves discharges every second.
 // Time O(T), space O(S) (including contentLoaded() and touchCapacitor()).
 TEST(a_capacitor_that_never_leaves_discharges_every_second) {
     if (!contentLoaded()) return;
@@ -2247,6 +2395,7 @@ TEST(a_capacitor_that_never_leaves_discharges_every_second) {
 
     // Held against the mob throughout. A capacitor that only fired on leaving
     // would bank forever here.
+    // Check whether the expected number of strikes landed.
     // Callback time O(events), space O(1).
     CHECK(rig.tickUntil([&] { return countStrikes(rig) > 0; }, 60));
     CHECK_NEAR(rig.now - start, kCapacitorWindowMillis, 1e-6);
@@ -2254,11 +2403,13 @@ TEST(a_capacitor_that_never_leaves_discharges_every_second) {
 
     // And starts over rather than firing every tick from then on.
     const double first = rig.now;
+    // Check whether the expected number of strikes landed.
     // Callback time O(events), space O(1).
     CHECK(rig.tickUntil([&] { return countStrikes(rig) > 1; }, 60));
     CHECK_NEAR(rig.now - first, kCapacitorWindowMillis, 1e-6);
 }
 
+// Check that a capacitor climbs the rarity ladder like lightning.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_capacitor_climbs_the_rarity_ladder_like_lightning) {
     if (!contentLoaded()) return;
@@ -2276,6 +2427,7 @@ TEST(a_capacitor_climbs_the_rarity_ladder_like_lightning) {
 // Breaking and reloading
 // ---------------------------------------------------------------------------
 
+// Check that a petal at zero health breaks and returns on its cooldown.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_at_zero_health_breaks_and_returns_on_its_cooldown) {
     if (!contentLoaded()) return;
@@ -2309,6 +2461,7 @@ TEST(a_petal_at_zero_health_breaks_and_returns_on_its_cooldown) {
     CHECK_NEAR(rig.healthOf(rig.petals(0).front()), 10.0, 1e-9);
 }
 
+// Check that a spent prism mirror returns only after its rarity scaled reload.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_spent_prism_mirror_returns_only_after_its_rarity_scaled_reload) {
     if (!contentLoaded()) return;
@@ -2354,12 +2507,14 @@ TEST(a_spent_prism_mirror_returns_only_after_its_rarity_scaled_reload) {
     }
 }
 
+// Check that the reload talent shortens a broken petals cooldown.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_reload_talent_shortens_a_broken_petals_cooldown) {
     if (!contentLoaded()) return;
 
     // The same break on two flowers, one of them at the top of the Reload
     // branch. Basic's own cooldown is 1200ms, which eternal cuts to 29.2%.
+    // Get the break basic.
     // Callback time O(T), space O(S) (including equip() and settleEquips()).
     const auto breakBasic = [](Rig& rig) {
         rig.equip(0, "basic");
@@ -2390,6 +2545,7 @@ TEST(the_reload_talent_shortens_a_broken_petals_cooldown) {
     CHECK(plain.slot(0).broken);
 }
 
+// Check that a shooter orbits its arm delay before it fires.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_shooter_orbits_its_arm_delay_before_it_fires) {
     // The second timer: a projectile petal back on the ring waits out its
@@ -2403,12 +2559,14 @@ TEST(a_shooter_orbits_its_arm_delay_before_it_fires) {
                kDefaultProjectileArmMillis, 1e-9);
     const double back = rig.now;
     rig.setFlags(net::InputAttack);
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] { return rig.countOf(net::EntityKind::Projectile) > 0; }, 100));
     CHECK(rig.now - back >= kDefaultProjectileArmMillis - net::kTickMillis);
     CHECK(rig.now - back <= kDefaultProjectileArmMillis + 2 * net::kTickMillis);
 }
 
+// Check that the reload talent paces a projectile petals volleys.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_reload_talent_paces_a_projectile_petals_volleys) {
     if (!contentLoaded()) return;
@@ -2416,6 +2574,7 @@ TEST(the_reload_talent_paces_a_projectile_petals_volleys) {
     // A missile petal's reload is its rate of fire: it is spent by the shot and
     // the slot pays the cooldown. Counting volleys over a fixed window is what
     // tells the two halves of that apart from a slot that merely LOOKS ready.
+    // Get the volleys.
     // Callback time O(ticks + T), space O(S).
     const auto volleys = [](Rig& rig, int ticks) {
         rig.equip(0, "peas");
@@ -2448,6 +2607,7 @@ TEST(the_reload_talent_paces_a_projectile_petals_volleys) {
     CHECK(fast >= slow * 2.8);
 }
 
+// Check that a golden leaf cuts the reload of the rest of its bar.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_golden_leaf_cuts_the_reload_of_the_rest_of_its_bar) {
     if (!contentLoaded()) return;
@@ -2457,6 +2617,7 @@ TEST(a_golden_leaf_cuts_the_reload_of_the_rest_of_its_bar) {
     CHECK_NEAR(registry.petalStats(petalId("golden_leaf"), Rarity::Ultra).reloadCut, 0.175, 1e-9);
     CHECK_NEAR(registry.petalStats(petalId("basic"), Rarity::Ultra).reloadCut, 0.0, 1e-9);
 
+    // Get the break slot.
     // Callback time O(T), space O(S) (including petals() and tick()).
     const auto breakSlot = [](Rig& rig, int slot) {
         const auto out = rig.petals(slot);
@@ -2500,6 +2661,7 @@ TEST(a_golden_leaf_cuts_the_reload_of_the_rest_of_its_bar) {
                std::max(commonLeafReload * 0.292 * 0.825 * 0.975, net::kTickMillis), 1e-9);
 }
 
+// Check that partial damage does not break a petal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(partial_damage_does_not_break_a_petal) {
     if (!contentLoaded()) return;
@@ -2515,6 +2677,7 @@ TEST(partial_damage_does_not_break_a_petal) {
     CHECK_NEAR(rig.healthOf(rig.petals(0).front()), 0.5, 1e-9);
 }
 
+// Check that a clumped slot gives every grain its own health.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_clumped_slot_gives_every_grain_its_own_health) {
     if (!contentLoaded()) return;
@@ -2550,12 +2713,14 @@ TEST(a_clumped_slot_gives_every_grain_its_own_health) {
     CHECK_EQ(rig.petals(0).size(), std::size_t(3));
     CHECK(!rig.slot(0).broken);
 
+    // Check whether the expected petals are present.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return rig.petals(0).size() == 4; }));
     CHECK_NEAR(rig.healthOf(rig.petalWithSub(0, 0)), 12.0, 1e-9);
     CHECK_NEAR(rig.healthOf(rig.petalWithSub(0, 1)), 8.0, 1e-9);
 }
 
+// Check that a per piece petal gives every piece the authored health and damage.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_per_piece_petal_gives_every_piece_the_authored_health_and_damage) {
     if (!contentLoaded()) return;
@@ -2582,6 +2747,7 @@ TEST(a_per_piece_petal_gives_every_piece_the_authored_health_and_damage) {
     CHECK(!rig.slot(0).broken);
 }
 
+// Check that independent health petals break one at a time.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(independent_health_petals_break_one_at_a_time) {
     if (!contentLoaded()) return;
@@ -2606,6 +2772,7 @@ TEST(independent_health_petals_break_one_at_a_time) {
     const PetalSlotState& state = rig.world.get<PetalSlotState>(rig.player);
     CHECK_NEAR(state.slots[0].instanceReadyAtMillis[1], brokenAt + 500.0, 1e-9);
 
+    // Check whether the expected petals are present.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return rig.petals(0).size() == 3; }));
     CHECK(!rig.slot(0).broken);
@@ -2615,6 +2782,7 @@ TEST(independent_health_petals_break_one_at_a_time) {
     CHECK_NEAR(rig.healthOf(rig.petalWithSub(0, 0)), 2.0, 1e-9);
 }
 
+// Check that a combat killed independent petal still pays its reload.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_combat_killed_independent_petal_still_pays_its_reload) {
     if (!contentLoaded()) return;
@@ -2644,6 +2812,7 @@ TEST(a_combat_killed_independent_petal_still_pays_its_reload) {
     CHECK_EQ(rig.petals(0).size(), std::size_t(3));
 }
 
+// Check that a clumped grain killed and reaped pays the same reload as a single petal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_clumped_grain_killed_and_reaped_pays_the_same_reload_as_a_single_petal) {
     if (!contentLoaded()) return;
@@ -2673,11 +2842,13 @@ TEST(a_clumped_grain_killed_and_reaped_pays_the_same_reload_as_a_single_petal) {
     CHECK_NEAR(clump.slot(0).reloadReadyAtMillis, clumpBrokenAt + 800.0, 1e-9);
     clump.tick(5);
     CHECK_EQ(clump.petals(0).size(), std::size_t(0));
+    // Check whether the expected petals are present.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(clump.tickUntil([&] { return clump.petals(0).size() == 4; }));
     CHECK(clump.now >= clumpBrokenAt + 800.0);
 }
 
+// Check that an independent slot reads as broken only when all of it is down.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_independent_slot_reads_as_broken_only_when_all_of_it_is_down) {
     if (!contentLoaded()) return;
@@ -2690,11 +2861,13 @@ TEST(an_independent_slot_reads_as_broken_only_when_all_of_it_is_down) {
     CHECK(rig.slot(0).broken);
     CHECK(rig.slot(0).reloadReadyAtMillis > rig.now);
 
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }));
     CHECK_EQ(rig.petals(0).size(), std::size_t(3));
 }
 
+// Check that a petal with no health pool can never break.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_with_no_health_pool_can_never_break) {
     if (!contentLoaded()) return;
@@ -2712,6 +2885,7 @@ TEST(a_petal_with_no_health_pool_can_never_break) {
     CHECK_EQ(rig.petals(0).size(), std::size_t(1));
 }
 
+// Check that a broken petal leaves its gap open.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_broken_petal_leaves_its_gap_open) {
     if (!contentLoaded()) return;
@@ -2734,6 +2908,7 @@ TEST(a_broken_petal_leaves_its_gap_open) {
     CHECK_NEAR(angularGap(rig.angleOf(survivor), rig.ring().spin + kTau / 3.0), 0.0, 1e-6);
 }
 
+// Check that swapping a petal rebuilds the slot from scratch.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(swapping_a_petal_rebuilds_the_slot_from_scratch) {
     if (!contentLoaded()) return;
@@ -2756,6 +2931,7 @@ TEST(swapping_a_petal_rebuilds_the_slot_from_scratch) {
     CHECK(!rig.slot(0).broken);
 }
 
+// Check that re equipping over a broken slot serves the new petals reload.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(re_equipping_over_a_broken_slot_serves_the_new_petals_reload) {
     if (!contentLoaded()) return;
@@ -2779,6 +2955,7 @@ TEST(re_equipping_over_a_broken_slot_serves_the_new_petals_reload) {
     CHECK_EQ(rig.petals(0).size(), std::size_t(3));
 }
 
+// Check that swapping two slots reloads both clump and single alike.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(swapping_two_slots_reloads_both_clump_and_single_alike) {
     if (!contentLoaded()) return;
@@ -2815,11 +2992,13 @@ TEST(swapping_two_slots_reloads_both_clump_and_single_alike) {
         rig.tick();
         CHECK(rig.petals(1).empty());
     }
+    // Check whether the expected petals are present.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return rig.petals(1).size() == 4; }, 3));
     CHECK(!rig.slot(1).broken);
 }
 
+// Check that unequipping removes the petals immediately.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(unequipping_removes_the_petals_immediately) {
     if (!contentLoaded()) return;
@@ -2833,6 +3012,7 @@ TEST(unequipping_removes_the_petals_immediately) {
     CHECK(rig.world.get<Loadout>(rig.player).spawned.empty());
 }
 
+// Check that death clears the ring and respawning rebuilds it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(death_clears_the_ring_and_respawning_rebuilds_it) {
     if (!contentLoaded()) return;
@@ -2859,6 +3039,7 @@ TEST(death_clears_the_ring_and_respawning_rebuilds_it) {
 // Modifiers
 // ---------------------------------------------------------------------------
 
+// Check that modifiers are summed from scratch and vanish when unequipped.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(modifiers_are_summed_from_scratch_and_vanish_when_unequipped) {
     if (!contentLoaded()) return;
@@ -2890,6 +3071,7 @@ TEST(modifiers_are_summed_from_scratch_and_vanish_when_unequipped) {
     CHECK_NEAR(rig.modifiers().magnetism, kBaseMagnetism, 1e-12);
 }
 
+// Check that magnetism talent adds reach on top of worn magnetism.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(magnetism_talent_adds_reach_on_top_of_worn_magnetism) {
     if (!contentLoaded()) return;
@@ -2897,6 +3079,7 @@ TEST(magnetism_talent_adds_reach_on_top_of_worn_magnetism) {
     rig.world.ensure<PlayerSkillTree>(rig.player);
     rig.equip(0, "lucky");
     // Looked up each time, not held: equipping moves the player's components.
+    // Get the skills.
     // Callback time O(1), space O(1).
     const auto skills = [&]() -> SkillSet& { return rig.world.get<PlayerSkillTree>(rig.player).skills; };
     skills().set(kMagnetismParent, rarityIndex(kMagnetismRequirement));
@@ -2913,6 +3096,7 @@ TEST(magnetism_talent_adds_reach_on_top_of_worn_magnetism) {
     CHECK_NEAR(rig.modifiers().magnetism, 50.0, 1e-9);
 }
 
+// Check that worn evasion grows a step a tier and copies are independent rolls.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(worn_evasion_grows_a_step_a_tier_and_copies_are_independent_rolls) {
     if (!contentLoaded()) return;
@@ -2940,6 +3124,7 @@ TEST(worn_evasion_grows_a_step_a_tier_and_copies_are_independent_rolls) {
     CHECK_NEAR(rig.modifiers().evasion, 0.0, 1e-12);
 }
 
+// Check that the strongest worn aggro range cut wins and copies do not multiply.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_strongest_worn_aggro_range_cut_wins_and_copies_do_not_multiply) {
     if (!contentLoaded()) return;
@@ -2967,6 +3152,7 @@ TEST(the_strongest_worn_aggro_range_cut_wins_and_copies_do_not_multiply) {
     CHECK_NEAR(rig.modifiers().aggroRangeScale, 1.0, 1e-12);
 }
 
+// Check that the strongest worn aggro range boost wins and multiplies the strongest cut.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_strongest_worn_aggro_range_boost_wins_and_multiplies_the_strongest_cut) {
     if (!contentLoaded()) return;
@@ -2997,6 +3183,7 @@ TEST(the_strongest_worn_aggro_range_boost_wins_and_multiplies_the_strongest_cut)
     CHECK_NEAR(rig.modifiers().aggroRangeScale, 0.75, 1e-12);
 }
 
+// Check that aggro modifiers work only while the petal is on the ring.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(aggro_modifiers_work_only_while_the_petal_is_on_the_ring) {
     if (!contentLoaded()) return;
@@ -3027,12 +3214,14 @@ TEST(aggro_modifiers_work_only_while_the_petal_is_on_the_ring) {
     CHECK(rig.slot(1).broken);
     CHECK_NEAR(rig.modifiers().aggroRadiusBonus, 0.0, 1e-12);
 
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken && !rig.slot(1).broken; }));
     CHECK_NEAR(rig.modifiers().aggroRangeScale, 0.75, 1e-12);
     CHECK_NEAR(rig.modifiers().aggroRadiusBonus, 150.0, 1e-9);
 }
 
+// Check that a broken petal keeps its equipment modifier while reloading.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_broken_petal_keeps_its_equipment_modifier_while_reloading) {
     if (!contentLoaded()) return;
@@ -3047,11 +3236,13 @@ TEST(a_broken_petal_keeps_its_equipment_modifier_while_reloading) {
     CHECK_NEAR(rig.modifiers().luck, 3.0, 1e-12);
     CHECK_NEAR(rig.modifiers().speedScale, 1.5, 1e-12);
 
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }));
     CHECK_NEAR(rig.modifiers().luck, 3.0, 1e-9);
 }
 
+// Check that a sponge is unbreakable and keeps its deferral.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sponge_is_unbreakable_and_keeps_its_deferral) {
     if (!contentLoaded()) return;
@@ -3070,6 +3261,7 @@ TEST(a_sponge_is_unbreakable_and_keeps_its_deferral) {
     CHECK_NEAR(rig.modifiers().spongeDamageDurationMillis, 9000.0, 1e-9);
 }
 
+// Check that salt reflects only while out and a second one never adds.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(salt_reflects_only_while_out_and_a_second_one_never_adds) {
     if (!contentLoaded()) return;
@@ -3104,12 +3296,14 @@ TEST(salt_reflects_only_while_out_and_a_second_one_never_adds) {
     CHECK(rig.slot(0).broken);
     CHECK_NEAR(rig.modifiers().damageReflection, 0.0, 1e-12);
 
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }));
     CHECK_NEAR(rig.modifiers().damageReflection, 0.25, 1e-12);
     CHECK(rig.modifiers().damageReflectionRarity == Rarity::Common);
 }
 
+// Check that a yucca heals only while the flower is blocking.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_yucca_heals_only_while_the_flower_is_blocking) {
     if (!contentLoaded()) return;
@@ -3154,6 +3348,7 @@ TEST(a_yucca_heals_only_while_the_flower_is_blocking) {
 
 /// Ticks `rig` with the server's self-damage pass after each ring step, and
 /// returns every drop in the flower's health, one entry per tick that lost any.
+/// Get the self damage drops.
 /// Time O(ticks + T), space O(ticks + S) (including tick() and applySelfDamage()).
 std::vector<double> selfDamageDrops(Rig& rig, CombatSystem& combat, int ticks) {
     std::vector<double> drops;
@@ -3167,6 +3362,7 @@ std::vector<double> selfDamageDrops(Rig& rig, CombatSystem& combat, int ticks) {
     return drops;
 }
 
+// Check that a blood stinger costs its flower five health each time it grows back.
 // Time O(petals + T), space O(S).
 TEST(a_blood_stinger_costs_its_flower_five_health_each_time_it_grows_back) {
     if (!contentLoaded()) return;
@@ -3186,6 +3382,7 @@ TEST(a_blood_stinger_costs_its_flower_five_health_each_time_it_grows_back) {
     if (!drops.empty()) CHECK_NEAR(drops[0], 5.0, 1e-9);
 }
 
+// Check that a blood stinger costs more at a higher tier.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_blood_stinger_costs_more_at_a_higher_tier) {
     if (!contentLoaded()) return;
@@ -3197,6 +3394,7 @@ TEST(a_blood_stinger_costs_more_at_a_higher_tier) {
     if (!drops.empty()) CHECK_NEAR(drops[0], 5.0 * petalStrengthScale(Rarity::Rare), 1e-9);
 }
 
+// Check that a blood stinger lands through the post hit window and leaves it as it was.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_blood_stinger_lands_through_the_post_hit_window_and_leaves_it_as_it_was) {
     if (!contentLoaded()) return;
@@ -3219,6 +3417,7 @@ TEST(a_blood_stinger_lands_through_the_post_hit_window_and_leaves_it_as_it_was) 
     CHECK_EQ(rig.world.get<Health>(rig.player).hitCooldownUntilMillis, window);
 }
 
+// Check that a blood stinger does not open a post hit window.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_blood_stinger_does_not_open_a_post_hit_window) {
     if (!contentLoaded()) return;
@@ -3229,6 +3428,7 @@ TEST(a_blood_stinger_does_not_open_a_post_hit_window) {
     CHECK(rig.world.get<Health>(rig.player).hitCooldownUntilMillis <= rig.now);
 }
 
+// Check that a blood stinger never kills its flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_blood_stinger_never_kills_its_flower) {
     if (!contentLoaded()) return;
@@ -3248,6 +3448,7 @@ TEST(a_blood_stinger_never_kills_its_flower) {
     CHECK(!rig.world.has<Dead>(rig.player));
 }
 
+// Check that a leaf heals whatever the stance.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_leaf_heals_whatever_the_stance) {
     if (!contentLoaded()) return;
@@ -3268,6 +3469,7 @@ TEST(a_leaf_heals_whatever_the_stance) {
 /// What a flower held at half health gains over `ticks`, so no heal is lost
 /// to the cap. Health is looked up again on every use: the ring pass may add
 /// components to the flower, which moves its row.
+/// Get the gain.
 /// Time O(T), space O(S) (including tick()).
 double gainOver(Rig& rig, int ticks) {
     const double half = rig.world.get<Health>(rig.player).max * 0.5;
@@ -3276,6 +3478,7 @@ double gainOver(Rig& rig, int ticks) {
     return rig.world.get<Health>(rig.player).current - half;
 }
 
+// Check that a totem heals for ten seconds after each kill and kills stack.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_totem_heals_for_ten_seconds_after_each_kill_and_kills_stack) {
     if (!contentLoaded()) return;
@@ -3306,6 +3509,7 @@ TEST(a_totem_heals_for_ten_seconds_after_each_kill_and_kills_stack) {
     CHECK(rig.world.get<PetalSlotState>(rig.player).killHealStacks.empty());
 }
 
+// Check that a totem prints its active heals on the bar.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_totem_prints_its_active_heals_on_the_bar) {
     if (!contentLoaded()) return;
@@ -3332,6 +3536,7 @@ TEST(a_totem_prints_its_active_heals_on_the_bar) {
     CHECK_NEAR(rig.slotCounter(0), 0.0, 1e-12);
 }
 
+// Check that totems sum their heal per stack and take the healing talent.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(totems_sum_their_heal_per_stack_and_take_the_healing_talent) {
     if (!contentLoaded()) return;
@@ -3357,12 +3562,14 @@ TEST(totems_sum_their_heal_per_stack_and_take_the_healing_talent) {
     CHECK_NEAR(talented.modifiers().killHealPerSecond, 9.0 * scale, 1e-9);
 }
 
+// Check that a totem stack is earned only wearing one and dies with the flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_totem_stack_is_earned_only_wearing_one_and_dies_with_the_flower) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "basic");
     rig.settleEquips();
+    // Get the stacks.
     // Callback time O(1), space O(1).
     const auto stacks = [&] {
         return rig.world.get<PetalSlotState>(rig.player).killHealStacks.size();
@@ -3392,6 +3599,7 @@ TEST(a_totem_stack_is_earned_only_wearing_one_and_dies_with_the_flower) {
     CHECK_EQ(stacks(), std::size_t(0));
 }
 
+// Check that a totem stacks for its flowers and its pets kills but not a squadmates.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_totem_stacks_for_its_flowers_and_its_pets_kills_but_not_a_squadmates) {
     if (!contentLoaded()) return;
@@ -3399,11 +3607,13 @@ TEST(a_totem_stacks_for_its_flowers_and_its_pets_kills_but_not_a_squadmates) {
     rig.equip(0, "totem", Rarity::Rare);
     rig.settleEquips();
     CombatSystem combat;
+    // Get the stacks.
     // Callback time O(1), space O(1).
     const auto stacks = [&] {
         return rig.world.get<PetalSlotState>(rig.player).killHealStacks.size();
     };
     // Each kill is its own tick, so creditKills reads only that one death.
+    // Defeat the target using the selected attack.
     // Callback time O(T), space O(S) (including beginTick() and addMob()).
     const auto killWith = [&](Entity source) {
         combat.beginTick(rig.world, rig.now, net::kTickSeconds, rig.events);
@@ -3440,6 +3650,7 @@ TEST(a_totem_stacks_for_its_flowers_and_its_pets_kills_but_not_a_squadmates) {
     CHECK_EQ(stacks(), std::size_t(2));
 }
 
+// Check that a sponge publishes the damage it is holding for the bar.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sponge_publishes_the_damage_it_is_holding_for_the_bar) {
     if (!contentLoaded()) return;
@@ -3472,6 +3683,7 @@ TEST(a_sponge_publishes_the_damage_it_is_holding_for_the_bar) {
     CHECK(rig.slotCounter(0) < 0.0);
 }
 
+// Check that a sponge prints what it is holding and cannot be broken.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sponge_prints_what_it_is_holding_and_cannot_be_broken) {
     // The slot's number tracks the stored hits. The sponge is unbreakable, so
@@ -3489,6 +3701,7 @@ TEST(a_sponge_prints_what_it_is_holding_and_cannot_be_broken) {
     CHECK_NEAR(rig.slotCounter(0), 11.0, 1e-9);
 }
 
+// Check that a downed flower prints no stored damage on its death card.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_downed_flower_prints_no_stored_damage_on_its_death_card) {
     // reconcileSlots steps over a corpse, so a number left standing would
@@ -3521,6 +3734,7 @@ TEST(a_downed_flower_prints_no_stored_damage_on_its_death_card) {
 
 namespace {
 /// The stacks a flower is holding, and 0 for one that has never had a root on.
+/// Get the banked stacks.
 /// Time O(1), space O(1).
 int bankedStacks(Rig& rig) {
     const ArmorStackState* state = rig.world.tryGet<ArmorStackState>(rig.player);
@@ -3534,6 +3748,7 @@ const int kTicksPerStack =
     static_cast<int>(std::lround(kArmorStackIntervalMillis / net::kTickMillis));
 }  // namespace
 
+// Check that a root banks one stack every two seconds and stops at ten.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_root_banks_one_stack_every_two_seconds_and_stops_at_ten) {
     if (!contentLoaded()) return;
@@ -3561,6 +3776,7 @@ TEST(a_root_banks_one_stack_every_two_seconds_and_stops_at_ten) {
     CHECK_NEAR(rig.modifiers().armorPerStack, 12.0, 1e-9);
 }
 
+// Check that a stack spent at the cap comes back on the timers own cadence.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_stack_spent_at_the_cap_comes_back_on_the_timers_own_cadence) {
     // gardn cycles the counter whether or not a stack is owed, so a flower
@@ -3578,6 +3794,7 @@ TEST(a_stack_spent_at_the_cap_comes_back_on_the_timers_own_cadence) {
     CHECK_EQ(bankedStacks(rig), kMaxArmorStacks);
 }
 
+// Check that taking the root off empties the bank.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(taking_the_root_off_empties_the_bank) {
     if (!contentLoaded()) return;
@@ -3594,6 +3811,7 @@ TEST(taking_the_root_off_empties_the_bank) {
     CHECK_NEAR(rig.world.get<ArmorStackState>(rig.player).perStack, 0.0, 1e-12);
 }
 
+// Check that a broken root goes on banking.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_broken_root_goes_on_banking) {
     // Root banks on a timer the FLOWER runs, and a petal that stopped earning
@@ -3611,6 +3829,7 @@ TEST(a_broken_root_goes_on_banking) {
     CHECK_EQ(bankedStacks(rig), before + 1);
 }
 
+// Check that a downed flower loses the armour it banked.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_downed_flower_loses_the_armour_it_banked) {
     if (!contentLoaded()) return;
@@ -3630,6 +3849,7 @@ TEST(a_downed_flower_loses_the_armour_it_banked) {
     CHECK_EQ(bankedStacks(rig), 0);
 }
 
+// Check that two roots are one bank at the better petals strength.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(two_roots_are_one_bank_at_the_better_petals_strength) {
     if (!contentLoaded()) return;
@@ -3644,6 +3864,7 @@ TEST(two_roots_are_one_bank_at_the_better_petals_strength) {
     CHECK_NEAR(rig.modifiers().armorPerStack, 12.0 * 9.0, 1e-9);
 }
 
+// Check that a root prints the stacks it is holding on the bar.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_root_prints_the_stacks_it_is_holding_on_the_bar) {
     if (!contentLoaded()) return;
@@ -3669,6 +3890,7 @@ TEST(a_root_prints_the_stacks_it_is_holding_on_the_bar) {
     CHECK(rig.slotCounter(0) < 0.0);
 }
 
+// Check that a clump pays its modifier once not once per grain.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_clump_pays_its_modifier_once_not_once_per_grain) {
     if (!contentLoaded()) return;
@@ -3683,6 +3905,7 @@ TEST(a_clump_pays_its_modifier_once_not_once_per_grain) {
     CHECK_NEAR(rig.modifiers().attackRange, 50.0, 1e-9);
 }
 
+// Check that rarity scales a petal's published numbers.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(rarity_scales_a_petals_published_numbers) {
     if (!contentLoaded()) return;
@@ -3709,6 +3932,7 @@ TEST(rarity_scales_a_petals_published_numbers) {
 // Actions
 // ---------------------------------------------------------------------------
 
+// Check that a burst heal charges homes consumes and reloads.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_burst_heal_charges_homes_consumes_and_reloads) {
     if (!contentLoaded()) return;
@@ -3725,9 +3949,11 @@ TEST(a_burst_heal_charges_homes_consumes_and_reloads) {
     CHECK(rig.slot(0).broken);
     CHECK_EQ(rig.petals(0).size(), std::size_t(0));
 
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }));
     CHECK_EQ(rig.petals(0).size(), std::size_t(1));
+    // Check whether the simulation reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return rig.world.get<Health>(rig.player).current > 70.0; }, 50));
 }
@@ -3740,6 +3966,7 @@ TEST(a_burst_heal_charges_homes_consumes_and_reloads) {
 /// petal's another ~10, so body meets body at ~35 and the lagging petal is
 /// still touching -- it lands on contact here, promptly, rather than chasing
 /// the player until the timeout gives up and pays the burst out anyway.
+/// Check that a burst heal lands on a flower running at top speed.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_burst_heal_lands_on_a_flower_running_at_top_speed) {
     if (!contentLoaded()) return;
@@ -3771,6 +3998,7 @@ TEST(a_burst_heal_lands_on_a_flower_running_at_top_speed) {
 /// as the flower stands behind it. Stranded mid-dive the petal heals nothing
 /// and never dies, so the slot never reloads and the rose simply stops being a
 /// petal. Here the gap is held open by hand, which is that case in the small.
+/// Check that a burst heal that cannot reach the flower is absorbed anyway.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_burst_heal_that_cannot_reach_the_flower_is_absorbed_anyway) {
     if (!contentLoaded()) return;
@@ -3802,6 +4030,7 @@ TEST(a_burst_heal_that_cannot_reach_the_flower_is_absorbed_anyway) {
     CHECK(ticks * net::kTickMillis >= kPetalHomingTimeoutMillis);
 }
 
+// Check that a dandelions lockout stops the ring healing at all.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dandelions_lockout_stops_the_ring_healing_at_all) {
     if (!contentLoaded()) return;
@@ -3824,10 +4053,12 @@ TEST(a_dandelions_lockout_stops_the_ring_healing_at_all) {
 
     // And once it lapses, both come back.
     rig.world.get<Afflictions>(rig.player).noHealUntilMillis = 0.0;
+    // Check whether the simulation reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return rig.world.get<Health>(rig.player).current > 55.0; }, 200));
 }
 
+// Check that a rose stays in orbit at full health unless an amulet can use the overheal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_rose_stays_in_orbit_at_full_health_unless_an_amulet_can_use_the_overheal) {
     if (!contentLoaded()) return;
@@ -3849,6 +4080,7 @@ TEST(a_rose_stays_in_orbit_at_full_health_unless_an_amulet_can_use_the_overheal)
     // flower's own regeneration spills too and trickles into the same shield.
     double before = rig.world.get<ShieldState>(rig.player).amount;
     double jump = 0.0;
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] {
         const double now = rig.world.get<ShieldState>(rig.player).amount;
@@ -3860,6 +4092,7 @@ TEST(a_rose_stays_in_orbit_at_full_health_unless_an_amulet_can_use_the_overheal)
     CHECK(jump > 1.9 && jump < 2.1);
 }
 
+// Check that a shell homes grants one temporary shield and is consumed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shell_homes_grants_one_temporary_shield_and_is_consumed) {
     if (!contentLoaded()) return;
@@ -3875,6 +4108,7 @@ TEST(a_shell_homes_grants_one_temporary_shield_and_is_consumed) {
     CHECK_EQ(rig.petals(0).size(), std::size_t(0));
 }
 
+// Check that a shell stacks its shield like a rose heals up to max health.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_shell_stacks_its_shield_like_a_rose_heals_up_to_max_health) {
     if (!contentLoaded()) return;
@@ -3890,6 +4124,7 @@ TEST(a_shell_stacks_its_shield_like_a_rose_heals_up_to_max_health) {
     // ADDS its figure, as a rose adds to health.
     double before = shield->amount;
     double grownFrom = 0.0;
+    // Check whether the simulation reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] {
         const double now = rig.world.get<ShieldState>(rig.player).amount;
@@ -3907,6 +4142,7 @@ TEST(a_shell_stacks_its_shield_like_a_rose_heals_up_to_max_health) {
     // ...but never past the flower's max health. Held just under it until the
     // next shell lands.
     const double max = rig.world.get<Health>(rig.player).max;
+    // Check whether the simulation reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] {
         ShieldState& s = rig.world.get<ShieldState>(rig.player);
@@ -3921,6 +4157,7 @@ TEST(a_shell_stacks_its_shield_like_a_rose_heals_up_to_max_health) {
 // Mana
 // ---------------------------------------------------------------------------
 
+// Check that a bar with no magic petal has no mana pool at all.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bar_with_no_magic_petal_has_no_mana_pool_at_all) {
     if (!contentLoaded()) return;
@@ -3933,6 +4170,7 @@ TEST(a_bar_with_no_magic_petal_has_no_mana_pool_at_all) {
     CHECK(rig.world.tryGet<ManaPool>(rig.player) == nullptr);
 }
 
+// Check that a worn vessel grants a pool that arrives full and doubles per tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_worn_vessel_grants_a_pool_that_arrives_full_and_doubles_per_tier) {
     if (!contentLoaded()) return;
@@ -3964,6 +4202,7 @@ TEST(a_worn_vessel_grants_a_pool_that_arrives_full_and_doubles_per_tier) {
     CHECK_NEAR(apex.world.get<ManaPool>(apex.player).max, 100.0 * 512.0, 1e-9);
 }
 
+// Check that taking the pool off spills the mana rather than banking it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(taking_the_pool_off_spills_the_mana_rather_than_banking_it) {
     if (!contentLoaded()) return;
@@ -3989,6 +4228,7 @@ TEST(taking_the_pool_off_spills_the_mana_rather_than_banking_it) {
     CHECK_NEAR(rig.world.get<ManaPool>(rig.player).current, 0.0, 1e-9);
 }
 
+// Check that a magic leaf refills the pool per second and stops at the ceiling.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_magic_leaf_refills_the_pool_per_second_and_stops_at_the_ceiling) {
     if (!contentLoaded()) return;
@@ -4016,6 +4256,7 @@ TEST(a_magic_leaf_refills_the_pool_per_second_and_stops_at_the_ceiling) {
     CHECK_NEAR(rig.world.get<ManaPool>(rig.player).current, 100.0, 1e-9);
 }
 
+// Check that magic basil boosts passive and burst mana without boosting health.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(magic_basil_boosts_passive_and_burst_mana_without_boosting_health) {
     if (!contentLoaded()) return;
@@ -4041,11 +4282,13 @@ TEST(magic_basil_boosts_passive_and_burst_mana_without_boosting_health) {
     burst.equip(2, "magic_basil", Rarity::Ultra);
     burst.settleEquips();
     burst.world.get<ManaPool>(burst.player).current = 50.0;
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(burst.tickUntil([&] { return burst.slot(1).broken; }, 100));
     CHECK_NEAR(burst.world.get<ManaPool>(burst.player).current, 65.0, 1e-9);
 }
 
+// Check that an orb charges homes and restores mana only while the pool is short.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_orb_charges_homes_and_restores_mana_only_while_the_pool_is_short) {
     if (!contentLoaded()) return;
@@ -4065,6 +4308,7 @@ TEST(an_orb_charges_homes_and_restores_mana_only_while_the_pool_is_short) {
 
     // A full pool never calls it home: an orb that spent itself for nothing
     // would be a petal missing from the ring for no gain.
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.slot(1).broken; }));
     rig.world.get<ManaPool>(rig.player).current = 100.0;
@@ -4073,12 +4317,14 @@ TEST(an_orb_charges_homes_and_restores_mana_only_while_the_pool_is_short) {
     CHECK_EQ(rig.petals(1).size(), std::size_t(1));
 }
 
+// Check that a magic missile is paid for when it spawns and fires for free.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_magic_missile_is_paid_for_when_it_spawns_and_fires_for_free) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "vessel");
     rig.equip(1, "magicmissile");
+    // Get the mana.
     // Callback time O(1), space O(1).
     const auto mana = [&] { return rig.world.get<ManaPool>(rig.player).current; };
     rig.settleEquips();
@@ -4087,6 +4333,7 @@ TEST(a_magic_missile_is_paid_for_when_it_spawns_and_fires_for_free) {
 
     // The shot itself takes nothing.
     rig.setFlags(net::InputAttack);
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] { return rig.countOf(net::EntityKind::Projectile) >= 1; }));
     CHECK_NEAR(mana(), 70.0, 1e-9);
@@ -4097,6 +4344,7 @@ TEST(a_magic_missile_is_paid_for_when_it_spawns_and_fires_for_free) {
     // a petal that never came back.
     // Held until the last one paid for has armed (its 1 s on the ring) and
     // gone, so the slot is left broken with too little to buy it back.
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return mana() <= 10.0 && rig.slot(1).broken; }, 4000));
     rig.setFlags(0);
@@ -4113,6 +4361,7 @@ TEST(a_magic_missile_is_paid_for_when_it_spawns_and_fires_for_free) {
     CHECK_NEAR(mana(), 70.0, 1e-9);
 }
 
+// Check that a berry comes back only once its reload is paid for.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_berry_comes_back_only_once_its_reload_is_paid_for) {
     if (!contentLoaded()) return;
@@ -4122,6 +4371,7 @@ TEST(a_berry_comes_back_only_once_its_reload_is_paid_for) {
     rig.settleEquips();
     ManaPool& pool = rig.world.get<ManaPool>(rig.player);
     pool.current = 100.0;
+    // Check whether the expected petals are present.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return rig.petals(1).size() == 4; }));
 
@@ -4146,6 +4396,7 @@ TEST(a_berry_comes_back_only_once_its_reload_is_paid_for) {
     CHECK_NEAR(rig.world.get<ManaPool>(rig.player).current, 70.0, 1e-9);
 }
 
+// Check that a berry reloads on its own short cooldown when the pool can pay.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_berry_reloads_on_its_own_short_cooldown_when_the_pool_can_pay) {
     if (!contentLoaded()) return;
@@ -4154,6 +4405,7 @@ TEST(a_berry_reloads_on_its_own_short_cooldown_when_the_pool_can_pay) {
     rig.equip(1, "berries");
     rig.settleEquips();
     rig.world.get<ManaPool>(rig.player).current = 100.0;
+    // Check whether the expected petals are present.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return rig.petals(1).size() == 4; }));
 
@@ -4168,6 +4420,7 @@ TEST(a_berry_reloads_on_its_own_short_cooldown_when_the_pool_can_pay) {
     CHECK(rig.world.get<ManaPool>(rig.player).current <= 100.0 - 70.0 + 1e-9);
 }
 
+// Check that a popped shovel takes the flower underground for its flat time.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_popped_shovel_takes_the_flower_underground_for_its_flat_time) {
     if (!contentLoaded()) return;
@@ -4177,6 +4430,7 @@ TEST(a_popped_shovel_takes_the_flower_underground_for_its_flat_time) {
     rig.equip(1, "bone");
     rig.settleEquips(2000);
     rig.tick();
+    // Get the under.
     // Callback time O(1), space O(1).
     const auto under = [&] { return rig.world.get<Afflictions>(rig.player).burrowed; };
     CHECK(!under());
@@ -4202,6 +4456,7 @@ TEST(a_popped_shovel_takes_the_flower_underground_for_its_flat_time) {
     const double until = rig.world.get<Afflictions>(rig.player).burrowedUntilMillis;
     const PetalStats stats = fixture().registry.petalStats(petalId("spade"), Rarity::Common);
     CHECK(until > rig.now && until <= rig.now + stats.burrowMillis);
+    // Check whether the simulation reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !under(); }));
     CHECK(rig.now >= until);
@@ -4211,12 +4466,14 @@ TEST(a_popped_shovel_takes_the_flower_underground_for_its_flat_time) {
     CHECK(rig.petals().empty());
     CHECK((rig.world.get<PlayerVisuals>(rig.player).equipFlags & EquipUnderground) == 0);
     const double surfacedAt = rig.now;
+    // Check whether the expected petals are present.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return rig.petals(1).size() == 1; }));
     CHECK(rig.now - surfacedAt >= boneLeft - 3.0 * net::kTickMillis);
     CHECK(rig.petals(0).empty());
 }
 
+// Check that nothing reloads while its flower is underground not even the shovel.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(nothing_reloads_while_its_flower_is_underground_not_even_the_shovel) {
     if (!contentLoaded()) return;
@@ -4234,6 +4491,7 @@ TEST(nothing_reloads_while_its_flower_is_underground_not_even_the_shovel) {
     const double left = rig.slot(1).reloadReadyAtMillis - rig.now;
     CHECK(left > 0.0);
 
+    // Get the under.
     // Callback time O(1), space O(1).
     const auto under = [&] { return rig.world.get<Afflictions>(rig.player).burrowed; };
     rig.setFlags(net::InputDefend);
@@ -4245,6 +4503,7 @@ TEST(nothing_reloads_while_its_flower_is_underground_not_even_the_shovel) {
     CHECK(rig.slot(0).broken);
     const double shovelLeft = rig.slot(0).reloadReadyAtMillis - rig.now;
     // Burrowed for longer than the bone's reload, which never runs out.
+    // Check whether the simulation reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !under(); }));
     CHECK(rig.slot(1).broken);
@@ -4256,10 +4515,12 @@ TEST(nothing_reloads_while_its_flower_is_underground_not_even_the_shovel) {
     const double shovelAfter = rig.slot(0).reloadReadyAtMillis - rig.now;
     CHECK(shovelAfter <= shovelLeft + 1e-9);
     CHECK(shovelAfter >= shovelLeft - 2.0 * net::kTickMillis - 1e-9);
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.slot(1).broken; }));
 }
 
+// Check that popping a shovel spends the whole bar and nothing reloads underground.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(popping_a_shovel_spends_the_whole_bar_and_nothing_reloads_underground) {
     if (!contentLoaded()) return;
@@ -4269,8 +4530,10 @@ TEST(popping_a_shovel_spends_the_whole_bar_and_nothing_reloads_underground) {
     rig.equip(2, "bone");
     rig.settleEquips(2000);
     rig.tick();
+    // Get the under.
     // Callback time O(1), space O(1).
     const auto under = [&] { return rig.world.get<Afflictions>(rig.player).burrowed; };
+    // Find the left edge.
     // Callback time O(1), space O(1).
     const auto left = [&](int i) {
         return rig.slot(i).broken ? rig.slot(i).reloadReadyAtMillis - rig.now : 0.0;
@@ -4292,6 +4555,7 @@ TEST(popping_a_shovel_spends_the_whole_bar_and_nothing_reloads_underground) {
     CHECK(shovel0 > 0.0 && shovel1 > 0.0 && bone > 0.0);
 
     // No reload runs for the whole burrow.
+    // Check whether the simulation reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !under(); }));
     CHECK(rig.slot(0).broken && rig.slot(1).broken && rig.slot(2).broken);
@@ -4303,21 +4567,25 @@ TEST(popping_a_shovel_spends_the_whole_bar_and_nothing_reloads_underground) {
     rig.tick();
     CHECK(rig.petals().empty());
     const double surfacedAt = rig.now;
+    // Check whether the expected petals are present.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return rig.petals(2).size() == 1; }));
     CHECK(rig.now - surfacedAt >= bone - 3.0 * net::kTickMillis);
     CHECK(rig.petals(0).empty() && rig.petals(1).empty());
     rig.setFlags(net::InputDefend);
+    // Check whether the simulation reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return under(); }, 2000));
     CHECK(rig.now - surfacedAt >= std::min(shovel0, shovel1) - 3.0 * net::kTickMillis);
 }
 
+// Check that a corruption is harmless for its first five seconds only.
 // Time O(T), space O(S) (including contentLoaded() and tickUntil()).
 TEST(a_corruption_is_harmless_for_its_first_five_seconds_only) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.world.add<PlayerVisuals>(rig.player);
+    // Get the visuals.
     // Callback time O(1), space O(1).
     const auto visuals = [&]() -> PlayerVisuals& {
         return rig.world.get<PlayerVisuals>(rig.player);
@@ -4325,6 +4593,7 @@ TEST(a_corruption_is_harmless_for_its_first_five_seconds_only) {
     const double start = rig.now;
     PetalSystem::corruptFlower(rig.world, rig.player, start);
     CHECK(visuals().corrupted && visuals().corruptionHarmless);
+    // Check whether the simulation reached the expected state.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !visuals().corruptionHarmless; }));
     CHECK(rig.now - start >= 5000.0);
@@ -4336,6 +4605,7 @@ TEST(a_corruption_is_harmless_for_its_first_five_seconds_only) {
     CHECK(!visuals().corruptionHarmless);
 }
 
+// Check that a shovels time is flat and its reload runs florrs line.
 // Time O(T), space O(S) (including contentLoaded() and petalId()).
 TEST(a_shovels_time_is_flat_and_its_reload_runs_florrs_line) {
     if (!contentLoaded()) return;
@@ -4349,12 +4619,14 @@ TEST(a_shovels_time_is_flat_and_its_reload_runs_florrs_line) {
     }
 }
 
+// Check that a magic bubble is paid for when it spawns not when it pops.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_magic_bubble_is_paid_for_when_it_spawns_not_when_it_pops) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "vessel");
     rig.equip(1, "magic_bubble");
+    // Get the mana.
     // Callback time O(1), space O(1).
     const auto mana = [&] { return rig.world.get<ManaPool>(rig.player).current; };
     rig.settleEquips();
@@ -4389,6 +4661,7 @@ TEST(a_magic_bubble_is_paid_for_when_it_spawns_not_when_it_pops) {
     CHECK_NEAR(mana(), 60.0, 1e-9);
 }
 
+// Check that a magic bubble throws the flower the way it is asking to go.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_magic_bubble_throws_the_flower_the_way_it_is_asking_to_go) {
     if (!contentLoaded()) return;
@@ -4428,6 +4701,7 @@ TEST(a_magic_bubble_throws_the_flower_the_way_it_is_asking_to_go) {
     CHECK_NEAR(angularGap(nudge.angle(), heading), 0.0, 1e-9);
 }
 
+// Check that a magic bubble with no direction asked for is held not spent.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_magic_bubble_with_no_direction_asked_for_is_held_not_spent) {
     if (!contentLoaded()) return;
@@ -4455,6 +4729,7 @@ TEST(a_magic_bubble_with_no_direction_asked_for_is_held_not_spent) {
 }
 
 
+// Check that a ring of bubbles stacks into one pop instead of cancelling.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_ring_of_bubbles_stacks_into_one_pop_instead_of_cancelling) {
     if (!contentLoaded()) return;
@@ -4467,6 +4742,7 @@ TEST(a_ring_of_bubbles_stacks_into_one_pop_instead_of_cancelling) {
     // bubbles line up exactly; four come out a little short of four pops,
     // because the side bubbles sit off the line the first one threw the
     // flower along and push partly across it.
+    // Calculate the attack range.
     // Callback time O(items + T), space O(S).
     const auto reachOf = [](int bubbles) {
         Rig rig;
@@ -4489,6 +4765,7 @@ TEST(a_ring_of_bubbles_stacks_into_one_pop_instead_of_cancelling) {
     CHECK(four <= one * 4.0 + 1.0);
 }
 
+// Check that a stacked bubble pop never outruns what a tick can carry.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_stacked_bubble_pop_never_outruns_what_a_tick_can_carry) {
     if (!contentLoaded()) return;
@@ -4523,6 +4800,7 @@ TEST(a_stacked_bubble_pop_never_outruns_what_a_tick_can_carry) {
     CHECK(moved > 500.0);
 }
 
+// Check that defending pops a bubble and pushes the flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(defending_pops_a_bubble_and_pushes_the_flower) {
     if (!contentLoaded()) return;
@@ -4554,6 +4832,7 @@ TEST(defending_pops_a_bubble_and_pushes_the_flower) {
     CHECK_NEAR(rig.velocity(rig.player).length(), 0.0, 0.01);
 }
 
+// Check that every bubble throws the flower gardns distance at every tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(every_bubble_throws_the_flower_gardns_distance_at_every_tier) {
     if (!contentLoaded()) return;
@@ -4561,6 +4840,7 @@ TEST(every_bubble_throws_the_flower_gardns_distance_at_every_tier) {
     // no further, and the magic one dashes as far as the plain one pops.
     // Measured as the impulse the pop hands a standing flower, which is what
     // the reach is spent from.
+    // Look up the impulse.
     // Callback time O(T), space O(S) (including equip() and settleEquips()).
     const auto impulseOf = [](const char* id, Rarity tier) {
         Rig rig;
@@ -4580,6 +4860,7 @@ TEST(every_bubble_throws_the_flower_gardns_distance_at_every_tier) {
     CHECK_NEAR(impulseOf("magic_bubble", Rarity::Common), common, 1e-9);
 }
 
+// Check that a bubble pop never covers its reach in one tick.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_better_bubble_waits_less_before_it_may_pop) {
     // The secondary reload: a tenth of a second less each tier, 0.1 s at super
@@ -4646,6 +4927,7 @@ TEST(a_bubble_pop_never_covers_its_reach_in_one_tick) {
     CHECK(moving >= 8);
 }
 
+// Check that attacking throws one web and consumes its petal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(attacking_throws_one_web_and_consumes_its_petal) {
     if (!contentLoaded()) return;
@@ -4661,6 +4943,7 @@ TEST(attacking_throws_one_web_and_consumes_its_petal) {
 
     Query<GroundEffect, Transform, Lifetime> fields{rig.world};
     CHECK_EQ(fields.count(), std::size_t(1));
+    // Check each field against the expected state.
     // Callback time O(1), space O(1).
     fields.each([&](Entity, GroundEffect& field, Transform& transform, Lifetime& lifetime) {
         CHECK_EQ(field.kind, GroundEffectKind::Web);
@@ -4677,6 +4960,7 @@ TEST(attacking_throws_one_web_and_consumes_its_petal) {
     CHECK(rig.slot(0).broken);
 }
 
+// Check that defending drops pollen with discrete damage and consumes it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(defending_drops_pollen_with_discrete_damage_and_consumes_it) {
     if (!contentLoaded()) return;
@@ -4690,6 +4974,7 @@ TEST(defending_drops_pollen_with_discrete_damage_and_consumes_it) {
     // Epic pollen has two independently-consumed instances, which split the
     // slot's damage between them.
     CHECK_EQ(fields.count(), std::size_t(2));
+    // Check each field against the expected state.
     // Callback time O(1), space O(1).
     fields.each([&](Entity, GroundEffect& field, Lifetime& lifetime) {
         CHECK_EQ(field.kind, GroundEffectKind::Poison);
@@ -4701,6 +4986,7 @@ TEST(defending_drops_pollen_with_discrete_damage_and_consumes_it) {
     CHECK(rig.world.has<Dead>(rig.petals(0).front()));
 }
 
+// Check that uranium lays a cloud that pulses mobs and poisons its wearer.
 // Time O(archetypes + fields + T), space O(S).
 TEST(uranium_lays_a_cloud_that_pulses_mobs_and_poisons_its_wearer) {
     if (!contentLoaded()) return;
@@ -4709,9 +4995,11 @@ TEST(uranium_lays_a_cloud_that_pulses_mobs_and_poisons_its_wearer) {
     rig.settleEquips();
 
     Query<GroundEffect, Lifetime> fields{rig.world};
+    // Check whether the simulation reached the expected state.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return fields.count() > 0; }, 60));
     CHECK_EQ(fields.count(), std::size_t(1));
+    // Check each field against the expected state.
     // Callback time O(1), space O(1).
     fields.each([&](Entity, GroundEffect& field, Lifetime& lifetime) {
         CHECK_EQ(field.kind, GroundEffectKind::Radiation);
@@ -4727,6 +5015,7 @@ TEST(uranium_lays_a_cloud_that_pulses_mobs_and_poisons_its_wearer) {
     });
 }
 
+// Check that a burst heal never overshoots the health bar.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_burst_heal_never_overshoots_the_health_bar) {
     if (!contentLoaded()) return;
@@ -4739,6 +5028,7 @@ TEST(a_burst_heal_never_overshoots_the_health_bar) {
     CHECK_NEAR(rig.world.get<Health>(rig.player).current, 110.0, 1e-9);
 }
 
+// Check that a projectile petal fires its fan and respects its cooldown.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_petal_fires_its_fan_and_respects_its_cooldown) {
     if (!contentLoaded()) return;
@@ -4761,6 +5051,7 @@ TEST(a_projectile_petal_fires_its_fan_and_respects_its_cooldown) {
     const double petalHeading = rig.angleOf(rig.petals(0).front());
     std::vector<double> offsets;
     Query<ProjectileTag, Motion, Projectile> shots{rig.world};
+    // Collect matching shots.
     // Callback time O(1), space O(1) (amortized).
     shots.each([&](Entity, ProjectileTag&, Motion& motion, Projectile& projectile) {
         offsets.push_back(wrapAngle(motion.velocity.angle() - petalHeading));
@@ -4782,11 +5073,13 @@ TEST(a_projectile_petal_fires_its_fan_and_respects_its_cooldown) {
     // No second volley until the cooldown is up, then exactly three more.
     rig.tick(20);
     CHECK_EQ(rig.countOf(net::EntityKind::Projectile), std::size_t(3));
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] { return rig.countOf(net::EntityKind::Projectile) > 3; }));
     CHECK_EQ(rig.countOf(net::EntityKind::Projectile), std::size_t(6));
 }
 
+// Check that a projectile petal keeps its full fan width when shot count changes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_petal_keeps_its_full_fan_width_when_shot_count_changes) {
     if (!contentLoaded()) return;
@@ -4804,6 +5097,7 @@ TEST(a_projectile_petal_keeps_its_full_fan_width_when_shot_count_changes) {
         const double heading = rig.angleOf(petals.front());
         std::vector<double> offsets;
         Query<ProjectileTag, Motion> shots{rig.world};
+        // Collect matching shots.
         // Callback time O(1), space O(1) (amortized).
         shots.each([&](Entity, ProjectileTag&, Motion& motion) {
             offsets.push_back(wrapAngle(motion.velocity.angle() - heading));
@@ -4816,6 +5110,7 @@ TEST(a_projectile_petal_keeps_its_full_fan_width_when_shot_count_changes) {
     }
 }
 
+// Check that a defend only projectile petal fires on attack and on defend.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_defend_only_projectile_petal_fires_on_attack_and_on_defend) {
     // The shipped peas and grapes: defend-only keeps them in on attack, and
@@ -4853,6 +5148,7 @@ TEST(a_defend_only_projectile_petal_fires_on_attack_and_on_defend) {
     CHECK_EQ(idle.countOf(net::EntityKind::Projectile), std::size_t(0));
 }
 
+// Check that an ordinary projectile petal does not fire on defend.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_ordinary_projectile_petal_does_not_fire_on_defend) {
     if (!contentLoaded()) return;
@@ -4866,6 +5162,7 @@ TEST(an_ordinary_projectile_petal_does_not_fire_on_defend) {
     CHECK_EQ(rig.countOf(net::EntityKind::Projectile), std::size_t(0));
 }
 
+// Check that each grain of a clump fires along its own facing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(each_grain_of_a_clump_fires_along_its_own_facing) {
     if (!contentLoaded()) return;
@@ -4885,6 +5182,7 @@ TEST(each_grain_of_a_clump_fires_along_its_own_facing) {
     const double slotBearing = rig.world.get<Transform>(rig.petals(0).front()).angle;
     std::vector<double> offsets;
     Query<ProjectileTag, Motion> shots{rig.world};
+    // Collect matching shots.
     // Callback time O(1), space O(1) (amortized).
     shots.each([&](Entity, ProjectileTag&, Motion& motion) {
         offsets.push_back(wrapAngle(motion.velocity.angle() - slotBearing));
@@ -4897,6 +5195,7 @@ TEST(each_grain_of_a_clump_fires_along_its_own_facing) {
     CHECK_NEAR(std::abs(offsets[3]), kTau * 0.5, 1e-6);
 }
 
+// Check that firing a volley spends the petal and pays its reload.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(firing_a_volley_spends_the_petal_and_pays_its_reload) {
     if (!contentLoaded()) return;
@@ -4906,6 +5205,7 @@ TEST(firing_a_volley_spends_the_petal_and_pays_its_reload) {
     CHECK_EQ(rig.petals(0).size(), std::size_t(1));
 
     rig.setFlags(net::InputAttack);
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] { return rig.countOf(net::EntityKind::Projectile) == 3; }));
 
@@ -4917,12 +5217,15 @@ TEST(firing_a_volley_spends_the_petal_and_pays_its_reload) {
 
     // Attack is still held, so the reload -- not the shot timer -- is what
     // paces the volleys: the slot comes back and spends itself again.
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }, 400));
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return rig.slot(0).broken; }, 400));
 }
 
+// Check that each grain of a clump is spent by its own shot.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(each_grain_of_a_clump_is_spent_by_its_own_shot) {
     if (!contentLoaded()) return;
@@ -4932,6 +5235,7 @@ TEST(each_grain_of_a_clump_is_spent_by_its_own_shot) {
     CHECK_EQ(rig.petals(0).size(), std::size_t(4));
 
     rig.setFlags(net::InputAttack);
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] { return rig.countOf(net::EntityKind::Projectile) == 4; }));
     rig.tick();
@@ -4943,10 +5247,12 @@ TEST(each_grain_of_a_clump_is_spent_by_its_own_shot) {
     rig.tick(10);
     CHECK_EQ(rig.petals(0).size(), std::size_t(0));
     CHECK_EQ(rig.countOf(net::EntityKind::Projectile), std::size_t(4));
+    // Check whether the expected petals are present.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return rig.petals(0).size() == 4; }, 400));
 }
 
+// Check that a projectile petal with no health pool still pays its reload.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_petal_with_no_health_pool_still_pays_its_reload) {
     if (!contentLoaded()) return;
@@ -4957,6 +5263,7 @@ TEST(a_projectile_petal_with_no_health_pool_still_pays_its_reload) {
     rig.equip(0, "emitter");
     rig.settleEquips();
     rig.setFlags(net::InputAttack);
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] { return rig.countOf(net::EntityKind::Projectile) == 2; }));
 
@@ -4974,12 +5281,14 @@ TEST(a_projectile_petal_with_no_health_pool_still_pays_its_reload) {
     CHECK_EQ(rig.countOf(net::EntityKind::Projectile), std::size_t(2));
 }
 
+// Check that a projectile petal that breaks stops firing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_projectile_petal_that_breaks_stops_firing) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "peas");
     rig.setFlags(net::InputAttack);
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] { return rig.countOf(net::EntityKind::Projectile) == 3; }));
     rig.damage(rig.petals(0).front(), 5.0);
@@ -4989,11 +5298,13 @@ TEST(a_projectile_petal_that_breaks_stops_firing) {
     CHECK_EQ(rig.countOf(net::EntityKind::Projectile), std::size_t(3));
 }
 
+// Check that summons outlive the egg that broke under them.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(summons_outlive_the_egg_that_broke_under_them) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
 
@@ -5029,12 +5340,14 @@ TEST(summons_outlive_the_egg_that_broke_under_them) {
     Query<Dead> dead{rig.world};
     CHECK_EQ(dead.count(), std::size_t(0));
 
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }));
     rig.tick(5);
     CHECK_EQ(rig.petCount(), std::size_t(2));
 }
 
+// Check that a pet killed in the field is resummoned.
 // Time O(pets + T), space O(pets + S).
 TEST(an_egg_breaks_into_its_reload_when_it_hatches) {
     if (!contentLoaded()) return;
@@ -5073,6 +5386,7 @@ TEST(a_pet_killed_in_the_field_is_resummoned) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
 
@@ -5081,15 +5395,18 @@ TEST(a_pet_killed_in_the_field_is_resummoned) {
     rig.world.destroy(victim);
     CHECK_EQ(rig.petCount(), std::size_t(1));
 
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
 }
 
+// Check that a sandstorm pet is never retired for distance.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sandstorm_pet_is_never_retired_for_distance) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
 
@@ -5109,11 +5426,13 @@ TEST(a_sandstorm_pet_is_never_retired_for_distance) {
     CHECK(!rig.slot(0).broken);
 }
 
+// Check that a pet way too far from its owner is retired and its egg reloads.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_way_too_far_from_its_owner_is_retired_and_its_egg_reloads) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
 
@@ -5128,15 +5447,18 @@ TEST(a_pet_way_too_far_from_its_owner_is_retired_and_its_egg_reloads) {
     Query<Dead> dead{rig.world};
     CHECK_EQ(dead.count(), std::size_t(0));
     // The reload hatches a whole fresh squad.
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2 && !rig.slot(0).broken; }));
 }
 
+// Check that a pet just inside the recall distance is kept.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_just_inside_the_recall_distance_is_kept) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
     // The hatch broke the egg; it is back before the pets are moved.
@@ -5152,11 +5474,13 @@ TEST(a_pet_just_inside_the_recall_distance_is_kept) {
     CHECK(!rig.slot(0).broken);
 }
 
+// Check that a trapped pet is retired and its egg reloads.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_trapped_pet_is_retired_and_its_egg_reloads) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
 
@@ -5165,15 +5489,18 @@ TEST(a_trapped_pet_is_retired_and_its_egg_reloads) {
     rig.tick();
     CHECK_EQ(rig.petCount(), std::size_t(1));
     CHECK(rig.slot(0).broken);
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2 && !rig.slot(0).broken; }));
 }
 
+// Check that a summoned ring mob wears its seeds on its owners side.
 // Time O(slots + pets + T), space O(pets + S).
 TEST(a_summoned_ring_mob_wears_its_seeds_on_its_owners_side) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "puffball_egg");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 1; }));
 
@@ -5191,12 +5518,14 @@ TEST(a_summoned_ring_mob_wears_its_seeds_on_its_owners_side) {
     }
 }
 
+// Check that a summoned centipede arrives whole and leaves whole.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_summoned_centipede_arrives_whole_and_leaves_whole) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "centipede_egg");
     const std::size_t whole = 1 + static_cast<std::size_t>(kCentipedeSegmentCount);
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == whole; }));
 
@@ -5235,11 +5564,13 @@ TEST(a_summoned_centipede_arrives_whole_and_leaves_whole) {
     CHECK_EQ(rig.petCount(), std::size_t(0));
 }
 
+// Check that a summoned queen hatches her minions as her owners timed pets.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_summoned_queen_hatches_her_minions_as_her_owners_timed_pets) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "matriarch_egg");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() >= 2; }));
 
@@ -5269,10 +5600,12 @@ TEST(a_summoned_queen_hatches_her_minions_as_her_owners_timed_pets) {
     CHECK_EQ(most, std::size_t(3));
 }
 
+// Get the number of timed pets.
 // Time O(entities), space O(1).
 std::size_t timedPetCount(World& world) {
     std::size_t n = 0;
     Query<Pet> query{world};
+    // Count matching entities.
     // Callback time O(1), space O(1).
     query.each([&](Entity, Pet& pet) {
         if (pet.expiresAtMillis > 0.0) ++n;
@@ -5280,6 +5613,7 @@ std::size_t timedPetCount(World& world) {
     return n;
 }
 
+// Check that a timed summoner hatches one per reload until the mana runs out.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_timed_summoner_hatches_one_per_reload_until_the_mana_runs_out) {
     if (!contentLoaded()) return;
@@ -5288,13 +5622,16 @@ TEST(a_timed_summoner_hatches_one_per_reload_until_the_mana_runs_out) {
     rig.equip(0, "vessel");
     rig.equip(1, "stormcaller");
     rig.settleEquips();
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 1; }));
     // No squad cap: the next reload hatches another beside the first.
     const double first = rig.now;
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }, 40));
     CHECK_NEAR(rig.now - first, 1000.0, net::kTickMillis * 1.5);
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 5; }));
     CHECK(rig.world.get<ManaPool>(rig.player).current < 20.0);
@@ -5304,16 +5641,19 @@ TEST(a_timed_summoner_hatches_one_per_reload_until_the_mana_runs_out) {
 
     // Each runs out twenty seconds after it was hatched, uncharged to the
     // petal, and is not killed doing so.
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() < 5; }, 30 * 20));
     CHECK_NEAR(rig.now - first, 20000.0, net::kTickMillis * 1.5);
     CHECK(!rig.slot(1).broken);
     Query<Dead> dead{rig.world};
     CHECK_EQ(dead.count(), std::size_t(0));
+    // Check whether all pets are gone.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 0; }, 30 * 10));
 }
 
+// Check that copies of a timed summoner do not stack.
 // Time O(pets + T), space O(pets + S).
 TEST(copies_of_a_timed_summoner_do_not_stack) {
     if (!contentLoaded()) return;
@@ -5325,10 +5665,12 @@ TEST(copies_of_a_timed_summoner_do_not_stack) {
     rig.equip(2, "stormcaller");
     rig.equip(3, "stormcaller");
     rig.settleEquips();
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() >= 1; }));
     const double first = rig.now;
     CHECK_EQ(rig.petCount(), std::size_t(1));
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() >= 2; }, 40));
     CHECK_NEAR(rig.now - first, 1000.0, net::kTickMillis * 1.5);
@@ -5339,6 +5681,7 @@ TEST(copies_of_a_timed_summoner_do_not_stack) {
     }
 }
 
+// Check that a timed summons price doubles per tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_timed_summons_price_doubles_per_tier) {
     if (!contentLoaded()) return;
@@ -5349,12 +5692,14 @@ TEST(a_timed_summons_price_doubles_per_tier) {
     rig.settleEquips();
     CHECK_NEAR(fixture().registry.petalStats(petalId("stormcaller"), Rarity::Rare).petManaCost,
                80.0, 1e-9);
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 1; }));
     rig.tick(150);
     CHECK_EQ(rig.petCount(), std::size_t(1));
 }
 
+// Check that a squad of the same mob neither counts nor recalls timed summons.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_squad_of_the_same_mob_neither_counts_nor_recalls_timed_summons) {
     if (!contentLoaded()) return;
@@ -5362,11 +5707,13 @@ TEST(a_squad_of_the_same_mob_neither_counts_nor_recalls_timed_summons) {
     rig.equip(0, "vessel");
     rig.equip(1, "stormcaller");
     rig.settleEquips();
+    // Check the expected world.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] { return timedPetCount(rig.world) == 3; }));
     // The summoner hatches critters too. Its squad of two comes out whole
     // beside the storms, and replacing it does not take them back.
     rig.equip(2, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes + entities), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() - timedPetCount(rig.world) == 2; }));
     CHECK(timedPetCount(rig.world) >= 3);
@@ -5377,6 +5724,7 @@ TEST(a_squad_of_the_same_mob_neither_counts_nor_recalls_timed_summons) {
 }
 
 /// What a rolled petal has out, leaving out what a summoned queen has brought.
+/// Get the rolled squad.
 /// Time O(pets), space O(pets) (amortized).
 std::vector<Entity> rolledSquad(Rig& rig) {
     std::vector<Entity> squad;
@@ -5387,6 +5735,7 @@ std::vector<Entity> rolledSquad(Rig& rig) {
     return squad;
 }
 
+// Check that a rolled summon hatches one to three fighters of their own mobs.
 // Time O(entities + items log items + T), space O(entities + log items + S) (amortized).
 TEST(a_rolled_summon_hatches_one_to_three_fighters_of_their_own_mobs) {
     if (!contentLoaded()) return;
@@ -5396,6 +5745,7 @@ TEST(a_rolled_summon_hatches_one_to_three_fighters_of_their_own_mobs) {
     int largest = 0;
     std::vector<std::uint16_t> seen;
     for (int roll = 0; roll < 60; ++roll) {
+        // Check whether the expected squad has formed.
         // Callback time O(pets), space O(pets).
         CHECK(rig.tickUntil([&] { return !rolledSquad(rig).empty(); }));
         const std::vector<Entity> squad = rolledSquad(rig);
@@ -5420,6 +5770,7 @@ TEST(a_rolled_summon_hatches_one_to_three_fighters_of_their_own_mobs) {
     CHECK(seen.size() > 1);
 }
 
+// Check that a rolled squad is held until the last of it is gone.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_rolled_squad_is_held_until_the_last_of_it_is_gone) {
     if (!contentLoaded()) return;
@@ -5428,6 +5779,7 @@ TEST(a_rolled_squad_is_held_until_the_last_of_it_is_gone) {
     // Rolled over until a squad of more than one comes up.
     std::vector<Entity> squad;
     for (int roll = 0; roll < 60 && squad.size() < 2; ++roll) {
+        // Check whether the expected squad has formed.
         // Callback time O(pets), space O(pets).
         CHECK(rig.tickUntil([&] { return !rolledSquad(rig).empty(); }));
         squad = rolledSquad(rig);
@@ -5443,15 +5795,18 @@ TEST(a_rolled_squad_is_held_until_the_last_of_it_is_gone) {
     CHECK(rolledSquad(rig).front() == survivor);
 
     rig.world.destroy(survivor);
+    // Check whether the expected squad has formed.
     // Callback time O(pets), space O(pets).
     CHECK(rig.tickUntil([&] { return !rolledSquad(rig).empty(); }, 40));
 }
 
+// Check that a rolled squad goes when its petal comes off.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_rolled_squad_goes_when_its_petal_comes_off) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "wand");
+    // Check whether the expected squad has formed.
     // Callback time O(pets), space O(pets).
     CHECK(rig.tickUntil([&] { return !rolledSquad(rig).empty(); }));
     rig.unequip(0);
@@ -5461,11 +5816,13 @@ TEST(a_rolled_squad_goes_when_its_petal_comes_off) {
     CHECK_EQ(dead.count(), std::size_t(0));
 }
 
+// Check that a rolled pet that gets lost charges its petal and is rolled again.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_rolled_pet_that_gets_lost_charges_its_petal_and_is_rolled_again) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "wand");
+    // Check whether the expected squad has formed.
     // Callback time O(pets), space O(pets).
     CHECK(rig.tickUntil([&] { return !rolledSquad(rig).empty(); }));
     // Whatever was rolled, it is this wand's to answer for.
@@ -5476,11 +5833,13 @@ TEST(a_rolled_pet_that_gets_lost_charges_its_petal_and_is_rolled_again) {
     rig.tick();
     CHECK(rolledSquad(rig).empty());
     CHECK(rig.slot(0).broken);
+    // Check whether the expected squad has formed.
     // Callback time O(pets), space O(pets).
     CHECK(rig.tickUntil([&] { return !rolledSquad(rig).empty(); }));
     CHECK(!rig.slot(0).broken);
 }
 
+// Check that a rolled squad pays for every pet it rolls and waits when it cannot.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_rolled_squad_pays_for_every_pet_it_rolls_and_waits_when_it_cannot) {
     if (!contentLoaded()) return;
@@ -5489,6 +5848,7 @@ TEST(a_rolled_squad_pays_for_every_pet_it_rolls_and_waits_when_it_cannot) {
     rig.equip(0, "vessel");
     rig.equip(1, "manawand");
     rig.settleEquips();
+    // Get the mana.
     // Callback time O(1), space O(1).
     const auto mana = [&] { return rig.world.get<ManaPool>(rig.player).current; };
     double spent = 0.0;
@@ -5496,6 +5856,7 @@ TEST(a_rolled_squad_pays_for_every_pet_it_rolls_and_waits_when_it_cannot) {
     // Each squad costs 20 a pet: what left the pool is 20 times what came out.
     while (mana() >= 60.0 && squads < 10) {
         const double before = mana();
+        // Check whether the expected squad has formed.
         // Callback time O(pets), space O(pets).
         CHECK(rig.tickUntil([&] { return !rolledSquad(rig).empty(); }));
         const std::vector<Entity> squad = rolledSquad(rig);
@@ -5513,11 +5874,13 @@ TEST(a_rolled_squad_pays_for_every_pet_it_rolls_and_waits_when_it_cannot) {
     CHECK_NEAR(mana(), 10.0, 1e-6);
     // Paid up, the roll it was waiting on comes out.
     rig.world.get<ManaPool>(rig.player).current = 100.0;
+    // Check whether the expected squad has formed.
     // Callback time O(pets), space O(pets).
     CHECK(rig.tickUntil([&] { return !rolledSquad(rig).empty(); }, 40));
     CHECK_NEAR(100.0 - mana(), 20.0 * static_cast<double>(rolledSquad(rig).size()), 1e-6);
 }
 
+// Check that a timed rolled summon stacks a roll per reload and pays for each.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_timed_rolled_summon_stacks_a_roll_per_reload_and_pays_for_each) {
     if (!contentLoaded()) return;
@@ -5526,27 +5889,32 @@ TEST(a_timed_rolled_summon_stacks_a_roll_per_reload_and_pays_for_each) {
     rig.equip(0, "vessel");
     rig.equip(1, "stormwand");
     rig.settleEquips();
+    // Get the rolls paid.
     // Callback time O(1), space O(1).
     const auto rollsPaid = [&] {
         return static_cast<int>(std::lround((100.0 - rig.world.get<ManaPool>(rig.player).current) / 20.0));
     };
+    // Check whether the simulation reached the expected state.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] { return timedPetCount(rig.world) > 0; }));
     CHECK_EQ(rollsPaid(), 1);
     const std::size_t first = rig.petCount();
     CHECK(first >= 1 && first <= 3);
+    // Check the expected rolls paid.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return rollsPaid() == 2; }, 40));
     CHECK(rig.petCount() > first);
     CHECK(rig.petCount() <= 6);
 }
 
+// Check that eggs of one type stack a squad each.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(eggs_of_one_type_stack_a_squad_each) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "summoner");
     rig.equip(1, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 4; }));
     rig.tick(60);
@@ -5574,6 +5942,7 @@ TEST(eggs_of_one_type_stack_a_squad_each) {
             break;
         }
     }
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 4; }));
     for (const Entity pet : first) CHECK(rig.world.isAlive(pet));
@@ -5585,12 +5954,14 @@ TEST(eggs_of_one_type_stack_a_squad_each) {
     for (const Entity pet : first) CHECK(rig.world.isAlive(pet));
 }
 
+// Check that a lost pet reloads the egg that hatched it and no other.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_lost_pet_reloads_the_egg_that_hatched_it_and_no_other) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "summoner");
     rig.equip(1, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 4; }));
     // Both eggs broke on the hatch; wait for them to be back.
@@ -5608,6 +5979,7 @@ TEST(a_lost_pet_reloads_the_egg_that_hatched_it_and_no_other) {
     CHECK(rig.slot(1).broken);
 }
 
+// Check that a row of eggs stops at thirty pets.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_row_of_eggs_stops_at_thirty_pets) {
     if (!contentLoaded()) return;
@@ -5616,6 +5988,7 @@ TEST(a_row_of_eggs_stops_at_thirty_pets) {
     // next apex egg room for four of its six, and the rest none.
     rig.equip(0, "summoner");
     for (int i = 1; i < kLoadoutActiveSlots; ++i) rig.equip(i, "summoner", Rarity::Apex);
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 30; }));
     // And it holds there: the same thirty, not a squad cut short by the cap
@@ -5627,11 +6000,13 @@ TEST(a_row_of_eggs_stops_at_thirty_pets) {
     for (const Entity pet : before) CHECK(rig.world.isAlive(pet));
 }
 
+// Check that unequipping a summoner recalls its pets.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(unequipping_a_summoner_recalls_its_pets) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
     rig.unequip(0);
@@ -5639,6 +6014,7 @@ TEST(unequipping_a_summoner_recalls_its_pets) {
     CHECK_EQ(rig.petCount(), std::size_t(0));
 }
 
+// Check that a summoning shot brings one summon per landing up to its cap.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_summoning_shot_brings_one_summon_per_landing_up_to_its_cap) {
     if (!contentLoaded()) return;
@@ -5649,6 +6025,7 @@ TEST(a_summoning_shot_brings_one_summon_per_landing_up_to_its_cap) {
     CHECK_EQ(rig.petCount(), std::size_t(0));
 
     const std::uint16_t saucer = petalId("saucer");
+    // Resolve the shots that landed during the test.
     // Callback time O(T), space O(S) (including landShots() and fixture()).
     const auto land = [&](Vec2 at) {
         rig.system.landShots(rig.world, fixture().registry,
@@ -5656,6 +6033,7 @@ TEST(a_summoning_shot_brings_one_summon_per_landing_up_to_its_cap) {
                                           Realm::Overworld, at}},
                              nullptr);
     };
+    // Get the summons.
     // Callback time O(items), space O(items).
     const auto summons = [&] { return rig.world.get<PetalSlotState>(rig.player).shotSummons; };
 
@@ -5704,6 +6082,7 @@ TEST(a_summoning_shot_brings_one_summon_per_landing_up_to_its_cap) {
     CHECK_EQ(rig.petCount(), std::size_t(0));
 }
 
+// Check that a summoning shot landing after its petal came off summons nothing.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_summoning_shot_landing_after_its_petal_came_off_summons_nothing) {
     if (!contentLoaded()) return;
@@ -5718,6 +6097,7 @@ TEST(a_summoning_shot_landing_after_its_petal_came_off_summons_nothing) {
     CHECK_EQ(rig.petCount(), std::size_t(0));
 }
 
+// Check that a pet is smaller than the wild mob of its tier.
 // Time O(pets + T), space O(pets + S).
 TEST(a_pet_is_smaller_than_the_wild_mob_of_its_tier) {
     if (!contentLoaded()) return;
@@ -5728,6 +6108,7 @@ TEST(a_pet_is_smaller_than_the_wild_mob_of_its_tier) {
     for (const Rarity rarity : {Rarity::Common, Rarity::Epic, Rarity::Eternal}) {
         Rig rig;
         rig.equip(0, "summoner", rarity);
+        // Check whether the expected number of pets is present.
         // Callback time O(archetypes), space O(1).
         CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
         const std::size_t tier = static_cast<std::size_t>(ladderIndex(rarity));
@@ -5742,6 +6123,7 @@ TEST(a_pet_is_smaller_than_the_wild_mob_of_its_tier) {
     }
 }
 
+// Check that a pet climbs the petal ladder not the mob one.
 // Time O(pets + T), space O(pets + S).
 TEST(a_pet_climbs_the_petal_ladder_not_the_mob_one) {
     if (!contentLoaded()) return;
@@ -5754,6 +6136,7 @@ TEST(a_pet_climbs_the_petal_ladder_not_the_mob_one) {
     for (const Rarity rarity : {Rarity::Common, Rarity::Rare, Rarity::Eternal}) {
         Rig rig;
         rig.equip(0, "summoner", rarity);
+        // Check whether the expected number of pets is present.
         // Callback time O(archetypes), space O(1).
         CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
         const double ladder = petalStatScale(rarity);
@@ -5771,6 +6154,7 @@ TEST(a_pet_climbs_the_petal_ladder_not_the_mob_one) {
           config.health * petalStatScale(Rarity::Eternal) * 100.0);
 }
 
+// Check that a universal egg hatches the apex squad with sqrt2 its strength.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_universal_egg_hatches_the_apex_squad_with_sqrt2_its_strength) {
     if (!contentLoaded()) return;
@@ -5782,6 +6166,7 @@ TEST(a_universal_egg_hatches_the_apex_squad_with_sqrt2_its_strength) {
     for (const Rarity rarity : {Rarity::Apex, Rarity::Universal}) {
         Rig rig;
         rig.equip(0, "summoner", rarity);
+        // Check whether the expected number of pets is present.
         // Callback time O(archetypes), space O(1).
         CHECK(rig.tickUntil([&] { return rig.petCount() == 6; }));
         rig.tick(5);
@@ -5799,6 +6184,7 @@ TEST(a_universal_egg_hatches_the_apex_squad_with_sqrt2_its_strength) {
     }
 }
 
+// Check that the pet health talent multiplies pets and nothing else.
 // Time O(pets + T), space O(pets + S).
 TEST(the_pet_health_talent_multiplies_pets_and_nothing_else) {
     if (!contentLoaded()) return;
@@ -5812,6 +6198,7 @@ TEST(the_pet_health_talent_multiplies_pets_and_nothing_else) {
     rig.equip(0, "summoner");
     rig.equip(1, "basic");
     rig.settleEquips();
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
 
@@ -5830,6 +6217,7 @@ TEST(the_pet_health_talent_multiplies_pets_and_nothing_else) {
     CHECK_NEAR(rig.world.get<Health>(rig.player).max, maxHealthForLevel(1), 1e-9);
 }
 
+// Check that both health talents grant what their tooltip quotes.
 // Time O(pets + T), space O(pets + S).
 TEST(both_health_talents_grant_what_their_tooltip_quotes) {
     if (!contentLoaded()) return;
@@ -5844,6 +6232,7 @@ TEST(both_health_talents_grant_what_their_tooltip_quotes) {
     rig.equip(0, "summoner");
     rig.equip(1, "basic");
     rig.settleEquips();
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
 
@@ -5856,6 +6245,7 @@ TEST(both_health_talents_grant_what_their_tooltip_quotes) {
     }
 }
 
+// Check that a petal health pool is rounded to a whole number.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_petal_health_pool_is_rounded_to_a_whole_number) {
     if (!contentLoaded()) return;
@@ -5871,6 +6261,7 @@ TEST(a_petal_health_pool_is_rounded_to_a_whole_number) {
     if (!cotton.empty()) CHECK_NEAR(rig.world.get<Health>(cotton.front()).max, 3.0, 1e-9);
 }
 
+// Check that the petal health talent leaves pets alone.
 // Time O(pets + T), space O(pets + S).
 TEST(the_petal_health_talent_leaves_pets_alone) {
     if (!contentLoaded()) return;
@@ -5880,6 +6271,7 @@ TEST(the_petal_health_talent_leaves_pets_alone) {
     rig.world.get<PlayerSkillTree>(rig.player)
         .skills.set(SkillId::PetalHealth, rarityIndex(Rarity::Apex));
     rig.equip(0, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
     Query<Pet> pets{rig.world};
@@ -5894,6 +6286,7 @@ TEST(the_petal_health_talent_leaves_pets_alone) {
 
 /// Gives the rig's flower the tree a Duplicator node needs -- mythic
 /// Absorption -- and the node itself: tier 0 Duplicator, 1 Triplicator.
+/// Buy the duplicator.
 /// Time O(1), space O(1).
 void buyDuplicator(Rig& rig, int tier) {
     SkillSet& skills = rig.world.ensure<PlayerSkillTree>(rig.player).skills;
@@ -5901,6 +6294,7 @@ void buyDuplicator(Rig& rig, int tier) {
     skills.set(SkillId::Duplicator, tier);
 }
 
+// Check that the icosahedron equipped copies do not cancel each others second hit protection.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(icosahedron_equipped_copies_do_not_cancel_each_others_second_hit_protection) {
     // Both copies must survive their first recoil independently.
@@ -5926,6 +6320,7 @@ TEST(icosahedron_equipped_copies_do_not_cancel_each_others_second_hit_protection
         CHECK(rig.world.isAlive(petal));
         CHECK_NEAR(rig.world.get<Health>(petal).current, 1.0, 1e-9);
     }
+    // Check whether the expected petals are present.
     // Callback time O(T), space O(S) (including ricochetCombatTick()).
     CHECK(rig.tickUntil([&] {
         ricochetCombatTick(rig, combat);
@@ -5936,6 +6331,7 @@ TEST(icosahedron_equipped_copies_do_not_cancel_each_others_second_hit_protection
     }
 }
 
+// Check that duplicator adds one copy to a clump and triplicator two.
 // Time O(entities + T), space O(S).
 TEST(duplicator_adds_one_copy_to_a_clump_and_triplicator_two) {
     if (!contentLoaded()) return;
@@ -5959,6 +6355,7 @@ TEST(duplicator_adds_one_copy_to_a_clump_and_triplicator_two) {
     }
 }
 
+// Check that duplicator without mythic absorption adds nothing.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(duplicator_without_mythic_absorption_adds_nothing) {
     if (!contentLoaded()) return;
@@ -5971,6 +6368,7 @@ TEST(duplicator_without_mythic_absorption_adds_nothing) {
     CHECK_EQ(rig.petals(0).size(), std::size_t(4));
 }
 
+// Check that a duplicated unclumped petal takes a ring place per copy.
 // Time O(petals + T), space O(S).
 TEST(a_duplicated_unclumped_petal_takes_a_ring_place_per_copy) {
     if (!contentLoaded()) return;
@@ -5994,6 +6392,7 @@ TEST(a_duplicated_unclumped_petal_takes_a_ring_place_per_copy) {
     }
 }
 
+// Check that buying or resetting duplicator rebuilds the slots it resizes.
 // Time O(entities + petals + T), space O(S).
 TEST(buying_or_resetting_duplicator_rebuilds_the_slots_it_resizes) {
     if (!contentLoaded()) return;
@@ -6041,6 +6440,7 @@ TEST(buying_or_resetting_duplicator_rebuilds_the_slots_it_resizes) {
 /// A petal leaving the field -- broken, swapped out, or its flower down -- is
 /// cued as Killed where it was, so every client in view plays its death
 /// animation there, as gardn's does for every petal its server deletes.
+/// Check that a slot broken from outside a tick still plays the petals death.
 /// Time O(events + T), space O(S).
 TEST(a_slot_broken_from_outside_a_tick_still_plays_the_petals_death) {
     // A divider breaks on what combat saw, after run() has let go of its event
@@ -6048,6 +6448,7 @@ TEST(a_slot_broken_from_outside_a_tick_still_plays_the_petals_death) {
     if (!contentLoaded()) return;
     Rig rig;
     std::uint32_t counter = 0;
+    // Assign the next network ID.
     // Callback time O(1), space O(1).
     rig.system.allocateNetId = [&counter] { return ++counter; };
     rig.equip(0, "basic");
@@ -6078,17 +6479,20 @@ TEST(a_slot_broken_from_outside_a_tick_still_plays_the_petals_death) {
     CHECK(rig.events.events().empty());
 }
 
+// Check that a petal leaving the field is cued as killed where it was.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_petal_leaving_the_field_is_cued_as_killed_where_it_was) {
     if (!contentLoaded()) return;
     Rig rig;
     std::uint32_t counter = 0;
+    // Assign the next network ID.
     // Callback time O(1), space O(1).
     rig.system.allocateNetId = [&counter] { return ++counter; };
     rig.equip(0, "basic");
     rig.equip(1, "basic");
     rig.equip(2, "basic");
     rig.settleEquips();
+    // Get the cue.
     // Callback time O(events), space O(1).
     const auto cue = [&](std::uint32_t netId) -> const WireEvent* {
         for (const WireEvent& e : rig.events.events()) {
@@ -6096,6 +6500,7 @@ TEST(a_petal_leaving_the_field_is_cued_as_killed_where_it_was) {
         }
         return nullptr;
     };
+    // Look up the ID.
     // Callback time O(petals + items log items), space O(log items).
     const auto idOf = [&](int slot) { return rig.world.get<NetId>(rig.petals(slot).front()).value; };
 
@@ -6119,11 +6524,13 @@ TEST(a_petal_leaving_the_field_is_cued_as_killed_where_it_was) {
 }
 
 
+// Check that spawned entities take net IDs when an allocator is installed.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(spawned_entities_take_net_ids_when_an_allocator_is_installed) {
     if (!contentLoaded()) return;
     Rig rig;
     std::uint32_t counter = 0;
+    // Assign the next network ID.
     // Callback time O(1), space O(1).
     rig.system.allocateNetId = [&counter] { return ++counter; };
     rig.equip(0, "peas");
@@ -6137,6 +6544,7 @@ TEST(spawned_entities_take_net_ids_when_an_allocator_is_installed) {
     CHECK_EQ(rig.world.get<Replicated>(petal).kind, net::EntityKind::Petal);
     CHECK_EQ(rig.world.get<Replicated>(petal).typeIndex, petalId("peas"));
 
+    // Check whether the count matches.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] { return rig.countOf(net::EntityKind::Projectile) == 3; }));
     Query<ProjectileTag, NetId> shots{rig.world};
@@ -6144,6 +6552,7 @@ TEST(spawned_entities_take_net_ids_when_an_allocator_is_installed) {
     CHECK_EQ(counter, std::uint32_t(4));
 }
 
+// Check that petals carry no motion so movement cannot fight the ring.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(petals_carry_no_motion_so_movement_cannot_fight_the_ring) {
     if (!contentLoaded()) return;
@@ -6159,6 +6568,7 @@ TEST(petals_carry_no_motion_so_movement_cannot_fight_the_ring) {
     CHECK(rig.world.get<Faction>(petal).team == Team::Players);
 }
 
+// Check that the ring follows the flower it belongs to.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_ring_follows_the_flower_it_belongs_to) {
     if (!contentLoaded()) return;
@@ -6179,6 +6589,7 @@ TEST(the_ring_follows_the_flower_it_belongs_to) {
                std::cos(rig.ring().spin) * rig.ring().radius, 1e-4);
 }
 
+// Check that two players keep separate rings.
 // Time O(n + T), space O(entities + S).
 TEST(two_players_keep_separate_rings) {
     if (!contentLoaded()) return;
@@ -6231,6 +6642,7 @@ TEST(two_players_keep_separate_rings) {
 // The fraction the loadout bar drains its tile by
 // ---------------------------------------------------------------------------
 
+// Check that a hurt petal reports a part full slot.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hurt_petal_reports_a_part_full_slot) {
     if (!contentLoaded()) return;
@@ -6250,11 +6662,13 @@ TEST(a_hurt_petal_reports_a_part_full_slot) {
     CHECK(rig.slot(0).broken);
     CHECK_NEAR(rig.slotHealth(0), 0.0, 1e-9);
 
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }));
     CHECK_NEAR(rig.slotHealth(0), 1.0, 1e-9);
 }
 
+// Check that a clump reports the share of its grains still standing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_clump_reports_the_share_of_its_grains_still_standing) {
     if (!contentLoaded()) return;
@@ -6278,6 +6692,7 @@ TEST(a_clump_reports_the_share_of_its_grains_still_standing) {
     CHECK_NEAR(rig.slotHealth(0), 0.625, 1e-9);
 }
 
+// Check that an unbreakable petal never drains its tile.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_unbreakable_petal_never_drains_its_tile) {
     if (!contentLoaded()) return;
@@ -6295,6 +6710,7 @@ TEST(an_unbreakable_petal_never_drains_its_tile) {
 /// a squared sine and pulled back, over and over, for as long as the button is
 /// held. Everything about the petal reads as broken without it: the tooltip
 /// says nothing else, and a wing that just sits in the ring is a basic.
+/// Check that a wing lunges past the ring and comes back while attacking.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wing_lunges_past_the_ring_and_comes_back_while_attacking) {
     if (!contentLoaded()) return;
@@ -6361,6 +6777,7 @@ TEST(a_wing_lunges_past_the_ring_and_comes_back_while_attacking) {
 /// The lunge belongs to the wing alone. Sharing a ring with one must not throw
 /// the rest of the loadout around -- it is read per petal, off the config the
 /// instance was spawned from.
+/// Check that only the wing lunges.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(only_the_wing_lunges) {
     if (!contentLoaded()) return;
@@ -6392,12 +6809,14 @@ namespace {
 
 /// How far a pearl may be from its flower: the stock leash, grown by whatever
 /// the body has grown, as the pearl's own placement works it out.
+/// Get the pearl leash.
 /// Time O(1), space O(1).
 double pearlLeash(Rig& rig) {
     return kPearlMaxDistance + rig.world.get<Body>(rig.player).radius - kPlayerBaseRadius;
 }
 
 /// A rig holding attack with its pearl already shot out and at rest.
+/// Get the resting pearl.
 /// Time O(T), space O(S) (including equip() and freezeRing()).
 Entity restingPearl(Rig& rig) {
     rig.equip(0, "pearl");
@@ -6414,6 +6833,7 @@ Entity restingPearl(Rig& rig) {
 /// "Shoots out from orbit": on attack the pearl leaves the ring straight out
 /// along its bearing, slides to a stop on the ground well past the extended
 /// ring, and stays there for as long as the button is held.
+/// Check that a pearl is shot out and comes to rest on the ground while attacking.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pearl_is_shot_out_and_comes_to_rest_on_the_ground_while_attacking) {
     if (!contentLoaded()) return;
@@ -6461,6 +6881,7 @@ TEST(a_pearl_is_shot_out_and_comes_to_rest_on_the_ground_while_attacking) {
     // to rest, a few ticks later -- and leaves it there.
     rig.setFlags(0);
     const bool home = rig.tickUntil(
+        // Check whether the simulation reached the expected state.
         // Callback time O(1), space O(1).
         [&] { return !rig.world.get<PetalInstance>(pearl).thrown; }, 10);
     CHECK(home);
@@ -6471,6 +6892,7 @@ TEST(a_pearl_is_shot_out_and_comes_to_rest_on_the_ground_while_attacking) {
 
 /// On the ground, not on the flower: a flower moving about inside the leash
 /// leaves its pearl exactly where it came to rest.
+/// Check that a pearl stays where it landed while its flower moves inside the leash.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pearl_stays_where_it_landed_while_its_flower_moves_inside_the_leash) {
     if (!contentLoaded()) return;
@@ -6492,6 +6914,7 @@ TEST(a_pearl_stays_where_it_landed_while_its_flower_moves_inside_the_leash) {
 
 /// The leash: a flower walking away drags its pearl along at the maximum
 /// distance rather than leaving it behind.
+/// Check that a pearl is dragged along at its leash by a flower walking away.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pearl_is_dragged_along_at_its_leash_by_a_flower_walking_away) {
     if (!contentLoaded()) return;
@@ -6524,6 +6947,7 @@ TEST(a_pearl_is_dragged_along_at_its_leash_by_a_flower_walking_away) {
 /// -- so the pearl stays out; the ring drawing in brings it home on the tick
 /// the extension is back at rest, which -- the ring switching at once, as
 /// gardn's does -- is the tick attack is let go.
+/// Check that a pearl follows the rings extension not the buttons.
 /// Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pearl_follows_the_rings_extension_not_the_buttons) {
     if (!contentLoaded()) return;
@@ -6567,6 +6991,7 @@ TEST(a_pearl_follows_the_rings_extension_not_the_buttons) {
 // Bone and cotton, as the ring spawns them
 // ---------------------------------------------------------------------------
 
+// Check that a spawned bone wears its armor and a spawned cotton soaks.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_spawned_bone_wears_its_armor_and_a_spawned_cotton_soaks) {
     if (!contentLoaded()) return;
@@ -6601,6 +7026,7 @@ namespace {
 constexpr int kWaxEquipTicks = 1000;
 
 /// The flower's one loose petal, or NULL_ENTITY.
+/// Get the loose petal.
 /// Time O(petals + items log items), space O(log items).
 Entity loosePetalOf(Rig& rig) {
     for (const Entity e : rig.petals()) {
@@ -6611,6 +7037,7 @@ Entity loosePetalOf(Rig& rig) {
 
 } // namespace
 
+// Check that wax is thirty units across at common and thirty more every tier.
 // Time O(T), space O(S) (including contentLoaded() and petalId()).
 TEST(wax_is_thirty_units_across_at_common_and_thirty_more_every_tier) {
     if (!contentLoaded()) return;
@@ -6644,6 +7071,7 @@ TEST(wax_is_thirty_units_across_at_common_and_thirty_more_every_tier) {
     CHECK(!(rig.world.get<Replicated>(slab).spawnFlags & net::SpawnRingPetal));
 }
 
+// Check that wax is put down behind the flower and takes no place on the ring.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(wax_is_put_down_behind_the_flower_and_takes_no_place_on_the_ring) {
     if (!contentLoaded()) return;
@@ -6689,6 +7117,7 @@ TEST(wax_is_put_down_behind_the_flower_and_takes_no_place_on_the_ring) {
     CHECK_NEAR(rig.position(slab).y, laid.y, 1e-12);
 }
 
+// Check that a wax stays however far its flower goes and follows it across realms.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_wax_stays_however_far_its_flower_goes_and_follows_it_across_realms) {
     if (!contentLoaded()) return;
@@ -6725,6 +7154,7 @@ TEST(a_wax_stays_however_far_its_flower_goes_and_follows_it_across_realms) {
                arrived.y - (kPlayerBaseRadius + 30.0 + kLoosePetalSpawnGap), 1e-9);
 }
 
+// Check that each wax lands at its own random rotation and keeps it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(each_wax_lands_at_its_own_random_rotation_and_keeps_it) {
     if (!contentLoaded()) return;
@@ -6771,6 +7201,7 @@ namespace {
 constexpr int kMoonEquipTicks = 400;
 
 /// The flower's moon on the field, or NULL_ENTITY.
+/// Get the moon.
 /// Time O(petals + items log items), space O(log items).
 Entity moonOf(Rig& rig) {
     for (const Entity e : rig.petals()) {
@@ -6781,6 +7212,7 @@ Entity moonOf(Rig& rig) {
 
 } // namespace
 
+// Check that a moon is a loose body thirty units a tier like wax.
 // Time O(T), space O(S) (including contentLoaded() and petalId()).
 TEST(a_moon_is_a_loose_body_thirty_units_a_tier_like_wax) {
     if (!contentLoaded()) return;
@@ -6813,6 +7245,7 @@ TEST(a_moon_is_a_loose_body_thirty_units_a_tier_like_wax) {
     CHECK_NEAR(rig.position(body).y, flower.y, 1e-9);
 }
 
+// Check that a flower walks straight through its moon.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_walks_straight_through_its_moon) {
     // The moon is the body the ring orbits, and getting shoved about by it was
@@ -6835,6 +7268,7 @@ TEST(a_flower_walks_straight_through_its_moon) {
     CHECK_NEAR(rig.position(body).y, moon.y, 1e-6);
 }
 
+// Check that the ring orbits the moon as it would a flower that size.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_ring_orbits_the_moon_as_it_would_a_flower_that_size) {
     if (!contentLoaded()) return;
@@ -6879,6 +7313,7 @@ TEST(the_ring_orbits_the_moon_as_it_would_a_flower_that_size) {
     CHECK_NEAR(distance(rig.position(basic), centre), rig.ring().radius, 2.0);
 }
 
+// Check that the ring flies back to the flower when its moon breaks.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_ring_flies_back_to_the_flower_when_its_moon_breaks) {
     if (!contentLoaded()) return;
@@ -6916,6 +7351,7 @@ TEST(the_ring_flies_back_to_the_flower_when_its_moon_breaks) {
     CHECK_NEAR(rig.radiusOf(basic), rig.ring().radius, 1e-3);
 }
 
+// Check that a uranium on a moon pulses mobs but does not bite its wearer.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_uranium_on_a_moon_pulses_mobs_but_does_not_bite_its_wearer) {
     if (!contentLoaded()) return;
@@ -6930,14 +7366,17 @@ TEST(a_uranium_on_a_moon_pulses_mobs_but_does_not_bite_its_wearer) {
     // Combat is not run here, so clouds are never reaped: each check clears
     // the ones before it and waits for a fresh one.
     Query<GroundEffect> fields{rig.world};
+    // Get the fresh cloud.
     // Callback time O(entities + fields + T), space O(fields + S).
     const auto freshCloud = [&] {
         std::vector<Entity> old;
         fields.collect(old);
         for (const Entity e : old) rig.world.destroy(e);
+        // Check whether the simulation reached the expected state.
         // Callback time O(archetypes), space O(1).
         CHECK(rig.tickUntil([&] { return fields.count() > 0; }, 120));
         GroundEffect cloud;
+        // Inspect each field.
         // Callback time O(1), space O(1).
         fields.each([&](Entity, GroundEffect& field) { cloud = field; });
         return cloud;
@@ -6956,6 +7395,7 @@ TEST(a_uranium_on_a_moon_pulses_mobs_but_does_not_bite_its_wearer) {
     CHECK_NEAR(onFlower.ownerPoisonPerSecond, onFlower.damagePerHit, 1e-9);
 }
 
+// Check that a flower has one moon however many are equipped.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_has_one_moon_however_many_are_equipped) {
     if (!contentLoaded()) return;
@@ -6988,6 +7428,7 @@ TEST(a_flower_has_one_moon_however_many_are_equipped) {
     rig.unequip(2);
     rig.tick();
     CHECK_EQ(liveMoonSlotOf(fixture().registry, rig.world.get<Loadout>(rig.player)), 4);
+    // Check whether the simulation reached the expected state.
     // Callback time O(petals + items log items), space O(log items).
     CHECK(rig.tickUntil([&] { return moonOf(rig) != NULL_ENTITY; }, kMoonEquipTicks));
     const Entity next = moonOf(rig);
@@ -6996,6 +7437,7 @@ TEST(a_flower_has_one_moon_however_many_are_equipped) {
     }
 }
 
+// Check that a bubble on a moons ring throws the moon and not the flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_bubble_on_a_moons_ring_throws_the_moon_and_not_the_flower) {
     if (!contentLoaded()) return;
@@ -7030,6 +7472,7 @@ TEST(a_bubble_on_a_moons_ring_throws_the_moon_and_not_the_flower) {
     CHECK_NEAR(distance(rig.position(rig.player), flowerBefore), 0.0, 1e-9);
 }
 
+// Check that a heal on a moons ring dives to the flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_heal_on_a_moons_ring_dives_to_the_flower) {
     if (!contentLoaded()) return;
@@ -7047,6 +7490,7 @@ TEST(a_heal_on_a_moons_ring_dives_to_the_flower) {
     // undelivered dive is paid out at.
     rig.world.get<Health>(rig.player).current = 50.0;
     const int window = static_cast<int>(kPetalHomingTimeoutMillis / net::kTickMillis);
+    // Check whether the slot has the expected contents.
     // Callback time O(1), space O(1).
     const bool delivered = rig.tickUntil([&] { return rig.slot(1).broken; }, window * 2 / 3);
     CHECK(delivered);
@@ -7054,6 +7498,7 @@ TEST(a_heal_on_a_moons_ring_dives_to_the_flower) {
     CHECK(rig.world.get<Health>(rig.player).current >= 60.0);
 }
 
+// Check that a moon carried to another realm lays its ring out where it lands.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_moon_carried_to_another_realm_lays_its_ring_out_where_it_lands) {
     if (!contentLoaded()) return;
@@ -7095,6 +7540,7 @@ TEST(a_moon_carried_to_another_realm_lays_its_ring_out_where_it_lands) {
 
 namespace {
 
+// Get the instance.
 // Time O(1), space O(1).
 const PetalInstance& instanceOf(Rig& rig, Entity petal) {
     return rig.world.get<PetalInstance>(petal);
@@ -7102,6 +7548,7 @@ const PetalInstance& instanceOf(Rig& rig, Entity petal) {
 
 } // namespace
 
+// Check that a mimic fields the petal to its left at its own tier.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_mimic_fields_the_petal_to_its_left_at_its_own_tier) {
     if (!contentLoaded()) return;
@@ -7128,6 +7575,7 @@ TEST(a_mimic_fields_the_petal_to_its_left_at_its_own_tier) {
     CHECK(instanceOf(rig, rig.petals(0)[0]).rarity == Rarity::Common);
 }
 
+// Check that a mimic reloads on the left petals reload not its own.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mimic_reloads_on_the_left_petals_reload_not_its_own) {
     if (!contentLoaded()) return;
@@ -7160,6 +7608,7 @@ TEST(a_mimic_reloads_on_the_left_petals_reload_not_its_own) {
     CHECK_NEAR(rig.slot(1).reloadReadyAtMillis, brokeAt + leftReload, 1e-9);
 }
 
+// Check that a mimic with nothing to its left is a mimic.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mimic_with_nothing_to_its_left_is_a_mimic) {
     if (!contentLoaded()) return;
@@ -7183,6 +7632,7 @@ TEST(a_mimic_with_nothing_to_its_left_is_a_mimic) {
     }
 }
 
+// Check that a mimic follows its neighbour when the neighbour changes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mimic_follows_its_neighbour_when_the_neighbour_changes) {
     if (!contentLoaded()) return;
@@ -7212,6 +7662,7 @@ TEST(a_mimic_follows_its_neighbour_when_the_neighbour_changes) {
     CHECK_EQ(rig.world.get<PetalSlotState>(rig.player).slots[1].configIndex, petalId("mimic"));
 }
 
+// Check that a run of mimics copies the first real petal each at its own tier.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_run_of_mimics_copies_the_first_real_petal_each_at_its_own_tier) {
     if (!contentLoaded()) return;
@@ -7229,6 +7680,7 @@ TEST(a_run_of_mimics_copies_the_first_real_petal_each_at_its_own_tier) {
     }
 }
 
+// Check that a mimic beside ram fields a sawblade.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mimic_beside_ram_fields_a_sawblade) {
     if (!contentLoaded()) return;
@@ -7261,6 +7713,7 @@ TEST(a_mimic_beside_ram_fields_a_sawblade) {
     }
 }
 
+// Check that a mimic grants the modifiers of the petal it copies.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mimic_grants_the_modifiers_of_the_petal_it_copies) {
     if (!contentLoaded()) return;
@@ -7274,6 +7727,7 @@ TEST(a_mimic_grants_the_modifiers_of_the_petal_it_copies) {
     CHECK_NEAR(rig.modifiers().luck - 1.0, 2.0 * (one - 1.0), 1e-9);
 }
 
+// Check that a mimic never reaches back into the row above.
 // Time O(T), space O(S) (including contentLoaded() and petalId()).
 TEST(a_mimic_never_reaches_back_into_the_row_above) {
     if (!contentLoaded()) return;
@@ -7293,6 +7747,7 @@ TEST(a_mimic_never_reaches_back_into_the_row_above) {
 
 namespace {
 
+// Get the wild mob.
 // Time O(bytes + T), space O(bytes + S) (including mobIndex() and fixture()).
 Entity wildMob(Rig& rig, Vec2 at, Rarity rarity, const char* kind = "brute") {
     const Entity mob = rig.world.create();
@@ -7306,6 +7761,7 @@ Entity wildMob(Rig& rig, Vec2 at, Rarity rarity, const char* kind = "brute") {
 }
 
 /// How far `angle` is from the bearing `from` -> `to`.
+/// Get the off bearing.
 /// Time O(1), space O(1).
 double offBearing(double angle, Vec2 from, Vec2 to) {
     return std::abs(wrapAngle(angle - (to - from).angle()));
@@ -7313,6 +7769,7 @@ double offBearing(double angle, Vec2 from, Vec2 to) {
 
 } // namespace
 
+// Check that a compass points at the nearest apex in its realm and a magnet does not turn it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_compass_points_at_the_nearest_apex_in_its_realm_and_a_magnet_does_not_turn_it) {
     if (!contentLoaded()) return;
@@ -7353,6 +7810,7 @@ TEST(a_compass_points_at_the_nearest_apex_in_its_realm_and_a_magnet_does_not_tur
     CHECK(offBearing(facingNow, needle, rig.world.get<Transform>(magnets[0]).position) > 0.5);
 }
 
+// Check that a compass with no apex in its realm holds still.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_compass_with_no_apex_in_its_realm_holds_still) {
     if (!contentLoaded()) return;
@@ -7377,6 +7835,7 @@ TEST(a_compass_with_no_apex_in_its_realm_holds_still) {
           1e-9);
 }
 
+// Check that a glitch compass prefers a square over the luckiest band.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_glitch_compass_prefers_a_square_over_the_luckiest_band) {
     if (!contentLoaded()) return;
@@ -7384,6 +7843,7 @@ TEST(a_glitch_compass_prefers_a_square_over_the_luckiest_band) {
     rig.freezeRing();
     Vec2 band{1000.0, -5000.0};
     int asked = 0;
+    // Check the luckiest band.
     // Callback time O(1), space O(1).
     rig.system.luckiestBand = [&](Realm realm, Vec2, Vec2& out) {
         ++asked;
@@ -7416,6 +7876,7 @@ TEST(a_glitch_compass_prefers_a_square_over_the_luckiest_band) {
     }
 }
 
+// Check that a relic raises max health by a tenth a tier and marks the flower a sharer.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_relic_raises_max_health_by_a_tenth_a_tier_and_marks_the_flower_a_sharer) {
     if (!contentLoaded()) return;
@@ -7430,6 +7891,7 @@ TEST(a_relic_raises_max_health_by_a_tenth_a_tier_and_marks_the_flower_a_sharer) 
                1.7, 1e-9);
 }
 
+// Check that flower health petals add up rather than multiply.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(flower_health_petals_add_up_rather_than_multiply) {
     if (!contentLoaded()) return;
@@ -7444,6 +7906,7 @@ TEST(flower_health_petals_add_up_rather_than_multiply) {
     CHECK_NEAR(rig.modifiers().maxHealthScale, 1.0 + 3.0 * one, 1e-9);
 }
 
+// Check that a worn cursor hands its best tier to the pet controls.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_worn_cursor_hands_its_best_tier_to_the_pet_controls) {
     if (!contentLoaded()) return;
@@ -7461,6 +7924,7 @@ TEST(a_worn_cursor_hands_its_best_tier_to_the_pet_controls) {
     CHECK_EQ(rig.modifiers().petControlRarity, Rarity::Common);
 }
 
+// Check that rubber adds knockback per tier and soaks lightning.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(rubber_adds_knockback_per_tier_and_soaks_lightning) {
     if (!contentLoaded()) return;
@@ -7478,6 +7942,7 @@ TEST(rubber_adds_knockback_per_tier_and_soaks_lightning) {
     }
 }
 
+// Check that an amulet turns its tiers share of overheal into shield.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(an_amulet_turns_its_tiers_share_of_overheal_into_shield) {
     if (!contentLoaded()) return;
@@ -7503,6 +7968,7 @@ TEST(an_amulet_turns_its_tiers_share_of_overheal_into_shield) {
     CHECK_NEAR(shield.amount, health.max, 1e-9);
 }
 
+// Check that a basil grows every heal by florrs bonus and stacks harmonically.
 // Time O(T), space O(S) (including contentLoaded() and fixture()).
 TEST(a_basil_grows_every_heal_by_florrs_bonus_and_stacks_harmonically) {
     if (!contentLoaded()) return;
@@ -7547,6 +8013,7 @@ TEST(a_basil_grows_every_heal_by_florrs_bonus_and_stacks_harmonically) {
     CHECK_NEAR(grown.current, grown.max, 1e-9);
 }
 
+// Check that a basil grows the heal an amulet keeps the overflow of.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_basil_grows_the_heal_an_amulet_keeps_the_overflow_of) {
     if (!contentLoaded()) return;
@@ -7564,6 +8031,7 @@ TEST(a_basil_grows_the_heal_an_amulet_keeps_the_overflow_of) {
     CHECK_NEAR(shield.amount, 10.0, 1e-9);
 }
 
+// Check that a disc resists collisions by florrs curve and does not stack.
 // Time O(T), space O(S) (including contentLoaded() and fixture()).
 TEST(a_disc_resists_collisions_by_florrs_curve_and_does_not_stack) {
     if (!contentLoaded()) return;
@@ -7590,6 +8058,7 @@ TEST(a_disc_resists_collisions_by_florrs_curve_and_does_not_stack) {
     CHECK(rig.world.get<PlayerVisuals>(rig.player).equipFlags & EquipDisc);
 }
 
+// Check that a bandage carries florrs undead figures and does not stack.
 // Time O(T), space O(S) (including contentLoaded() and fixture()).
 TEST(a_bandage_carries_florrs_undead_figures_and_does_not_stack) {
     if (!contentLoaded()) return;
@@ -7621,6 +8090,7 @@ TEST(a_bandage_carries_florrs_undead_figures_and_does_not_stack) {
     CHECK(rig.petals(1).empty());
 }
 
+// Check that without an amulet overheal is simply lost.
 // Time O(T), space O(S) (including contentLoaded() and settleEquips()).
 TEST(without_an_amulet_overheal_is_simply_lost) {
     if (!contentLoaded()) return;
@@ -7634,6 +8104,7 @@ TEST(without_an_amulet_overheal_is_simply_lost) {
     CHECK_NEAR(shield.amount, 0.0, 1e-12);
 }
 
+// Check that a carrot is fired as a shot that bounces.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_carrot_is_fired_as_a_shot_that_bounces) {
     if (!contentLoaded()) return;
@@ -7643,9 +8114,11 @@ TEST(a_carrot_is_fired_as_a_shot_that_bounces) {
     rig.setFlags(net::InputAttack);
     int shots = 0;
     bool bounces = true;
+    // Check whether the simulation reached the expected state.
     // Callback time O(entities), space O(1).
     CHECK(rig.tickUntil([&] {
         Query<ProjectileTag, Projectile> query{rig.world};
+        // Count matching projectiles.
         // Callback time O(1), space O(1).
         query.each([&](Entity, ProjectileTag&, Projectile& projectile) {
             ++shots;
@@ -7663,6 +8136,7 @@ TEST(a_carrot_is_fired_as_a_shot_that_bounces) {
 namespace {
 
 /// A second flower beside the rig's own, carrying everything the rig's does.
+/// Add the flower.
 /// Time O(1), space O(1).
 Entity addFlower(Rig& rig, Vec2 at, Realm realm = Realm::Overworld) {
     const Entity e = rig.world.create();
@@ -7684,6 +8158,7 @@ Entity addFlower(Rig& rig, Vec2 at, Realm realm = Realm::Overworld) {
     return e;
 }
 
+// Equip the petal on the selected player.
 // Time O(T), space O(S) (including petalId()).
 void equipOn(Rig& rig, Entity flower, int slot, const char* id, Rarity rarity = Rarity::Common) {
     LoadoutSlot& s = rig.world.get<Loadout>(flower).slots[static_cast<std::size_t>(slot)];
@@ -7692,10 +8167,12 @@ void equipOn(Rig& rig, Entity flower, int slot, const char* id, Rarity rarity = 
 }
 
 /// The petals a crown has lent `flower`: zero or one.
+/// Choose the destination for the lent.
 /// Time O(petals), space O(1).
 std::vector<Entity> lentTo(Rig& rig, Entity flower) {
     std::vector<Entity> out;
     Query<PetalTag, PetalInstance> query{rig.world};
+    // Collect matching petals.
     // Callback time O(1), space O(1) (amortized).
     query.each([&](Entity e, PetalTag&, PetalInstance& instance) {
         if (instance.owner == flower && instance.slot == kLentPetalSlot) out.push_back(e);
@@ -7705,6 +8182,7 @@ std::vector<Entity> lentTo(Rig& rig, Entity flower) {
 
 /// What a crown of `tier` lends -- a Basic of its own tier. Eternal is the tier
 /// florr has the crown at, and the one every test below wears.
+/// Get the lent stats.
 /// Time O(T), space O(S) (including fixture() and petalId()).
 PetalStats lentStats(Rarity tier = Rarity::Eternal) {
     return fixture().registry.petalStats(petalId(kCrownLentPetalId), tier);
@@ -7712,6 +8190,7 @@ PetalStats lentStats(Rarity tier = Rarity::Eternal) {
 
 } // namespace
 
+// Check that a crown lends a flower in reach a basic of its tier once its reload has run.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_crown_lends_a_flower_in_reach_a_basic_of_its_tier_once_its_reload_has_run) {
     if (!contentLoaded()) return;
@@ -7726,6 +8205,7 @@ TEST(a_crown_lends_a_flower_in_reach_a_basic_of_its_tier_once_its_reload_has_run
     CHECK(rig.petals().empty());
     // A new loan serves the lent petal's reload first, as an equip does.
     CHECK(lentTo(rig, other).empty());
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     CHECK(rig.now >= lentAt + lentStats().reloadMillis - 1e-9);
@@ -7749,6 +8229,7 @@ TEST(a_crown_lends_a_flower_in_reach_a_basic_of_its_tier_once_its_reload_has_run
     CHECK(rig.world.get<PetalInstance>(own[0]).rarity == Rarity::Eternal);
 }
 
+// Check that a wearer keeps its own crowns basic beside a better crown.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_wearer_keeps_its_own_crowns_basic_beside_a_better_crown) {
     if (!contentLoaded()) return;
@@ -7756,6 +8237,7 @@ TEST(a_wearer_keeps_its_own_crowns_basic_beside_a_better_crown) {
     rig.equip(0, "champion_crown", Rarity::Common);
     const Entity rival = addFlower(rig, {1100.0, 1000.0});
     equipOn(rig, rival, 0, "champion_crown", Rarity::Mythic);
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] {
         return !lentTo(rig, rig.player).empty() && !lentTo(rig, rival).empty();
@@ -7766,6 +8248,7 @@ TEST(a_wearer_keeps_its_own_crowns_basic_beside_a_better_crown) {
     CHECK(rig.world.get<PetalInstance>(lentTo(rig, rival).front()).creditTo == rival);
 }
 
+// Check that a crown lends at most its count and keeps the flowers it already lends.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_crown_lends_at_most_its_count_and_keeps_the_flowers_it_already_lends) {
     if (!contentLoaded()) return;
@@ -7777,12 +8260,14 @@ TEST(a_crown_lends_at_most_its_count_and_keeps_the_flowers_it_already_lends) {
     for (int i = 0; i < kCrownMaxLoans + 4; ++i) {
         flowers.push_back(addFlower(rig, {1000.0 + 10.0 * (i + 1), 1000.0}));
     }
+    // Get the number of lents.
     // Callback time O(flowers * petals), space O(1).
     const auto lentCount = [&] {
         int n = static_cast<int>(lentTo(rig, rig.player).size());
         for (const Entity flower : flowers) n += static_cast<int>(lentTo(rig, flower).size());
         return n;
     };
+    // Check whether the simulation reached the expected state.
     // Callback time O(flowers * petals), space O(1).
     CHECK(rig.tickUntil([&] { return lentCount() > 0; }));
     rig.tick();
@@ -7805,12 +8290,14 @@ TEST(a_crown_lends_at_most_its_count_and_keeps_the_flowers_it_already_lends) {
     rig.world.get<Transform>(flowers.front()).position = {1000.0 + kCrownLendRadius + 1.0, 1000.0};
     rig.tick();
     CHECK(lentTo(rig, flowers.front()).empty());
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, last).empty(); }));
     CHECK(rig.world.get<PetalInstance>(lentTo(rig, last).front()).creditTo == rig.player);
     CHECK_EQ(lentCount(), kCrownMaxLoans);
 }
 
+// Check that a flower a full crown turns away is lent by the next crown in reach.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_flower_a_full_crown_turns_away_is_lent_by_the_next_crown_in_reach) {
     if (!contentLoaded()) return;
@@ -7822,6 +8309,7 @@ TEST(a_flower_a_full_crown_turns_away_is_lent_by_the_next_crown_in_reach) {
     for (int i = 0; i < kCrownMaxLoans; ++i) {
         flowers.push_back(addFlower(rig, {1000.0 + 5.0 * (i + 1), 1000.0}));
     }
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, flowers.front()).empty(); }));
     rig.tick();
@@ -7836,6 +8324,7 @@ TEST(a_flower_a_full_crown_turns_away_is_lent_by_the_next_crown_in_reach) {
     }
 }
 
+// Check that a crowns slot counts its basics out on the field.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_crowns_slot_counts_its_basics_out_on_the_field) {
     if (!contentLoaded()) return;
@@ -7845,6 +8334,7 @@ TEST(a_crowns_slot_counts_its_basics_out_on_the_field) {
     rig.tick();
     // A gauge: it reads 0 while the loans reload, rather than nothing.
     CHECK_NEAR(rig.slotCounter(0), 0.0, 1e-9);
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     rig.tick();
@@ -7865,6 +8355,7 @@ TEST(a_crowns_slot_counts_its_basics_out_on_the_field) {
     CHECK_NEAR(rig.slotCounter(2), -1.0, 1e-9);
 }
 
+// Check that a lent petal goes when its flower leaves reach and a new loan reloads again.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_lent_petal_goes_when_its_flower_leaves_reach_and_a_new_loan_reloads_again) {
     if (!contentLoaded()) return;
@@ -7872,6 +8363,7 @@ TEST(a_lent_petal_goes_when_its_flower_leaves_reach_and_a_new_loan_reloads_again
     rig.equip(0, "champion_crown", Rarity::Eternal);
     const Entity other = addFlower(rig, {1000.0 + kCrownLendRadius, 1000.0});
     // The edge of the reach counts.
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     const Entity first = lentTo(rig, other).front();
@@ -7885,17 +8377,20 @@ TEST(a_lent_petal_goes_when_its_flower_leaves_reach_and_a_new_loan_reloads_again
     rig.tick();
     const double lentAt = rig.now;
     CHECK(lentTo(rig, other).empty());
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     CHECK(rig.now >= lentAt + lentStats().reloadMillis - 1e-9);
 }
 
+// Check that a broken lent petal comes back after its reload.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_broken_lent_petal_comes_back_after_its_reload) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "champion_crown", Rarity::Eternal);
     const Entity other = addFlower(rig, {1300.0, 1000.0});
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
 
@@ -7905,6 +8400,7 @@ TEST(a_broken_lent_petal_comes_back_after_its_reload) {
     rig.tick();
     const double brokeAt = rig.now;
     CHECK(lentTo(rig, other).empty());
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     CHECK(rig.now >= brokeAt + lentStats().reloadMillis - 1e-9);
@@ -7916,12 +8412,14 @@ TEST(a_broken_lent_petal_comes_back_after_its_reload) {
     CHECK(lentTo(rig, other).empty());
 }
 
+// Check that a loan ends with the crown.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_loan_ends_with_the_crown) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "champion_crown", Rarity::Eternal);
     const Entity other = addFlower(rig, {1300.0, 1000.0});
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     rig.unequip(0);
@@ -7930,6 +8428,7 @@ TEST(a_loan_ends_with_the_crown) {
 
     // And with its wearer going down.
     rig.equip(0, "champion_crown", Rarity::Eternal);
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     rig.world.get<Health>(rig.player).current = 0.0;
@@ -7937,6 +8436,7 @@ TEST(a_loan_ends_with_the_crown) {
     CHECK(lentTo(rig, other).empty());
 }
 
+// Check that a crown lends nothing into another realm.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_crown_lends_nothing_into_another_realm) {
     if (!contentLoaded()) return;
@@ -7947,6 +8447,7 @@ TEST(a_crown_lends_nothing_into_another_realm) {
     CHECK(lentTo(rig, other).empty());
 }
 
+// Check that the nearest crown holds the loan.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_nearest_crown_holds_the_loan) {
     if (!contentLoaded()) return;
@@ -7955,6 +8456,7 @@ TEST(the_nearest_crown_holds_the_loan) {
     const Entity rival = addFlower(rig, {1500.0, 1000.0});
     equipOn(rig, rival, 0, "champion_crown", Rarity::Eternal);
     const Entity other = addFlower(rig, {1400.0, 1000.0});
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     CHECK(rig.world.get<PetalInstance>(lentTo(rig, other).front()).creditTo == rival);
@@ -7967,6 +8469,7 @@ TEST(the_nearest_crown_holds_the_loan) {
     CHECK(rig.world.get<PetalInstance>(petal).creditTo == rig.player);
 }
 
+// Check that a lent petal takes the last place on its flowers ring.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_lent_petal_takes_the_last_place_on_its_flowers_ring) {
     if (!contentLoaded()) return;
@@ -7977,16 +8480,19 @@ TEST(a_lent_petal_takes_the_last_place_on_its_flowers_ring) {
     // Frozen, as Rig::freezeRing freezes the rig's own: three places, then --
     // the basic, the anchor, and the loan.
     equipOn(rig, other, Rig::kAnchorSlot, "anchor");
+    // Look up the petal.
     // Callback time O(petals), space O(1).
     const auto petalIn = [&](int slot) {
         Entity found = NULL_ENTITY;
         Query<PetalTag, PetalInstance> query{rig.world};
+        // Find the matching petal.
         // Callback time O(1), space O(1).
         query.each([&](Entity e, PetalTag&, PetalInstance& instance) {
             if (instance.owner == other && instance.slot == slot) found = e;
         });
         return found;
     };
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] {
         return petalIn(0) != NULL_ENTITY && petalIn(Rig::kAnchorSlot) != NULL_ENTITY &&
@@ -7999,12 +8505,14 @@ TEST(a_lent_petal_takes_the_last_place_on_its_flowers_ring) {
     CHECK_NEAR(wrapAngle(lentAngle - basicAngle), -kTau / 3.0, 0.02);
 }
 
+// Check that the lent basic follows the crowns tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_lent_basic_follows_the_crowns_tier) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "champion_crown", Rarity::Common);
     const Entity other = addFlower(rig, {1300.0, 1000.0});
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     CHECK(rig.world.get<PetalInstance>(lentTo(rig, other).front()).rarity == Rarity::Common);
@@ -8018,6 +8526,7 @@ TEST(the_lent_basic_follows_the_crowns_tier) {
     const double swappedAt = rig.now;
     CHECK(!rig.world.isAlive(common));
     CHECK(lentTo(rig, other).empty());
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     CHECK(rig.now >= swappedAt + lentStats(Rarity::Epic).reloadMillis - 1e-9);
@@ -8025,6 +8534,7 @@ TEST(the_lent_basic_follows_the_crowns_tier) {
     CHECK_NEAR(rig.healthOf(lentTo(rig, other).front()), lentStats(Rarity::Epic).health, 1e-9);
 }
 
+// Check that the universal crown lends apex basics.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(the_universal_crown_lends_apex_basics) {
     if (!contentLoaded()) return;
@@ -8034,12 +8544,14 @@ TEST(the_universal_crown_lends_apex_basics) {
     Rig rig;
     rig.equip(0, "champion_crown", Rarity::Universal);
     const Entity other = addFlower(rig, {1300.0, 1000.0});
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     CHECK(rig.world.get<PetalInstance>(lentTo(rig, other).front()).rarity == Rarity::Apex);
     CHECK_NEAR(rig.healthOf(lentTo(rig, other).front()), lentStats(Rarity::Apex).health, 1e-9);
 }
 
+// Check that a wearers best crown sets the tier and a mimic counts.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_wearers_best_crown_sets_the_tier_and_a_mimic_counts) {
     if (!contentLoaded()) return;
@@ -8047,12 +8559,14 @@ TEST(a_wearers_best_crown_sets_the_tier_and_a_mimic_counts) {
     rig.equip(0, "champion_crown", Rarity::Rare);
     rig.equip(3, "champion_crown", Rarity::Common);
     const Entity other = addFlower(rig, {1300.0, 1000.0});
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     CHECK(rig.world.get<PetalInstance>(lentTo(rig, other).front()).rarity == Rarity::Rare);
 
     // A legendary mimic beside the common crown is a legendary crown.
     rig.equip(4, "mimic", Rarity::Legendary);
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] {
         return !lentTo(rig, other).empty() &&
@@ -8061,6 +8575,7 @@ TEST(a_wearers_best_crown_sets_the_tier_and_a_mimic_counts) {
     }));
 }
 
+// Check that a nearer crown of another tier lends its own.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_nearer_crown_of_another_tier_lends_its_own) {
     if (!contentLoaded()) return;
@@ -8069,6 +8584,7 @@ TEST(a_nearer_crown_of_another_tier_lends_its_own) {
     const Entity rival = addFlower(rig, {1500.0, 1000.0});
     equipOn(rig, rival, 0, "champion_crown", Rarity::Mythic);
     const Entity other = addFlower(rig, {1400.0, 1000.0});
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     const Entity mythic = lentTo(rig, other).front();
@@ -8078,6 +8594,7 @@ TEST(a_nearer_crown_of_another_tier_lends_its_own) {
     rig.world.get<Transform>(other).position = {1100.0, 1000.0};
     rig.tick();
     CHECK(!rig.world.isAlive(mythic));
+    // Check whether the requested server holds the lease.
     // Callback time O(petals), space O(1).
     CHECK(rig.tickUntil([&] { return !lentTo(rig, other).empty(); }));
     const PetalInstance& eternal = rig.world.get<PetalInstance>(lentTo(rig, other).front());
@@ -8085,6 +8602,7 @@ TEST(a_nearer_crown_of_another_tier_lends_its_own) {
     CHECK(eternal.rarity == Rarity::Eternal);
 }
 
+// Check that admin faster stacked ring stays outside the flower and lands hits.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_faster_stacked_ring_stays_outside_the_flower_and_lands_hits) {
     if (!contentLoaded()) return;
@@ -8109,6 +8627,7 @@ TEST(admin_faster_stacked_ring_stays_outside_the_flower_and_lands_hits) {
     CHECK(rig.world.get<Health>(mob).current < 1e9);
 }
 
+// Check that admin powder speed is effective and resets when unequipped.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_powder_speed_is_effective_and_resets_when_unequipped) {
     if (!contentLoaded()) return;
@@ -8125,6 +8644,7 @@ TEST(admin_powder_speed_is_effective_and_resets_when_unequipped) {
     CHECK(rig.world.get<Motion>(rig.player).velocity.length() < kPlayerMaxSpeed * 1.1);
 }
 
+// Check that admin web has a snail slow and larger longer lived field.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_web_has_a_snail_slow_and_larger_longer_lived_field) {
     if (!contentLoaded()) return;
@@ -8136,6 +8656,7 @@ TEST(admin_web_has_a_snail_slow_and_larger_longer_lived_field) {
     rig.tick();
     Query<GroundEffect, Lifetime> fields{rig.world};
     CHECK_EQ(fields.count(), std::size_t(1));
+    // Check each field against the expected state.
     // Callback time O(1), space O(1).
     fields.each([&](Entity, GroundEffect& field, Lifetime& lifetime) {
         CHECK_NEAR(field.slowFactor, 0.05, 1e-9);
@@ -8144,6 +8665,7 @@ TEST(admin_web_has_a_snail_slow_and_larger_longer_lived_field) {
     });
 }
 
+// Check that the icosahedron scaled armor is spawned and blunts real damage.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(icosahedron_scaled_armor_is_spawned_and_blunts_real_damage) {
     if (!contentLoaded()) return;
@@ -8160,6 +8682,7 @@ TEST(icosahedron_scaled_armor_is_spawned_and_blunts_real_damage) {
     CHECK_NEAR(rig.world.get<Health>(petal).current, before - 7.0, 1e-9);
 }
 
+// Check that the icosahedron reaches a distant moving second target within one second.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(icosahedron_reaches_a_distant_moving_second_target_within_one_second) {
     if (!contentLoaded()) return;
@@ -8188,6 +8711,7 @@ TEST(icosahedron_reaches_a_distant_moving_second_target_within_one_second) {
     CHECK(rig.world.get<Health>(second).current < 10000.0);
 }
 
+// Check that the icosahedron admin chain stops at its rarity limit without rehitting mobs.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(icosahedron_admin_chain_stops_at_its_rarity_limit_without_rehitting_mobs) {
     if (!contentLoaded()) return;
@@ -8217,11 +8741,13 @@ TEST(icosahedron_admin_chain_stops_at_its_rarity_limit_without_rehitting_mobs) {
     int hit = 0;
     for (const Entity mob : mobs) hit += rig.world.get<Health>(mob).current < 1e9;
     CHECK_EQ(hit, 32);
+    // Check whether the effect is active.
     // Callback time O(1), space O(1).
     CHECK(rig.tickUntil([&] { return !rig.world.get<PetalInstance>(petal).ricochet.active; }, 120));
     CHECK_NEAR(rig.world.get<PetalInstance>(petal).ricochet.readyAtMillis - rig.now, 1250.0, 1e-6);
 }
 
+// Check that admin sparkle two to 64 stats spawn without combat overflow.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(admin_sparkle_two_to_64_stats_spawn_without_combat_overflow) {
     if (!contentLoaded()) return;
@@ -8242,6 +8768,7 @@ TEST(admin_sparkle_two_to_64_stats_spawn_without_combat_overflow) {
     CHECK(rig.world.get<Health>(mob).current <= 0);
 }
 
+// Check that admin orb keeps mana full and pays costs larger than the pool.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_orb_keeps_mana_full_and_pays_costs_larger_than_the_pool) {
     if (!contentLoaded()) return;
@@ -8274,6 +8801,7 @@ TEST(admin_orb_keeps_mana_full_and_pays_costs_larger_than_the_pool) {
 /// `fraction` of its max. The line is 75% of the pool, so a flat-75 HP guard
 /// would leave every case here alone.
 struct StarfishRig : Rig {
+    // Initialize the starfish rig.
     // Time O(T), space O(S) (including equip() and settleEquips()).
     explicit StarfishRig(double fraction) {
         world.get<PlayerProgress>(player).level = 5;
@@ -8282,12 +8810,15 @@ struct StarfishRig : Rig {
         Health& health = world.get<Health>(player);
         health.current = health.max * fraction;
     }
+    // Look up the current.
     // Time O(1), space O(1).
     double current() { return world.get<Health>(player).current; }
+    // Get the maximum.
     // Time O(1), space O(1).
     double max() { return world.get<Health>(player).max; }
 
     /// Health gained over `ticks` ticks, and the biggest single tick's gain.
+    /// Get the gain.
     /// Time O(ticks + T), space O(S) (including tick()).
     std::pair<double, double> gainOver(int ticks) {
         double total = 0.0, biggest = 0.0;
@@ -8304,6 +8835,7 @@ struct StarfishRig : Rig {
 /// The flower's own regen, which every flower has whatever it wears.
 constexpr double kBaseRegenPerSecond = 1.0;
 
+// Check that a starfish is a steady regen under three quarters health.
 // Time O(T), space O(S) (including contentLoaded() and gainOver()).
 TEST(a_starfish_is_a_steady_regen_under_three_quarters_health) {
     if (!contentLoaded()) return;
@@ -8316,6 +8848,7 @@ TEST(a_starfish_is_a_steady_regen_under_three_quarters_health) {
     CHECK_NEAR(biggest, (kBaseRegenPerSecond + 2.25) * net::kTickSeconds, 1e-6);
 }
 
+// Check that a starfish stops once the flower is back over three quarters.
 // Time O(T), space O(S) (including contentLoaded() and gainOver()).
 TEST(a_starfish_stops_once_the_flower_is_back_over_three_quarters) {
     if (!contentLoaded()) return;
@@ -8334,6 +8867,7 @@ TEST(a_starfish_stops_once_the_flower_is_back_over_three_quarters) {
 // be bitten by each one every 500 ms for its five seconds: ~7x the listed
 // damage per grain. Each puff now hits it once, so the total is bounded by the
 // grain's damage times the puffs laid.
+// Check that a mob under the flower takes one hit per pollen puff.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mob_under_the_flower_takes_one_hit_per_pollen_puff) {
     if (!contentLoaded()) return;
@@ -8350,6 +8884,7 @@ TEST(a_mob_under_the_flower_takes_one_hit_per_pollen_puff) {
         for (int i = 0; i < ticks; ++i) {
             rig.tick();
             Query<GroundEffect> fields{rig.world};
+            // Collect matching fields.
             // Callback time O(items), space O(1) (amortized).
             fields.each([&](Entity e, GroundEffect&) {
                 if (std::find(puffs.begin(), puffs.end(), e) == puffs.end()) puffs.push_back(e);
@@ -8369,10 +8904,12 @@ TEST(a_mob_under_the_flower_takes_one_hit_per_pollen_puff) {
 // rarityBuffs: petals.json's per-tier balance buffs
 // ---------------------------------------------------------------------------
 
+// Check that rarity buffs apply from their tier up and compound.
 // Time O(T), space O(S) (including contentLoaded() and petalId()).
 TEST(rarity_buffs_apply_from_their_tier_up_and_compound) {
     if (!contentLoaded()) return;
     const std::uint16_t stacked = petalId("stacked");
+    // Look up the entry at these coordinates.
     // Callback time O(T), space O(S) (including fixture()).
     const auto at = [&](Rarity r) { return fixture().registry.petalStats(stacked, r); };
     CHECK_NEAR(at(Rarity::Super).damage, 10.0 * petalStatScale(Rarity::Super), 1e-6);
@@ -8387,6 +8924,7 @@ TEST(rarity_buffs_apply_from_their_tier_up_and_compound) {
                10.0 * petalStrengthScale(Rarity::Universal) * 6.0, 1e-6);
 }
 
+// Check that an apex egg with extra pets hatches them on top of its trio.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_apex_egg_with_extra_pets_hatches_them_on_top_of_its_trio) {
     if (!contentLoaded()) return;
@@ -8394,12 +8932,14 @@ TEST(an_apex_egg_with_extra_pets_hatches_them_on_top_of_its_trio) {
     Rig rig;
     rig.equip(0, "brood", Rarity::Apex);
     // An apex squad is three (kApexPetCount), and the buff adds two.
+    // Check whether the expected number of pets is present.
     // Callback time O(archetypes), space O(1).
     CHECK(rig.tickUntil([&] { return rig.petCount() == std::size_t(5); }));
     rig.tick(100);
     CHECK_EQ(rig.petCount(), std::size_t(5));
 }
 
+// Check that an eternal glitch heals its own pets and swings at nothing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_eternal_glitch_heals_its_own_pets_and_swings_at_nothing) {
     if (!contentLoaded()) return;
@@ -8410,6 +8950,7 @@ TEST(an_eternal_glitch_heals_its_own_pets_and_swings_at_nothing) {
     Rig rig;
     rig.equip(0, "mender", Rarity::Eternal);
     rig.equip(1, "summoner");
+    // Check whether the expected number of pets is present.
     // Callback time O(n log n), space O(log items).
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2 && !rig.petals(0).empty(); }));
     Query<Pet> pets{rig.world};
@@ -8424,6 +8965,7 @@ TEST(an_eternal_glitch_heals_its_own_pets_and_swings_at_nothing) {
     CHECK(rig.world.get<Health>(pet).current <= rig.world.get<Health>(pet).max);
 }
 
+// Check that golden leaves cut a shovel even below its talent floor.
 // Time O(T), space O(S) (including contentLoaded() and petalId()).
 TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     if (!contentLoaded()) return;
@@ -8453,10 +8995,12 @@ TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     CHECK_NEAR(ReloadScale(1.0, 0.5).apply(basic, 1000.0), 500.0, 1e-9);
 }
 
+// Check that the only shipped tier buffs are the glitch and egg abilities.
 // Time O(items * bytes + T), space O(S).
 TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
     const ContentRegistry& content = testsupport::shippedContent();
     if (content.petalCount() == 0) return;
+    // Get the stats.
     // Callback time O(bytes), space O(bytes).
     const auto stats = [&](const char* id, Rarity r) {
         return content.petalStats(content.petalIndex(id), r);

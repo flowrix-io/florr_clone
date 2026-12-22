@@ -34,20 +34,25 @@
 namespace flix {
 
 struct GameServer::Gateway {
+    // Initialize the gateway.
     // Time O(1), space O(1).
     explicit Gateway(GameServer& server) : owner(server) {}
 
     /// The game's own port: the sockets of the clients that are here, and the
     /// links of the servers, which dial the same port as a WebSocket at /link.
     struct Door : net::TransportHandler {
+        // Initialize the door.
         // Time O(1), space O(1).
         explicit Door(GameServer& server) : owner(server) {}
+        // Handle a new connection.
         // Time O(T), space O(S) (including gwDoorOpened()).
         void onConnect(net::Connection& c) override { owner.gwDoorOpened(c); }
+        // Process an incoming message.
         // Time O(T), space O(S) (including gwDoorFrame()).
         void onMessage(net::Connection& c, ByteReader& reader) override {
             owner.gwDoorFrame(c, reader);
         }
+        // Clean up after a disconnect.
         // Time O(T), space O(S) (including gwDoorClosed()).
         void onDisconnect(net::Connection& c, const std::string& reason) override {
             owner.gwDoorClosed(c, reason);
@@ -75,10 +80,13 @@ struct GameServer::Gateway {
         /// 0 while waiting, 1 for the right answer, -1 for anything else.
         int outcome = 0;
         std::string why;
+        // Handle a new connection.
         // Time O(bytes + frames), space O(bytes).
         void onConnect(net::Connection& c) override;
+        // Process an incoming message.
         // Time O(bytes), space O(1).
         void onMessage(net::Connection& c, ByteReader& reader) override;
+        // Clean up after a disconnect.
         // Time O(bytes), space O(bytes).
         void onDisconnect(net::Connection& c, const std::string& reason) override;
     };
@@ -228,9 +236,11 @@ struct GameServer::Gateway {
     bool reachableChanged = false;
     double drainUntilMillis = -1;
 
+    // Compare the names.
     // Time O(servers * bytes), space O(bytes).
     Server* byName(const std::string& name);
     /// Servers in processes of their own.
+    /// Get the remote servers.
     /// Time O(servers), space O(1).
     int remoteServers() const {
         int n = 0;
@@ -240,6 +250,7 @@ struct GameServer::Gateway {
         return n;
     }
 
+    // Compare the slot numbers.
     // Time O(servers), space O(1).
     Server* bySlot(int slot) {
         if (slot == 0) return nullptr;
@@ -248,6 +259,7 @@ struct GameServer::Gateway {
         }
         return nullptr;
     }
+    // Compare the slot numbers.
     // Time O(servers), space O(1).
     const Server* bySlot(int slot) const { return const_cast<Gateway*>(this)->bySlot(slot); }
 };

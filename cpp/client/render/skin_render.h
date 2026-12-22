@@ -21,6 +21,7 @@ namespace flix {
 /// A skin's colours are player-authored strings; sanitizeSkin() has already
 /// rejected the ones that are not colours, but a catalog written by an older
 /// build is still read through here rather than trusted.
+/// Get the skin hex color.
 /// Time O(bytes), space O(1).
 std::uint32_t skinHexColor(const std::string& text, std::uint32_t fallback);
 
@@ -30,6 +31,7 @@ std::uint32_t skinHexColor(const std::string& text, std::uint32_t fallback);
 /// -- so `radius` is what scales an authored skin onto whatever circle it is
 /// being shown in. Everything is clipped to a disc of 100 authored units so
 /// no skin can paint past its own flower.
+/// Render the skin shapes.
 /// Time O(shapes * points + shapes * bytes), space O(1).
 void renderSkinShapes(Canvas& canvas, const std::vector<SkinShape>& shapes, double radius);
 

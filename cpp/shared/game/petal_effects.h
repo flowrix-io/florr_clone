@@ -90,14 +90,17 @@ inline constexpr int kApexPetCount = 3;
 /// a squad of three. A universal egg is ten. Other summons keep kApexPetCount.
 inline constexpr int kApexEggCount = 5;
 inline constexpr int kUniversalEggCount = 10;
+// Check for an egg petal ID.
 // Time O(1), space O(1).
 inline bool isEggPetalId(const std::string& id) {
     return id.size() > 4 && id.compare(id.size() - 4, 4, "_egg") == 0;
 }
+// Find the apex egg count.
 // Time O(1), space O(1).
 inline int apexEggCountFor(Rarity rarity) {
     return rarity == Rarity::Universal ? kUniversalEggCount : kApexEggCount;
 }
+// Find the apex pet count.
 // Time O(1), space O(1).
 inline int apexPetCountFor(const std::string& petalId, Rarity rarity) {
     return isEggPetalId(petalId) ? apexEggCountFor(rarity) : kApexPetCount;
@@ -117,6 +120,7 @@ inline constexpr const char* kFlowerPetMobId = "glitch_flower";
 /// adds 0.8 of its own damage again -- florr's 5 base and +4 a triangle, so
 /// ten triangles hit for 41 each.
 inline constexpr double kTriangleStackBonus = 0.8;
+// Calculate the triangle stack scale.
 // Time O(1), space O(1).
 inline constexpr double triangleStackScale(int equipped) {
     return 1.0 + kTriangleStackBonus * static_cast<double>(equipped > 1 ? equipped - 1 : 0);

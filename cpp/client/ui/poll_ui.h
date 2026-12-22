@@ -6,10 +6,13 @@
 namespace flix {
 class NetClient;
 struct MenuContext;
+// Poll the overlay bounds.
 // Time O(n^3), space O(bytes + items).
 Rect pollOverlayBounds(const NetClient&, int w, int h);
+// Render the poll overlay.
 // Time O(n^2 + T), space O(bytes + nodes + S).
 void renderPollOverlay(MenuContext&);
+// Render the poll results.
 // Time O(n^2 + T), space O(bytes + S).
 void renderPollResults(MenuContext&, Rect);
 }

@@ -38,6 +38,7 @@ constexpr std::uint8_t kSkinR = 0xE0;
 constexpr std::uint8_t kSkinG = 0x11;
 constexpr std::uint8_t kSkinB = 0xCC;
 
+// Get the magenta disc skin.
 // Time O(bytes), space O(bytes) (amortized).
 CustomSkin magentaDiscSkin(const std::string& id) {
     SkinShape body;
@@ -53,6 +54,7 @@ CustomSkin magentaDiscSkin(const std::string& id) {
     return skin;
 }
 
+// Get the flower wearing.
 // Time O(bytes), space O(bytes).
 RemoteEntity flowerWearing(const std::string& skinId) {
     RemoteEntity flower;
@@ -68,6 +70,7 @@ RemoteEntity flowerWearing(const std::string& skinId) {
 }
 
 /// True when the middle of the frame is the skin's magenta.
+/// Check the skin painted the body.
 /// Time O(T), space O(S) (including setRealm() and flowerWearing()).
 bool skinPaintedTheBody(const std::vector<CustomSkin>* catalog, const std::string& wornId) {
     Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
@@ -92,18 +95,21 @@ bool skinPaintedTheBody(const std::vector<CustomSkin>* catalog, const std::strin
 
 // ---------------------------------------------------------------------------
 
+// Check that an equipped custom skin is drawn on the flower.
 // Time O(T), space O(S) (including magentaDiscSkin() and skinPaintedTheBody()).
 TEST(an_equipped_custom_skin_is_drawn_on_the_flower) {
     const std::vector<CustomSkin> catalog{magentaDiscSkin("sk_worn")};
     CHECK(skinPaintedTheBody(&catalog, "sk_worn"));
 }
 
+// Check that a flower wearing no skin keeps the default body.
 // Time O(T), space O(S) (including magentaDiscSkin() and skinPaintedTheBody()).
 TEST(a_flower_wearing_no_skin_keeps_the_default_body) {
     const std::vector<CustomSkin> catalog{magentaDiscSkin("sk_worn")};
     CHECK(!skinPaintedTheBody(&catalog, ""));
 }
 
+// Check that a skin this client has never heard of falls back to the default body.
 // Time O(T), space O(S) (including magentaDiscSkin() and skinPaintedTheBody()).
 TEST(a_skin_this_client_has_never_heard_of_falls_back_to_the_default_body) {
     // What a wearer of a skin taken down mid-session looks like: the id is
@@ -128,31 +134,37 @@ using flix::testsupport::connectClient;
 using flix::testsupport::Harness;
 
 /// `other`'s view of `me`'s flower, or null while it has not arrived.
+/// Get the flower.
 /// Time O(1), space O(1) (expected).
 const RemoteEntity* flowerOf(const NetClient& other, std::uint32_t netId) {
     const auto it = other.view().entities().find(netId);
     return it == other.view().entities().end() ? nullptr : &it->second;
 }
 
+// Join the game as the selected player.
 // Time O(bytes + T), space O(bytes + S).
 bool joinAs(Harness& h, NetClient& client, const char* name) {
     if (!connectClient(h, client)) return false;
     client.requestRegister(name, "hunter2!");
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
         return false;
     }
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; })) {
         return false;
     }
+    // Check the local player in the client view.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.view().self().netId != 0; });
 }
 
 } // namespace
 
+// Check that a published skin is worn on the wearers body for everyone.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_published_skin_is_worn_on_the_wearers_body_for_everyone) {
     // No bots: this test says "that flower over there is the other player".
@@ -172,6 +184,7 @@ TEST(a_published_skin_is_worn_on_the_wearers_body_for_everyone) {
     author.publishSkin("mine", {body});
     // The catalog is broadcast, so the WATCHER learns the skin too -- which is
     // what lets it draw a wearer it has never authored anything for.
+    // Check whether the collection is empty.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&author, &watcher}, [&] {
         return !author.skinCatalog().empty() && !watcher.skinCatalog().empty();
@@ -180,6 +193,7 @@ TEST(a_published_skin_is_worn_on_the_wearers_body_for_everyone) {
     CHECK(!id.empty());
 
     author.equipSkin(id);
+    // Check the expected seen.
     // Callback time O(bytes), space O(1).
     CHECK(h.stepUntil({&author, &watcher}, [&] {
         const RemoteEntity* seen = flowerOf(watcher, authorNetId);
@@ -192,6 +206,7 @@ TEST(a_published_skin_is_worn_on_the_wearers_body_for_everyone) {
 
     // Taking it off travels the same way.
     author.equipSkin("");
+    // Check whether the collection is empty.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&author, &watcher}, [&] {
         const RemoteEntity* seen = flowerOf(watcher, authorNetId);
@@ -199,6 +214,7 @@ TEST(a_published_skin_is_worn_on_the_wearers_body_for_everyone) {
     }));
 }
 
+// Check that a worn skin survives a respawn.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_worn_skin_survives_a_respawn) {
     // The body is rebuilt from the account row when a player dies, so a skin
@@ -214,10 +230,12 @@ TEST(a_worn_skin_survives_a_respawn) {
     body.r = 20;
     body.fill = "#e011cc";
     client.publishSkin("mine", {body});
+    // Check whether the collection is empty.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return !client.skinCatalog().empty(); }));
     const std::string id = client.skinCatalog().front().id;
     client.equipSkin(id);
+    // Check the local player in the client view.
     // Callback time O(bytes), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const RemoteEntity* own = flowerOf(client, client.view().self().netId);
@@ -226,11 +244,14 @@ TEST(a_worn_skin_survives_a_respawn) {
 
     // Back to the menu and in again: a fresh body, built from the account.
     client.leaveGame();
+    // Check whether the client is no longer in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() != NetClient::Status::Playing; }));
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
+    // Check the local player in the client view.
     // Callback time O(bytes), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const RemoteEntity* own = flowerOf(client, client.view().self().netId);

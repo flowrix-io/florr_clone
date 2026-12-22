@@ -11,6 +11,7 @@
 
 namespace flix {
 
+// Convert a calendar date to a day number.
 // Time O(1), space O(1).
 inline std::int64_t daysFromCivil(int y, unsigned m, unsigned d) {
     y -= m <= 2;
@@ -22,6 +23,7 @@ inline std::int64_t daysFromCivil(int y, unsigned m, unsigned d) {
 }
 
 /// "YYYY-MM-DD".
+/// Convert a day number to a calendar date.
 /// Time O(1), space O(1).
 inline std::string civilFromDays(std::int64_t days) {
     days += 719468;

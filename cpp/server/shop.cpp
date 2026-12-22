@@ -25,6 +25,7 @@ namespace {
 /// A double the way JavaScript would print it: no trailing ".0" on a whole
 /// number, which is what a star award always is in practice, and no exponent
 /// for anything a code could plausibly be worth.
+/// Format the number text.
 /// Time O(bytes), space O(bytes).
 std::string numberText(double value) {
     if (value == std::floor(value) && std::fabs(value) < 1e15) {
@@ -42,6 +43,7 @@ constexpr const char* kShopLockTable = "shopLocks";
 
 /// The rotation `stored` names, when it is a lock still in force at
 /// `current`; -1 when it is not one at all or has run out.
+/// Get the live lock.
 /// Time O(1), space O(1).
 std::int64_t liveLock(const Json& stored, std::int64_t current) {
     if (!stored.isNumber()) return -1;
@@ -58,6 +60,7 @@ std::int64_t liveLock(const Json& stored, std::int64_t current) {
 constexpr const char* kShopWatchTable = "shopWatches";
 
 /// The watches `stored` holds, less any this content no longer offers.
+/// Identify the source of the watches.
 /// Time O(items * log fields + items * bytes), space O(bytes + items) (amortized).
 std::vector<ShopWatch> watchesFrom(const Json& stored) {
     std::vector<ShopWatch> watches;
@@ -76,6 +79,7 @@ std::vector<ShopWatch> watchesFrom(const Json& stored) {
     return watches;
 }
 
+// Get the watches JSON.
 // Time O(items * log fields + items * bytes), space O(bytes).
 Json watchesJson(const std::vector<ShopWatch>& watches) {
     Json rows = Json::array();
@@ -91,6 +95,7 @@ Json watchesJson(const std::vector<ShopWatch>& watches) {
 
 } // namespace
 
+// Find the shop rotation.
 // Time O(bytes + log fields + T), space O(bytes + S).
 std::int64_t GameServer::shopRotationFor(const std::string& userId) const {
     const std::int64_t current = shopRotation(shopClockNow());
@@ -117,6 +122,7 @@ std::int64_t GameServer::shopRotationFor(const std::string& userId) const {
 /// `locked`, the `rotation` it is showing, its `watches` and, while locked,
 /// `until` (seconds since the epoch) when the lock runs out. Sent on the
 /// market's JSON channel, so no message layout changed for it.
+/// Run the shop lock.
 /// Time O(n + T), space O(bytes + S) (amortized).
 void GameServer::runShopLock(Session& session, net::Connection& connection, const Json& q) {
     const std::string action = q["action"].asString();
@@ -147,6 +153,7 @@ void GameServer::runShopLock(Session& session, net::Connection& connection, cons
 
     // Every rotation before `next` has been looked at: none of them locks the
     // store again.
+    // Check the highest index visited.
     // Callback time O(items), space O(1).
     const auto lookedUpTo = [&](std::int64_t next) {
         for (ShopWatch& watch : watches) {
@@ -158,6 +165,7 @@ void GameServer::runShopLock(Session& session, net::Connection& connection, cons
     // Locks on the first rotation a watch was waiting for. Written down, so
     // the lock outlives its watch being taken off and the rotations behind it
     // are generated once, not on every request.
+    // Lock on watched.
     // Callback time O(T), space O(S) (including watchedShopRotation()).
     const auto lockOnWatched = [&] {
         if (locked >= 0 || watches.empty()) return;
@@ -179,6 +187,7 @@ void GameServer::runShopLock(Session& session, net::Connection& connection, cons
         const int tier = wanted >= kShopWatchAnyTier && wanted < kLadderRarityCount
                              ? static_cast<int>(wanted)
                              : kLadderRarityCount;
+        // Check the entry against the requested petal index and tier.
         // Callback time O(1), space O(1).
         const auto at = std::find_if(watches.begin(), watches.end(), [&](const ShopWatch& w) {
             return w.petalIndex == petal && w.tier == tier;
@@ -229,6 +238,7 @@ void GameServer::runShopLock(Session& session, net::Connection& connection, cons
     sendAdminTools(session, connection, "shop", true, {}, data);
 }
 
+// Handle the request for a petal purchase.
 // Time O(T), space O(S) (including shopSellsPetal() and sendShopResult()).
 void GameServer::handleBuyPetal(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
@@ -313,9 +323,11 @@ void GameServer::handleBuyPetal(Session& session, net::Connection& connection, B
 /// One kill-coin roll: kKillCoinRollCost coins off the account, one random
 /// petal (rollKillCoinPetal) into its bag. Kill coins live on the record
 /// alone, so unlike a star purchase there is no body to level them onto.
+/// Handle the request for a kill coin roll.
 /// Time O(bytes + T), space O(bytes + S).
 void GameServer::handleRollKillCoins(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;
+    // Reject the request with an explanation.
     // Callback time O(bytes + frames), space O(bytes).
     const auto refuse = [&](const std::string& why) {
         sendShopResult(connection, net::ShopResultKind::KillCoinRoll, false, 0, why);
@@ -367,6 +379,7 @@ void GameServer::handleRollKillCoins(Session& session, net::Connection& connecti
 /// `/admin generate_code` writes, in the shape the browser build's admin
 /// commands wrote it -- so a code minted in either era redeems here without a
 /// second registry to keep in step.
+/// Handle the request for code redemption.
 /// Time O(n^2 + T), space O(bytes + nodes + S).
 void GameServer::handleRedeemCode(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string typed = reader.str();
@@ -376,8 +389,10 @@ void GameServer::handleRedeemCode(Session& session, net::Connection& connection,
     // normalises it: codes are printed in capitals and pasted with whitespace.
     std::string code = typed;
     code.erase(code.begin(),
+               // Check whether the entry matches.
                // Callback time O(1), space O(1).
                std::find_if(code.begin(), code.end(), [](unsigned char c) { return c > ' '; }));
+    // Find the last nonspace character.
     // Callback time O(1), space O(1).
     code.erase(std::find_if(code.rbegin(), code.rend(), [](unsigned char c) { return c > ' '; }).base(),
                code.end());

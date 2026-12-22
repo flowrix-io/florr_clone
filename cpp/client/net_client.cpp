@@ -37,6 +37,7 @@ constexpr double kReconnectBackoff = 1.5;
 constexpr double kServerRestartRetryMillis = 5000.0;
 
 // Labels for the bandwidth overlay.
+// Get the client message name.
 // Time O(1), space O(1).
 const char* clientMessageName(std::uint8_t id) {
     switch (static_cast<net::ClientMessage>(id)) {
@@ -182,6 +183,7 @@ const char* clientMessageName(std::uint8_t id) {
     return "unknown";
 }
 
+// Get the server message name.
 // Time O(1), space O(1).
 const char* serverMessageName(std::uint8_t id) {
     switch (static_cast<net::ServerMessage>(id)) {
@@ -317,12 +319,15 @@ const char* serverMessageName(std::uint8_t id) {
 
 } // namespace
 
+// Initialize the network client.
 // Time O(1), space O(1).
 NetClient::NetClient() : adminArenaMap_(std::make_unique<MapData>()) {
 }
+// Release resources held by the network client.
 // Time O(1), space O(1).
 NetClient::~NetClient() = default;
 
+// Connect to the game server.
 // Time O(n), space O(bytes).
 bool NetClient::connect(const std::string& host, std::uint16_t port) {
     disconnect();
@@ -350,6 +355,7 @@ bool NetClient::connect(const std::string& host, std::uint16_t port) {
     return true;
 }
 
+// Disconnect from the game server.
 // Time O(n), space O(1).
 void NetClient::disconnect() {
     dialer_.disconnect();
@@ -366,6 +372,7 @@ void NetClient::disconnect() {
     retryDelayMillis_ = 0;
 }
 
+// Build the redial.
 // Time O(n), space O(bytes).
 void NetClient::redial() {
     if (host_.empty()) return;
@@ -375,6 +382,7 @@ void NetClient::redial() {
     connect(host, port);
 }
 
+// Arm the reconnect.
 // Time O(1), space O(1).
 void NetClient::armReconnect() {
     if (host_.empty()) return;
@@ -384,6 +392,7 @@ void NetClient::armReconnect() {
     retryAtMillis_ = renderClockMillis() + retryDelayMillis_;
 }
 
+// Wait for the for server restart.
 // Time O(1), space O(1).
 void NetClient::waitForServerRestart() {
     if (host_.empty() || status_ != Status::Failed) return;
@@ -392,6 +401,7 @@ void NetClient::waitForServerRestart() {
     retryAtMillis_ = renderClockMillis() + retryDelayMillis_;
 }
 
+// Process pending network events.
 // Time O(bytes + T), space O(bytes + S).
 void NetClient::poll(int timeoutMillis) {
     if (status_ == Status::Failed && retryAtMillis_ > 0 && renderClockMillis() >= retryAtMillis_) {
@@ -440,12 +450,14 @@ void NetClient::poll(int timeoutMillis) {
     }
 }
 
+// Start the message.
 // Time O(bytes), space O(1).
 void NetClient::beginMessage(ByteWriter& w, net::ClientMessage id) {
     w.clear();
     w.u8(static_cast<std::uint8_t>(id));
 }
 
+// Send a packet to the server.
 // Time O(bytes + frames), space O(bytes) (amortized).
 void NetClient::send(ByteWriter& w) {
     // Counted here rather than in the dialer: this is the one place that has
@@ -473,6 +485,7 @@ void NetClient::send(ByteWriter& w) {
 
 // -- outgoing ---------------------------------------------------------------
 
+// Handle a new connection.
 // Time O(bytes + strings + frames), space O(bytes).
 void NetClient::onConnect(net::Connection&) {
     // A redirected socket carries on the session as it stood: logged in, or
@@ -498,6 +511,7 @@ void NetClient::onConnect(net::Connection&) {
     }
 }
 
+// Request account registration.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestRegister(const std::string& username, const std::string& password) {
     ByteWriter w;
@@ -507,6 +521,7 @@ void NetClient::requestRegister(const std::string& username, const std::string& 
     send(w);
 }
 
+// Request guest access.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestGuest() {
     ByteWriter w;
@@ -514,6 +529,7 @@ void NetClient::requestGuest() {
     send(w);
 }
 
+// Request a username change.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestSetUsername(const std::string& username) {
     ByteWriter w;
@@ -522,6 +538,7 @@ void NetClient::requestSetUsername(const std::string& username) {
     send(w);
 }
 
+// Request a profile visibility change.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestSetProfileHidden(bool hidden) {
     ByteWriter w;
@@ -530,6 +547,7 @@ void NetClient::requestSetProfileHidden(bool hidden) {
     send(w);
 }
 
+// Request sign-in.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestLogin(const std::string& username, const std::string& password) {
     ByteWriter w;
@@ -539,6 +557,7 @@ void NetClient::requestLogin(const std::string& username, const std::string& pas
     send(w);
 }
 
+// Request a password change.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestChangePassword(const std::string& current, const std::string& next) {
     ByteWriter w;
@@ -548,6 +567,7 @@ void NetClient::requestChangePassword(const std::string& current, const std::str
     send(w);
 }
 
+// Resume the session.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::resumeSession(const std::string& token) {
     ByteWriter w;
@@ -556,6 +576,7 @@ void NetClient::resumeSession(const std::string& token) {
     send(w);
 }
 
+// Sign out of the game.
 // Time O(n), space O(bytes).
 void NetClient::logout() {
     // Leave first if there is a body out there: the server drops the session's
@@ -569,6 +590,7 @@ void NetClient::logout() {
     forgetAccount();
 }
 
+// Forget the account.
 // Time O(n), space O(1).
 void NetClient::forgetAccount() {
     // Everything the account owned goes with the account. Whatever logs in
@@ -653,6 +675,7 @@ void NetClient::forgetAccount() {
     }
 }
 
+// Ask to enter the game.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::joinGame(int viewportWidth, int viewportHeight, const std::string& spawnChoice,
                          const std::string& playerName, bool prestige) {
@@ -672,6 +695,7 @@ void NetClient::joinGame(int viewportWidth, int viewportHeight, const std::strin
     joinPending_ = true;
 }
 
+// Leave the game.
 // Time O(n), space O(bytes).
 void NetClient::leaveGame() {
     ByteWriter w;
@@ -682,6 +706,7 @@ void NetClient::leaveGame() {
     if (!isTrialRealm(view_.realm())) forgetWorld();
 }
 
+// Claim the trial reward.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::claimTrialReward(int floor) {
     ByteWriter w;
@@ -690,6 +715,7 @@ void NetClient::claimTrialReward(int floor) {
     send(w);
 }
 
+// Start the trial chamber.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::startTrialChamber() {
     ByteWriter w;
@@ -699,6 +725,7 @@ void NetClient::startTrialChamber() {
     send(w);
 }
 
+// Forget the world.
 // Time O(n), space O(1).
 void NetClient::forgetWorld() {
     boost_.pendingLoot.clear();
@@ -709,6 +736,7 @@ void NetClient::forgetWorld() {
     revived = false;
 }
 
+// Send the player's controls.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::sendInput(const net::InputFrame& input) {
     if (status_ != Status::Playing) return;
@@ -718,6 +746,7 @@ void NetClient::sendInput(const net::InputFrame& input) {
     send(w);
 }
 
+// Set the mob damage board prefs.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::setMobDamageBoardPrefs(bool wanted, bool includeSuper) {
     const std::uint8_t bits = static_cast<std::uint8_t>((wanted ? 1 : 0) | (includeSuper ? 2 : 0));
@@ -729,6 +758,7 @@ void NetClient::setMobDamageBoardPrefs(bool wanted, bool includeSuper) {
     send(w);
 }
 
+// Request a checkpoint change.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestCheckpoint(CheckpointOp op, int slot) {
     ByteWriter w;
@@ -738,6 +768,7 @@ void NetClient::requestCheckpoint(CheckpointOp op, int slot) {
     send(w);
 }
 
+// Set the title pick.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::setTitlePick(const std::string& spawnChoice) {
     // Only once the handshake is through: before the Welcome the server takes
@@ -753,6 +784,7 @@ void NetClient::setTitlePick(const std::string& spawnChoice) {
     send(w);
 }
 
+// Set the exploring.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::setExploring(bool on) {
     // Restated on entering a realm as well as on a change: in a cluster the
@@ -768,6 +800,7 @@ void NetClient::setExploring(bool on) {
     send(w);
 }
 
+// Request the discovered areas.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestDiscoveredAreas(int zoneX0, int zoneY0, int zoneX1, int zoneY1) {
     ByteWriter w;
@@ -779,6 +812,7 @@ void NetClient::requestDiscoveredAreas(int zoneX0, int zoneY0, int zoneX1, int z
     send(w);
 }
 
+// Request the leaderboard.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestLeaderboard(bool includeAdmins) {
     leaderboardPending_ = true;
@@ -788,6 +822,7 @@ void NetClient::requestLeaderboard(bool includeAdmins) {
     send(w);
 }
 
+// Request the notifications.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestNotifications(int limit, double beforeMillis) {
     notificationsPending_ = true;
@@ -799,6 +834,7 @@ void NetClient::requestNotifications(int limit, double beforeMillis) {
     send(w);
 }
 
+// Request a respawn.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestRespawn() {
     ByteWriter w;
@@ -806,6 +842,7 @@ void NetClient::requestRespawn() {
     send(w);
 }
 
+// Ping the server.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::sendPing() {
     ByteWriter w;
@@ -817,6 +854,7 @@ void NetClient::sendPing() {
     dialer_.flush();
 }
 
+// Send the profile check.
 // Time O(n), space O(bytes).
 void NetClient::sendProfileCheck() {
     if (!haveSession()) return;
@@ -839,6 +877,7 @@ void NetClient::sendProfileCheck() {
 
 // -- incoming ---------------------------------------------------------------
 
+// Process an incoming message.
 // Time O(bytes + log fields + T), space O(bytes + S).
 void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
     // Before the opcode is read, so this is the whole frame; plus the four
@@ -1093,6 +1132,7 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
     }
 }
 
+// Clean up after a disconnect.
 // Time O(entries + bytes + T), space O(bytes + S).
 void NetClient::onDisconnect(net::Connection&, const std::string& reason) {
     if (attaching_) {
@@ -1136,6 +1176,7 @@ void NetClient::onDisconnect(net::Connection&, const std::string& reason) {
     armReconnect();
 }
 
+// Follow the server redirect.
 // Time O(bytes), space O(bytes).
 void NetClient::handleRedirect(ByteReader& reader) {
     const std::string host = reader.str();
@@ -1157,6 +1198,7 @@ void NetClient::handleRedirect(ByteReader& reader) {
     redirectPending_ = true;
 }
 
+// Follow the redirect.
 // Time O(n), space O(bytes).
 void NetClient::followRedirect() {
     redirectPending_ = false;
@@ -1172,6 +1214,7 @@ void NetClient::followRedirect() {
     if (!dialer_.connect(host, port, error)) returnHome();
 }
 
+// Note the redirect failed.
 // Time O(bytes + T), space O(bytes + S) (including addSystemMessage()).
 void NetClient::noteRedirectFailed(const std::string& reason) {
     const std::string host = redirectHost_.empty() ? host_ : redirectHost_;
@@ -1181,6 +1224,7 @@ void NetClient::noteRedirectFailed(const std::string& reason) {
                      ". Back on the main server.");
 }
 
+// Return the home.
 // Time O(n), space O(bytes).
 void NetClient::returnHome() {
     homePending_ = false;
@@ -1195,6 +1239,7 @@ void NetClient::returnHome() {
     connect(host, port);
 }
 
+// Handle the attached message.
 // Time O(entries + T), space O(S) (including raw() and send()).
 void NetClient::handleAttached(ByteReader& reader) {
     const bool ok = reader.boolean();
@@ -1221,6 +1266,7 @@ void NetClient::handleAttached(ByteReader& reader) {
     homePending_ = true;
 }
 
+// Finish the server handshake.
 // Time O(bytes), space O(bytes).
 void NetClient::handleWelcome(ByteReader& reader) {
     const std::uint16_t version = reader.u16();
@@ -1283,6 +1329,7 @@ namespace {
 // ASCII and returns the number of bytes written. Whether a context is valid is
 // decided in wasm, below; this call only gathers the sample.
 // clang-format off
+// Sample the browser input context.
 // Time O(bytes), space O(bytes).
 EM_JS(int, flixSampleContext, (char* out, int capacity), {
     var s = "";
@@ -1301,6 +1348,7 @@ EM_JS(int, flixSampleContext, (char* out, int capacity), {
 // working set is cleared and it is stopped with a notice. Kept in JS only
 // because zeroing the heap and touching the DOM must be.
 // clang-format off
+// Report the detected client modification.
 // Time O(bytes), space O(bytes).
 EM_JS(void, flixReportTamper, (), {
     HEAPU8.fill(0, 0, 268435455);
@@ -1309,6 +1357,7 @@ EM_JS(void, flixReportTamper, (), {
 // clang-format on
 
 // Case-folded test for `digest` occurring anywhere within `sample`.
+// Check the sample carries.
 // Time O(items * iterations), space O(1).
 bool sampleCarries(const char* sample, const char* digest) {
     if (*digest == '\0') return true;
@@ -1334,6 +1383,7 @@ bool sampleCarries(const char* sample, const char* digest) {
 // unmasked a byte at a time into a scratch buffer for the compare, then
 // discarded.
 constexpr unsigned char kDigestKey = 0x6D;
+// Check the sample carries masked.
 // Time O(bytes), space O(1).
 bool sampleCarriesMasked(const char* sample, const unsigned char* masked, int len) {
     char digest[16];
@@ -1346,6 +1396,7 @@ bool sampleCarriesMasked(const char* sample, const unsigned char* masked, int le
 
 // One verification pass, run after every auth answer. A match against any
 // reference digest means the running client has been tampered with.
+// Get the flix verify client integrity.
 // Time O(1), space O(1).
 void flixVerifyClientIntegrity() {
     char sample[2048];
@@ -1379,6 +1430,7 @@ void flixVerifyClientIntegrity() {
 } // namespace
 #endif
 
+// Handle the authentication result message.
 // Time O(n), space O(bytes).
 void NetClient::handleAuthResult(ByteReader& reader) {
     const auto result = static_cast<net::AuthStatus>(reader.u8());
@@ -1468,6 +1520,7 @@ void NetClient::handleAuthResult(ByteReader& reader) {
 #endif
 }
 
+// Handle the mob damage board message.
 // Time O(items + mobs), space O(mobs) (amortized).
 void NetClient::handleMobDamageBoard(ByteReader& reader) {
     const std::uint8_t count = reader.u8();
@@ -1486,6 +1539,7 @@ void NetClient::handleMobDamageBoard(ByteReader& reader) {
     mobDamageBoard_ = std::move(board);
 }
 
+// Handle the checkpoints message.
 // Time O(entries + items * bytes), space O(entries + bytes + items) (amortized).
 void NetClient::handleCheckpoints(ByteReader& reader) {
     const bool ok = reader.boolean();
@@ -1511,6 +1565,7 @@ void NetClient::handleCheckpoints(ByteReader& reader) {
     ++checkpoints_.revision;
 }
 
+// Handle the request for the discovered areas.
 // Time O(items + keys), space O(keys + items) (expected, amortized).
 void NetClient::handleDiscoveredAreas(ByteReader& reader) {
     const std::int32_t x0 = reader.i32();
@@ -1535,6 +1590,7 @@ void NetClient::handleDiscoveredAreas(ByteReader& reader) {
     ++discoveredAreas_.revision;
 }
 
+// Handle the area discovered message.
 // Time O(1), space O(1) (expected, amortized).
 void NetClient::handleAreaDiscovered(ByteReader& reader) {
     const std::uint64_t key = reader.u64();
@@ -1545,6 +1601,7 @@ void NetClient::handleAreaDiscovered(ByteReader& reader) {
     if (freshDiscoveries_.size() < 16) freshDiscoveries_.push_back(key);
 }
 
+// Update the round-trip time.
 // Time O(entries), space O(1) (amortized).
 void NetClient::handlePong(ByteReader& reader, double arrivedMillis) {
     const std::uint64_t sentAt = reader.u64();
@@ -1564,6 +1621,7 @@ void NetClient::handlePong(ByteReader& reader, double arrivedMillis) {
     averagePingMillis_ = total / static_cast<double>(pingHistory_.size());
 }
 
+// Start the server session.
 // Time O(1), space O(1).
 void NetClient::beginServerSession() {
     ++serverEpoch_;
@@ -1575,6 +1633,7 @@ void NetClient::beginServerSession() {
     serverDebugStatsFresh_ = false;
 }
 
+// Get the connection quality.
 // Time O(1), space O(1).
 const char* NetClient::connectionQuality() const {
     if (averagePingMillis_ > 200.0) return "slow";
@@ -1582,6 +1641,7 @@ const char* NetClient::connectionQuality() const {
     return "good";
 }
 
+// Handle the debug stats message.
 // Time O(items * bytes), space O(bytes) (amortized).
 void NetClient::handleDebugStats(ByteReader& reader) {
     ServerDebugStats stats;
@@ -1604,6 +1664,7 @@ void NetClient::handleDebugStats(ByteReader& reader) {
     serverDebugStatsFresh_ = true;
 }
 
+// Take the server debug stats.
 // Time O(1), space O(1).
 bool NetClient::takeServerDebugStats(ServerDebugStats& out) {
     if (!serverDebugStatsFresh_) return false;
@@ -1612,6 +1673,7 @@ bool NetClient::takeServerDebugStats(ServerDebugStats& out) {
     return true;
 }
 
+// Take the wire stats.
 // Time O(bytes + items log items), space O(items) (amortized).
 void NetClient::takeWireStats(std::uint32_t& inBytes, std::uint32_t& outBytes,
                               std::vector<WireEvent>& top, std::size_t topCount) {
@@ -1633,11 +1695,13 @@ void NetClient::takeWireStats(std::uint32_t& inBytes, std::uint32_t& outBytes,
     incomingBytes_.fill(0);
     outgoingBytes_.fill(0);
     std::sort(top.begin(), top.end(),
+              // Compare top by bytes.
               // Callback time O(1), space O(1).
               [](const WireEvent& a, const WireEvent& b) { return a.bytes > b.bytes; });
     if (top.size() > topCount) top.resize(topCount);
 }
 
+// Handle a server-initiated disconnect.
 // Time O(bytes), space O(bytes).
 void NetClient::handleKick(ByteReader& reader) {
     const std::string reason = reader.str();
@@ -1647,6 +1711,7 @@ void NetClient::handleKick(ByteReader& reader) {
     dialer_.disconnect();
 }
 
+// Handle the session replaced message.
 // Time O(n), space O(bytes).
 void NetClient::handleSessionReplaced(ByteReader& reader) {
     const std::string reason = reader.str();
@@ -1671,6 +1736,7 @@ void NetClient::handleSessionReplaced(ByteReader& reader) {
     sessionReplaced = true;
 }
 
+// Handle confirmation that the player left the world.
 // Time O(n), space O(1).
 void NetClient::handleLeftWorld() {
     // The body is already gone on the server; this end forgets it the way a
@@ -1680,6 +1746,7 @@ void NetClient::handleLeftWorld() {
     leftWorld = true;
 }
 
+// Handle the daily streak message.
 // Time O(bytes), space O(bytes).
 void NetClient::handleDailyStreak(ByteReader& reader) {
     DailyStreak next;

@@ -51,71 +51,97 @@ class CodeEditor {
 
     /// Starts over on `text`, as what was saved: no undo, nothing selected,
     /// scrolled to the top. `hex` shows it as a dump instead, and read-only.
+    /// Load the code editor.
     /// Time O(n), space O(bytes).
     void load(std::string text, assets::Syntax syntax, bool hex = false);
     /// The same, but the view stays where it is and so does the caret, as far
     /// as the new text reaches: for a buffer replaced by what it was saved as.
+    /// Reload the code editor.
     /// Time O(n), space O(bytes).
     void reload(std::string text);
     /// What the buffer holds now is what was saved.
+    /// Mark the saved.
     /// Time O(bytes), space O(bytes).
     void markSaved() { saved_ = text_; }
 
+    // Get the text.
     // Time O(1), space O(1).
     const std::string& text() const { return text_; }
+    // Check for a hexadecimal digit.
     // Time O(1), space O(1).
     bool hex() const { return hex_; }
+    // Check for unsaved changes.
     // Time O(bytes), space O(1).
     bool dirty() const { return text_ != saved_; }
+    // Check whether the control has focus.
     // Time O(1), space O(1).
     bool focused() const { return field_.focused; }
+    // Focus at end.
     // Time O(1), space O(1).
     void focusAtEnd(double timeSeconds) { field_.focusAtEnd(text_, timeSeconds); }
+    // Focus at start.
     // Time O(1), space O(1).
     void focusAtStart(double timeSeconds);
     /// Lets go of the caret and of a scrollbar drag -- what a panel closing does.
+    /// Build the blur.
     /// Time O(1), space O(1).
     void blur();
 
     /// The caret's line and column, both from 1, for a status line.
+    /// Get the caret line.
     /// Time O(log items), space O(1).
     std::size_t caretLine() const;
+    // Get the caret column.
     // Time O(items + bytes), space O(1).
     std::size_t caretColumn() const;
 
+    // Lay out the code editor.
     // Time O(width * bytes), space O(bytes).
     Layout layout(Rect box) const;
 
     /// The pointer, the wheel and, while the editor has the caret, the keys.
     /// A press outside `keepFocus` takes the caret away. Run before draw(), so
     /// a press lands where the frame it was aimed at drew the text.
+    /// Update the code editor.
     /// Time O(T), space O(S) (including trackTextMouseWith() and redo()).
     Input update(MenuContext&, const Layout&, Rect keepFocus);
 
+    // Render the code editor.
     // Time O(T), space O(S) (including draw calls).
     void draw(Canvas&, const Layout&, Vec2 mouse, double timeSeconds) const;
 
   private:
+    // Get the row count.
     // Time O(1), space O(1).
     std::size_t rowCount() const;
+    // Get the line end.
     // Time O(1), space O(1).
     std::size_t lineEnd(std::size_t line) const;
+    // Get the visible start.
     // Time O(bytes), space O(1).
     std::size_t visibleStart(std::size_t line) const;
+    // Get the maximum scroll y.
     // Time O(1), space O(1).
     double maxScrollY(const Layout&) const;
+    // Clamp the scroll.
     // Time O(1), space O(1).
     void clampScroll(const Layout&);
+    // Look up the offset at the given position.
     // Time O(iterations * bytes), space O(bytes).
     std::size_t offsetAt(const Layout&, Vec2 point) const;
+    // Get the x.
     // Time O(width * bytes), space O(bytes).
     double xOf(const Layout&, std::size_t line, std::size_t offset) const;
+    // Follow the caret.
     // Time O(iterations + T), space O(S).
     void followCaret(const Layout&);
+    // Replace the selection.
     // Time O(bytes), space O(bytes).
     void replaceSelection(const std::string& with);
+    // Carry the indent.
     // Time O(bytes), space O(bytes) (amortized).
     void carryIndent();
+    // Build the reindex.
     // Time O(lines + bytes), space O(bytes).
     void reindex();
 
@@ -124,13 +150,17 @@ class CodeEditor {
         Rect rect;
         double travel = 0;
     };
+    // Get the thumb.
     // Time O(1), space O(1).
     Thumb thumbOf(const Layout&) const;
 
+    // Render the text.
     // Time O(n^2 + T), space O(bytes + S).
     void drawText(Canvas&, const Layout&, double timeSeconds) const;
+    // Render the gutter.
     // Time O(rows * bytes + T), space O(bytes + S).
     void drawGutter(Canvas&, const Layout&) const;
+    // Render the hex.
     // Time O(rows * bytes + T), space O(bytes + S).
     void drawHex(Canvas&, const Layout&) const;
 

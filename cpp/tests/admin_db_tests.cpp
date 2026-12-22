@@ -33,37 +33,45 @@ namespace {
 // seedUser, loginAs, sawText and say are the harness's own (server_harness.h).
 
 /// Types `/admin db <key>`, as an admin reading the key file would.
+/// Unlock the admin database.
 /// Time O(bytes + T), space O(bytes + S).
 bool unlock(Harness& h, NetClient& admin) {
     say(h, admin, "/admin db " + h.server.adminDbKey());
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     return h.stepUntil({&admin}, [&] { return admin.adminDb().openRequested; }, 60);
 }
 
 /// Waits for the next Result the editor gets, and reports whether it was ok.
+/// Wait for the result.
 /// Time O(items + T), space O(items + S) (including stepUntil()).
 bool awaitResult(Harness& h, std::vector<NetClient*> clients, NetClient& admin) {
     const std::uint32_t before = admin.adminDb().resultSeq;
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     h.stepUntil(clients, [&] { return admin.adminDb().resultSeq != before; }, 200);
     return admin.adminDb().resultSeq != before && admin.adminDb().resultOk;
 }
 
 /// Opens an account in the editor and waits for its document.
+/// Open the account.
 /// Time O(items + T), space O(items + S) (including adminDbOpen() and stepUntil()).
 bool openAccount(Harness& h, std::vector<NetClient*> clients, NetClient& admin,
                  const std::string& name) {
     admin.adminDbOpen(net::AdminDbScope::Account, name);
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     return h.stepUntil(clients, [&] { return admin.adminDb().loaded; }, 200);
 }
 
+// Get the doc node.
 // Time O(n^3), space O(1).
 const net::AdminDbNode* docNode(const NetClient& admin, const net::AdminDbPath& path) {
     return const_cast<net::AdminDbNode&>(admin.adminDb().root).find(path);
 }
 
 /// The key as somebody might type it with caps lock on.
+/// Get the upper case.
 /// Time O(bytes), space O(1).
 std::string upperCase(std::string text) {
     for (char& ch : text) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
@@ -76,6 +84,7 @@ std::string upperCase(std::string text) {
 // The pure parts
 // ---------------------------------------------------------------------------
 
+// Check that admin db paths edit what exists and never invent a level.
 // Time O(log fields + bytes + T), space O(bytes + S).
 TEST(admin_db_paths_edit_what_exists_and_never_invent_a_level) {
     Json doc = Json::parseOrNull(
@@ -116,6 +125,7 @@ TEST(admin_db_paths_edit_what_exists_and_never_invent_a_level) {
     CHECK(admin_db::nodeAt(doc, {}) == &doc);
 }
 
+// Check that admin db tree round trips and goes shallow when large.
 // Time O(bytes + log fields + T), space O(bytes + S).
 TEST(admin_db_tree_round_trips_and_goes_shallow_when_large) {
     const Json small = Json::parseOrNull(R"({"a":1.5,"b":[true,null,"x"],"c":{"d":"e"}})");
@@ -163,6 +173,7 @@ TEST(admin_db_tree_round_trips_and_goes_shallow_when_large) {
     CHECK(!net::adminDbNodeJson(shallow, back));
 }
 
+// Check that a text edit applies only what the admin changed.
 // Time O(n + T), space O(n + S) (amortized).
 TEST(a_text_edit_applies_only_what_the_admin_changed) {
     const Json base = Json::parseOrNull(
@@ -216,6 +227,7 @@ TEST(a_text_edit_applies_only_what_the_admin_changed) {
     CHECK_EQ(bare.dump(), std::string(R"({"stars":1})"));
 }
 
+// Check that a text longer than a wire string travels whole.
 // Time O(bytes + items), space O(bytes).
 TEST(a_text_longer_than_a_wire_string_travels_whole) {
     // The wire's own string stops at 64 KiB; a record's JSON need not.
@@ -246,8 +258,10 @@ TEST(a_text_longer_than_a_wire_string_travels_whole) {
 // End to end
 // ---------------------------------------------------------------------------
 
+// Check that the database editor is for full admins only.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_is_for_full_admins_only) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-gate", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -276,6 +290,7 @@ TEST(the_database_editor_is_for_full_admins_only) {
     // set the admin flag, and the grant is a loan.
     nobody.joinGame(1920, 1080, {}, "Nobody");
     CHECK(h.stepUntil({&boss, &nobody},
+                      // Check whether the client is in the game.
                       // Callback time O(1), space O(1).
                       [&] { return nobody.status() == NetClient::Status::Playing; }, 200));
     CHECK(say(h, boss, "/admin grant_admin nobody"));
@@ -286,11 +301,13 @@ TEST(the_database_editor_is_for_full_admins_only) {
 
     // The full admin's command opens it, with the key, on the account it names.
     CHECK(say(h, boss, "/admin db " + h.server.adminDbKey() + " Nobody"));
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.adminDb().openRequested; }, 60));
     CHECK_EQ(boss.adminDb().openUsername, std::string("Nobody"));
 }
 
+// Check that a new key files key is derived from the address and the secret.
 // Time O(bytes), space O(bytes).
 TEST(a_new_key_files_key_is_derived_from_the_address_and_the_secret) {
     CHECK(admin_db::isPrivateIPv4("10.0.0.5"));
@@ -323,14 +340,17 @@ TEST(a_new_key_files_key_is_derived_from_the_address_and_the_secret) {
     CHECK(!admin_db::keyMatches("", ""));
 }
 
+// Check that a fixed database editor key is used as is.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_fixed_database_editor_key_is_used_as_is) {
     // The offline page's: the same in every browser, whatever the database's
     // secret or the machine's address.
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-fixed-key", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
         seedUser(path, "player", "password7");
+    // Prepare the test database.
     // Callback time O(1), space O(1).
     }, dataDir(), 0, [](ServerConfig& config) { config.fixedAdminDbKey = "0ff1ce0ff1ce0ff1"; });
     if (!h.ready) { CHECK(false); return; }
@@ -352,6 +372,7 @@ TEST(a_fixed_database_editor_key_is_used_as_is) {
     CHECK(!boss.adminDb().openRequested);
 
     CHECK(say(h, boss, "/admin db 0ff1ce0ff1ce0ff1"));
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.adminDb().openRequested; }, 60));
 
@@ -360,17 +381,20 @@ TEST(a_fixed_database_editor_key_is_used_as_is) {
     NetClient player;
     CHECK(loginAs(h, player, "player", "password7"));
     CHECK(h.server.grantAdmin(player.sessionToken()));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&player}, [&] { return sawText(player, "Admin enabled for this local account."); }, 60));
     CHECK(sawText(player, "The database editor's key here is 0ff1ce0ff1ce0ff1"));
 }
 
+// Check that the key files key is never said.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_key_files_key_is_never_said) {
     // Every other server keeps its key in a file on its machine, and the
     // key's whole worth is that only somebody who can read that machine's
     // files has it. No answer -- the usage line, a refusal, the grant's
     // confirmation -- may repeat it.
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-derived-key", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -394,6 +418,7 @@ TEST(the_key_files_key_is_never_said) {
     NetClient player;
     CHECK(loginAs(h, player, "player", "password7"));
     CHECK(h.server.grantAdmin(player.sessionToken()));
+    // Check for the expected chat message.
     // Callback time O(bytes * pattern), space O(bytes).
     CHECK(h.stepUntil({&player}, [&] { return sawText(player, "Admin enabled for this local account."); }, 60));
     CHECK(!sawText(player, "database editor's key"));
@@ -401,8 +426,10 @@ TEST(the_key_files_key_is_never_said) {
     CHECK(!sawText(player, upper));
 }
 
+// Check that the database editor needs its key.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_needs_its_key) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-key", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -438,6 +465,7 @@ TEST(the_database_editor_needs_its_key) {
 
     // ...and the right one opens it, and the echo does not repeat it.
     CHECK(say(h, boss, "/admin db " + h.server.adminDbKey() + " bob"));
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.adminDb().openRequested; }, 60));
     CHECK_EQ(boss.adminDb().openUsername, std::string("bob"));
@@ -454,6 +482,7 @@ TEST(the_database_editor_needs_its_key) {
     CHECK(again.adminDb().accounts.empty());
 }
 
+// Check that the key file is read as one typeable word.
 // Time O(bytes + iterations), space O(bytes).
 TEST(the_key_file_is_read_as_one_typeable_word) {
     const std::string dir = tempDir("admindb-keyfile");
@@ -500,8 +529,10 @@ TEST(the_key_file_is_read_as_one_typeable_word) {
     CHECK_EQ(admin_db::keyFileFor("inventory.json"), std::string("admin_db_key.txt"));
 }
 
+// Check that a first start writes the key file beside the database.
 // Time O(setup + T), space O(state + S).
 TEST(a_first_start_writes_the_key_file_beside_the_database) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-keyfile-new", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -519,10 +550,12 @@ TEST(a_first_start_writes_the_key_file_beside_the_database) {
     CHECK_EQ(static_cast<int>(info.st_mode & 0777), 0600);
 }
 
+// Check that an existing key file is kept and is the key.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_existing_key_file_is_kept_and_is_the_key) {
     // The operator's own key, there before the server starts: used as it is,
     // and the file left exactly as they wrote it.
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-keyfile-kept", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -541,12 +574,15 @@ TEST(an_existing_key_file_is_kept_and_is_the_key) {
     CHECK(sawTextSince(boss, mark, "Wrong database editor key."));
     CHECK(!boss.adminDb().openRequested);
     CHECK(say(h, boss, "/admin db Garden-Gnome_42"));
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.adminDb().openRequested; }, 60));
 }
 
+// Check that changing the key file changes the key without a restart.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(changing_the_key_file_changes_the_key_without_a_restart) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-keyfile-change", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -567,13 +603,16 @@ TEST(changing_the_key_file_changes_the_key_without_a_restart) {
     CHECK(sawTextSince(boss, mark, "Wrong database editor key."));
     CHECK(!boss.adminDb().openRequested);
     CHECK(say(h, boss, "/admin db Brand-New-Key_7"));
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.adminDb().openRequested; }, 60));
     CHECK(!sawText(boss, "Brand-New-Key_7"));
 }
 
+// Check that a missing or unusable key file keeps the editor shut.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_missing_or_unusable_key_file_keeps_the_editor_shut) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-keyfile-broken", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -609,16 +648,19 @@ TEST(a_missing_or_unusable_key_file_keeps_the_editor_shut) {
     // Fixed on the machine: open again, no restart.
     CHECK(writeText(path, "Mended_Key\n"));
     CHECK(say(h, boss, "/admin db Mended_Key"));
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.adminDb().openRequested; }, 60));
 }
 
+// Check that the database editor needs its key whatever the admin is called.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_needs_its_key_whatever_the_admin_is_called) {
     // The owner's account name used to open the editor with no key at all,
     // and to satisfy every later request's unlock check with it -- and the
     // editor resets passwords. The key is the server's machine, not a name: a
     // full admin called a19kisme types it like any other.
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-key-a19", [](const std::string& path) {
         seedUser(path, "a19kisme", "password7", true);
@@ -642,13 +684,16 @@ TEST(the_database_editor_needs_its_key_whatever_the_admin_is_called) {
     CHECK(!admin.adminDb().loaded);
 
     CHECK(say(h, admin, "/admin db " + h.server.adminDbKey() + " bob"));
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&admin}, [&] { return admin.adminDb().openRequested; }, 60));
     CHECK_EQ(admin.adminDb().openUsername, std::string("bob"));
 }
 
+// Check that the database editor finds and shows an account.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_finds_and_shows_an_account) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-show", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -662,6 +707,7 @@ TEST(the_database_editor_finds_and_shows_an_account) {
     CHECK(unlock(h, boss));
 
     boss.adminDbList("OB", 0);
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return !boss.adminDb().listPending; }, 100));
     CHECK_EQ(boss.adminDb().listTotal, 2u);
@@ -681,8 +727,10 @@ TEST(the_database_editor_finds_and_shows_an_account) {
     CHECK(docNode(boss, {"account", "password"}) == nullptr);
 }
 
+// Check that a database edit reaches a player in the world.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_database_edit_reaches_a_player_in_the_world) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-live", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -696,6 +744,7 @@ TEST(a_database_edit_reaches_a_player_in_the_world) {
     CHECK(unlock(h, boss));
     CHECK(loginAs(h, bob, "bob", "password7"));
     bob.joinGame(1920, 1080, {}, "Bob");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &bob}, [&] { return bob.status() == NetClient::Status::Playing; },
                       200));
@@ -704,11 +753,13 @@ TEST(a_database_edit_reaches_a_player_in_the_world) {
     // The player is told at once: the profile is re-sent with the new figures.
     boss.adminDbSet({"progress", "totalXP"}, "50000");
     CHECK(awaitResult(h, {&boss, &bob}, boss));
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &bob}, [&] { return bob.profile().totalXp == 50000.0; }, 100));
     CHECK(bob.profile().level > 1);
     boss.adminDbSet({"progress", "stars"}, "1234");
     CHECK(awaitResult(h, {&boss, &bob}, boss));
+    // Check whether the profile reflects the change.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &bob}, [&] { return bob.profile().stars == 1234.0; }, 100));
 
@@ -726,6 +777,7 @@ TEST(a_database_edit_reaches_a_player_in_the_world) {
     boss.adminDbSet({"progress", "inventory"}, R"({"rare":{"petal_rose":3}})");
     CHECK(awaitResult(h, {&boss, &bob}, boss));
     const std::uint16_t rose = content().petalIndex("rose");
+    // Check the updated inventory.
     // Callback time O(stacks), space O(1).
     CHECK(h.stepUntil({&boss, &bob}, [&] {
         for (const Profile::Stack& stack : bob.profile().inventory) {
@@ -737,8 +789,10 @@ TEST(a_database_edit_reaches_a_player_in_the_world) {
     }, 100));
 }
 
+// Check that the database editor guards identity and says what was stored.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_guards_identity_and_says_what_was_stored) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-guards", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -788,8 +842,10 @@ TEST(the_database_editor_guards_identity_and_says_what_was_stored) {
     CHECK(docNode(boss, {"account", "muted"}) == nullptr);
 }
 
+// Check that the database editor never changes the admin flag.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_never_changes_the_admin_flag) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-adminflag", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -828,6 +884,7 @@ TEST(the_database_editor_never_changes_the_admin_flag) {
 
     // What the database holds, read back through the list.
     boss.adminDbList("", 0);
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return !boss.adminDb().listPending; }, 100));
     for (const AdminDbAccountRow& row : boss.adminDb().accounts) {
@@ -836,8 +893,10 @@ TEST(the_database_editor_never_changes_the_admin_flag) {
     }
 }
 
+// Check that the database editor needs a tier that may give and never changes a tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_needs_a_tier_that_may_give_and_never_changes_a_tier) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-tier", [](const std::string& path) {
         seedUser(path, "boss", "password7", true, 2);
@@ -897,8 +956,10 @@ TEST(the_database_editor_needs_a_tier_that_may_give_and_never_changes_a_tier) {
     CHECK_EQ(h.server.database().findUser("owner")->adminTier, kOwnerAdminTier);
 }
 
+// Check that the database editor never sets an admins password or ban.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_never_sets_an_admins_password_or_ban) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-admin-password", [](const std::string& path) {
         seedUser(path, "boss", "password7", true, 1);
@@ -931,8 +992,10 @@ TEST(the_database_editor_never_sets_an_admins_password_or_ban) {
     CHECK(!h.server.database().findUser("low")->adminBanned);
 }
 
+// Check that the database editor resets a password.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_resets_a_password) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-actions", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -950,6 +1013,7 @@ TEST(the_database_editor_resets_a_password) {
     boss.adminDbSetPassword("bob", "brandnew9");
     CHECK(awaitResult(h, {&boss, &bob}, boss));
     CHECK(h.stepUntil({&boss, &bob},
+                      // Check whether the client is no longer signed in.
                       // Callback time O(1), space O(1).
                       [&] { return bob.status() != NetClient::Status::LoggedIn; }, 100));
     NetClient again;
@@ -957,13 +1021,16 @@ TEST(the_database_editor_resets_a_password) {
 
     // The account is still there: the editor has no way to delete one.
     boss.adminDbList("bob", 0);
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &again}, [&] { return !boss.adminDb().listPending; }, 100));
     CHECK_EQ(boss.adminDb().listTotal, 1u);
 }
 
+// Check that the database editor edits a raw table.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_edits_a_raw_table) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-table", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -977,6 +1044,7 @@ TEST(the_database_editor_edits_a_raw_table) {
     CHECK(say(h, boss, "/admin notification super_craft second"));
 
     boss.adminDbTables();
+    // Check the requested database table.
     // Callback time O(items), space O(1).
     CHECK(h.stepUntil({&boss}, [&] {
         for (const AdminDbTableRow& t : boss.adminDb().tables) {
@@ -993,6 +1061,7 @@ TEST(the_database_editor_edits_a_raw_table) {
     }
 
     boss.adminDbOpen(net::AdminDbScope::Table, "notifications");
+    // Check whether the database view has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.adminDb().loaded; }, 100));
     CHECK(boss.adminDb().root.type == Json::Type::Array);
@@ -1010,6 +1079,7 @@ TEST(the_database_editor_edits_a_raw_table) {
     boss.adminDbSet({"0", "message"}, "\"edited\"");
     CHECK(awaitResult(h, {&boss}, boss));
     boss.requestNotifications(50, 0);
+    // Check whether the notification list has updated.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] {
         return !boss.notifications().empty() && boss.notifications().front().message == "edited";
@@ -1031,8 +1101,10 @@ TEST(the_database_editor_edits_a_raw_table) {
     CHECK_EQ(boss.adminDb().root.size, 1u);
 }
 
+// Check that admin db inventory tree and saved text follow rarity order.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_db_inventory_tree_and_saved_text_follow_rarity_order) {
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-rarity-order", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1073,8 +1145,10 @@ TEST(admin_db_inventory_tree_and_saved_text_follow_rarity_order) {
     CHECK(pasted.keys() == (std::vector<std::string>{"common", "eternal", "admin", "unknown"}));
 }
 
+// Check that the text view saves a record without undoing the player.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_text_view_saves_a_record_without_undoing_the_player) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-text", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1088,6 +1162,7 @@ TEST(the_text_view_saves_a_record_without_undoing_the_player) {
     CHECK(unlock(h, boss));
     CHECK(loginAs(h, bob, "bob", "password7"));
     bob.joinGame(1920, 1080, {}, "Bob");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &bob}, [&] { return bob.status() == NetClient::Status::Playing; },
                       200));
@@ -1113,6 +1188,7 @@ TEST(the_text_view_saves_a_record_without_undoing_the_player) {
     // What was typed reached the player in the world; what was not typed --
     // the stars, which the text still held at their old figure -- stayed.
     const std::uint16_t rose = content().petalIndex("rose");
+    // Check the updated inventory.
     // Callback time O(stacks), space O(1).
     CHECK(h.stepUntil({&boss, &bob}, [&] {
         bool hasRose = false;
@@ -1148,8 +1224,10 @@ TEST(the_text_view_saves_a_record_without_undoing_the_player) {
     CHECK(boss.adminDb().resultMessage.find("Nothing to save") != std::string::npos);
 }
 
+// Check that the database editor neither shows nor changes a mute history.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_neither_shows_nor_changes_a_mute_history) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-mute-history", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1189,8 +1267,10 @@ TEST(the_database_editor_neither_shows_nor_changes_a_mute_history) {
     CHECK_EQ(bob->muteHistory.size(), static_cast<std::size_t>(3));
 }
 
+// Check that the text view never changes what the editor locks.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_text_view_never_changes_what_the_editor_locks) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-text-locks", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1262,6 +1342,7 @@ TEST(the_text_view_never_changes_what_the_editor_locks) {
 // Searching by value
 // ---------------------------------------------------------------------------
 
+// Check that an account search reads names counts and loadout words.
 // Time O(bytes + T), space O(bytes + S).
 TEST(an_account_search_reads_names_counts_and_loadout_words) {
     const ContentRegistry& content = shippedContent();
@@ -1321,6 +1402,7 @@ TEST(an_account_search_reads_names_counts_and_loadout_words) {
     CHECK(error.find("two rarities") != std::string::npos);
 }
 
+// Check that eternal items stay filed under the old unique key.
 // Time O(log fields + bytes + T), space O(bytes + S).
 TEST(eternal_items_stay_filed_under_the_old_unique_key) {
     // Everything a person reads says eternal, but the save keeps the bucket
@@ -1349,6 +1431,7 @@ TEST(eternal_items_stay_filed_under_the_old_unique_key) {
     }
 }
 
+// Check that an account search counts the inventory and the loadout.
 // Time O(T), space O(S) (including addItem() and shippedContent()).
 TEST(an_account_search_counts_the_inventory_and_the_loadout) {
     PlayerRecord record;
@@ -1363,6 +1446,7 @@ TEST(an_account_search_counts_the_inventory_and_the_loadout) {
     record.loadout[2] = rose;
 
     const ContentRegistry& content = shippedContent();
+    // Read the next entry.
     // Callback time O(T), space O(S) (including parse() and valueOf()).
     const auto read = [&](const std::string& text) {
         account_search::Query q;
@@ -1385,6 +1469,7 @@ TEST(an_account_search_counts_the_inventory_and_the_loadout) {
     CHECK_EQ(account_search::valueOf(q.terms[0], {}, 1), 0.0);
 }
 
+// Check that an account search reads dates times ago and flags.
 // Time O(bytes + T), space O(S) (including shippedContent() and parse()).
 TEST(an_account_search_reads_dates_times_ago_and_flags) {
     const ContentRegistry& content = shippedContent();
@@ -1442,6 +1527,7 @@ TEST(an_account_search_reads_dates_times_ago_and_flags) {
     CHECK(!account_search::parse("stars>=lots", content, q, error));
 }
 
+// Check that an account search reads when an account was made and seen.
 // Time O(bytes + T), space O(bytes + S).
 TEST(an_account_search_reads_when_an_account_was_made_and_seen) {
     const std::int64_t hour = 3600000;
@@ -1460,6 +1546,7 @@ TEST(an_account_search_reads_when_an_account_was_made_and_seen) {
     const account_search::Subject never{&blank, nullptr, now};
 
     const ContentRegistry& content = shippedContent();
+    // Check whether the entry matches.
     // Callback time O(T), space O(S) (including parse() and termsMatch()).
     const auto matches = [&](const account_search::Subject& subject, const std::string& text) {
         account_search::Query q;
@@ -1490,6 +1577,7 @@ TEST(an_account_search_reads_when_an_account_was_made_and_seen) {
     std::string error;
     CHECK(account_search::parse("created>=2026-10-01 active<7d is:guest stars>0", content, q,
                                 error));
+    // Get the shown.
     // Callback time O(T), space O(S) (including valueText() and valueOf()).
     const auto shown = [&](std::size_t t, const account_search::Subject& subject) {
         return account_search::valueText(q.terms[t], account_search::valueOf(q.terms[t], subject, 0));
@@ -1506,6 +1594,7 @@ TEST(an_account_search_reads_when_an_account_was_made_and_seen) {
     CHECK_EQ(account_search::valueText(q.terms[1], 48.0 * hour), std::string("2d ago"));
 }
 
+// Check that an account search reads any field of the account record.
 // Time O(bytes + T), space O(bytes + S).
 TEST(an_account_search_reads_any_field_of_the_account_record) {
     const std::int64_t hour = 3600000;
@@ -1525,6 +1614,7 @@ TEST(an_account_search_reads_any_field_of_the_account_record) {
     const account_search::Subject plain{&blank, nullptr, now};
 
     const ContentRegistry& content = shippedContent();
+    // Check whether the entry matches.
     // Callback time O(T), space O(S) (including parse() and termsMatch()).
     const auto matches = [&](const account_search::Subject& subject, const std::string& text) {
         account_search::Query q;
@@ -1563,6 +1653,7 @@ TEST(an_account_search_reads_any_field_of_the_account_record) {
 
     // A row shows what the field holds.
     CHECK(account_search::parse("createdfromhash: muted=true mutedat<7d", content, q, error));
+    // Get the shown.
     // Callback time O(T), space O(S) (including valueText() and valueOf()).
     const auto shown = [&](std::size_t t, const account_search::Subject& subject) {
         return account_search::valueText(q.terms[t], account_search::valueOf(q.terms[t], subject, 0),
@@ -1574,8 +1665,10 @@ TEST(an_account_search_reads_any_field_of_the_account_record) {
     CHECK_EQ(shown(2, seen), std::string("2d ago"));
 }
 
+// Check that the database editor finds accounts by what they own and wear.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_finds_accounts_by_what_they_own_and_wear) {
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedUser() and seedStack()).
     Harness h("admindb-search-values", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1600,9 +1693,11 @@ TEST(the_database_editor_finds_accounts_by_what_they_own_and_wear) {
     NetClient boss;
     CHECK(loginAs(h, boss, "boss", "password7"));
     CHECK(unlock(h, boss));
+    // Request the matching accounts and wait for the list.
     // Callback time O(accounts * bytes + T), space O(bytes + S) (including adminDbList() and stepUntil()).
     const auto list = [&](const std::string& search) {
         boss.adminDbList(search, 0);
+        // Check whether the database view has updated.
         // Callback time O(1), space O(1).
         h.stepUntil({&boss}, [&] { return !boss.adminDb().listPending; }, 100);
         std::string names;
@@ -1644,6 +1739,7 @@ TEST(the_database_editor_finds_accounts_by_what_they_own_and_wear) {
     CHECK_EQ(list(carolId.substr(0, carolId.size() - 1)), std::string());
 }
 
+// Check that the database editor finds accounts by when they were made and seen.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_finds_accounts_by_when_they_were_made_and_seen) {
     const std::int64_t hour = 3600000;
@@ -1652,6 +1748,7 @@ TEST(the_database_editor_finds_accounts_by_when_they_were_made_and_seen) {
     const std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
                                  std::chrono::system_clock::now().time_since_epoch())
                                  .count();
+    // Create the test accounts.
     // Callback time O(T), space O(S) (including seedUser() and load()).
     Harness h("admindb-search-dates", [&](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1681,9 +1778,11 @@ TEST(the_database_editor_finds_accounts_by_when_they_were_made_and_seen) {
     NetClient boss;
     CHECK(loginAs(h, boss, "boss", "password7"));
     CHECK(unlock(h, boss));
+    // Request the matching accounts and wait for the list.
     // Callback time O(accounts * bytes + T), space O(bytes + S) (including adminDbList() and stepUntil()).
     const auto list = [&](const std::string& search) {
         boss.adminDbList(search, 0);
+        // Check whether the database view has updated.
         // Callback time O(1), space O(1).
         h.stepUntil({&boss}, [&] { return !boss.adminDb().listPending; }, 100);
         std::string names;
@@ -1692,6 +1791,7 @@ TEST(the_database_editor_finds_accounts_by_when_they_were_made_and_seen) {
         }
         return names;
     };
+    // Read the note for the selected account.
     // Callback time O(bytes), space O(bytes).
     const auto note = [&](std::size_t row) {
         return row < boss.adminDb().accounts.size() ? boss.adminDb().accounts[row].note
@@ -1717,8 +1817,10 @@ TEST(the_database_editor_finds_accounts_by_when_they_were_made_and_seen) {
     CHECK_EQ(list("is:admin"), std::string("boss"));
 }
 
+// Check that the database editor can give admin rarity petals.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_database_editor_can_give_admin_rarity_petals) {
+    // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admindb-admin-rarity", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -1730,6 +1832,7 @@ TEST(the_database_editor_can_give_admin_rarity_petals) {
     CHECK(openAccount(h, {&boss}, boss, "boss"));
     boss.adminDbSet({"progress", "inventory"}, R"({"admin":{"petal_lentil":1}})");
     CHECK(awaitResult(h, {&boss}, boss));
+    // Check whether the profile reflects the change.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&boss}, [&] {
         return boss.profile().stackCount(content().petalIndex("lentil"), Rarity::Admin) == 1u;
@@ -1737,6 +1840,7 @@ TEST(the_database_editor_can_give_admin_rarity_petals) {
     // Worn, too: the copy just stored goes into the first slot.
     boss.adminDbSet({"progress", "loadout"}, R"([{"type":"petal","petalType":"lentil","rarity":"admin"}])");
     CHECK(awaitResult(h, {&boss}, boss));
+    // Check the updated loadout.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.profile().loadout[0].rarity == Rarity::Admin; }));
 }

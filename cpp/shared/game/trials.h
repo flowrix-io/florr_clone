@@ -56,6 +56,7 @@ inline constexpr double kTrialAllDamageMultiplier = 1.10;
 /// rather than a ratio so a later change to the wild apex does not drag the
 /// trial's along, and never more than the wild one.
 inline constexpr double kTrialApexHealthScale = 2e8;
+// Get the trial mob health scale.
 // Time O(1), space O(1).
 inline double trialMobHealthScale(Rarity r) {
     if (r != Rarity::Apex) return 1.0;
@@ -63,16 +64,19 @@ inline double trialMobHealthScale(Rarity r) {
                              kMobHealthScale[static_cast<std::size_t>(rarityIndex(Rarity::Apex))]);
 }
 
+// Get the trial rarity index.
 // Time O(1), space O(1).
 inline int trialRarityIndex(int floor) {
     return std::clamp((floor - 1) / kTrialFloorsPerRarity, 0, kTrialRarityCount - 1);
 }
+// Get the trial rarity.
 // Time O(1), space O(1).
 inline Rarity trialRarity(int floor) {
     return static_cast<Rarity>(trialRarityIndex(floor));
 }
 /// How far from the centre a wave's mobs spawn: clear of the flower and its
 /// loadout, and far enough round the ring that `count` of them do not touch.
+/// Get the trial spawn radius.
 /// Time O(1), space O(1).
 inline double trialSpawnRadius(double mobRadius, int count) {
     const double clearance = 25.0 /* kPlayerBaseRadius */ + mobRadius + 500.0;
@@ -83,11 +87,13 @@ inline double trialSpawnRadius(double mobRadius, int count) {
 /// The chamber's disc for a wave: sized from the mobs actually in it, so small
 /// Common bodies fight in a small room and Apex bodies get room to turn. The
 /// space behind the ring grows with the body (two radii) for the big ones.
+/// Get the trial chamber radius.
 /// Time O(1), space O(1).
 inline double trialChamberRadius(double mobRadius, int count) {
     return std::max(kTrialMinArenaRadius,
                     trialSpawnRadius(mobRadius, count) + mobRadius + 500.0 + 2.0 * mobRadius);
 }
+// Get the trial reward power.
 // Time O(items), space O(1).
 inline double trialRewardPower(double base, int floor) {
     double result = 1.0;
@@ -95,44 +101,53 @@ inline double trialRewardPower(double base, int floor) {
         result *= base;
     return result;
 }
+// Get the trial reward floor multiplier.
 // Time O(1), space O(1).
 inline double trialRewardFloorMultiplier(int floor) {
     return floor % 2 == 0 ? 1.25 : 1.0;
 }
+// Get the trial base reward stars.
 // Time O(items), space O(1).
 inline int trialBaseRewardStars(int floor) {
     // Star-shop prices grow by rarity too. A linear reward becomes irrelevant
     // at the top of the ladder, so each rarity triples the previous payout.
     return static_cast<int>(25.0 * trialRewardPower(3.0, floor) * trialRewardFloorMultiplier(floor));
 }
+// Get the trial base reward XP.
 // Time O(items), space O(1).
 inline double trialBaseRewardXp(int floor) {
     // XP requirements span many orders of magnitude. Four times per rarity
     // keeps Eternal and Apex trials meaningful to endgame accounts.
     return 1500.0 * trialRewardPower(4.0, floor) * trialRewardFloorMultiplier(floor);
 }
+// Get the trial full reward stars.
 // Time O(items), space O(1).
 inline int trialFullRewardStars(int floor) {
     return trialBaseRewardStars(floor) / 2;
 }
+// Get the trial full reward XP.
 // Time O(items), space O(1).
 inline double trialFullRewardXp(int floor) {
     return trialBaseRewardXp(floor) * 0.5;
 }
+// Get the trial reward rarity.
 // Time O(1), space O(1).
 inline Rarity trialRewardRarity(int floor) {
     // Apex petals are too valuable for a repeatable monthly reward. One Apex
     // petal is represented by twenty of the same Eternal petal instead.
     return trialRarity(floor) == Rarity::Apex ? Rarity::Eternal : trialRarity(floor);
 }
+// Get the trial reward petal multiplier.
 // Time O(1), space O(1).
 inline int trialRewardPetalMultiplier(int floor) {
     return trialRarity(floor) == Rarity::Apex ? 20 : 1;
 }
+// Get the trial base reward petals.
 // Time O(1), space O(1).
 inline int trialBaseRewardPetals(int floor) {
     return (1 + std::max(1, floor) / 5) * trialRewardPetalMultiplier(floor);
 }
+// Get the trial full reward petals.
 // Time O(1), space O(1).
 inline int trialFullRewardPetals(int floor) {
     return trialRewardPetalMultiplier(floor);
@@ -140,6 +155,7 @@ inline int trialFullRewardPetals(int floor) {
 inline constexpr std::array<std::string_view, 10> kTrialRewardPetals{
     "basic", "rose", "stinger", "light", "rock", "cactus", "lightning", "missile", "jelly", "cutter",
 };
+// Get the trial reward petal.
 // Time O(bytes), space O(bytes).
 inline std::string_view trialRewardPetal(int floor) {
     if (floor >= 19) return "rock";
@@ -150,14 +166,17 @@ inline std::string_view trialRewardPetal(int floor) {
     const int offset = trialRarityIndex(floor) + kPermanentTrialEdition;
     return kTrialRewardPetals[static_cast<std::size_t>(offset) % kTrialRewardPetals.size()];
 }
+// Check the trial is wave floor.
 // Time O(1), space O(1).
 inline bool trialIsWaveFloor(int floor) {
     return floor % 2 == 0;
 }
+// Check the trial is refreshing.
 // Time O(1), space O(1).
 inline bool trialIsRefreshing(int floor) {
     return floor > kTrialPermanentFloorCount;
 }
+// Get the trial challenge.
 // Time O(1), space O(1).
 inline TrialChallenge trialChallenge(int floor, int chamber) {
     // Apex health makes a clock a loadout check rather than a fair challenge.
@@ -165,6 +184,7 @@ inline TrialChallenge trialChallenge(int floor, int chamber) {
     if (trialRarity(floor) == Rarity::Apex) return TrialChallenge::Defeat;
     return chamber == 2 ? TrialChallenge::Timed : TrialChallenge::Defeat;
 }
+// Get the trial mob count.
 // Time O(1), space O(1).
 inline int trialMobCount(int floor, int chamber) {
     static constexpr int kIntroduction[] = {1, 2, 2};
@@ -181,6 +201,7 @@ inline int trialMobCount(int floor, int chamber) {
     }
     return trialIsWaveFloor(floor) ? kWave[slot] : kIntroduction[slot];
 }
+// Get the trial wave count.
 // Time O(1), space O(1).
 inline int trialWaveCount(int floor, int chamber) {
     const int slot = std::clamp(chamber, 1, 3) - 1;
@@ -193,6 +214,7 @@ inline int trialWaveCount(int floor, int chamber) {
     static constexpr int kWaveFloorWaves[] = {1, 2, 3};
     return trialIsWaveFloor(floor) ? kWaveFloorWaves[slot] : kIntroductionWaves[slot];
 }
+// Get the trial mobs in wave.
 // Time O(1), space O(1).
 inline int trialMobsInWave(int floor, int chamber, int wave) {
     const int waves = trialWaveCount(floor, chamber);
@@ -202,6 +224,7 @@ inline int trialMobsInWave(int floor, int chamber, int wave) {
     const int total = trialMobCount(floor, chamber);
     return total / waves + (wave <= total % waves ? 1 : 0);
 }
+// Get the trial three star seconds.
 // Time O(1), space O(1).
 inline double trialThreeStarSeconds(int floor, int chamber) {
     // Harder mobs need more real combat time, but the allowance rises more
@@ -213,22 +236,27 @@ inline double trialThreeStarSeconds(int floor, int chamber) {
     const int pauses = std::max(0, trialWaveCount(floor, chamber) - 1);
     return 20.0 + trialMobCount(floor, chamber) * kSecondsPerMob[rarity] + pauses * 2.5;
 }
+// Get the trial time grace seconds.
 // Time O(1), space O(1).
 inline double trialTimeGraceSeconds(int floor, int chamber) {
     return std::max(15.0, trialThreeStarSeconds(floor, chamber) * 0.20);
 }
+// Get the trial two star seconds.
 // Time O(1), space O(1).
 inline double trialTwoStarSeconds(int floor, int chamber) {
     return trialThreeStarSeconds(floor, chamber) + trialTimeGraceSeconds(floor, chamber);
 }
+// Get the trial one star seconds.
 // Time O(1), space O(1).
 inline double trialOneStarSeconds(int floor, int chamber) {
     return trialThreeStarSeconds(floor, chamber) + trialTimeGraceSeconds(floor, chamber) * 2.0;
 }
+// Get the trial failure seconds.
 // Time O(1), space O(1).
 inline double trialFailureSeconds(int floor, int chamber) {
     return trialThreeStarSeconds(floor, chamber) + trialTimeGraceSeconds(floor, chamber) * 3.0;
 }
+// Get the trial buff label.
 // Time O(1), space O(1).
 inline const char* trialBuffLabel(TrialBuffKind buff) {
     switch (buff) {
@@ -245,6 +273,7 @@ inline const char* trialBuffLabel(TrialBuffKind buff) {
     }
     return "No active blessing";
 }
+// Get the trial floor label.
 // Time O(bytes), space O(bytes).
 inline std::string trialFloorLabel(int floor) {
     return std::string(rarityLabel(trialRarity(floor))) + (trialIsWaveFloor(floor) ? " II" : " I");

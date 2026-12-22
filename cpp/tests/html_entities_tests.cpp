@@ -13,12 +13,15 @@ using flix::decodeCharacterReferences;
 // escaping from.
 
 namespace {
+// Get the text.
 // Time O(T), space O(S) (including decodeCharacterReferences()).
 std::string text(const std::string& s) { return decodeCharacterReferences(s, false); }
+// Get the attr.
 // Time O(T), space O(S) (including decodeCharacterReferences()).
 std::string attr(const std::string& s) { return decodeCharacterReferences(s, true); }
 } // namespace
 
+// Test the basic HTML escape sequences.
 // Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_the_ascii_escapes) {
     CHECK_EQ(text("&lt;b&gt; &amp; &quot;x&quot; &apos;y&apos;"),
@@ -27,6 +30,7 @@ TEST(html_entities_the_ascii_escapes) {
     CHECK_EQ(text("&LT;&GT;&AMP;&QUOT;"), std::string("<>&\""));
 }
 
+// Check that legacy HTML entities work without a semicolon.
 // Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_legacy_names_need_no_semicolon) {
     CHECK_EQ(text("&lt;b&gt"), std::string("<b>"));
@@ -38,6 +42,7 @@ TEST(html_entities_legacy_names_need_no_semicolon) {
     CHECK_EQ(text("&ampx"), std::string("&x"));
 }
 
+// Check that newer HTML entities require a semicolon.
 // Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_newer_names_need_their_semicolon) {
     CHECK_EQ(text("&hellip;&mdash;&hearts;&rarr;&euro;"),
@@ -51,6 +56,7 @@ TEST(html_entities_newer_names_need_their_semicolon) {
     CHECK_EQ(text("&HELLIP;"), std::string("&HELLIP;"));
 }
 
+// Test numeric HTML character references.
 // Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_numeric_references) {
     CHECK_EQ(text("&#65;&#x42;&#X43;"), std::string("ABC"));
@@ -66,6 +72,7 @@ TEST(html_entities_numeric_references) {
     CHECK_EQ(text("&#;&#x;&#xZ"), std::string("&#;&#x;&#xZ"));
 }
 
+// Check that unknown entities and bare ampersands stay intact.
 // Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_unknown_and_bare_ampersands_stay) {
     CHECK_EQ(text("100% & rising"), std::string("100% & rising"));
@@ -74,6 +81,7 @@ TEST(html_entities_unknown_and_bare_ampersands_stay) {
     CHECK_EQ(text("&&lt;"), std::string("&<"));
 }
 
+// Check that decoding HTML attributes preserves query strings.
 // Time O(bytes + T), space O(bytes + S) (including attr() and text()).
 TEST(html_entities_attribute_rule_spares_query_strings) {
     CHECK_EQ(attr("https://x/?a=1&copy=2"), std::string("https://x/?a=1&copy=2"));
@@ -84,6 +92,7 @@ TEST(html_entities_attribute_rule_spares_query_strings) {
     CHECK_EQ(text("?a=1&copy=2"), std::string("?a=1\xC2\xA9=2"));
 }
 
+// Check that the HTML entity for a nonbreaking space decodes correctly.
 // Time O(bytes + T), space O(bytes + S) (including text()).
 TEST(html_entities_nbsp_is_a_no_break_space) {
     CHECK_EQ(text("a&nbsp;b&nbsp"), std::string("a\xC2\xA0" "b\xC2\xA0"));

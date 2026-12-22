@@ -104,6 +104,7 @@ constexpr double kAnnouncementFillAlpha = 64.0 / 255.0;
 constexpr std::uint32_t kDamageShareGold = 0xFFD700u;
 
 // Hold Alt to see exact counts instead of rounded totals.
+// Format the number.
 // Time O(bytes), space O(bytes).
 std::string formatNumber(double value, bool raw) {
     return raw ? ui::formatWhole(value) : ui::formatCompact(value);
@@ -112,6 +113,7 @@ std::string formatNumber(double value, bool raw) {
 // Cut the fill out of the backing plate so each pixel blends with the world just once.
 // Overlapping the two makes translucent bars look muddy. Even a sliver of XP gets a rounded
 // cap.
+// Render the HUD bar.
 // Time O(bytes), space O(bytes).
 void hudBar(Canvas& canvas, double x, double y, double w, double h, double fillWidth,
             std::uint32_t colour, double pad = 2.0) {
@@ -145,6 +147,7 @@ void hudBar(Canvas& canvas, double x, double y, double w, double h, double fillW
 ///
 /// `fill` is the colour of the health, which is what invulnerability tints;
 /// the shield line is always white.
+/// Render the flower bar.
 /// Time O(items), space O(1).
 void flowerBar(Canvas& canvas, double x, double y, double w, double h, const HealthBarEase& ease,
                std::uint32_t fill, double scale) {
@@ -172,6 +175,7 @@ void flowerBar(Canvas& canvas, double x, double y, double w, double h, const Hea
 /// at where that flower actually is. `angle` is the bearing from the viewer.
 /// `ring` is the radius it rides at before `scale`; the boss bars' icon is a
 /// square plate, wider across its corners than the squad's round avatar.
+/// Render the squad arrow.
 /// Time O(1), space O(1).
 void squadArrow(Canvas& canvas, double centreX, double centreY, double angle, double scale,
                 double ringRadius = 42.0) {
@@ -200,6 +204,7 @@ void squadArrow(Canvas& canvas, double centreX, double centreY, double angle, do
 } // namespace
 
 // Default face for a player without a custom skin.
+// Render the flower face.
 // Time O(1), space O(1).
 void drawFlowerFace(Canvas& canvas, std::uint32_t colour, double radius, double eyeX, double eyeY,
                     double mouth) {
@@ -251,6 +256,7 @@ void drawFlowerFace(Canvas& canvas, std::uint32_t colour, double radius, double 
     canvas.restore();
 }
 
+// Render the HUD.
 // Time O(entities + bytes + T), space O(bytes + S) (expected).
 void App::drawHud(Canvas& canvas, double time) {
     const SelfState& self = net_.view().self();
@@ -384,6 +390,7 @@ void App::drawHud(Canvas& canvas, double time) {
     // away was two things that looked like one.
 }
 
+// Render the HUD flower.
 // Time O(T), space O(S) (including hitTint() and drawDeadFlower()).
 // The AFK check card (client/afk_view.h): a winding path on a grid, and a dot
 // the player drags from its start to its end. Steps the drag as well as
@@ -491,6 +498,7 @@ void App::drawHudFlower(Canvas& canvas, std::uint32_t netId, double centreX, dou
     canvas.restore();
 }
 
+// Render the squad HUD.
 // Time O(members * bytes + T), space O(bytes + S) (expected).
 void App::drawSquadHud(Canvas& canvas, double time) {
     const SquadState& squad = net_.squad();
@@ -563,6 +571,7 @@ void App::drawSquadHud(Canvas& canvas, double time) {
     }
 }
 
+// Get the squad invite layout.
 // Time O(1), space O(1).
 App::SquadInviteLayout App::squadInviteLayout() const {
     // Under the HUD, left-aligned with the flower's rim: an invite can only
@@ -587,6 +596,7 @@ App::SquadInviteLayout App::squadInviteLayout() const {
     return layout;
 }
 
+// Check whether the squad invite is shown.
 // Time O(1), space O(1).
 bool App::squadInviteShown() const {
     const SquadInvite& invite = net_.squadInvite();
@@ -594,6 +604,7 @@ bool App::squadInviteShown() const {
            !hudHidden_;
 }
 
+// Render the squad invite.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void App::drawSquadInvite(Canvas& canvas) {
     if (!squadInviteShown()) {
@@ -637,6 +648,7 @@ void App::drawSquadInvite(Canvas& canvas) {
     canvas.restore();
 }
 
+// Respond to a squad invitation.
 // Time O(buttons + bytes + frames), space O(bytes).
 bool App::pressSquadInvite() {
     if (!squadInviteShown() || !window_.mousePressed(MouseButton::Left)) return false;
@@ -658,6 +670,7 @@ bool App::pressSquadInvite() {
     return true;
 }
 
+// Get the nearby NPC.
 // Time O(entities), space O(1).
 NearbyNpc App::nearbyNpc(Vec2 self) const {
     // Measured from the flower the player SEES against the NPC's skin, which
@@ -679,6 +692,7 @@ NearbyNpc App::nearbyNpc(Vec2 self) const {
     return nearest;
 }
 
+// Render the boss bars.
 // Time O(n^2 + T), space O(n + S) (amortized).
 double App::drawBossBars(Canvas& canvas, bool altHeld) {
     // Super, eternal and apex only. An ultra is a big mob, not a boss: it wears
@@ -725,6 +739,7 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
     // apexes and eternals keep theirs. The entity table is unordered, so the
     // netId tiebreak is what stops two bosses of one tier trading rows from
     // frame to frame.
+    // Compare bosses by rarity and network ID.
     // Callback time O(1), space O(1).
     std::sort(bosses.begin(), bosses.end(), [](const RemoteEntity* a, const RemoteEntity* b) {
         if (a->rarity != b->rarity) return a->rarity > b->rarity;
@@ -861,6 +876,7 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
     return lastBarY + kBarHeight + kTierDrop - descent(kTierSize);
 }
 
+// Render the universal announcement.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void App::drawUniversalAnnouncement(Canvas& canvas, double clearOf) {
     const auto& cue = net_.view().universalCue();
@@ -871,6 +887,7 @@ void App::drawUniversalAnnouncement(Canvas& canvas, double clearOf) {
     drawUniversalCue(canvas, cue.phase, timeSeconds_ - universalAnnouncementShownAt_, clearOf);
 }
 
+// Render the admin announcement.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void App::drawAdminAnnouncement(Canvas& canvas, double clearOf) {
     const AdminAnnouncement& announcement = net_.adminAnnouncement();
@@ -943,6 +960,7 @@ constexpr int kVignetteBitmapDivisor = 4;
 /// anti-aliased edge covers the shared pixel only partly, and two partial
 /// coverages darken it less than either ring does. In the dark corners that
 /// read as a set of contour lines.
+/// Cache the vignette.
 /// Time O(height * width), space O(height).
 void bakeVignette(std::vector<std::uint8_t>& mask, int width, int height) {
     mask.assign(static_cast<std::size_t>(width) * height, 0);
@@ -962,6 +980,7 @@ void bakeVignette(std::vector<std::uint8_t>& mask, int width, int height) {
 
 } // namespace
 
+// Prepare the lighting mask.
 // Time O(items + entities + sources), space O(entities + items).
 void App::prepareDarkness(Vec2 selfDrawn) {
     const Realm realm = net_.view().realm();
@@ -986,12 +1005,14 @@ void App::prepareDarkness(Vec2 selfDrawn) {
     renderer_.setLightClip(&lightDiscs_);
 }
 
+// Render the darkness.
 // Time O(n^3), space O(height).
 void App::drawDarkness(Canvas& canvas) {
     if (!darkFrame_) return;
     darkMap_.shade(canvas, renderer_.shakenCamera(camera_), lightDiscs_, darkFloor_);
 }
 
+// Get the low health target.
 // Time O(1), space O(1).
 double App::lowHealthTarget() const {
     // Dead is zero health, which is the screenshot's own full-strength state.
@@ -1006,6 +1027,7 @@ double App::lowHealthTarget() const {
     return clamp(1.0 - fraction / kLowHealthStart, 0.0, 1.0);
 }
 
+// Render the low health vignette.
 // Time O(items + height * width), space O(height).
 void App::drawLowHealthVignette(Canvas& canvas) {
     if (lowHealthVignette_ <= 0.01) return;

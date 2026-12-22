@@ -27,12 +27,14 @@ using flix::testsupport::loginAs;
 
 namespace {
 
+// Choose a temporary path for the test.
 // Time O(bytes + iterations), space O(bytes).
 std::string tempPath(const char* name) {
     return testsupport::tempDir("flix_skin_draft_tests") + "/" + name;
 }
 
 /// One of each shape, with values off every default.
+/// Visit every shape.
 /// Time O(1), space O(1) (amortized).
 std::vector<SkinShape> everyShape() {
     std::vector<SkinShape> out;
@@ -57,6 +59,7 @@ std::vector<SkinShape> everyShape() {
 
 } // namespace
 
+// Check that a skin draft reads back as it was written.
 // Time O(T), space O(S) (including parseSkinDraft() and skinDraftText()).
 TEST(a_skin_draft_reads_back_as_it_was_written) {
     SkinDraft draft;
@@ -84,6 +87,7 @@ TEST(a_skin_draft_reads_back_as_it_was_written) {
     CHECK(back.shapes[0].r == 9.125);
 }
 
+// Check that a skin draft keeps a shape with no colour colourless.
 // Time O(T), space O(S) (including parseSkinDraft() and skinDraftText()).
 TEST(a_skin_draft_keeps_a_shape_with_no_colour_colourless) {
     SkinShape bare;
@@ -96,6 +100,7 @@ TEST(a_skin_draft_keeps_a_shape_with_no_colour_colourless) {
     CHECK(back.shapes[0].fill.empty() && back.shapes[0].stroke.empty());
 }
 
+// Check that an empty board is a draft and a damaged file is not.
 // Time O(bytes + T), space O(bytes + S) (including parseSkinDraft() and skinDraftText()).
 TEST(an_empty_board_is_a_draft_and_a_damaged_file_is_not) {
     SkinDraft draft;
@@ -118,6 +123,7 @@ TEST(an_empty_board_is_a_draft_and_a_damaged_file_is_not) {
     CHECK(back.shapes[0].r <= kSkinRadiusLimit);
 }
 
+// Check that the studio writes its draft only when it changed.
 // Time O(bytes + T), space O(bytes + S).
 TEST(the_studio_writes_its_draft_only_when_it_changed) {
     const std::string path = tempPath("draft");
@@ -145,8 +151,10 @@ TEST(the_studio_writes_its_draft_only_when_it_changed) {
     SkinsPanel::loadDraft({});
 }
 
+// Check that a client that was never sent a skin asks for it and learns whether it exists.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_client_that_was_never_sent_a_skin_asks_for_it_and_learns_whether_it_exists) {
+    // Seed the account used to test skin drafts.
     // Callback time O(log fields + T), space O(S).
     const auto seed = [](const std::string& path) {
         Database db;
@@ -176,12 +184,14 @@ TEST(a_client_that_was_never_sent_a_skin_asks_for_it_and_learns_whether_it_exist
     CHECK(loginAs(h, artist, "artist", "hunter2!"));
     CHECK(artist.findSkin("sk_red") == nullptr);
     CHECK(artist.requireSkin("sk_red") == NetClient::SkinPresence::Unknown);
+    // Check the expected sk red.
     // Callback time O(n^2), space O(bytes).
     CHECK(h.stepUntil({&artist}, [&] {
         return artist.requireSkin("sk_red") == NetClient::SkinPresence::Held;
     }));
     CHECK(artist.findSkin("sk_red") != nullptr);
 
+    // Check the expected sk none.
     // Callback time O(n^2), space O(bytes).
     CHECK(h.stepUntil({&artist}, [&] {
         return artist.requireSkin("sk_none") == NetClient::SkinPresence::Gone;

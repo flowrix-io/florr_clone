@@ -234,12 +234,14 @@ struct State {
     bool awaitingControl = false;
 };
 
+// Read the state of the admin dashboard.
 // Time O(1), space O(1).
 State& state() {
     static State s;
     return s;
 }
 
+// Get the display label.
 // Time O(1), space O(1).
 TextStyle label(double size, std::uint32_t fill = kPaper, Align align = Align::Left) {
     TextStyle style;
@@ -253,6 +255,7 @@ TextStyle label(double size, std::uint32_t fill = kPaper, Align align = Align::L
 
 /// A clickable rect, cut down to the part of it inside `view` -- a half
 /// scrolled row must not answer below the pane it is drawn in.
+/// Clip drawing to the requested area.
 /// Time O(1), space O(1).
 Rect clipTo(Rect r, Rect view) {
     const double x0 = std::max(r.x, view.x);
@@ -262,6 +265,7 @@ Rect clipTo(Rect r, Rect view) {
     return {x0, y0, std::max(0.0, x1 - x0), std::max(0.0, y1 - y0)};
 }
 
+// Clip the canvas.
 // Time O(1), space O(1).
 void clipCanvas(Canvas& canvas, Rect r) {
     canvas.beginPath();
@@ -272,6 +276,7 @@ void clipCanvas(Canvas& canvas, Rect r) {
 
 /// A small coloured word on a dark pill -- DEAD, STEERED. Drawn right-aligned
 /// against `right`; returns its width.
+/// Get the badge.
 /// Time O(bytes + pixels), space O(bytes + pixels).
 double badge(Canvas& canvas, const std::string& word, double right, double cy, std::uint32_t ink) {
     const double width = measure(word, kBadgeSize) + 10.0;
@@ -280,6 +285,7 @@ double badge(Canvas& canvas, const std::string& word, double right, double cy, s
     return width;
 }
 
+// Set the status.
 // Time O(bytes), space O(bytes).
 void setStatus(State& s, const std::string& message, bool ok) {
     s.status = message;
@@ -287,6 +293,7 @@ void setStatus(State& s, const std::string& message, bool ok) {
 }
 
 /// A positive whole number of at most kMaxAmountDigits digits.
+/// Validate the amount.
 /// Time O(bytes), space O(1).
 bool validAmount(const std::string& amount) {
     if (amount.empty() || amount.size() > kMaxAmountDigits) return false;
@@ -298,6 +305,7 @@ bool validAmount(const std::string& amount) {
 
 /// The highest rarity a tab's command takes: the ladder's top for a mob,
 /// which no tier above exists for, and universal for a petal.
+/// Get the rarity ceiling.
 /// Time O(1), space O(1).
 int rarityCeiling(Tab tab) {
     return tab == Tab::Spawn ? kLadderRarityCount - 1 : kRarityCount - 1;
@@ -311,6 +319,7 @@ struct Match {
 
 /// The mobs or petals whose id or name holds `search`, case-blind, in name
 /// order so a search reads like an index.
+/// Get the catalogue matches.
 /// Time O(n^3), space O(bytes + log items) (amortized).
 std::vector<Match> catalogueMatches(bool mobs, const std::string& search) {
     const std::string needle = lowerCase(search);
@@ -327,6 +336,7 @@ std::vector<Match> catalogueMatches(bool mobs, const std::string& search) {
         }
         out.push_back({id, name.empty() ? id : name});
     }
+    // Compare entries by name and ID.
     // Callback time O(bytes), space O(bytes).
     std::sort(out.begin(), out.end(), [](const Match& a, const Match& b) {
         const std::string left = lowerCase(a.name);
@@ -337,6 +347,7 @@ std::vector<Match> catalogueMatches(bool mobs, const std::string& search) {
 }
 
 /// The name a picked id is shown by.
+/// Get the catalogue name.
 /// Time O(bytes), space O(bytes).
 std::string catalogueName(bool mobs, const std::string& id) {
     const ContentRegistry& registry = content();
@@ -349,6 +360,7 @@ std::string catalogueName(bool mobs, const std::string& id) {
 }
 
 /// The player list's row for the picked player, if the list holds it.
+/// Get the selected row.
 /// Time O(players), space O(1).
 const net::AdminDashboardPlayer* selectedRow(const AdminDashboardState& d, const State& s) {
     for (const net::AdminDashboardPlayer& row : d.players) {
@@ -359,6 +371,7 @@ const net::AdminDashboardPlayer* selectedRow(const AdminDashboardState& d, const
 
 /// Why the Control chip is off for this row, or empty when it is on. A guess
 /// from what the list said when it was drawn: the server decides, and says.
+/// Get the control hint.
 /// Time O(bytes), space O(1).
 std::string controlHint(const NetClient& net, const net::AdminDashboardPlayer& row) {
     if (net.controllingFlower()) return "Release the flower you are steering first.";
@@ -375,19 +388,23 @@ std::string controlHint(const NetClient& net, const net::AdminDashboardPlayer& r
 
 } // namespace
 
+// Check whether the panel is expanded.
 // Time O(1), space O(1).
 bool AdminDashboardPanel::expanded() {
     return state().builderFull && state().tab == Tab::Arena;
 }
+// Get the preferred width.
 // Time O(1), space O(1).
 double AdminDashboardPanel::preferredWidth() {
     return kWidth;
 }
+// Get the preferred height.
 // Time O(1), space O(1).
 double AdminDashboardPanel::preferredHeight() {
     return kHeight;
 }
 
+// Reset the admin dashboard panel.
 // Time O(1), space O(1).
 void AdminDashboardPanel::reset() {
     // From nothing, every open: the selection, the searches and the status
@@ -397,12 +414,14 @@ void AdminDashboardPanel::reset() {
     resetAdminToolsUi();
 }
 
+// Show the arena.
 // Time O(1), space O(1).
 void AdminDashboardPanel::showArena() {
     state().tab = Tab::Arena;
     state().arena.dragging = false;
 }
 
+// Render the admin dashboard panel.
 // Time O(n^3 + T), space O(n + S) (amortized).
 bool AdminDashboardPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
@@ -465,6 +484,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
     // -- geometry ------------------------------------------------------------
 
     std::vector<Hit> regions;
+    // Register the input region.
     // Callback time O(1), space O(1) (amortized).
     const auto addRegion = [&](Rect r, Act act, int index = -1) {
         if (r.w > 0 && r.h > 0) regions.push_back({r, act, index});
@@ -516,6 +536,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
     Rect amountRect{};
     Rect announcementRect{};
 
+    // Edit the field.
     // Callback time O(T), space O(S) (including inputField() and trackTextMouse()).
     const auto editField = [&](Rect r, std::string& value, TextFieldState& field,
                                const std::string& placeholder) {
@@ -864,11 +885,13 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
     if (s.tab == Tab::Arena) {
         auto& edit = s.arena;
         arenaGesture = edit.dragging;
+        // Build the order.
         // Callback time O(bytes + frames), space O(bytes).
         const auto order = [&](const std::string& action) {
             net.sendChat("/admin arena " + action);
             setStatus(s, "Sent to host. Server replies appear in chat.", true);
         };
+        // Render a button.
         // Callback time O(bytes + pixels), space O(bytes + pixels).
         const auto button = [&](Rect r, const std::string& title, bool selected = false) {
             chip(canvas, r, title, r.contains(mouse), selected ? kOnChip : kChip);
@@ -903,6 +926,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             edit.pan.y = std::clamp(edit.pan.y, -excessY, excessY);
             const Vec2 origin{mapView.x + (mapView.w - cols * cell) * 0.5 + edit.pan.x,
                               mapView.y + (mapView.h - rows * cell) * 0.5 + edit.pan.y};
+            // Look up the tile.
             // Callback time O(1), space O(1).
             const auto tileAt = [&](Vec2 p) {
                 return Vec2{std::floor((p.x - origin.x) / cell), std::floor((p.y - origin.y) / cell)};
@@ -1064,6 +1088,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             }
         }
         if (button({controlsX + controlsW - 110, y, 110, 32}, "Create empty")) {
+            // Check whether the value is valid.
             // Callback time O(bytes), space O(1).
             const auto valid = [](const std::string& v) {
                 return !v.empty() && v.size() <= 3 &&
@@ -1184,6 +1209,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
 
     // -- the orders, as console commands --------------------------------------
 
+    // Send the spawn.
     // Callback time O(bytes + frames), space O(bytes).
     const auto sendSpawn = [&] {
         ItemForm& form = s.spawn;
@@ -1202,6 +1228,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
                 return;
             }
         }
+        // Calculate the valid scale.
         // Callback time O(bytes), space O(1).
         const auto validScale = [](const std::string& value) {
             if (value.empty()) return true;
@@ -1230,6 +1257,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
                       catalogueName(true, form.picked) + ". Its answer is in chat.",
                   true);
     };
+    // Send the give.
     // Callback time O(bytes + frames), space O(bytes).
     const auto sendGive = [&] {
         ItemForm& form = s.give;
@@ -1243,6 +1271,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
                       " " + catalogueName(false, form.picked) + ". Its answer is in chat.",
                   true);
     };
+    // Send the announcement.
     // Callback time O(bytes + frames), space O(bytes).
     const auto sendAnnouncement = [&] {
         net.sendChat("/admin announce " + s.announcement);

@@ -42,6 +42,7 @@ constexpr const char* kPassword = "password7";
 /// makes every login in this file a quarter of a second. Those named in
 /// `admins` carry the database's admin flag -- the only thing that makes a
 /// full admin.
+/// Set up the reauth accounts.
 /// Time O(n^3 + T), space O(bytes + S).
 void seedReauthAccounts(const std::string& path, const std::vector<std::string>& names,
                         const std::vector<std::string>& admins = {}) {
@@ -65,6 +66,7 @@ void seedReauthAccounts(const std::string& path, const std::vector<std::string>&
 /// the transport calls it once per dial -- so calling it on a live socket puts
 /// on the wire exactly the second Hello a modified client would send. Its
 /// argument is not read.
+/// Send the second hello.
 /// Time O(bytes + strings + frames), space O(bytes).
 void sendSecondHello(NetClient& client) {
     net::Connection unused(-1, 0, std::string());
@@ -72,6 +74,7 @@ void sendSecondHello(NetClient& client) {
 }
 
 /// One input frame, with a sequence the server has not seen from this client.
+/// Set up the reauth steer.
 /// Time O(bytes + frames), space O(bytes).
 void reauthSteer(NetClient& client, std::uint32_t sequence, double strength, double angle) {
     net::InputFrame frame;
@@ -82,26 +85,32 @@ void reauthSteer(NetClient& client, std::uint32_t sequence, double strength, dou
 }
 
 /// Sends `text` and steps every client until the sender's transcript moves.
+/// Check the reauth say.
 /// Time O(items + T), space O(items + S) (including sendChat() and stepUntil()).
 bool reauthSay(Harness& h, NetClient& client, const std::string& text,
                const std::vector<NetClient*>& clients) {
     const std::uint64_t before = client.chatSequence();
     client.sendChat(text);
+    // Check whether the chat sequence has advanced.
     // Callback time O(1), space O(1).
     return h.stepUntil(clients, [&] { return client.chatSequence() > before; }, 120);
 }
 
+// Find the reauth sign in the selected area.
 // Time O(bytes + T), space O(bytes + S).
 bool reauthSignIn(Harness& h, NetClient& client, const char* name) {
     if (!connectClient(h, client)) return false;
     client.requestLogin(name, kPassword);
+    // Check whether the client is signed in.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; });
 }
 
+// Check the reauth join.
 // Time O(T), space O(S) (including joinGame() and stepUntil()).
 bool reauthJoin(Harness& h, NetClient& client) {
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] {
         return client.status() == NetClient::Status::Playing && client.view().self().netId != 0;
@@ -111,10 +120,12 @@ bool reauthJoin(Harness& h, NetClient& client) {
 /// Every flower in the world, whoever owns it. The harness runs no bots, so
 /// on these tests this is the players' bodies and nothing else -- which is
 /// exactly what a leaked body would show up in.
+/// Get the flowers in world.
 /// Time O(bodies), space O(1).
 std::vector<Entity> flowersInWorld(World& world) {
     std::vector<Entity> found;
     Query<PlayerTag, PlayerAccount> bodies{world};
+    // Collect matching bodies.
     // Callback time O(1), space O(1) (amortized).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount&) { found.push_back(e); });
     return found;
@@ -122,6 +133,7 @@ std::vector<Entity> flowersInWorld(World& world) {
 
 /// The flowers one account owns, by account id: a body's nameplate is
 /// whatever its join typed.
+/// Get the flowers.
 /// Time O(bodies * bytes), space O(bytes).
 std::vector<Entity> flowersOf(Harness& h, const char* name) {
     std::vector<Entity> found;
@@ -129,6 +141,7 @@ std::vector<Entity> flowersOf(Harness& h, const char* name) {
     if (account == nullptr) return found;
     const std::string id = account->id;
     Query<PlayerTag, PlayerAccount> bodies{h.server.world()};
+    // Collect bodies belonging to the player.
     // Callback time O(bytes), space O(1) (amortized).
     bodies.each([&](Entity e, PlayerTag&, PlayerAccount& owner) {
         if (owner.userId == id) found.push_back(e);
@@ -137,6 +150,7 @@ std::vector<Entity> flowersOf(Harness& h, const char* name) {
 }
 
 /// The account's saved XP, or -1 when it has no progress record at all.
+/// Get the reauth saved XP.
 /// Time O(bytes), space O(bytes).
 double reauthSavedXp(Harness& h, const char* name) {
     const Account* account = h.server.database().findUser(name);
@@ -151,6 +165,7 @@ constexpr double kEarnedXp = 1.0e6;
 
 /// Puts kEarnedXp on the one flower in the world: progress the body has and the
 /// account record does not yet, until something saves it.
+/// Check the reauth earn XP.
 /// Time O(bodies), space O(1).
 bool reauthEarnXp(World& world) {
     const std::vector<Entity> found = flowersInWorld(world);
@@ -164,6 +179,7 @@ bool reauthEarnXp(World& world) {
 /// `boss` and `visitor`, signed in as the seeded accounts of those names and
 /// in the world, with boss steering visitor's flower at full stride. Returns
 /// visitor's body, or NULL_ENTITY once a check here has already failed.
+/// Get the reauth steer visitor.
 /// Time O(flowers + items + T), space O(items + S).
 Entity reauthSteerVisitor(Harness& h, NetClient& boss, NetClient& visitor) {
     World& world = h.server.world();
@@ -172,6 +188,7 @@ Entity reauthSteerVisitor(Harness& h, NetClient& boss, NetClient& visitor) {
     CHECK(reauthSignIn(h, visitor, "visitor"));
     boss.joinGame(1280, 720);
     visitor.joinGame(1280, 720);
+    // Check whether the local player has entered the world.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] {
         return boss.selfPlaced() && visitor.selfPlaced() && boss.isSkinAdmin();
@@ -186,6 +203,7 @@ Entity reauthSteerVisitor(Harness& h, NetClient& boss, NetClient& visitor) {
     }
 
     CHECK(reauthSay(h, boss, "/admin control visitor", all));
+    // Check whether the player controls the expected flower.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return boss.controllingFlower(); }));
     reauthSteer(boss, 100, 1.0, 0.5);
@@ -199,6 +217,7 @@ Entity reauthSteerVisitor(Harness& h, NetClient& boss, NetClient& visitor) {
 /// has stopped saying Playing. What a repeated Hello used to leave, put there
 /// by hand, because nothing on the wire leads to it now. True once the session
 /// is in it.
+/// Check the reauth forget stage.
 /// Time O(sessions * bytes), space O(bytes).
 bool reauthForgetStage(Harness& h, const char* name, SessionStage stage) {
     Session* session = GameServerPeer::sessionOf(h.server, name);
@@ -209,8 +228,10 @@ bool reauthForgetStage(Harness& h, const char* name, SessionStage stage) {
 
 } // namespace
 
+// Check that a login from inside the world takes the flower out first.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_login_from_inside_the_world_takes_the_flower_out_first) {
+    // Prepare the test database.
     // Callback time O(T), space O(S) (including seedReauthAccounts()).
     Harness h("reauth-same", [](const std::string& path) { seedReauthAccounts(path, {"alice"}); },
               flix::testsupport::dataDir(), 0);
@@ -227,6 +248,7 @@ TEST(a_login_from_inside_the_world_takes_the_flower_out_first) {
     // The same account again, on the same socket, mid-game.
     client.authAnswered = false;
     client.requestLogin("alice", kPassword);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.authAnswered; }));
     CHECK_EQ(static_cast<int>(client.authStatus), static_cast<int>(net::AuthStatus::Ok));
@@ -244,9 +266,11 @@ TEST(a_login_from_inside_the_world_takes_the_flower_out_first) {
     CHECK_EQ(flowersInWorld(world).size(), std::size_t(1));
 }
 
+// Check that a login as another account from inside the world saves the flower to its own.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_login_as_another_account_from_inside_the_world_saves_the_flower_to_its_own) {
     Harness h("reauth-other",
+              // Prepare the test database.
               // Callback time O(T), space O(S) (including seedReauthAccounts()).
               [](const std::string& path) { seedReauthAccounts(path, {"alice", "bob"}); },
               flix::testsupport::dataDir(), 0);
@@ -260,6 +284,7 @@ TEST(a_login_as_another_account_from_inside_the_world_saves_the_flower_to_its_ow
 
     client.authAnswered = false;
     client.requestLogin("bob", kPassword);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.authAnswered; }));
     CHECK_EQ(static_cast<int>(client.authStatus), static_cast<int>(net::AuthStatus::Ok));
@@ -284,9 +309,11 @@ TEST(a_login_as_another_account_from_inside_the_world_saves_the_flower_to_its_ow
     }
 }
 
+// Check that a resume or a registration from inside the world takes the flower out too.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_resume_or_a_registration_from_inside_the_world_takes_the_flower_out_too) {
     // The other two ways in go through the same door as a login.
+    // Prepare the test database.
     // Callback time O(T), space O(S) (including seedReauthAccounts()).
     Harness h("reauth-resume", [](const std::string& path) { seedReauthAccounts(path, {"alice"}); },
               flix::testsupport::dataDir(), 0);
@@ -300,6 +327,7 @@ TEST(a_resume_or_a_registration_from_inside_the_world_takes_the_flower_out_too) 
 
     client.authAnswered = false;
     client.resumeSession(client.sessionToken());
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.authAnswered; }));
     CHECK_EQ(static_cast<int>(client.authStatus), static_cast<int>(net::AuthStatus::Ok));
@@ -310,6 +338,7 @@ TEST(a_resume_or_a_registration_from_inside_the_world_takes_the_flower_out_too) 
     CHECK(reauthJoin(h, client));
     client.authAnswered = false;
     client.requestRegister("carol", kPassword);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.authAnswered; }));
     CHECK_EQ(static_cast<int>(client.authStatus), static_cast<int>(net::AuthStatus::Ok));
@@ -334,8 +363,10 @@ TEST(a_resume_or_a_registration_from_inside_the_world_takes_the_flower_out_too) 
 // another beside it. The handshake is once per socket; a second one is a
 // closed socket, and the close is an ordinary one.
 
+// Check that a second hello from inside the world closes the socket and saves the flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_second_hello_from_inside_the_world_closes_the_socket_and_saves_the_flower) {
+    // Prepare the test database.
     // Callback time O(T), space O(S) (including seedReauthAccounts()).
     Harness h("reauth-hello", [](const std::string& path) { seedReauthAccounts(path, {"alice"}); },
               flix::testsupport::dataDir(), 0);
@@ -350,6 +381,7 @@ TEST(a_second_hello_from_inside_the_world_closes_the_socket_and_saves_the_flower
     const std::string token = client.sessionToken();
 
     sendSecondHello(client);
+    // Check whether the client is in a failed state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Failed; }));
     h.step(3, {&client});
@@ -364,6 +396,7 @@ TEST(a_second_hello_from_inside_the_world_closes_the_socket_and_saves_the_flower
     CHECK(connectClient(h, client));
     client.authAnswered = false;
     client.resumeSession(token);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.authAnswered; }));
     CHECK_EQ(static_cast<int>(client.authStatus), static_cast<int>(net::AuthStatus::Ok));
@@ -376,6 +409,7 @@ TEST(a_second_hello_from_inside_the_world_closes_the_socket_and_saves_the_flower
     CHECK_EQ(flowersInWorld(world).size(), std::size_t(0));
 }
 
+// Check that a hello sent with a burst of resumes and joins strands no flower.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_hello_sent_with_a_burst_of_resumes_and_joins_strands_no_flower) {
     // The farming loop the repeated Hello allowed, in one write, as a script
@@ -384,6 +418,7 @@ TEST(a_hello_sent_with_a_burst_of_resumes_and_joins_strands_no_flower) {
     // the close lands goes through the ordinary doors -- a resume from inside
     // the world takes the flower out first -- and the close takes the last.
     Harness h("reauth-hello-burst",
+              // Prepare the test database.
               // Callback time O(T), space O(S) (including seedReauthAccounts()).
               [](const std::string& path) { seedReauthAccounts(path, {"alice"}); },
               flix::testsupport::dataDir(), 0);
@@ -401,6 +436,7 @@ TEST(a_hello_sent_with_a_burst_of_resumes_and_joins_strands_no_flower) {
         client.resumeSession(token);
         client.joinGame(1280, 720);
     }
+    // Check whether the client is in a failed state.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Failed; }));
     h.step(3, {&client});
@@ -409,12 +445,14 @@ TEST(a_hello_sent_with_a_burst_of_resumes_and_joins_strands_no_flower) {
     CHECK(reauthSavedXp(h, "alice") >= kEarnedXp);
 }
 
+// Check that a steered flower whose player sends a second hello stops and goes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_steered_flower_whose_player_sends_a_second_hello_stops_and_goes) {
     // Control ends when the steered player's socket closes, and the flower it
     // ends on is parked before it is taken out: a body left with the admin's
     // last heading on it walks that heading for as long as it stands.
     Harness h("reauth-hello-steered",
+              // Prepare the test database.
               // Callback time O(T), space O(S) (including seedReauthAccounts()).
               [](const std::string& path) {
                   seedReauthAccounts(path, {"boss", "visitor"}, {"boss"});
@@ -445,6 +483,7 @@ TEST(a_steered_flower_whose_player_sends_a_second_hello_stops_and_goes) {
         CHECK_NEAR(world.get<PlayerInput>(visitorBody).current.moveStrength, 0.0, 0.01);
     }
 
+    // Check whether the player controls the expected flower.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return !boss.controllingFlower(); }));
     h.step(3, {&boss});
@@ -457,6 +496,7 @@ TEST(a_steered_flower_whose_player_sends_a_second_hello_stops_and_goes) {
 // Whose the socket is now
 // ---------------------------------------------------------------------------
 
+// Check that a full admins socket signing in as somebody else keeps no console.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_full_admins_socket_signing_in_as_somebody_else_keeps_no_console) {
     // The database flag is the account's, not the socket's: every sign-in
@@ -467,6 +507,7 @@ TEST(a_full_admins_socket_signing_in_as_somebody_else_keeps_no_console) {
     // by a resume) would hand the console, and the "[ADMIN] <name> executed"
     // signature, to an account the database never made an admin.
     Harness h("reauth-admin",
+              // Prepare the test database.
               // Callback time O(T), space O(S) (including seedReauthAccounts()).
               [](const std::string& path) {
                   seedReauthAccounts(path, {"boss", "plain"}, {"boss"});
@@ -477,6 +518,7 @@ TEST(a_full_admins_socket_signing_in_as_somebody_else_keeps_no_console) {
     // What one console line comes back as, read only from what landed after
     // it was sent: an earlier answer is still in the transcript, and a check
     // against the whole of it would pass on that one.
+    // Get the console.
     // Callback time O(bytes + T), space O(bytes + S).
     const auto console = [&](NetClient& client, const char* expect, const char* never) {
         const std::uint64_t mark = client.chatSequence();
@@ -484,12 +526,15 @@ TEST(a_full_admins_socket_signing_in_as_somebody_else_keeps_no_console) {
         h.step(2, {&client});
         return answered && sawTextSince(client, mark, expect) && !sawTextSince(client, mark, never);
     };
+    // Check which account is signed in.
     // Callback time O(bytes + T), space O(bytes + S).
     const auto signedInAs = [&](NetClient& client, const char* name) {
+        // Check whether the server replied to the sign-in request.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client}, [&] { return client.authAnswered; }));
         CHECK_EQ(static_cast<int>(client.authStatus), static_cast<int>(net::AuthStatus::Ok));
         CHECK_EQ(client.profile().username, std::string(name));
+        // Check whether skin admin access was removed.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil({&client}, [&] { return !client.isSkinAdmin(); }));
         CHECK(console(client, "Command does not exist.", "executed"));
@@ -498,6 +543,7 @@ TEST(a_full_admins_socket_signing_in_as_somebody_else_keeps_no_console) {
     // A login.
     NetClient byLogin;
     CHECK(reauthSignIn(h, byLogin, "boss"));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&byLogin}, [&] { return byLogin.isSkinAdmin(); }));
     CHECK(console(byLogin, "executed: list_admins", "Command does not exist."));
@@ -508,6 +554,7 @@ TEST(a_full_admins_socket_signing_in_as_somebody_else_keeps_no_console) {
     // A registration, which makes an account nobody could have flagged yet.
     NetClient byRegister;
     CHECK(reauthSignIn(h, byRegister, "boss"));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&byRegister}, [&] { return byRegister.isSkinAdmin(); }));
     byRegister.authAnswered = false;
@@ -520,6 +567,7 @@ TEST(a_full_admins_socket_signing_in_as_somebody_else_keeps_no_console) {
     CHECK(!plainToken.empty());
     NetClient byResume;
     CHECK(reauthSignIn(h, byResume, "boss"));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&byResume}, [&] { return byResume.isSkinAdmin(); }));
     byResume.authAnswered = false;
@@ -527,6 +575,7 @@ TEST(a_full_admins_socket_signing_in_as_somebody_else_keeps_no_console) {
     signedInAs(byResume, "plain");
 }
 
+// Check that a new account on the socket inherits no squad and no invitation.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_new_account_on_the_socket_inherits_no_squad_and_no_invitation) {
     // A squad, and an invitation to one, are keyed by the CONNECTION, and a
@@ -536,6 +585,7 @@ TEST(a_new_account_on_the_socket_inherits_no_squad_and_no_invitation) {
     // roster, its /s chat, its loot ranking, its leadership -- and could take
     // up an invitation that was sent to somebody else.
     Harness h("reauth-squad",
+              // Prepare the test database.
               // Callback time O(T), space O(S) (including seedReauthAccounts()).
               [](const std::string& path) {
                   seedReauthAccounts(path, {"lead", "mate", "host", "other", "third", "fourth"});
@@ -548,10 +598,12 @@ TEST(a_new_account_on_the_socket_inherits_no_squad_and_no_invitation) {
     CHECK(reauthSignIn(h, lead, "lead"));
     CHECK(reauthSignIn(h, mate, "mate"));
     CHECK(reauthSignIn(h, host, "host"));
+    // Look up the sign.
     // Callback time O(bytes + items + T), space O(bytes + items + S).
     const auto signIn = [&](const char* name) {
         lead.authAnswered = false;
         lead.requestLogin(name, kPassword);
+        // Check whether the server replied to the sign-in request.
         // Callback time O(1), space O(1).
         CHECK(h.stepUntil(all, [&] { return lead.authAnswered; }));
         CHECK_EQ(static_cast<int>(lead.authStatus), static_cast<int>(net::AuthStatus::Ok));
@@ -636,6 +688,7 @@ TEST(a_new_account_on_the_socket_inherits_no_squad_and_no_invitation) {
 // join's other case, a split still held with no active half, is in
 // splitter_tests.cpp with the splitter's own tests.
 
+// Check that a disconnect takes out a flower the stage forgot.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disconnect_takes_out_a_flower_the_stage_forgot) {
     // The disconnect erases the session, so a body it does not take out on
@@ -644,6 +697,7 @@ TEST(a_disconnect_takes_out_a_flower_the_stage_forgot) {
     // Hello and then a close left exactly that -- the stage said Anonymous,
     // and the disconnect asked the stage.
     Harness h("reauth-forgot-disconnect",
+              // Prepare the test database.
               // Callback time O(T), space O(S) (including seedReauthAccounts()).
               [](const std::string& path) { seedReauthAccounts(path, {"alice"}); },
               flix::testsupport::dataDir(), 0);
@@ -656,12 +710,14 @@ TEST(a_disconnect_takes_out_a_flower_the_stage_forgot) {
     CHECK(reauthForgetStage(h, "alice", SessionStage::Anonymous));
 
     client.disconnect();
+    // Check whether the player has an active session.
     // Callback time O(sessions * bytes), space O(1).
     CHECK(h.stepUntil({}, [&] { return GameServerPeer::sessionOf(h.server, "alice") == nullptr; }));
     h.step(3, {});
     CHECK_EQ(flowersInWorld(world).size(), std::size_t(0));
 }
 
+// Check that a log out takes out a flower the stage forgot.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_log_out_takes_out_a_flower_the_stage_forgot) {
     // A Log Out keeps the socket and wipes the account off its session, so a
@@ -671,6 +727,7 @@ TEST(a_log_out_takes_out_a_flower_the_stage_forgot) {
     // the leave asks whether the session is playing, so here it is the Log
     // Out's own sign-out that has to take the body.
     Harness h("reauth-forgot-logout",
+              // Prepare the test database.
               // Callback time O(T), space O(S) (including seedReauthAccounts()).
               [](const std::string& path) { seedReauthAccounts(path, {"alice"}); },
               flix::testsupport::dataDir(), 0);
@@ -684,12 +741,14 @@ TEST(a_log_out_takes_out_a_flower_the_stage_forgot) {
 
     client.logout();
     CHECK(h.stepUntil({&client},
+                      // Check whether the player has an active session.
                       // Callback time O(sessions * bytes), space O(1).
                       [&] { return GameServerPeer::sessionOf(h.server, "alice") == nullptr; }));
     h.step(3, {&client});
     CHECK_EQ(flowersInWorld(world).size(), std::size_t(0));
 }
 
+// Check that a sign in takes out a flower the stage forgot.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sign_in_takes_out_a_flower_the_stage_forgot) {
     // A sign-in from inside the world takes the body out before the incoming
@@ -698,6 +757,7 @@ TEST(a_sign_in_takes_out_a_flower_the_stage_forgot) {
     // the session's entity, and so banking whatever it picked up into whoever
     // had just signed in.
     Harness h("reauth-forgot-signin",
+              // Prepare the test database.
               // Callback time O(T), space O(S) (including seedReauthAccounts()).
               [](const std::string& path) { seedReauthAccounts(path, {"alice", "bob"}); },
               flix::testsupport::dataDir(), 0);
@@ -711,6 +771,7 @@ TEST(a_sign_in_takes_out_a_flower_the_stage_forgot) {
 
     client.authAnswered = false;
     client.requestLogin("bob", kPassword);
+    // Check whether the server replied to the sign-in request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.authAnswered; }));
     CHECK_EQ(static_cast<int>(client.authStatus), static_cast<int>(net::AuthStatus::Ok));
@@ -722,6 +783,7 @@ TEST(a_sign_in_takes_out_a_flower_the_stage_forgot) {
     if (bob != nullptr) CHECK(bob->entity == NULL_ENTITY);
 }
 
+// Check that a join over a flower the stage forgot takes it out first.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_join_over_a_flower_the_stage_forgot_takes_it_out_first) {
     // handleJoin turns away a session that is playing, and one whose stage
@@ -730,6 +792,7 @@ TEST(a_join_over_a_flower_the_stage_forgot_takes_it_out_first) {
     // leave the old one standing for nobody, for good: the repeated Hello's
     // farm, one more flower per join.
     Harness h("reauth-forgot-join",
+              // Prepare the test database.
               // Callback time O(T), space O(S) (including seedReauthAccounts()).
               [](const std::string& path) { seedReauthAccounts(path, {"alice"}); },
               flix::testsupport::dataDir(), 0);
@@ -745,6 +808,7 @@ TEST(a_join_over_a_flower_the_stage_forgot_takes_it_out_first) {
     CHECK(reauthForgetStage(h, "alice", SessionStage::Authenticated));
 
     client.joinGame(1280, 720);
+    // Check the expected session.
     // Callback time O(sessions * bytes), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
         const Session* session = GameServerPeer::sessionOf(h.server, "alice");
@@ -760,6 +824,7 @@ TEST(a_join_over_a_flower_the_stage_forgot_takes_it_out_first) {
     if (session != nullptr && now.size() == 1) CHECK(session->entity == now.front());
 }
 
+// Check that a control that lapses over a flower the stage forgot parks it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_control_that_lapses_over_a_flower_the_stage_forgot_parks_it) {
     // A control ends by itself once the steered session stops playing, and
@@ -769,6 +834,7 @@ TEST(a_control_that_lapses_over_a_flower_the_stage_forgot_parks_it) {
     // that body again, so a park that asked the stage left it walking the
     // admin's last heading for as long as it stood.
     Harness h("reauth-forgot-control",
+              // Prepare the test database.
               // Callback time O(T), space O(S) (including seedReauthAccounts()).
               [](const std::string& path) {
                   seedReauthAccounts(path, {"boss", "visitor"}, {"boss"});
@@ -783,6 +849,7 @@ TEST(a_control_that_lapses_over_a_flower_the_stage_forgot_parks_it) {
     if (visitorBody == NULL_ENTITY) return;
 
     CHECK(reauthForgetStage(h, "visitor", SessionStage::Authenticated));
+    // Check whether the player controls the expected flower.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(all, [&] { return !boss.controllingFlower(); }));
     CHECK(sawText(boss, "Control ended: visitor left the world."));

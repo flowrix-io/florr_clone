@@ -130,6 +130,7 @@ struct Query {
 
 /// Parses a search box's text. False, with a sentence for the admin in
 /// `error`, on a word that names nothing or a comparison with no number.
+/// Parse the account search.
 /// Time O(bytes^2 + T), space O(bytes + S) (including readTerm()).
 bool parse(const std::string& text, const ContentRegistry& content, Query& out, std::string& error);
 
@@ -144,29 +145,35 @@ struct Subject {
 
 /// What `term` reads on `subject`, whose level is `level`. A flag reads 1 or
 /// 0; a time ago that never happened reads infinity.
+/// Get the value.
 /// Time O(n^2 + T), space O(bytes).
 double valueOf(const Term& term, const Subject& subject, int level);
 
+// Check whether the entry meets the requirements.
 // Time O(1), space O(1).
 bool satisfies(const Term& term, double value);
 
 /// Whether `account` answers every name and id word of `query`, in any case:
 /// its username holds each name word or its id is that word, and its id holds
 /// each id word.
+/// Check the names match.
 /// Time O(names * bytes + ids * bytes), space O(bytes).
 bool namesMatch(const Query& query, const Account& account);
 
 /// Whether `query` is one name word that is exactly `account`'s username or
 /// id: the account it was typed for, listed first.
+/// Check the exact match.
 /// Time O(bytes), space O(bytes).
 bool exactMatch(const Query& query, const Account& account);
 
 /// Whether `subject` answers every term of `query`. When it does, `values`
 /// holds what each term read, in the query's order.
+/// Check the terms match.
 /// Time O(items + T), space O(S) (including levelFromTotalXp() and valueOf()).
 bool termsMatch(const Query& query, const Subject& subject, std::vector<double>& values);
 
 /// A count as a result row shows it, with thousands separated.
+/// Count the text.
 /// Time O(digits * bytes), space O(bytes).
 std::string countText(double value);
 
@@ -174,6 +181,7 @@ std::string countText(double value);
 /// (UTC), "3d ago", "never". Empty for a flag, which every row found by it
 /// shares. A Stored text term shows the field as `account` holds it, when
 /// given: a search like createdfromhash: is asking what it is.
+/// Format the value text.
 /// Time O(digits * bytes), space O(bytes).
 std::string valueText(const Term& term, double value, const Account* account = nullptr);
 

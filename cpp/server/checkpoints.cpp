@@ -19,6 +19,7 @@ namespace flix {
 namespace {
 
 /// "29s", rounded up so the dropdown never says 0s while it still refuses.
+/// Format the seconds text.
 /// Time O(bytes), space O(bytes).
 std::string secondsText(double millis) {
     return std::to_string(static_cast<long long>(std::ceil(millis / 1000.0))) + "s";
@@ -26,6 +27,7 @@ std::string secondsText(double millis) {
 
 } // namespace
 
+// Get the checkpoint map.
 // Time O(1), space O(1).
 const MapData* GameServer::checkpointMap(const Session& session, Vec2* position) const {
     if (!session.playing() || !world_.isAlive(session.entity) || world_.has<Dead>(session.entity))
@@ -38,6 +40,7 @@ const MapData* GameServer::checkpointMap(const Session& session, Vec2* position)
     return map;
 }
 
+// Get the checkpoint slots.
 // Time O(items * bytes), space O(items) (amortized).
 std::vector<std::size_t> GameServer::checkpointSlots(const Session& session,
                                                      const std::string& map) const {
@@ -49,6 +52,7 @@ std::vector<std::size_t> GameServer::checkpointSlots(const Session& session,
     return slots;
 }
 
+// Send the checkpoints.
 // Time O(slots * bytes + T), space O(bytes + S).
 void GameServer::sendCheckpoints(Session& session, net::Connection& connection, bool ok,
                                  const std::string& reason) {
@@ -75,11 +79,13 @@ void GameServer::sendCheckpoints(Session& session, net::Connection& connection, 
     connection.send(w);
 }
 
+// Process the checkpoint request.
 // Time O(n + T), space O(bytes + S) (expected, amortized).
 void GameServer::handleCheckpoint(Session& session, net::Connection& connection, ByteReader& reader) {
     const auto op = static_cast<CheckpointOp>(reader.u8());
     const std::uint8_t slot = reader.u8();
     if (!reader.ok() || !session.authenticated()) return;
+    // Reject the request with an explanation.
     // Callback time O(T), space O(S) (including sendCheckpoints()).
     const auto refuse = [&](const std::string& reason) {
         sendCheckpoints(session, connection, false, reason);

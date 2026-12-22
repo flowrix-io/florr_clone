@@ -40,6 +40,7 @@ constexpr const char* kPassword = "password7";
 /// Never issued by a listener, whose ids count up from 1.
 constexpr net::ConnectionId kOrphanId = 0x7FFF0000u;
 
+// Get the body.
 // Time O(players * bytes), space O(bytes).
 Entity bodyOf(Harness& h, const char* username) {
     const Account* account = h.server.database().findUser(username);
@@ -47,6 +48,7 @@ Entity bodyOf(Harness& h, const char* username) {
     const std::string id = account->id;
     Entity found = NULL_ENTITY;
     Query<PlayerTag, PlayerAccount> players{h.server.world()};
+    // Find the player by account.
     // Callback time O(bytes), space O(1).
     players.each([&](Entity e, PlayerTag&, PlayerAccount& owner) {
         if (owner.userId == id) found = e;
@@ -56,9 +58,11 @@ Entity bodyOf(Harness& h, const char* username) {
 
 } // namespace
 
+// Check that a session whose socket the listener no longer holds is ended within a second.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_session_whose_socket_the_listener_no_longer_holds_is_ended_within_a_second) {
     Harness h("session-audit",
+              // Create the test accounts.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& path) {
                   seedUser(path, "alice", kPassword);
@@ -73,6 +77,7 @@ TEST(a_session_whose_socket_the_listener_no_longer_holds_is_ended_within_a_secon
     alice.joinGame(1280, 720);
     watcher.joinGame(1280, 720);
     CHECK(h.stepUntil({&alice, &watcher},
+                      // Check whether the local player has entered the world.
                       // Callback time O(1), space O(1).
                       [&] { return alice.selfPlaced() && watcher.selfPlaced(); }));
     const Entity aliceBody = bodyOf(h, "alice");

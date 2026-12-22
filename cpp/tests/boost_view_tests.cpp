@@ -8,6 +8,7 @@
 
 using namespace flix;
 
+// Check that farming boost notices only update the receiving client.
 // Time O(n log n + T), space O(bytes + S) (including consume() and appendLootAdjustment()).
 TEST(farming_boost_notices_only_update_the_receiving_client) {
     BoostView alice, bob;
@@ -26,6 +27,7 @@ TEST(farming_boost_notices_only_update_the_receiving_client) {
     CHECK(bob.pendingLoot.empty());
 }
 
+// Check that malformed farming notices stay out of chat and leave the HUD alone.
 // Time O(bytes + T + entries * log items), space O(bytes + S) (including consume()).
 TEST(malformed_farming_notices_stay_out_of_chat_and_leave_the_hud_alone) {
     BoostView view;

@@ -115,17 +115,20 @@ constexpr double kWorldMapHeader = 56.0;
 constexpr double kWorldMapFooter = 40.0;
 constexpr double kWorldMapButton = 34.0;
 
+// Get the zone key.
 // Time O(1), space O(1).
 std::uint64_t zoneKey(int i, int j) {
     return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(i)) << 32) |
            static_cast<std::uint32_t>(j);
 }
 
+// Get the floor div integer.
 // Time O(1), space O(1).
 int floorDivInt(int a, int b) {
     return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0);
 }
 
+// Get the zone of world.
 // Time O(1), space O(1).
 int zoneOfWorld(double at) {
     return static_cast<int>(std::clamp(std::floor(at / kZoneWorld), -1e9, 1e9));
@@ -136,6 +139,7 @@ int zoneOfWorld(double at) {
 /// palette, maps/tiles/*.svg). Floors by biome; walls by what they are made
 /// of; a tunnel cut through water is the bridge's planks where the realm
 /// lays them and floor elsewhere.
+/// Get the ground colour.
 /// Time O(1), space O(1).
 std::uint32_t groundColour(const GeneratedWorld::Ground& g, int tx, int ty) {
     using namespace worldgen;
@@ -145,6 +149,7 @@ std::uint32_t groundColour(const GeneratedWorld::Ground& g, int tx, int ty) {
         0xEF8780u, 0xEFBF80u, 0xE8EF80u, 0xB1EF80u, 0x80EF87u, 0x80EFBFu,
         0x80E8EFu, 0x80B1EFu, 0x8780EFu, 0xBF80EFu, 0xEF80E8u, 0xEF80B1u,
     };
+    // Look up the floor.
     // Callback time O(1), space O(1).
     const auto floorOf = [&](int biome) -> std::uint32_t {
         switch (biome) {
@@ -186,6 +191,7 @@ std::uint32_t groundColour(const GeneratedWorld::Ground& g, int tx, int ty) {
     return floorOf(g.biome);
 }
 
+// Get the tier fill.
 // Time O(1), space O(1).
 std::uint32_t tierFill(const GeneratedSection& section) {
     const int tier = std::clamp(section.tier, 0, kLadderRarityCount - 1);
@@ -194,6 +200,7 @@ std::uint32_t tierFill(const GeneratedSection& section) {
 
 /// Whether `at` is inside the section's outline, even-odd: the bridges that
 /// join its holes to it are walked out and back and cancel.
+/// Check the section holds.
 /// Time O(items), space O(1).
 bool sectionHolds(const GeneratedSection& section, Vec2 at) {
     if (!section.bounds.contains(at)) return false;
@@ -212,10 +219,12 @@ bool sectionHolds(const GeneratedSection& section, Vec2 at) {
 /// stroke along a bridge would draw a line across the area. The polygon is
 /// its first loop closed on its first point, then each further loop closed
 /// on its own first point followed by that first point again (zoneSections).
+/// Update each outline loop.
 /// Time O(iterations^2), space O(1).
 template <typename Fn>
 void eachOutlineLoop(const std::vector<Vec2>& polygon, Fn&& loop) {
     if (polygon.empty()) return;
+    // Check whether both entries match.
     // Callback time O(1), space O(1).
     const auto same = [](Vec2 a, Vec2 b) { return a.x == b.x && a.y == b.y; };
     const Vec2 first = polygon.front();
@@ -237,18 +246,21 @@ void eachOutlineLoop(const std::vector<Vec2>& polygon, Fn&& loop) {
 
 } // namespace
 
+// Get the minimap rectangle.
 // Time O(1), space O(1).
 Rect App::minimapRect() const {
     return Rect{window_.width() - kMinimapSize - kMinimapPadding, kMinimapPadding, kMinimapSize,
                 kMinimapSize};
 }
 
+// Check whether the world map is available.
 // Time O(1), space O(1).
 bool App::worldMapAvailable() const {
     if (screen_ != Screen::Playing) return false;
     return checkpointsShown();
 }
 
+// Lay out the world map.
 // Time O(1), space O(1).
 App::WorldMapLayout App::worldMapLayout() const {
     WorldMapLayout layout;
@@ -274,6 +286,7 @@ namespace {
 /// The zoom's bounds for a map inset of `map`: never more than
 /// kWorldMapMaxZonesAcross zones across either side, never fewer than
 /// kWorldMapNearestZones across the shorter.
+/// Get the world map scale bounds.
 /// Time O(1), space O(1).
 void worldMapScaleBounds(const Rect& map, double& lo, double& hi) {
     lo = std::max(map.w, map.h) / (kWorldMapMaxZonesAcross * kZoneWorld);
@@ -281,6 +294,7 @@ void worldMapScaleBounds(const Rect& map, double& lo, double& hi) {
 }
 
 /// The scale the map opens at on an inset of `map`.
+/// Get the world map open scale.
 /// Time O(1), space O(1).
 double worldMapOpenScale(const Rect& map) {
     double lo = 0.0, hi = 0.0;
@@ -290,10 +304,12 @@ double worldMapOpenScale(const Rect& map) {
 
 /// The zones the map draws for an inset of `map` centred on `centre` at
 /// `scale`: those in view and a zone round them, as drawWorldMap bakes.
+/// Update the world map zones in view.
 /// Time O(1), space O(1).
 void worldMapZonesInView(const Rect& map, Vec2 centre, double scale, int& zx0, int& zy0, int& zx1,
                          int& zy1) {
     const Vec2 middle{map.x + map.w * 0.5, map.y + map.h * 0.5};
+    // Convert to world coordinates.
     // Callback time O(1), space O(1).
     const auto toWorld = [&](Vec2 screen) { return centre + (screen - middle) * (1.0 / scale); };
     const Vec2 topLeft = toWorld({map.x, map.y});
@@ -306,6 +322,7 @@ void worldMapZonesInView(const Rect& map, Vec2 centre, double scale, int& zx0, i
 
 } // namespace
 
+// Open the world map.
 // Time O(1), space O(1).
 void App::openWorldMap() {
     worldMapOpen_ = true;
@@ -317,6 +334,7 @@ void App::openWorldMap() {
     worldMapAskedAt_ = -1e9;
 }
 
+// Update the world map.
 // Time O(n), space O(bytes).
 bool App::updateWorldMap() {
     if (worldMapHoldsPointer_ && !window_.mouseDown(MouseButton::Left)) worldMapHoldsPointer_ = false;
@@ -351,6 +369,7 @@ bool App::updateWorldMap() {
     double lo = 0.0, hi = 0.0;
     worldMapScaleBounds(layout.map, lo, hi);
     const Vec2 middle{layout.map.x + layout.map.w * 0.5, layout.map.y + layout.map.h * 0.5};
+    // Update the zoom about.
     // Callback time O(1), space O(1).
     const auto zoomAbout = [&](double factor, Vec2 screen) {
         // The world point under `screen` stays under it.
@@ -403,6 +422,7 @@ bool App::updateWorldMap() {
     return true;
 }
 
+// Prepare the world map cache.
 // Time O(T), space O(S) (including bakeWorldMapZones()).
 void App::prebakeWorldMap() {
     if (worldMapOpen_ || !worldMapAvailable() || !net_.selfPlaced()) return;
@@ -413,6 +433,7 @@ void App::prebakeWorldMap() {
     bakeWorldMapZones(zx0, zy0, zx1, zy1, kWorldMapPrebakeMillis);
 }
 
+// Note the world map answers.
 // Time O(items^2), space O(1) (expected).
 void App::noteWorldMapAnswers() {
     const DiscoveredAreasState& discovered = net_.discoveredAreas();
@@ -443,6 +464,7 @@ void App::noteWorldMapAnswers() {
     ++worldMapAnsweredGeneration_;
 }
 
+// Cache the zone outlines for the world map.
 // Time O(n^2 + T), space O(n^2 + S) (expected, amortized).
 void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1, double budgetMillis) {
     const MapData* map = worldMaps_.forRealm(net_.view().realm());
@@ -457,6 +479,7 @@ void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1, double budgetMil
         worldMapAnsweredRect_[2] = -1, worldMapAnsweredRect_[3] = -1;
         worldMapZonesOf_ = map->id();
     }
+    // Check the ground painted.
     // Callback time O(1), space O(1) (expected).
     const auto groundPainted = [&](int i, int j) {
         const int tx = floorDivInt(i, kWorldMapTileZones), ty = floorDivInt(j, kWorldMapTileZones);
@@ -506,6 +529,7 @@ void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1, double budgetMil
     }
 }
 
+// Render the world map ground.
 // Time O(T), space O(S) (including ground()).
 void App::paintWorldMapGround(int i, int j) {
     const MapData* map = worldMaps_.forRealm(net_.view().realm());
@@ -538,6 +562,7 @@ void App::paintWorldMapGround(int i, int j) {
     ground.painted |= std::uint64_t{1} << (li + lj * kWorldMapTileZones);
 }
 
+// Update the celebrate discoveries.
 // Time O(n^2 + T), space O(S) (amortized).
 void App::celebrateDiscoveries() {
     const std::vector<std::uint64_t> fresh = net_.takeFreshDiscoveries();
@@ -571,6 +596,7 @@ void App::celebrateDiscoveries() {
     }
 }
 
+// Render the caption celebration.
 // Time O(items), space O(1).
 void App::drawCaptionCelebration(Canvas& canvas, Vec2 centre) {
     const double now = renderClockMillis();
@@ -582,6 +608,7 @@ void App::drawCaptionCelebration(Canvas& canvas, Vec2 centre) {
     canvas.restore();
 }
 
+// Get the caption pop.
 // Time O(1), space O(1).
 double App::captionPop() const {
     const double since = renderClockMillis() - captionPopAt_;
@@ -589,6 +616,7 @@ double App::captionPop() const {
     return 1.0 + kCaptionPopScale * std::sin(kPi * since / kCaptionPopMillis);
 }
 
+// Render the world map.
 // Time O(tiles + sections + vertices + T), space O(tiles + S) (including cache misses and drawing).
 void App::drawWorldMap(Canvas& canvas) {
     const MapData* endlessMap = worldMaps_.forRealm(net_.view().realm());
@@ -600,8 +628,10 @@ void App::drawWorldMap(Canvas& canvas) {
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
     const double scale = worldMapScale_ > 0.0 ? worldMapScale_ : 1e-3;
     const Vec2 middle{map.x + map.w * 0.5, map.y + map.h * 0.5};
+    // Convert to screen coordinates.
     // Callback time O(1), space O(1).
     const auto toScreen = [&](Vec2 world) { return middle + (world - worldMapCentre_) * scale; };
+    // Convert to world coordinates.
     // Callback time O(1), space O(1).
     const auto toWorld = [&](Vec2 screen) {
         return worldMapCentre_ + (screen - middle) * (1.0 / scale);
@@ -695,10 +725,12 @@ void App::drawWorldMap(Canvas& canvas) {
                 tile.fills.clear();
                 tile.outlines.clear();
                 tile.labels.clear();
+                // Get the local.
                 // Callback time O(1), space O(1).
                 const auto local = [&](Vec2 world) {
                     return Vec2{(world.x - origin.x) / kTileSize, (world.y - origin.y) / kTileSize};
                 };
+                // Get the path to the requested file.
                 // Callback time O(items), space O(1) (amortized).
                 const auto pathFor = [&](std::uint32_t colour) -> Path2D& {
                     for (auto& fill : tile.fills)
@@ -727,6 +759,7 @@ void App::drawWorldMap(Canvas& canvas) {
                                 else
                                     fill.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
                             }
+                            // Process each outline loop.
                             // Callback time O(items), space O(1).
                             eachOutlineLoop(section.polygon, [&](std::size_t from, std::size_t to) {
                                 for (std::size_t k = from; k <= to; ++k) {
@@ -772,6 +805,7 @@ void App::drawWorldMap(Canvas& canvas) {
         const double dtMs =
             worldMapFxClock_ < 0.0 ? 0.0 : std::clamp(fxNow - worldMapFxClock_, 0.0, 100.0);
         worldMapFxClock_ = fxNow;
+        // Look up the section.
         // Callback time O(items), space O(1) (expected).
         const auto sectionOf = [&](std::uint64_t key) -> const GeneratedSection* {
             int i = 0, j = 0;
@@ -804,6 +838,7 @@ void App::drawWorldMap(Canvas& canvas) {
                     static_cast<Rarity>(std::clamp(section->tier, 0, kLadderRarityCount - 1));
                 canvas.save();
                 canvas.beginPath();
+                // Process each outline loop.
                 // Callback time O(items), space O(1).
                 eachOutlineLoop(section->polygon, [&](std::size_t from, std::size_t to) {
                     for (std::size_t k = from; k <= to; ++k) {
@@ -828,6 +863,7 @@ void App::drawWorldMap(Canvas& canvas) {
         }
         worldMapCelebrations_.erase(
             std::remove_if(worldMapCelebrations_.begin(), worldMapCelebrations_.end(),
+                           // Choose which world map celebrations to remove.
                            // Callback time O(1), space O(1).
                            [&](const DiscoveryCelebration& c) {
                                return c.burst && fxNow - c.burstAt > kDiscoveryShownMillis;
@@ -871,6 +907,7 @@ void App::drawWorldMap(Canvas& canvas) {
 
     // The markers: the door, the checkpoints, the squad and guild, and the
     // flower itself on top.
+    // Draw a dot.
     // Callback time O(1), space O(1).
     const auto dot = [&](Vec2 world, double radius, std::uint32_t fill) {
         const Vec2 at = toScreen(world);
@@ -950,6 +987,7 @@ void App::drawWorldMap(Canvas& canvas) {
     control.outlineWidth = 3.0;
     control.textSize = 20.0;
     const bool pressed = window_.mouseDown(MouseButton::Left);
+    // Update the map button.
     // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto mapButton = [&](const Rect& r, const std::string& label, double size) {
         control.textSize = size;
@@ -994,6 +1032,7 @@ void App::drawWorldMap(Canvas& canvas) {
                                                : std::string("Loading discovered areas...");
     text(canvas, count, x, footerY, footer);
     x += textWidth(canvas, count, footer.size) + 24.0;
+    // Build the swatch.
     // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto swatch = [&](std::uint32_t colour, const std::string& label) {
         const Rect box{x, footerY - 7.0, 14.0, 14.0};

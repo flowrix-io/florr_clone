@@ -23,16 +23,20 @@ namespace flix::ui {
 class Tutorial {
   public:
     // --tutorial shows the first card immediately, even after a completed run.
+    // Start the game.
     // Time O(1), space O(1).
     void beginGame(const ClientSettings&, double nowSeconds, bool force);
 
+    // End the game.
     // Time O(1), space O(1).
     void endGame();
 
+    // Check whether the tutorial is visible.
     // Time O(1), space O(1).
     bool visible() const { return visible_; }
 
     // Handle card clicks before the world gets them.
+    // Update the tutorial.
     // Time O(slots + T), space O(slots + S) (including layout()).
     void update(Window&, ClientSettings&, const Profile&, double nowSeconds);
 
@@ -44,13 +48,16 @@ class Tutorial {
     };
 
     // Call before update so touch controls count on the same frame as a key press.
+    // Note the gestures.
     // Time O(1), space O(1).
     void noteGestures(const Gestures&);
 
     // Pass an empty rectangle when the crafting panel is closed.
+    // Render the tutorial.
     // Time O(lines * pieces + bytes + T), space O(bytes + S).
     void draw(Canvas&, Rect highlightCard);
 
+    // Check the captures mouse.
     // Time O(1), space O(1).
     bool capturesMouse(Vec2 mouse) const;
 
@@ -81,19 +88,26 @@ class Tutorial {
         double alpha = 1.0;
     };
 
+    // Measure the card.
     // Time O(bytes + T), space O(bytes + S).
     Layout measureCard(int viewWidth) const;
+    // Lay out the tutorial.
     // Time O(T), space O(S) (including measureCard()).
     const Layout& layout(int viewWidth, double nowSeconds);
+    // Get the transformed.
     // Time O(1), space O(1).
     static Rect transformed(const Layout&, Rect);
 
+    // Show the step.
     // Time O(1), space O(1).
     void showStep(int index, double nowSeconds);
+    // Advance the tutorial.
     // Time O(1), space O(1).
     void advance(ClientSettings&, double nowSeconds);
+    // Finish the current operation.
     // Time O(1), space O(1).
     void finish(ClientSettings&);
+    // Check the condition met.
     // Time O(1), space O(1).
     bool conditionMet() const;
 

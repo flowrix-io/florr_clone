@@ -21,6 +21,7 @@ struct ElementalFight {
     Entity flower = world.create();
     Entity target = world.create();
 
+    // Initialize the elemental fight.
     // Time O(T), space O(S) (including beginTick()).
     ElementalFight() {
         world.add<PlayerTag>(flower);
@@ -32,6 +33,7 @@ struct ElementalFight {
         combat.beginTick(world, 0, 0, events);
     }
 
+    // Test for a hit.
     // Time O(T), space O(S) (including clear() and applyDamage()).
     void hit(Element input, double time, Element output, double damage, double scale = 1.0) {
         events.clear();
@@ -61,6 +63,7 @@ struct ShootingBench {
     double now = 1000;
     std::array<int, static_cast<std::size_t>(Element::Count)> hits{};
 
+    // Initialize the shooting bench.
     // Time O(cells + newSlots), space O(S) (including insert()).
     ShootingBench(double armor) {
         constexpr Vec2 centre{1000, 1000};
@@ -87,6 +90,7 @@ struct ShootingBench {
         grid.insert(target, Realm::Overworld, centre, 400.0);
     }
 
+    // Equip the selected petal.
     // Time O(bytes), space O(bytes).
     void equip(int slot, const char* name, Rarity rarity) {
         const auto index = data.petalIndex(name);
@@ -96,6 +100,7 @@ struct ShootingBench {
         item.rarity = rarity;
     }
 
+    // Run the shooting bench.
     // Time O(n^2 + T), space O(entities + S).
     void run(int ticks, bool contact = false) {
         world.get<PlayerInput>(flower).current.flags = net::InputAttack;
@@ -107,6 +112,7 @@ struct ShootingBench {
             commands.flush();
             if (contact) combat.runContactPhase(world, grid, data, now);
             Query<Projectile, Transform, Motion>{world}.each(
+                // Inspect each projectile.
                 // Callback time O(1), space O(1).
                 [](Entity, Projectile& shot, Transform& at, Motion& motion) {
                     shot.lastPosition = at.position;
@@ -128,13 +134,16 @@ struct ShootingBench {
         }
     }
 
+    // Get the damage.
     // Time O(1), space O(1).
     double damage() { return kTargetHealth - world.get<Health>(target).current; }
+    // Get the times.
     // Time O(1), space O(1).
     int times(Element element) const { return hits[static_cast<std::size_t>(element)]; }
 };
 }
 
+// Check that elemental pairs convert only matching damage and glitch upgrades live reactions.
 // Time O(T), space O(S) (including ElementalFight() and hit()).
 TEST(elemental_pairs_convert_only_matching_damage_and_glitch_upgrades_live_reactions) {
     for (const auto pyroFirst : {true, false}) {
@@ -168,6 +177,7 @@ TEST(elemental_pairs_convert_only_matching_damage_and_glitch_upgrades_live_react
     }
 }
 
+// Check that elemental overload needs four distinct non glitch elements and bypasses armor.
 // Time O(T), space O(S) (including ElementalFight() and hit()).
 TEST(elemental_overload_needs_four_distinct_non_glitch_elements_and_bypasses_armor) {
     ElementalFight fight;
@@ -183,6 +193,7 @@ TEST(elemental_overload_needs_four_distinct_non_glitch_elements_and_bypasses_arm
     fight.hit(Element::Cryo, 5100, Element::Cryo, 20);
 }
 
+// Check that elemental freeze boosts matching hits for five seconds.
 // Time O(T), space O(S) (including ElementalFight() and hit()).
 TEST(elemental_freeze_boosts_matching_hits_for_five_seconds) {
     ElementalFight fight;
@@ -192,6 +203,7 @@ TEST(elemental_freeze_boosts_matching_hits_for_five_seconds) {
     fight.hit(Element::Hydro, 5200, Element::Hydro, 100);
 }
 
+// Check that elemental self reactions tick without applying new marks.
 // Time O(T), space O(S) (including hit() and clear()).
 TEST(elemental_self_reactions_tick_without_applying_new_marks) {
     struct Case { Element element, reaction; double scaledHit, pulse; };
@@ -216,6 +228,7 @@ TEST(elemental_self_reactions_tick_without_applying_new_marks) {
     }
 }
 
+// Check that elemental two players burning one mob each tick their own pulse.
 // Time O(events + T), space O(S).
 TEST(elemental_two_players_burning_one_mob_each_tick_their_own_pulse) {
     // One mob, two flowers with Pyro. The first sets it Burning; the second's
@@ -228,6 +241,7 @@ TEST(elemental_two_players_burning_one_mob_each_tick_their_own_pulse) {
     fight.world.add<Transform>(second);
     fight.hit(Element::Pyro, 10, Element::Pyro, 100);
     fight.hit(Element::Pyro, 20, Element::Burning, 125);
+    // Check what hit the target.
     // Callback time O(T), space O(S) (including applyDamage()).
     const auto hitBy = [&](Entity who, double time) {
         fight.combat.applyDamage(fight.world, fight.target, who, 100.0, time, DamageKind::Direct,
@@ -264,6 +278,7 @@ TEST(elemental_two_players_burning_one_mob_each_tick_their_own_pulse) {
     CHECK(other >= 1);
 }
 
+// Check that elemental mana petal's strengthen the same armor piercing type.
 // Time O(T), space O(S) (including shippedContent() and petalIndex()).
 TEST(elemental_mana_petals_strengthen_the_same_armor_piercing_type) {
     ElementalFight free;
@@ -278,6 +293,7 @@ TEST(elemental_mana_petals_strengthen_the_same_armor_piercing_type) {
     free.hit(Element::Cryo, 20, Element::Freeze, 0);
 }
 
+// Check that elemental venom requires two applications not one poison and its ticks.
 // Time O(events + T), space O(S).
 TEST(elemental_venom_requires_two_applications_not_one_poison_and_its_ticks) {
     ElementalFight fight;
@@ -297,6 +313,7 @@ TEST(elemental_venom_requires_two_applications_not_one_poison_and_its_ticks) {
     }
 }
 
+// Check that elemental reassigned petals use the new types on their actual hit paths.
 // Time O(T), space O(S) (including equip() and run()).
 TEST(elemental_reassigned_petals_use_the_new_types_on_their_actual_hit_paths) {
     ShootingBench iris(0);
@@ -323,6 +340,7 @@ TEST(elemental_reassigned_petals_use_the_new_types_on_their_actual_hit_paths) {
     CHECK_EQ(data.petal(data.petalIndex("magic_missile")).element, Element::None);
 }
 
+// Check that elemental sticks spend mana and drop only through the elemental stick row.
 // Time O(items * drops + bytes + T), space O(bytes + S).
 TEST(elemental_sticks_spend_mana_and_drop_only_through_the_elemental_stick_row) {
     const auto& data = testsupport::shippedContent();
@@ -375,6 +393,7 @@ TEST(elemental_sticks_spend_mana_and_drop_only_through_the_elemental_stick_row) 
     }
 }
 
+// Check that the magicians elemental stick row hands out any elemental stick.
 // Time O(n + T), space O(bytes + S).
 TEST(the_magicians_elemental_stick_row_hands_out_any_elemental_stick) {
     const auto& data = testsupport::shippedContent();
@@ -409,6 +428,7 @@ TEST(the_magicians_elemental_stick_row_hands_out_any_elemental_stick) {
     for (const std::uint16_t stick : sticks) CHECK(seen[stick] > 0);
 }
 
+// Check that elemental stick of glitch upgrades a reaction in combat.
 // Time O(T), space O(S) (including equip() and run()).
 TEST(elemental_stick_of_glitch_upgrades_a_reaction_in_combat) {
     ShootingBench kit(0);
@@ -424,6 +444,7 @@ TEST(elemental_stick_of_glitch_upgrades_a_reaction_in_combat) {
     CHECK(kit.times(Element::RapidVaporization) > 0);
 }
 
+// Check that elemental mixed sticks beat same slot magic missiles on the bench.
 // Time O(T), space O(S) (including equip() and run()).
 TEST(elemental_mixed_sticks_beat_same_slot_magic_missiles_on_the_bench) {
     for (const Rarity rarity : {Rarity::Common, Rarity::Legendary, Rarity::Apex}) {

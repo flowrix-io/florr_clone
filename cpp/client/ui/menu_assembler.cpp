@@ -108,6 +108,7 @@ constexpr SlotBurstShape kBurst{200.0, 0.0, kTau};
 
 constexpr std::uint32_t kNothing = 0xFFFFFFFFu;
 
+// Get the tile key.
 // Time O(1), space O(1).
 std::uint32_t tileKey(std::uint16_t petalIndex, Rarity rarity) {
     return (static_cast<std::uint32_t>(petalIndex) << 8) |
@@ -115,6 +116,7 @@ std::uint32_t tileKey(std::uint16_t petalIndex, Rarity rarity) {
 }
 
 /// Where seat `i` of `n` stands, from the slot's centre.
+/// Calculate the seat offset.
 /// Time O(1), space O(1).
 Vec2 seatOffset(std::size_t i, std::size_t n) {
     if (n <= 1) return {};
@@ -125,6 +127,7 @@ Vec2 seatOffset(std::size_t i, std::size_t n) {
 
 /// The field's text as a count, or -1 when it is not one: empty, or past
 /// the cap.
+/// Get the number of parseds.
 /// Time O(bytes), space O(1).
 int parsedCount(const std::string& text) {
     if (text.empty()) return -1;
@@ -139,6 +142,7 @@ int parsedCount(const std::string& text) {
 
 /// How many times the bag can run `recipe` at `tier`: the scarcest input,
 /// over how many of it one run takes.
+/// Get the affordable.
 /// Time O(inputs^2 + items^2 + items * inputs), space O(1).
 int affordable(const Profile& profile, const AssemblyRecipe& recipe, Rarity tier) {
     for (const AssemblyRecipe::Stack& output : recipe.outputs) {
@@ -164,8 +168,10 @@ int affordable(const Profile& profile, const AssemblyRecipe& recipe, Rarity tier
 /// florr's triangle: its back edge `reach` either side of `at`, its point
 /// `reach` along `facing` (1 right, -1 left), filled and ringed in the
 /// fill's shade. Hovered, a live one lifts as the button does.
+/// Render the arrow.
 /// Time O(1), space O(1).
 void drawArrow(Canvas& canvas, Vec2 at, double facing, std::uint32_t fill, bool hovered) {
+    // Convert the coordinate to a float.
     // Callback time O(1), space O(1).
     const auto f = [](double v) { return static_cast<float>(v); };
     if (hovered) fill = lighten(fill, 0.1);
@@ -185,6 +191,7 @@ void drawArrow(Canvas& canvas, Vec2 at, double facing, std::uint32_t fill, bool 
 }
 
 /// Where a triangle drawn by drawArrow answers presses.
+/// Get the arrow hit.
 /// Time O(1), space O(1).
 Rect arrowHit(Vec2 at, double facing) {
     const double left = facing > 0 ? at.x : at.x - kArrowReach;
@@ -193,11 +200,13 @@ Rect arrowHit(Vec2 at, double facing) {
 
 } // namespace
 
+// Get the size of the assembler panel.
 // Time O(1), space O(1).
 Vec2 AssemblerPanel::size() {
     return {kWindowWidth, kWindowHeight};
 }
 
+// Reset the assembler panel.
 // Time O(items), space O(1).
 void AssemblerPanel::reset() {
     motion_.clear();
@@ -217,6 +226,7 @@ void AssemblerPanel::reset() {
         pop.clear();
 }
 
+// Render the assembler panel.
 // Time O(n^2 + T), space O(n + S) (amortized).
 bool AssemblerPanel::render(MenuContext& ctx, std::uint16_t mobIndex, Rarity tier,
                             std::uint8_t recipeIndex) {

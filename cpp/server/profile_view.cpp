@@ -48,6 +48,7 @@ constexpr std::size_t kMaxNameBytes = 64;
 /// "YYYY-MM-DD" in UTC, or empty for a time that is not known. Days from the
 /// epoch to a civil date by Howard Hinnant's algorithm, which needs no
 /// gmtime (and so no thread-unsafe global).
+/// Get the UTC date.
 /// Time O(bytes), space O(bytes).
 std::string utcDate(std::int64_t millis) {
     if (millis <= 0) return {};
@@ -67,6 +68,7 @@ std::string utcDate(std::int64_t millis) {
 }
 
 /// Include legacy mobs the files no longer name, but exclude Custom runs.
+/// Get the total kills.
 /// Time O(n^2 log n), space O(1).
 double totalKills(const PlayerRecord& record) {
     double total = 0;
@@ -83,6 +85,7 @@ double totalKills(const PlayerRecord& record) {
 
 } // namespace
 
+// Send the player profile view.
 // Time O(n^2 log n + T), space O(bytes + stacks + S) (amortized).
 void GameServer::sendPlayerProfileView(Session& session, net::Connection& connection,
                                        const std::string& requested) {
@@ -142,6 +145,7 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
     // first, then in the content's own petal order -- what the owner's
     // inventory does.
     std::map<std::uint32_t, std::uint64_t> merged;
+    // Process one inventory stack.
     // Callback time O(log items + bytes), space O(bytes).
     forEachBagStack(record.inventory, [&](Rarity rarity, const std::string& key, int stack) {
         if (stack <= 0) return;
@@ -161,6 +165,7 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
         bag.push_back({static_cast<std::uint16_t>(key >> 8), clampRarity(static_cast<int>(key & 0xFF)),
                        static_cast<std::uint32_t>(std::min<std::uint64_t>(count, 0xFFFFFFFFu))});
     }
+    // Compare bag by rarity.
     // Callback time O(1), space O(1).
     std::stable_sort(bag.begin(), bag.end(), [](const Stack& a, const Stack& b) {
         return rarityIndex(a.rarity) > rarityIndex(b.rarity);

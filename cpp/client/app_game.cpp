@@ -100,6 +100,7 @@ constexpr double kDeathParkClearance = 16.0;
 constexpr double kWaveUi = 1080.0 / 650.0;
 
 // At zero the card sits above the screen. At one it rests in its final position.
+// Lay out the death card.
 // Time O(1), space O(1).
 DeathCard deathCardLayout(double width, double height, double slide) {
     const double park = std::max(height * 0.6, height * 0.5 + kDeathCardBelow + kDeathParkClearance);
@@ -119,6 +120,7 @@ DeathCard deathCardLayout(double width, double height, double slide) {
 }
 
 // Show one icon per equipped slot, even for petals made of several pieces.
+// Render the death flower.
 // Time O(items + T), space O(items + S) (amortized).
 void drawDeathFlower(Canvas& canvas, const WorldRenderer& renderer, const SpriteCache& sprites,
                      const std::vector<Profile::Slot>& loadout, const std::string& skinId, Vec2 centre,
@@ -141,6 +143,7 @@ void drawDeathFlower(Canvas& canvas, const WorldRenderer& renderer, const Sprite
     canvas.save();
     canvas.translate(static_cast<float>(centre.x), static_cast<float>(centre.y));
     canvas.scale(static_cast<float>(kDeathFlowerScale), static_cast<float>(kDeathFlowerScale));
+    // Render the seats.
     // Callback time O(items + T), space O(S) (including drawPetalCluster()).
     const auto paintSeats = [&](bool front) {
         for (std::size_t i = 0; i < ring.size(); ++i) {
@@ -164,6 +167,7 @@ void drawDeathFlower(Canvas& canvas, const WorldRenderer& renderer, const Sprite
 
 } // namespace
 
+// Check whether the admin cursor is equipped.
 // Time O(items * bytes), space O(bytes).
 bool App::adminCursorEquipped() const {
     if (!net_.isSkinAdmin()) return false;
@@ -176,6 +180,7 @@ bool App::adminCursorEquipped() const {
     return false;
 }
 
+// Send the current controls to the server.
 // Time O(T), space O(S) (including adminCursorEquipped() and overTextLastFrame()).
 void App::sendInputFrame(double dt) {
     net::InputFrame input;
@@ -269,6 +274,7 @@ void App::sendInputFrame(double dt) {
     // The distance rides with the angle, for a worn cursor's pets. A stick has
     // no distance of its own, so it reaches as far as the cursor law it moves
     // by: full deflection is kFullSpeedCursorDistance ahead of the flower.
+    // Aim the distance.
     // Callback time O(1), space O(1).
     const auto aimDistance = [](double distance) {
         return static_cast<std::uint16_t>(std::clamp(std::round(distance), 0.0, 65535.0));
@@ -369,6 +375,7 @@ void App::sendInputFrame(double dt) {
     net_.setExploring(settings.exploreInfinite);
 }
 
+// Update the game while the player is alive.
 // Time O(T), space O(S) (including updateWorldMap() and celebrateDiscoveries()).
 void App::updatePlaying(double dt) {
     // Outside the chat branch below for the reason the other on-screen buttons
@@ -444,6 +451,7 @@ void App::updatePlaying(double dt) {
     }
 }
 
+// Update the death screen.
 // Time O(T), space O(S) (including pressSquadInvite() and scrollChat()).
 void App::updateDead(double dt) {
     (void)dt;
@@ -499,6 +507,7 @@ void App::updateDead(double dt) {
 
 /// The waves' gauge: an ink track with a coloured fill (and an optional red
 /// one over it) and its label in the middle. Returns the gauge's height.
+/// Render the wave gauge.
 /// Time O(bytes + pixels), space O(bytes + pixels).
 static double drawWaveGauge(Canvas& canvas, double middle, double y, double fill,
                             std::uint32_t fillColour, double red, const std::string& label) {
@@ -506,6 +515,7 @@ static double drawWaveGauge(Canvas& canvas, double middle, double y, double fill
     const double gaugeHeight = 12.0 * kWaveUi;
     const double left = middle - gaugeWidth * 0.5;
     const double lineY = y + gaugeHeight * 0.5;
+    // Build the bar.
     // Callback time O(1), space O(1).
     const auto bar = [&](double fraction, double thickness, std::uint32_t colour) {
         const double value = std::clamp(fraction, 0.0, 1.0);
@@ -536,6 +546,7 @@ static double drawWaveGauge(Canvas& canvas, double middle, double y, double fill
     return gaugeHeight;
 }
 
+// Render the wave HUD.
 // Time O(n^3 + T), space O(n + S) (amortized).
 void App::drawWaveHud(Canvas& canvas, double time) {
     const NetClient::WaveView& wave = net_.wave();
@@ -574,6 +585,7 @@ void App::drawWaveHud(Canvas& canvas, double time) {
     std::vector<const NetClient::WaveView::Group*> sorted;
     for (const NetClient::WaveView::Group& group : wave.groups)
         sorted.push_back(&group);
+    // Compare entries by mob index and rarity.
     // Callback time O(1), space O(1).
     std::sort(sorted.begin(), sorted.end(), [](const auto* a, const auto* b) {
         return a->mobIndex != b->mobIndex ? a->mobIndex < b->mobIndex
@@ -641,10 +653,12 @@ void App::drawWaveHud(Canvas& canvas, double time) {
     text(canvas, line, middle, pillY, waiting);
 }
 
+// Render the flower face.
 // Time O(1), space O(1).
 void drawFlowerFace(Canvas& canvas, std::uint32_t colour, double radius, double eyeX, double eyeY,
                     double mouth); // app_hud.cpp
 
+// Render the trial HUD.
 // Time O(n^2), space O(bytes + pixels).
 void App::drawTrialHud(Canvas& canvas, double time) {
     trialStartButton_ = Rect{};
@@ -747,6 +761,7 @@ void App::drawTrialHud(Canvas& canvas, double time) {
     }
 }
 
+// Render the death summary.
 // Time O(bytes + T), space O(bytes + S) (expected).
 void App::drawDeathCard(Canvas& canvas, double time) {
     // No scrim of its own. The death dim is a wash over the WORLD alone,
@@ -791,6 +806,7 @@ void App::drawDeathCard(Canvas& canvas, double time) {
     button(canvas, card.closeBox, "Close", overClose, overClose && pressing, closeStyle);
 }
 
+// Compare two loot entries for display.
 // Time O(bytes), space O(1).
 bool App::LootOrder::operator()(const BoostView::Stack& a, const BoostView::Stack& b) const {
     if (a.second != b.second) return rarityIndex(a.second) > rarityIndex(b.second);
@@ -799,6 +815,7 @@ bool App::LootOrder::operator()(const BoostView::Stack& a, const BoostView::Stac
     return left != right ? left < right : a.first < b.first;
 }
 
+// Apply the loot adjustments.
 // Time O(items log items + items * log loot), space O(1).
 void App::applyLootAdjustments() {
     auto& pending = net_.boost().pendingLoot;
@@ -826,6 +843,7 @@ void App::applyLootAdjustments() {
     }
 }
 
+// Tally the run loot.
 // Time O(events * log items), space O(1).
 void App::tallyRunLoot() {
     // While this client steers somebody else's flower, the self id is THAT
@@ -869,6 +887,7 @@ constexpr double kRunLootFloor = 260.0;
 
 } // namespace
 
+// Render the loot collected this run.
 // Time O(n^3 + T), space O(bytes + S).
 void App::drawRunLoot(Canvas& canvas, double time) {
     if (runLoot_.empty()) return;
@@ -919,6 +938,7 @@ void App::drawRunLoot(Canvas& canvas, double time) {
     canvas.setGlobalAlpha(1.0f);
 }
 
+// Render the disconnect banner.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void App::drawDisconnectBanner(Canvas& canvas) {
     // A strip across the very top, with the world and the HUD still drawing
@@ -938,6 +958,7 @@ void App::drawDisconnectBanner(Canvas& canvas) {
          canvas.width() * 0.5, 19.0, style);
 }
 
+// Check the connection lost.
 // Time O(1), space O(1).
 bool App::connectionLost() const {
     // Both halves of a redial: the wait between attempts reports Failed, an

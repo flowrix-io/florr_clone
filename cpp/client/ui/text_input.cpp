@@ -14,6 +14,7 @@ namespace flix::ui {
 namespace {
 
 /// Whether `byte` starts a UTF-8 sequence rather than continuing one.
+/// Check whether the text input is lead.
 /// Time O(1), space O(1).
 bool isLead(unsigned char byte) {
     return (byte & 0xC0) != 0x80;
@@ -26,6 +27,7 @@ bool isLead(unsigned char byte) {
 /// filter that stands between a field and a screenful of shell output: control
 /// characters go, a newline survives only in a multiline field, and everything
 /// past the cap is dropped rather than truncating the character it lands in.
+/// Get the acceptable.
 /// Time O(bytes^2), space O(bytes).
 std::string acceptable(const std::string& text, const TextEditOptions& options, std::size_t room) {
     std::string out;
@@ -62,6 +64,7 @@ std::string acceptable(const std::string& text, const TextEditOptions& options, 
 
 /// The bounds of the line `at` falls in. Only a multiline field asks: for a
 /// single-line one the line and the value are the same thing.
+/// Get the line start.
 /// Time O(bytes), space O(1).
 std::size_t lineStart(const std::string& s, std::size_t at) {
     if (at == 0) return 0;
@@ -69,6 +72,7 @@ std::size_t lineStart(const std::string& s, std::size_t at) {
     return nl == std::string::npos ? 0 : nl + 1;
 }
 
+// Get the line end.
 // Time O(bytes), space O(1).
 std::size_t lineEnd(const std::string& s, std::size_t at) {
     const std::size_t nl = s.find('\n', at);
@@ -83,6 +87,7 @@ std::size_t lineEnd(const std::string& s, std::size_t at) {
 /// utf8Prev(utf8Next(caret)) instead, which is identity in the middle of a
 /// string but walks back a whole character at the end of one -- so every field
 /// in the game typed in reverse.
+/// Snap to boundary.
 /// Time O(bytes), space O(1).
 std::size_t snapToBoundary(const std::string& value, std::size_t at) {
     if (at > value.size()) return value.size();
@@ -91,6 +96,7 @@ std::size_t snapToBoundary(const std::string& value, std::size_t at) {
     return at;
 }
 
+// Check whether the byte belongs to a word.
 // Time O(1), space O(1).
 bool isWordByte(unsigned char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
@@ -102,6 +108,7 @@ constexpr double kDoubleClickSeconds = 0.4;
 
 } // namespace
 
+// Get the UTF-8 previous.
 // Time O(bytes), space O(1).
 std::size_t utf8Prev(const std::string& s, std::size_t at) {
     if (at > s.size()) at = s.size();
@@ -112,6 +119,7 @@ std::size_t utf8Prev(const std::string& s, std::size_t at) {
     return i;
 }
 
+// Get the UTF-8 next.
 // Time O(bytes), space O(1).
 std::size_t utf8Next(const std::string& s, std::size_t at) {
     if (at >= s.size()) return s.size();
@@ -125,6 +133,7 @@ std::size_t utf8Next(const std::string& s, std::size_t at) {
 // Editing
 // ---------------------------------------------------------------------------
 
+// Apply the current edits to the text field.
 // Time O(events * bytes), space O(bytes) (edits can shift the entire string).
 TextEditResult editText(const TextEditFrame& frame, std::string& value, TextSelection& selection,
                         const TextEditOptions& options) {
@@ -135,6 +144,7 @@ TextEditResult editText(const TextEditFrame& frame, std::string& value, TextSele
     selection.anchor = snapToBoundary(value, selection.anchor);
 
     /// Replaces the selection with nothing, and reports whether there was one.
+    /// Drop the selection.
     /// Callback time O(bytes), space O(1).
     const auto dropSelection = [&] {
         if (selection.empty()) return false;
@@ -145,6 +155,7 @@ TextEditResult editText(const TextEditFrame& frame, std::string& value, TextSele
         return true;
     };
 
+    // Insert text up to the field's character limit.
     // Callback time O(bytes^2), space O(bytes) (amortized).
     const auto insert = [&](const std::string& text) {
         if (text.empty()) return;
@@ -161,6 +172,7 @@ TextEditResult editText(const TextEditFrame& frame, std::string& value, TextSele
     };
 
     /// Moves the caret, taking the anchor with it unless shift is held.
+    /// Move to the selected position.
     /// Callback time O(1), space O(1).
     const auto moveTo = [&](std::size_t at) {
         selection.caret = at;
@@ -255,11 +267,13 @@ TextEditResult editText(const TextEditFrame& frame, std::string& value, TextSele
 // Layout
 // ---------------------------------------------------------------------------
 
+// Find the x coordinate for this index.
 // Time O(bytes), space O(bytes).
 double xOfIndex(const TextRun& run, std::size_t at) {
     return run.originX + measure(run.text.substr(0, std::min(at, run.text.size())), run.size);
 }
 
+// Index at x.
 // Time O(items * bytes), space O(bytes).
 std::size_t indexAtX(const TextRun& run, double px) {
     // Walked a character at a time rather than bisected: proportional glyph
@@ -286,6 +300,7 @@ namespace {
 /// the one after. The one before wins whenever it is part of a word, which is
 /// what makes a click at the end of a word select that word rather than the
 /// space behind it -- the same bias a browser applies.
+/// Get the word probe.
 /// Time O(bytes), space O(1).
 std::size_t wordProbe(const std::string& s, std::size_t at) {
     at = snapToBoundary(s, at);
@@ -297,6 +312,7 @@ std::size_t wordProbe(const std::string& s, std::size_t at) {
 
 } // namespace
 
+// Get the word begin.
 // Time O(iterations * bytes), space O(1).
 std::size_t wordBegin(const std::string& s, std::size_t at) {
     if (s.empty()) return 0;
@@ -310,6 +326,7 @@ std::size_t wordBegin(const std::string& s, std::size_t at) {
     return start;
 }
 
+// Get the word end.
 // Time O(bytes^2), space O(1).
 std::size_t wordEnd(const std::string& s, std::size_t at) {
     if (s.empty()) return 0;
@@ -325,6 +342,7 @@ std::size_t wordEnd(const std::string& s, std::size_t at) {
 // The field
 // ---------------------------------------------------------------------------
 
+// Focus the text field state.
 // Time O(1), space O(1).
 void TextFieldState::focus(const std::string& value, double timeSeconds) {
     focused = true;
@@ -333,6 +351,7 @@ void TextFieldState::focus(const std::string& value, double timeSeconds) {
     caretSeconds = timeSeconds;
 }
 
+// Focus at end.
 // Time O(1), space O(1).
 void TextFieldState::focusAtEnd(const std::string& value, double timeSeconds) {
     focused = true;
@@ -341,6 +360,7 @@ void TextFieldState::focusAtEnd(const std::string& value, double timeSeconds) {
     caretSeconds = timeSeconds;
 }
 
+// Build the blur.
 // Time O(1), space O(1).
 void TextFieldState::blur() {
     focused = false;
@@ -348,6 +368,7 @@ void TextFieldState::blur() {
     selection.collapse(selection.caret);
 }
 
+// Check whether the caret is visible.
 // Time O(1), space O(1).
 bool caretVisible(const TextFieldState& state, double timeSeconds) {
     // Solid for the first half-second after any change: a caret that blinks
@@ -355,6 +376,7 @@ bool caretVisible(const TextFieldState& state, double timeSeconds) {
     return std::fmod(std::max(0.0, timeSeconds - state.caretSeconds), 1.0) < 0.5;
 }
 
+// Follow the caret.
 // Time O(bytes), space O(bytes).
 double followCaret(const TextFieldState& state, const std::string& value, double size, double span) {
     span = std::max(1.0, span);
@@ -370,6 +392,7 @@ double followCaret(const TextFieldState& state, const std::string& value, double
     return scroll;
 }
 
+// Apply the current edits to the text field.
 // Time O(events * bytes), space O(bytes) (edits can shift the entire string).
 bool editText(Window& window, std::string& value, TextFieldState& state, double timeSeconds,
               const TextEditOptions& options) {
@@ -423,6 +446,7 @@ namespace {
 
 /// The shared tail of the two pointer handlers: a press that has already been
 /// resolved to a byte offset.
+/// Look up the press at the given position.
 /// Time O(iterations * bytes + bytes^2), space O(1).
 bool pressAt(Window& window, TextFieldState& state, std::size_t at, const std::string& value,
              double timeSeconds, bool allowWordSelect) {
@@ -453,12 +477,14 @@ bool pressAt(Window& window, TextFieldState& state, std::size_t at, const std::s
 
 } // namespace
 
+// Get the shared text field regions instance.
 // Time O(1), space O(1).
 TextFieldRegions& TextFieldRegions::instance() {
     static TextFieldRegions regions;
     return regions;
 }
 
+// Track the text mouse.
 // Time O(n^2), space O(bytes).
 bool trackTextMouse(Window& window, TextFieldState& state, Rect box, const TextRun& run,
                     const std::string& value, double timeSeconds) {
@@ -502,6 +528,7 @@ namespace {
 
 /// The byte offset a point lands on in a multiline value laid out at
 /// `lineHeight` with the first line's MIDDLE at `firstBaseline`.
+/// Index at point.
 /// Time O(items * bytes), space O(bytes).
 std::size_t indexAtPoint(const std::string& value, double originX, double firstBaseline,
                          double lineHeight, double size, Vec2 point) {
@@ -527,12 +554,14 @@ std::size_t indexAtPoint(const std::string& value, double originX, double firstB
 
 } // namespace
 
+// Track the text mouse multiline.
 // Time O(T), space O(S) (including trackTextMouseWith()).
 bool trackTextMouseMultiline(Window& window, TextFieldState& state, Rect box, const std::string& value,
                              double originX, double firstBaseline, double lineHeight, double size,
                              double timeSeconds) {
     return trackTextMouseWith(
         window, state, box, value, timeSeconds,
+        // Locate the character under the pointer.
         // Callback time O(items * bytes), space O(bytes).
         [&](Vec2 point) {
             return indexAtPoint(value, originX, firstBaseline, lineHeight, size, point);
@@ -540,6 +569,7 @@ bool trackTextMouseMultiline(Window& window, TextFieldState& state, Rect box, co
         false);
 }
 
+// Look up the track text mouse by its properties.
 // Time O(T + iterations * bytes + bytes^2), space O(S) (including pressAt()).
 bool trackTextMouseWith(Window& window, TextFieldState& state, Rect box, const std::string& value,
                         double timeSeconds, const std::function<std::size_t(Vec2)>& resolve,

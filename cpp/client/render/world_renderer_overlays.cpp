@@ -129,6 +129,7 @@ struct PlateBar {
 ///
 /// `own` is the viewer's flower. Nothing is written between it and its bars,
 /// so they hang where gardn hangs a flower's, a little closer in.
+/// Get the plate bar.
 /// Time O(1), space O(1).
 PlateBar plateBar(double size, const Camera& camera, Vec2 at, bool own) {
     PlateBar bar;
@@ -152,6 +153,7 @@ PlateBar plateBar(double size, const Camera& camera, Vec2 at, bool own) {
 
 /// The health bar in this slot: the fill box, and the dark backing every bar
 /// here sits in -- one unit proud of the fill on every side.
+/// Get the plate health bar.
 /// Time O(1), space O(1).
 ui::HealthBar plateHealthBar(const PlateBar& bar) {
     ui::HealthBar health;
@@ -168,6 +170,7 @@ ui::HealthBar plateHealthBar(const PlateBar& bar) {
 }
 
 /// The same backing as a path, for the mana bar to be punched out of.
+/// Update the plate bar back.
 /// Time O(1), space O(1).
 void plateBarBack(Path2D& path, const PlateBar& bar) {
     const ui::HealthBar back = plateHealthBar(bar);
@@ -178,6 +181,7 @@ void plateBarBack(Path2D& path, const PlateBar& bar) {
 
 } // namespace
 
+// Render the flower health bar.
 // Time O(items), space O(1).
 void WorldRenderer::drawFlowerHealthBar(Canvas& canvas, const RemoteEntity& entity,
                                         const Camera& camera, Vec2 at, double timeSeconds,
@@ -203,6 +207,7 @@ void WorldRenderer::drawFlowerHealthBar(Canvas& canvas, const RemoteEntity& enti
     canvas.restore();
 }
 
+// Get the self health bar opacity.
 // Time O(1), space O(1).
 double WorldRenderer::selfHealthBarOpacity(const RemoteEntity& entity) const {
     // An ease never quite lands, and its tail would be a bar nobody can see.
@@ -210,12 +215,14 @@ double WorldRenderer::selfHealthBarOpacity(const RemoteEntity& entity) const {
     return entity.selfBarOpacity;
 }
 
+// Render the self health bar.
 // Time O(items), space O(1).
 void WorldRenderer::drawSelfHealthBar(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
                                       Vec2 at, double timeSeconds) const {
     drawFlowerHealthBar(canvas, entity, camera, at, timeSeconds, selfHealthBarOpacity(entity));
 }
 
+// Render the self mana bar.
 // Time O(bytes), space O(bytes).
 void WorldRenderer::drawSelfManaBar(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
                                     Vec2 at) const {
@@ -241,6 +248,7 @@ void WorldRenderer::drawSelfManaBar(Canvas& canvas, const RemoteEntity& entity, 
     canvas.save();
     canvas.setGlobalAlpha(static_cast<float>(ui::kHudLayerAlpha));
 
+    // Fill the rectangle.
     // Callback time O(1), space O(1).
     const auto fillRect = [&](Path2D& path) {
         path.roundRect(static_cast<float>(bar.left), static_cast<float>(bar.top),
@@ -266,6 +274,7 @@ void WorldRenderer::drawSelfManaBar(Canvas& canvas, const RemoteEntity& entity, 
     canvas.restore();
 }
 
+// Render the player plate.
 // Time O(bytes + T), space O(bytes + S).
 void WorldRenderer::drawPlayerPlate(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
                                     Vec2 at, double timeSeconds) const {
@@ -324,6 +333,7 @@ void WorldRenderer::drawPlayerPlate(Canvas& canvas, const RemoteEntity& entity, 
     }
 }
 
+// Render the player handle.
 // Time O(bytes + pixels), space O(bytes + pixels).
 void WorldRenderer::drawPlayerHandle(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
                                      Vec2 at) const {
@@ -341,6 +351,7 @@ void WorldRenderer::drawPlayerHandle(Canvas& canvas, const RemoteEntity& entity,
     ui::text(canvas, "@" + entity.handle, screen.x, screen.y - lift * zoom, style);
 }
 
+// Render the chat bubbles.
 // Time O(items + T), space O(S) (including textWidth() and text()).
 void WorldRenderer::drawChatBubbles(Canvas& canvas, const EntityMap& entities, const Camera& camera,
                                     Vec2 selfDrawn) const {
@@ -413,6 +424,7 @@ void WorldRenderer::drawChatBubbles(Canvas& canvas, const EntityMap& entities, c
     }
 }
 
+// Render the hitbox.
 // Time O(1), space O(1).
 void WorldRenderer::drawHitbox(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
                                Vec2 at) const {
@@ -465,6 +477,7 @@ void WorldRenderer::drawHitbox(Canvas& canvas, const RemoteEntity& entity, const
                         static_cast<float>(radius));
 }
 
+// Render the mob label.
 // Time O(items + bytes + pixels), space O(bytes + pixels) (expected).
 void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const MobDraw& mob) const {
     // florr fades the plate in with the mob and out once a chain bead heals,
@@ -487,8 +500,10 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
     const double length = kMobBarBaseLength + kMobBarLengthPerTier * static_cast<int>(mob.rarity);
     const double halfSpan = (length + kMobBarThickness) * 0.5;
     const double lineY = mob.radius + kMobBarGap + kMobBarThickness * 0.5;
+    // Convert the x coordinate to screen pixels.
     // Callback time O(1), space O(1).
     const auto sx = [&](double x) { return screen.x + x * zoom; };
+    // Convert the y coordinate to screen pixels.
     // Callback time O(1), space O(1).
     const auto sy = [&](double y) { return screen.y + y * zoom; };
 
@@ -510,6 +525,7 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
         // One of florr's round-capped strokes along the line, from its left
         // end, filled as the capsule it covers: the same pixels, with no line
         // cap for the web canvas to carry (ui::healthBar does the same).
+        // Stroke the current path.
         // Callback time O(1), space O(1).
         const auto stroke = [&](double share, double width, std::uint32_t colour) {
             if (share < kMobBarShownFrom) return;
@@ -543,9 +559,11 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
     // florr's Text pads a run by its outline -- 2 x int(2 x size x 0.12) --
     // and lays the padded box out, with the glyphs centred in it. Measured at
     // design size: text scales with the zoom, so the layout holds at any zoom.
+    // Allow room for the outline around the text.
     // Callback time O(1), space O(1).
     const auto pad = [](double size) { return 2.0 * std::floor(2.0 * size * ui::kTextStrokeRatio); };
     // One label whose padded box starts at `boxLeft`.
+    // Get the display label.
     // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto label = [&](const std::string& text, double size, std::uint32_t fill, double boxLeft,
                            double y) {
@@ -558,6 +576,7 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
         style.baseline = ui::Baseline::Middle;
         ui::text(canvas, text, sx(boxLeft + pad(size) * 0.5), sy(y), style);
     };
+    // Calculate the box width.
     // Callback time O(bytes), space O(bytes).
     const auto boxWidth = [&](const std::string& text, double size) {
         return ui::textWidth(canvas, text, size) + pad(size);

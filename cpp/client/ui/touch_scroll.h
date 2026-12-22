@@ -25,14 +25,18 @@ namespace flix::ui {
 /// contract as TextFieldRegions.
 class TouchScrollRegions {
   public:
+    // Get the shared touch scroll regions instance.
     // Time O(1), space O(1).
     static TouchScrollRegions& instance();
 
     /// Drops last frame's set. Called once, at the top of the frame.
+    /// Start the frame.
     /// Time O(items), space O(1).
     void beginFrame() { boxes_.clear(); }
+    // Record the touch scroll regions.
     // Time O(1), space O(1) (amortized).
     void record(Rect box) { boxes_.push_back(box); }
+    // Get the boxes.
     // Time O(1), space O(1).
     const std::vector<Rect>& boxes() const { return boxes_; }
 
@@ -50,6 +54,7 @@ class TouchScrollRegions {
 /// Call it every frame the list is on screen, with the rect its content is
 /// clipped to -- minus a scrollbar that can be grabbed, since a finger that
 /// drags a thumb down means the opposite of one that drags the content down.
+/// Touch the scroll.
 /// Time O(1), space O(1).
 double touchScroll(const Window&, Rect view, bool scrollable);
 

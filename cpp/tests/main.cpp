@@ -31,6 +31,7 @@ FLIX_COMPONENT(TFrozen);
 // ECS
 // ---------------------------------------------------------------------------
 
+// Check that entity handles pack index and generation.
 // Time O(1), space O(1).
 TEST(entity_handles_pack_index_and_generation) {
     const Entity e = makeEntity(12345, 7);
@@ -40,6 +41,7 @@ TEST(entity_handles_pack_index_and_generation) {
     CHECK_EQ(makeEntity(0, 0), NULL_ENTITY);
 }
 
+// Check that create and destroy tracks liveness.
 // Time O(components log components), space O(components).
 TEST(create_and_destroy_tracks_liveness) {
     World w;
@@ -60,6 +62,7 @@ TEST(create_and_destroy_tracks_liveness) {
     CHECK(!w.isAlive(NULL_ENTITY));
 }
 
+// Check that recycled slot invalidates the old handle.
 // Time O(components log components), space O(components).
 TEST(recycled_slot_invalidates_the_old_handle) {
     World w;
@@ -74,6 +77,7 @@ TEST(recycled_slot_invalidates_the_old_handle) {
     CHECK(first != second);
 }
 
+// Check that components add read and remove.
 // Time O(components log components), space O(components).
 TEST(components_add_read_and_remove) {
     World w;
@@ -98,6 +102,7 @@ TEST(components_add_read_and_remove) {
     CHECK_NEAR(w.get<TVelocity>(e).value.y, 2, 1e-12);
 }
 
+// Check that non trivial components survive archetype moves.
 // Time O(bytes + components log components), space O(bytes + components).
 TEST(non_trivial_components_survive_archetype_moves) {
     World w;
@@ -111,6 +116,7 @@ TEST(non_trivial_components_survive_archetype_moves) {
     CHECK_EQ(w.get<TLabel>(e).text, std::string("a string long enough to heap-allocate its buffer"));
 }
 
+// Check that swap remove repairs the relocated entity.
 // Time O(components log components), space O(components) (amortized).
 TEST(swap_remove_repairs_the_relocated_entity) {
     World w;
@@ -130,6 +136,7 @@ TEST(swap_remove_repairs_the_relocated_entity) {
     }
 }
 
+// Check that query matches supersets and honours exclusions.
 // Time O(n log n), space O(components).
 TEST(query_matches_supersets_and_honours_exclusions) {
     World w;
@@ -152,6 +159,7 @@ TEST(query_matches_supersets_and_honours_exclusions) {
     CHECK_EQ(positions.count(), std::size_t(3));
 }
 
+// Check that query refreshes when new archetypes appear.
 // Time O(n log n), space O(components).
 TEST(query_refreshes_when_new_archetypes_appear) {
     World w;
@@ -169,6 +177,7 @@ TEST(query_refreshes_when_new_archetypes_appear) {
     CHECK_EQ(q.count(), std::size_t(2));
 }
 
+// Check that query each writes through to storage.
 // Time O(n log n), space O(components).
 TEST(query_each_writes_through_to_storage) {
     World w;
@@ -178,16 +187,19 @@ TEST(query_each_writes_through_to_storage) {
         w.add<TVelocity>(e, TVelocity{{2, 3}});
     }
     Query<TPosition, TVelocity> q{w};
+    // Inspect each entity.
     // Callback time O(1), space O(1).
     q.each([](Entity, TPosition& p, TVelocity& v) { p.value += v.value; });
 
     double sumX = 0;
+    // Inspect each entity.
     // Callback time O(1), space O(1).
     q.each([&](Entity, TPosition& p, TVelocity&) { sumX += p.value.x; });
     // 0..31 summed is 496, plus 2 added to each of 32 entities.
     CHECK_NEAR(sumX, 496 + 64, 1e-9);
 }
 
+// Check that chunks expose contiguous columns.
 // Time O(n^2), space O(components).
 TEST(chunks_expose_contiguous_columns) {
     World w;
@@ -197,6 +209,7 @@ TEST(chunks_expose_contiguous_columns) {
     }
     std::size_t seen = 0;
     Query<THealth> q{w};
+    // Check the result of this step.
     // Callback time O(items), space O(1).
     q.chunks([&](std::size_t n, const Entity* ents, THealth* hp) {
         for (std::size_t i = 0; i < n; ++i) {
@@ -206,10 +219,12 @@ TEST(chunks_expose_contiguous_columns) {
         seen += n;
     });
     CHECK_EQ(seen, std::size_t(10));
+    // Check each entity against the expected state.
     // Callback time O(1), space O(1).
     q.each([](Entity, THealth& h) { CHECK_NEAR(h.hp, 2.0, 1e-12); });
 }
 
+// Check that command buffer defers structural change.
 // Time O(entities + T), space O(S) (including World() and flush()).
 TEST(command_buffer_defers_structural_change) {
     World w;
@@ -223,6 +238,7 @@ TEST(command_buffer_defers_structural_change) {
     CommandBuffer cmd{w};
     Query<THealth> q{w};
     // Destroying inside the loop would reallocate the column being walked.
+    // Remove the matching entity.
     // Callback time O(1), space O(1).
     q.each([&](Entity e, THealth& h) {
         if (h.hp < 2) cmd.destroy(e);
@@ -235,16 +251,19 @@ TEST(command_buffer_defers_structural_change) {
     CHECK(w.has<TFrozen>(made[2]));
 }
 
+// Check that command buffer drains cascading work.
 // Time O(archetypes + T), space O(S) (including World() and flush()).
 TEST(command_buffer_drains_cascading_work) {
     World w;
     CommandBuffer cmd{w};
     // A command that enqueues another command must still run in this flush,
     // so a "mob dies -> drops loot" chain never straddles a tick boundary.
+    // Apply the queued change to the world.
     // Callback time O(1), space O(1).
     cmd.defer([&cmd](World& world) {
         const Entity dropped = world.create();
         world.add<THealth>(dropped, THealth{99});
+        // Apply the queued change to the world.
         // Callback time O(1), space O(1).
         cmd.defer([dropped](World& w2) { w2.add<TFrozen>(dropped); });
     });
@@ -254,6 +273,7 @@ TEST(command_buffer_drains_cascading_work) {
     CHECK_EQ(q.count(), std::size_t(1));
 }
 
+// Check that world version tracks only structural change.
 // Time O(components log components), space O(components).
 TEST(world_version_tracks_only_structural_change) {
     World w;
@@ -273,6 +293,7 @@ TEST(world_version_tracks_only_structural_change) {
 // Math
 // ---------------------------------------------------------------------------
 
+// Check that vec2 normalizes without nan at zero.
 // Time O(1), space O(1).
 TEST(vec2_normalizes_without_nan_at_zero) {
     const Vec2 zero = Vec2{0, 0}.normalized();
@@ -282,6 +303,7 @@ TEST(vec2_normalizes_without_nan_at_zero) {
     CHECK_NEAR(unit.length(), 1.0, 1e-12);
 }
 
+// Check that clamped length leaves short vectors alone.
 // Time O(1), space O(1).
 TEST(clamped_length_leaves_short_vectors_alone) {
     const Vec2 shortV = Vec2{1, 0}.clampedLength(5);
@@ -291,6 +313,7 @@ TEST(clamped_length_leaves_short_vectors_alone) {
     CHECK_NEAR(longV.x, 3, 1e-12);
 }
 
+// Check that angle wrapping takes the short way round.
 // Time O(1), space O(1).
 TEST(angle_wrapping_takes_the_short_way_round) {
     CHECK_NEAR(wrapAngle(kPi * 3), kPi, 1e-9);
@@ -300,6 +323,7 @@ TEST(angle_wrapping_takes_the_short_way_round) {
     CHECK_NEAR(lerpAngle(0, kTau - 0.2, 0.5), -0.1, 1e-9);
 }
 
+// Check that random number generator is deterministic and in range.
 // Time O(1), space O(1).
 TEST(rng_is_deterministic_and_in_range) {
     Rng a{1234}, b{1234};
@@ -321,6 +345,7 @@ TEST(rng_is_deterministic_and_in_range) {
 // JSON
 // ---------------------------------------------------------------------------
 
+// Check that JSON parses scalars and nesting.
 // Time O(bytes * log fields), space O(bytes + depth).
 TEST(json_parses_scalars_and_nesting) {
     Json j;
@@ -335,6 +360,7 @@ TEST(json_parses_scalars_and_nesting) {
     CHECK_NEAR(j["c"]["d"].asDouble(), -2.5, 1e-12);
 }
 
+// Check that JSON missing keys read as null not a crash.
 // Time O(bytes * log fields), space O(bytes + depth).
 TEST(json_missing_keys_read_as_null_not_a_crash) {
     const Json j = Json::parseOrNull(R"({"users":{}})");
@@ -345,6 +371,7 @@ TEST(json_missing_keys_read_as_null_not_a_crash) {
     CHECK_EQ(j["missing"].asString("fallback"), std::string("fallback"));
 }
 
+// Check that JSON object keys keep insertion order.
 // Time O(bytes + nodes * log fields), space O(bytes + depth).
 TEST(json_object_keys_keep_insertion_order) {
     Json j = Json::object();
@@ -361,6 +388,7 @@ TEST(json_object_keys_keep_insertion_order) {
     CHECK_EQ(j.dump(), std::string(R"({"zebra":1,"apple":2,"mango":3})"));
 }
 
+// Check that JSON round trips through dump and parse.
 // Time O(n log n), space O(bytes + depth).
 TEST(json_round_trips_through_dump_and_parse) {
     const std::string source =
@@ -375,6 +403,7 @@ TEST(json_round_trips_through_dump_and_parse) {
              std::string("$2b$12$abcdefghijklmnopqrstuv"));
 }
 
+// Check that JSON writes integers without a decimal tail.
 // Time O(bytes + nodes * log fields), space O(bytes + depth).
 TEST(json_writes_integers_without_a_decimal_tail) {
     Json j = Json::object();
@@ -384,6 +413,7 @@ TEST(json_writes_integers_without_a_decimal_tail) {
     CHECK_EQ(j.dump(), std::string(R"({"xp":125000,"ratio":0.5,"big":1758000000000})"));
 }
 
+// Check that JSON escapes and unescapes text.
 // Time O(n log n), space O(bytes + depth).
 TEST(json_escapes_and_unescapes_text) {
     Json j = Json::object();
@@ -397,6 +427,7 @@ TEST(json_escapes_and_unescapes_text) {
     CHECK_EQ(uni["s"].asString(), std::string("\xC3\xA9\xF0\x9F\x98\x80"));
 }
 
+// Check that JSON rejects malformed input without clobbering the target.
 // Time O(bytes * log fields), space O(bytes + depth).
 TEST(json_rejects_malformed_input_without_clobbering_the_target) {
     Json target = Json::parseOrNull(R"({"keep":"me"})");
@@ -412,6 +443,7 @@ TEST(json_rejects_malformed_input_without_clobbering_the_target) {
     CHECK(!Json::parse("", target, err));
 }
 
+// Check that JSON pretty printing is reparseable.
 // Time O(n log n), space O(bytes + depth).
 TEST(json_pretty_printing_is_reparseable) {
     const Json j = Json::parseOrNull(R"({"a":[1,2,{"b":null}],"c":{}})");
@@ -427,6 +459,7 @@ TEST(json_pretty_printing_is_reparseable) {
 #include "shared/game/components.h"
 #include "shared/game/rarity.h"
 
+// Check that rarity round trips through its name.
 // Time O(bytes), space O(bytes).
 TEST(rarity_round_trips_through_its_name) {
     for (int i = 0; i < kRarityCount; ++i) {
@@ -438,6 +471,7 @@ TEST(rarity_round_trips_through_its_name) {
     CHECK_EQ(parseRarity(""), Rarity::Common);
 }
 
+// Check that rarity steps clamp at both ends.
 // Time O(1), space O(1).
 TEST(rarity_steps_clamp_at_both_ends) {
     CHECK_EQ(downgradeRarity(Rarity::Common), Rarity::Common);
@@ -451,6 +485,7 @@ TEST(rarity_steps_clamp_at_both_ends) {
     CHECK_EQ(clampLadderRarity(-5), Rarity::Common);
 }
 
+// Check that rarity scaling is monotonic.
 // Time O(1), space O(1).
 TEST(rarity_scaling_is_monotonic) {
     for (int i = 1; i < kLadderRarityCount; ++i) {
@@ -471,6 +506,7 @@ TEST(rarity_scaling_is_monotonic) {
     CHECK_NEAR(petalModifierScale(Rarity::Eternal), 4.0, 1e-9);
 }
 
+// Check that universal sits above the ladder and nothing climbs to it.
 // Time O(bytes), space O(bytes).
 TEST(universal_sits_above_the_ladder_and_nothing_climbs_to_it) {
     CHECK_EQ(rarityIndex(Rarity::Universal), kLadderRarityCount);
@@ -504,6 +540,7 @@ TEST(universal_sits_above_the_ladder_and_nothing_climbs_to_it) {
         const Rarity r = static_cast<Rarity>(i);
         CHECK_NEAR(petalStrengthScale(r), petalStatScale(r), 1e-9);
     }
+    // Check whether both entries match.
     // Callback time O(1), space O(1).
     const auto same = [](double universal, double apex) {
         return std::fabs(universal - apex) <= std::fabs(apex) * 1e-12;
@@ -522,6 +559,7 @@ TEST(universal_sits_above_the_ladder_and_nothing_climbs_to_it) {
     CHECK_NEAR(reflectionScale(Rarity::Apex, Rarity::Universal), 1.0, 1e-12);
 }
 
+// Check that craft and drop odds stay in range.
 // Time O(1), space O(1).
 TEST(craft_and_drop_odds_stay_in_range) {
     for (int i = 0; i < kRarityCount; ++i) {
@@ -545,6 +583,7 @@ TEST(craft_and_drop_odds_stay_in_range) {
     }
 }
 
+// Check that stall power never exceeds full.
 // Time O(1), space O(1).
 TEST(stall_power_never_exceeds_full) {
     CHECK_NEAR(stallPower(Rarity::Rare, Rarity::Rare), 1.0, 1e-12);
@@ -554,6 +593,7 @@ TEST(stall_power_never_exceeds_full) {
     CHECK(stallPower(Rarity::Common, Rarity::Mythic) < 0.01);
 }
 
+// Check that level curve is consistent with its inverse.
 // Time O(items), space O(1).
 TEST(level_curve_is_consistent_with_its_inverse) {
     double total = 0;
@@ -570,6 +610,7 @@ TEST(level_curve_is_consistent_with_its_inverse) {
     CHECK_EQ(levelFromTotalXp(-100).level, 1);
 }
 
+// Check that level curve has no cap.
 // Time O(items), space O(1).
 TEST(level_curve_has_no_cap) {
     // Past the old 500 the curve carries on: halfway into level 600 reads as
@@ -595,6 +636,7 @@ TEST(level_curve_has_no_cap) {
     CHECK_EQ(levelFromTotalXp(std::numeric_limits<double>::quiet_NaN()).level, 1);
 }
 
+// Check that derived player stats follow the typescript level curve.
 // Time O(1), space O(1).
 TEST(derived_player_stats_follow_the_typescript_level_curve) {
     CHECK_NEAR(maxHealthForLevel(1), 110.0, 1e-9);
@@ -610,6 +652,7 @@ TEST(derived_player_stats_follow_the_typescript_level_curve) {
     CHECK_NEAR(playerRadiusForLevel(100), kPlayerBaseRadius, 1e-9);
 }
 
+// Check that movement converges to the requested velocity.
 // Time O(1), space O(1).
 TEST(movement_converges_to_the_requested_velocity) {
     MoveState state;
@@ -623,6 +666,7 @@ TEST(movement_converges_to_the_requested_velocity) {
     CHECK_NEAR(state.velocity.length(), 0.0, 0.5);
 }
 
+// Check that movement is frame rate independent.
 // Time O(1), space O(1).
 TEST(movement_is_frame_rate_independent) {
     // One big step and many small ones covering the same time must agree,
@@ -634,6 +678,7 @@ TEST(movement_is_frame_rate_independent) {
     CHECK_NEAR(coarse.velocity.x, fine.velocity.x, 1.0);
 }
 
+// Check that cursor distance maps to speed linearly then caps.
 // Time O(1), space O(1).
 TEST(cursor_distance_maps_to_speed_linearly_then_caps) {
     CHECK_NEAR(desiredVelocity(Vec2{0, 0}, kPlayerMaxSpeed).length(), 0.0, 1e-9);
@@ -648,6 +693,7 @@ TEST(cursor_distance_maps_to_speed_linearly_then_caps) {
     CHECK_NEAR(desiredVelocity(0.0, 0.0, kPlayerMaxSpeed).length(), 0.0, 1e-12);
 }
 
+// Check that sections tile the world and reject outside.
 // Time O(1), space O(1).
 TEST(sections_tile_the_world_and_reject_outside) {
     CHECK_EQ(sectionAt({1, 1}), 0);
@@ -657,6 +703,7 @@ TEST(sections_tile_the_world_and_reject_outside) {
     CHECK_EQ(sectionAt({10, kWorldSize + 1}), -1);
 }
 
+// Check that hit cooldowns gate repeat damage and prune.
 // Time O(entries), space O(entries).
 TEST(hit_cooldowns_gate_repeat_damage_and_prune) {
     HitCooldowns cd;
@@ -679,6 +726,7 @@ TEST(hit_cooldowns_gate_repeat_damage_and_prune) {
     CHECK_EQ(cd.entries.size(), std::size_t(1));
 }
 
+// Check that hit cooldowns try arm gates per victim and reuses spent slots.
 // Time O(entries), space O(1).
 TEST(hit_cooldowns_try_arm_gates_per_victim_and_reuses_spent_slots) {
     HitCooldowns cd;
@@ -698,6 +746,7 @@ TEST(hit_cooldowns_try_arm_gates_per_victim_and_reuses_spent_slots) {
     CHECK(cd.ready(second, 1500));
 }
 
+// Check that bounty credits accumulate per player.
 // Time O(1), space O(1).
 TEST(bounty_credits_accumulate_per_player) {
     Bounty b;
@@ -710,6 +759,7 @@ TEST(bounty_credits_accumulate_per_player) {
     CHECK_NEAR(b.contributors()[1].damage, 5.0, 1e-9);
 }
 
+// Check that components can all be attached to one world.
 // Time O(bytes + components log components), space O(bytes + components).
 TEST(components_can_all_be_attached_to_one_world) {
     // Registering every component type and exercising an archetype move over
@@ -784,6 +834,7 @@ struct Defaults {
 } // namespace
 FLIX_COMPONENT(Defaults);
 
+// Check that components keep their in class initialisers.
 // Time O(components log components), space O(components).
 TEST(components_keep_their_in_class_initialisers) {
     // Zeroing a trivially-copyable component instead of constructing it looks
@@ -809,6 +860,7 @@ TEST(components_keep_their_in_class_initialisers) {
     CHECK_EQ(w.get<Defaults>(recycled).count, 7);
 }
 
+// Check that the game's own components arrive with their defaults.
 // Time O(components log components), space O(components).
 TEST(the_games_own_components_arrive_with_their_defaults) {
     World w;
@@ -831,6 +883,7 @@ TEST(the_games_own_components_arrive_with_their_defaults) {
     CHECK(w.get<Loadout>(p).slots[3].empty());
 }
 
+// Check that admin rarity stays outside all progression ladders.
 // Time O(bytes), space O(bytes).
 TEST(admin_rarity_stays_outside_all_progression_ladders) {
     CHECK_EQ(rarityIndex(Rarity::Admin), rarityIndex(Rarity::Universal) + 1);
@@ -843,6 +896,7 @@ TEST(admin_rarity_stays_outside_all_progression_ladders) {
     CHECK_EQ(oracleCraftCost(Rarity::Admin), 0);
 }
 
+// Check that the icosahedron ricochet limits increase with rarity.
 // Time O(1), space O(1).
 TEST(icosahedron_ricochet_limits_increase_with_rarity) {
     CHECK_EQ(icosahedronMaxHits(Rarity::Common), 4);

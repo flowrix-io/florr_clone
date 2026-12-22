@@ -17,14 +17,17 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Join the disguise test.
 // Time O(T), space O(S) (including loginNew() and joinGame()).
 bool joinDisguiseTest(Harness& h, NetClient& client, const char* name) {
     if (!loginNew(h, client, name, "password7")) return false;
     client.joinGame(1280, 720);
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; });
 }
 
+// Wear the disguise.
 // Time O(bytes + T), space O(bytes + S).
 void wear(Harness& h, const char* name, const char* petal, std::size_t slot = 0,
           Rarity rarity = Rarity::Common) {
@@ -34,6 +37,7 @@ void wear(Harness& h, const char* name, const char* petal, std::size_t slot = 0,
     GameServerPeer::applyAccount(h.server, name);
 }
 
+// Take off.
 // Time O(bytes + T), space O(bytes + S) (including record() and applyAccount()).
 void takeOff(Harness& h, const char* name, std::size_t slot = 0) {
     auto& record = GameServerPeer::record(h.server, name);
@@ -44,6 +48,7 @@ void takeOff(Harness& h, const char* name, std::size_t slot = 0) {
 
 /// Carries `name` onto band ground and keeps it alive there: a bare flower in
 /// a band is dead to its mobs in seconds, long before a slow reload runs out.
+/// Set up the stand-in band.
 /// Time O(bytes + T), space O(bytes + S).
 void standInBand(Harness& h, const char* name) {
     Vec2 at;
@@ -56,6 +61,7 @@ void standInBand(Harness& h, const char* name) {
     }
 }
 
+// Check whether the entry has already been seen.
 // Time O(1), space O(1) (expected).
 const RemoteEntity* seen(const NetClient& client, Entity body, World& world) {
     const NetId* id = world.tryGet<NetId>(body);
@@ -67,6 +73,7 @@ const RemoteEntity* seen(const NetClient& client, Entity body, World& world) {
 
 } // namespace
 
+// Check that the disguise petal is shipped as a worn petal.
 // Time O(setup + T), space O(state + S).
 TEST(the_disguise_petal_is_shipped_as_a_worn_petal) {
     Harness h("disguise-content", {}, dataDir(), 0);
@@ -88,6 +95,7 @@ TEST(the_disguise_petal_is_shipped_as_a_worn_petal) {
     CHECK_NEAR(content().petalStats(index, Rarity::Universal).reloadMillis, 1000.0, 1e-6);
 }
 
+// Check that a disguise goes up only once its reload has run out.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disguise_goes_up_only_once_its_reload_has_run_out) {
     Harness h("disguise-reload", {}, dataDir(), 0);
@@ -103,12 +111,14 @@ TEST(a_disguise_goes_up_only_once_its_reload_has_run_out) {
     // Most of a common's 20 s: still reloading, still a flower.
     h.step(net::kTicksPerSecond * 19, {&alice});
     CHECK(!world.get<PlayerVisuals>(body).disguised());
+    // Check whether the player is disguised.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return world.get<PlayerVisuals>(body).disguised(); },
                       net::kTicksPerSecond * 3));
     CHECK(h.clock - equipped >= 20000.0 - net::kTickMillis);
 }
 
+// Check that a worn disguise takes on a mob of the band and every viewer sees it.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_worn_disguise_takes_on_a_mob_of_the_band_and_every_viewer_sees_it) {
     Harness h("disguise-worn", {}, dataDir(), 0);
@@ -130,6 +140,7 @@ TEST(a_worn_disguise_takes_on_a_mob_of_the_band_and_every_viewer_sees_it) {
     CHECK(!world.get<PlayerVisuals>(body).disguised());
 
     wear(h, "alice", "disguise", 0, Rarity::Universal);   // a 1 s reload
+    // Check whether the player is disguised.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] { return world.get<PlayerVisuals>(body).disguised(); }, 60));
     const PlayerVisuals rolled = world.get<PlayerVisuals>(body);
@@ -137,6 +148,7 @@ TEST(a_worn_disguise_takes_on_a_mob_of_the_band_and_every_viewer_sees_it) {
     CHECK(!content().mob(rolled.disguiseMob).neverAmbient);
 
     // Told to everyone, its own player included.
+    // Check whether the player is disguised.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] {
         const RemoteEntity* bySelf = seen(alice, body, world);
@@ -163,8 +175,10 @@ TEST(a_worn_disguise_takes_on_a_mob_of_the_band_and_every_viewer_sees_it) {
 
     // Off the bar, it is a flower again, on the wire too.
     takeOff(h, "alice");
+    // Check the player's disguise.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] { return !world.get<PlayerVisuals>(body).disguised(); }, 20));
+    // Check whether the player is disguised.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil(clients, [&] {
         const RemoteEntity* bySelf = seen(alice, body, world);
@@ -172,6 +186,7 @@ TEST(a_worn_disguise_takes_on_a_mob_of_the_band_and_every_viewer_sees_it) {
     }));
 }
 
+// Check that a disguise is as strong as the best disguise petal worn.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disguise_is_as_strong_as_the_best_disguise_petal_worn) {
     Harness h("disguise-tier", {}, dataDir(), 0);
@@ -183,6 +198,7 @@ TEST(a_disguise_is_as_strong_as_the_best_disguise_petal_worn) {
     standInBand(h, "alice");
 
     wear(h, "alice", "disguise", 0, Rarity::Eternal);    // a 10 s reload
+    // Check whether the player is disguised.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return world.get<PlayerVisuals>(body).disguised(); },
                       net::kTicksPerSecond * 12));
@@ -192,6 +208,7 @@ TEST(a_disguise_is_as_strong_as_the_best_disguise_petal_worn) {
     // A better one beside it sets the tier once it has reloaded, and the look
     // already up stays.
     wear(h, "alice", "disguise", 1, Rarity::Apex);       // a 5 s reload
+    // Check the expected disguise petal rarity.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] {
         return world.get<PlayerVisuals>(body).disguisePetalRarity == Rarity::Apex;
@@ -210,6 +227,7 @@ TEST(a_disguise_is_as_strong_as_the_best_disguise_petal_worn) {
     CHECK(!PlayerVisuals::foolsTier(Rarity::Super, Rarity::Universal));
 }
 
+// Check that a disguise waits for band ground to roll.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_disguise_waits_for_band_ground_to_roll) {
     // Nothing grows where no band is drawn, so there is nothing to pass for:
@@ -246,6 +264,7 @@ TEST(a_disguise_waits_for_band_ground_to_roll) {
     Vec2 band;
     CHECK(spawner.randomBandPoint(h.server.terrain(), Realm::Overworld, h.probeRng, band));
     CHECK(GameServerPeer::carry(h.server, "alice", Realm::Overworld, band));
+    // Check whether the player is disguised.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice}, [&] { return world.get<PlayerVisuals>(body).disguised(); }, 20));
 }

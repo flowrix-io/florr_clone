@@ -35,6 +35,7 @@ inline constexpr std::size_t kMaxKeyLength = 128;
 
 /// The key file for the database at `databasePath`: kKeyFileName in the same
 /// directory.
+/// Find the key file.
 /// Time O(bytes), space O(bytes).
 std::string keyFileFor(const std::string& databasePath);
 
@@ -43,19 +44,23 @@ std::string keyFileFor(const std::string& databasePath);
 /// cannot be read, or what it holds could never be typed after `/admin db` --
 /// empty, longer than kMaxKeyLength, or with a space or a control character
 /// inside it.
+/// Read the key file.
 /// Time O(bytes), space O(bytes) (the read is capped).
 bool readKeyFile(const std::string& path, std::string& keyOut, std::string& errorOut);
 
 /// Whether anything is at `path`, usable or not.
+/// Check the key file exists.
 /// Time O(1), space O(1).
 bool keyFileExists(const std::string& path);
 
 /// Writes `key` to `path` as a NEW file, readable and writable by its owner
 /// only. Fails rather than replace a file that is already there.
+/// Create the key file.
 /// Time O(bytes), space O(bytes).
 bool createKeyFile(const std::string& path, const std::string& key, std::string& errorOut);
 
 /// True for an RFC 1918 IPv4 address: 10/8, 172.16/12 or 192.168/16.
+/// Check for a private IPv4.
 /// Time O(1), space O(1).
 bool isPrivateIPv4(const std::string& address);
 
@@ -63,16 +68,19 @@ bool isPrivateIPv4(const std::string& address);
 /// the system lists them, or the first non-loopback IPv4 when none is private.
 /// Empty when there is none at all -- or no way to ask, as on the offline page,
 /// where the server lives in a browser tab.
+/// Get the private address.
 /// Time O(bytes), space O(bytes).
 std::string privateAddress();
 
 /// The key for `address` under `secret`: 16 lowercase hex characters. What a
 /// new key file is seeded with.
+/// Derive the key.
 /// Time O(bytes), space O(bytes).
 std::string deriveKey(const std::string& secret, const std::string& address);
 
 /// Whether `typed` is `key`, exactly -- it is a password, so case counts --
 /// and in constant time. Never true for an empty key.
+/// Check the key matches.
 /// Time O(bytes), space O(1).
 bool keyMatches(const std::string& typed, const std::string& key);
 

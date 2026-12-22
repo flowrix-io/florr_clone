@@ -10,6 +10,7 @@
 namespace flix {
 using namespace command;
 
+// Generate the code.
 // Time O(bytes + log fields + T), space O(bytes + S).
 void GameServer::AdminCommand::generateCode() {
     if (lacks(AdminPower::GivePetals)) return;
@@ -75,6 +76,7 @@ void GameServer::AdminCommand::generateCode() {
           (maxUses > 0 ? std::to_string(maxUses) + " use(s)" : std::string("unlimited uses")));
 }
 
+// List the codes.
 // Time O(n^2 + T), space O(bytes + S).
 void GameServer::AdminCommand::listCodes() {
     if (lacks(AdminPower::GivePetals)) return;
@@ -97,6 +99,7 @@ void GameServer::AdminCommand::listCodes() {
     }
 }
 
+// Delete the code.
 // Time O(n^2), space O(bytes).
 void GameServer::AdminCommand::deleteCode() {
     if (lacks(AdminPower::GivePetals)) return;
@@ -117,6 +120,7 @@ void GameServer::AdminCommand::deleteCode() {
     out("Code " + code + " has been deleted.");
 }
 
+// Send a notification.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::notification() {
     const std::string type = words.size() >= 2 ? lowerCase(words[1]) : std::string();
@@ -144,6 +148,7 @@ void GameServer::AdminCommand::notification() {
     out("Notification created: " + text);
 }
 
+// Clear the notifications.
 // Time O(n), space O(bytes).
 void GameServer::AdminCommand::clearNotifications() {
     Json& feed = server.database_.rawArrayTable("notifications");

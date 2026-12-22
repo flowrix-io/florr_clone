@@ -13,12 +13,14 @@
 
 namespace flix {
 
+// Access the shared JSON null value.
 // Time O(1), space O(1).
 const Json& Json::nullValue() {
     static const Json kNull;
     return kNull;
 }
 
+// Remove a member from the object.
 // Time O(fields * keyBytes), space O(1) (including key order).
 void Json::erase(const std::string& key) {
     if (fields_.erase(key) == 0) return;
@@ -34,6 +36,7 @@ void Json::erase(const std::string& key) {
 // Writing
 // ---------------------------------------------------------------------------
 
+// Escape a string for JSON.
 // Time O(bytes), space O(bytes).
 std::string jsonEscape(const std::string& in) {
     std::string out;
@@ -41,6 +44,7 @@ std::string jsonEscape(const std::string& in) {
     return out;
 }
 
+// Append an escaped JSON string.
 // Time O(bytes), space O(bytes).
 void jsonEscapeTo(std::string& out, const std::string& in) {
     // Nearly every key and string in the database needs no escape at all,
@@ -104,6 +108,7 @@ namespace {
 /// so an XP total reads as `12500`, matching what the JS writer produced.
 /// Appended to `out` rather than returned: a dump writes one of these per
 /// number, and a string per number was most of what a large row cost.
+/// Append the formatted number to the output.
 /// Time O(1), space O(1) (fixed precision).
 void formatNumberTo(std::string& out, double v) {
     if (std::isnan(v) || std::isinf(v)) {
@@ -136,6 +141,7 @@ void formatNumberTo(std::string& out, double v) {
     out.append(buf, end.ptr);
 }
 
+// Indent the next line of JSON.
 // Time O(indent * depth), space O(indent * depth).
 void writeIndent(std::string& out, int indent, int depth) {
     if (indent <= 0) return;
@@ -145,6 +151,7 @@ void writeIndent(std::string& out, int indent, int depth) {
 
 } // namespace
 
+// Append the formatted JSON to the output.
 // Time O(bytes + nodes * log fields), space O(depth + bytes) (including formatted output).
 void Json::dumpTo(std::string& out, int indent, int depth) const {
     switch (type_) {
@@ -202,6 +209,7 @@ void Json::dumpTo(std::string& out, int indent, int depth) const {
     }
 }
 
+// Format the JSON value as text.
 // Time O(bytes + nodes * log fields), space O(depth + bytes) (including formatted output).
 std::string Json::dump(int indent) const {
     std::string out;
@@ -217,9 +225,11 @@ namespace {
 
 class Parser {
   public:
+    // Initialize the parser.
     // Time O(1), space O(1).
     Parser(const std::string& text) : s_(text) {}
 
+    // Read a JSON document.
     // Time O(bytes * log fields), space O(bytes + depth) (fields per object).
     bool parse(Json& out, std::string& error) {
         skipWhitespace();
@@ -243,12 +253,14 @@ class Parser {
     int depth_ = 0;
     static constexpr int kMaxDepth = 200;
 
+    // Record the location and cause of a parse error.
     // Time O(bytes), space O(bytes).
     std::string fail(const std::string& what) {
         error_ = what + " at offset " + std::to_string(pos_);
         return error_;
     }
 
+    // Skip whitespace before the next token.
     // Time O(bytes), space O(1).
     void skipWhitespace() {
         while (pos_ < s_.size()) {
@@ -260,6 +272,7 @@ class Parser {
         }
     }
 
+    // Match a JSON literal.
     // Time O(bytes), space O(1).
     bool literal(const char* text) {
         const std::size_t n = std::strlen(text);
@@ -268,6 +281,7 @@ class Parser {
         return true;
     }
 
+    // Parse the value.
     // Time O(bytes * log fields), space O(bytes + depth) (fields per object).
     bool parseValue(Json& out) {
         if (depth_ >= kMaxDepth) {
@@ -315,6 +329,7 @@ class Parser {
         return false;
     }
 
+    // Parse the number.
     // Time O(bytes), space O(bytes).
     bool parseNumber(Json& out) {
         const char* begin = s_.c_str() + pos_;
@@ -329,6 +344,7 @@ class Parser {
         return true;
     }
 
+    // Parse the string.
     // Time O(bytes), space O(bytes).
     bool parseString(std::string& out) {
         if (s_[pos_] != '"') {
@@ -404,6 +420,7 @@ class Parser {
         }
     }
 
+    // Decode four hexadecimal digits.
     // Time O(1), space O(1).
     bool parseHex4(unsigned int& out) {
         if (pos_ + 4 > s_.size()) {
@@ -423,6 +440,7 @@ class Parser {
         return true;
     }
 
+    // Parse the array.
     // Time O(bytes * log fields), space O(bytes + depth) (fields per object).
     bool parseArray(Json& out) {
         ++pos_; // '['
@@ -458,6 +476,7 @@ class Parser {
         }
     }
 
+    // Parse the object.
     // Time O(bytes * log fields), space O(bytes + depth) (fields per object).
     bool parseObject(Json& out) {
         ++pos_; // '{'
@@ -505,6 +524,7 @@ class Parser {
 
 } // namespace
 
+// Parse a JSON document.
 // Time O(bytes * log fields), space O(bytes + depth) (fields per object).
 bool Json::parse(const std::string& text, Json& out, std::string& error) {
     Parser parser(text);
@@ -514,6 +534,7 @@ bool Json::parse(const std::string& text, Json& out, std::string& error) {
     return true;
 }
 
+// Parse the JSON or return null on failure.
 // Time O(bytes * log fields), space O(bytes + depth) (fields per object).
 Json Json::parseOrNull(const std::string& text) {
     Json out;
@@ -522,6 +543,7 @@ Json Json::parseOrNull(const std::string& text) {
     return out;
 }
 
+// Load JSON from a file.
 // Time O(bytes * log fields), space O(bytes + depth) (fields per object).
 bool Json::parseFile(const std::string& path, Json& out, std::string& error) {
     std::string text;
@@ -532,6 +554,7 @@ bool Json::parseFile(const std::string& path, Json& out, std::string& error) {
     return parse(text, out, error);
 }
 
+// Write the JSON document to a file.
 // Time O(bytes + nodes * log fields), space O(depth + bytes).
 bool Json::writeFile(const std::string& path, int indent) const {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);

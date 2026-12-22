@@ -34,6 +34,7 @@ constexpr const char* kImageHosts[] = {
     "pixabay.com",  // ://pixabay.com
 };
 
+// Check the host listed.
 // Time O(bytes), space O(bytes).
 bool hostListed(const std::string& host) {
     for (const char* entry : kImageHosts) {
@@ -48,6 +49,7 @@ bool hostListed(const std::string& host) {
     return false;
 }
 
+// Check the name character.
 // Time O(1), space O(1).
 bool nameChar(char c) {
     return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '-' || c == '_' || c == ':';
@@ -55,6 +57,7 @@ bool nameChar(char c) {
 
 /// The src of the tag spanning [open, close), read the way the client's
 /// readTag reads attributes. Empty when there is none.
+/// Get the tag source.
 /// Time O(bytes^2 + bytes * iterations + T), space O(bytes + S) (amortized).
 std::string tagSource(const std::string& s, std::size_t open, std::size_t close) {
     std::size_t i = open + 4; // past "<img"
@@ -95,6 +98,7 @@ std::string tagSource(const std::string& s, std::size_t open, std::size_t close)
 
 } // namespace
 
+// Check whether the chat image URL is allowed.
 // Time O(bytes + items), space O(bytes).
 bool chatImageUrlAllowed(const std::string& url) {
     for (const char c : url) {
@@ -137,11 +141,13 @@ bool chatImageUrlAllowed(const std::string& url) {
     return hostListed(host);
 }
 
+// Get the chat image host summary.
 // Time O(1), space O(1).
 std::string chatImageHostSummary() {
     return "tenor.com, giphy.com, klipy.com, ...";
 }
 
+// Filter the chat images.
 // Time O(bytes^2 + T), space O(bytes + S) (amortized).
 ChatImageFilter filterChatImages(const std::string& text) {
     ChatImageFilter out;

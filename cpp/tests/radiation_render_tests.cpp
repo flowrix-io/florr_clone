@@ -33,6 +33,7 @@ struct Shot {
 
 /// The frame with nothing in it, or with one uranium cloud on kAt, sent at
 /// its reach as the server sends it.
+/// Get the radiation frame.
 /// Time O(items * bytes + T), space O(S).
 Shot radiationFrame(bool withCloud) {
     Shot shot{{}, testsupport::frameCamera(kFrameSize, kAt)};
@@ -69,6 +70,7 @@ Shot radiationFrame(bool withCloud) {
 
 /// How far the cloud moved the pixel `fraction` of its radius east of its
 /// centre: the largest change in any colour channel.
+/// Look up the tint at the given position.
 /// Time O(1), space O(1).
 int tintAt(const Shot& bare, const Shot& clouded, double fraction) {
     const Vec2 screen = clouded.camera.worldToScreen(
@@ -86,6 +88,7 @@ int tintAt(const Shot& bare, const Shot& clouded, double fraction) {
 
 } // namespace
 
+// Check that a uranium cloud fades from its petal to nothing at its rim.
 // Time O(T), space O(S) (including radiationFrame()).
 TEST(a_uranium_cloud_fades_from_its_petal_to_nothing_at_its_rim) {
     // The pulse is strongest on the petal and nothing at the rim, and the

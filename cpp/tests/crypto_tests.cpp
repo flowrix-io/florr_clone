@@ -12,6 +12,7 @@ using namespace flix::crypto;
 // these stop verifying, every player is locked out of their account. Treat a
 // failure here as a release blocker, not a test to adjust.
 
+// Check that SHA-256 matches the published vectors.
 // Time O(bytes), space O(bytes).
 TEST(sha256_matches_the_published_vectors) {
     CHECK_EQ(sha256Hex("abc"),
@@ -24,6 +25,7 @@ TEST(sha256_matches_the_published_vectors) {
     CHECK_EQ(sha256Hex(std::string(1000, 'a')).size(), std::size_t(64));
 }
 
+// Check that bcrypt verifies the openbsd reference vectors.
 // Time O(bytes + rounds + passwordBytes), space O(bytes).
 TEST(bcrypt_verifies_the_openbsd_reference_vectors) {
     struct Vector { const char* password; const char* hash; };
@@ -49,6 +51,7 @@ TEST(bcrypt_verifies_the_openbsd_reference_vectors) {
     }
 }
 
+// Check that bcrypt verifies hashes written by the previous server.
 // Time O(bytes + rounds + passwordBytes), space O(bytes).
 TEST(bcrypt_verifies_hashes_written_by_the_previous_server) {
     struct Vector { const char* password; const char* hash; };
@@ -73,6 +76,7 @@ TEST(bcrypt_verifies_hashes_written_by_the_previous_server) {
     }
 }
 
+// Check that bcrypt ignores bytes past seventy two.
 // Time O(bytes + rounds + passwordBytes), space O(bytes).
 TEST(bcrypt_ignores_bytes_past_seventy_two) {
     // Documented bcrypt behaviour, and the reason the password length cap in
@@ -83,6 +87,7 @@ TEST(bcrypt_ignores_bytes_past_seventy_two) {
     CHECK(!bcryptVerify(std::string(71, 'a') + "b", hash));
 }
 
+// Check that fresh hashes round trip and use a random salt.
 // Time O(rounds + passwordBytes), space O(1).
 TEST(fresh_hashes_round_trip_and_use_a_random_salt) {
     const std::string hash = bcryptHash("correct horse battery staple", 6);
@@ -98,6 +103,7 @@ TEST(fresh_hashes_round_trip_and_use_a_random_salt) {
     CHECK(bcryptHash("same", 6) != bcryptHash("same", 6));
 }
 
+// Check that malformed hashes are refused rather than crashing.
 // Time O(rounds + passwordBytes), space O(1).
 TEST(malformed_hashes_are_refused_rather_than_crashing) {
     CHECK(!bcryptVerify("x", ""));
@@ -112,6 +118,7 @@ TEST(malformed_hashes_are_refused_rather_than_crashing) {
     CHECK(isBcryptHash("$2b$10$rzSCxDNoOpZCvoqIOV9COeDf72b.2.BrFKB.nglQgpG1r6knpj32m"));
 }
 
+// Check that constant time compare still compares.
 // Time O(bytes), space O(1).
 TEST(constant_time_compare_still_compares) {
     CHECK(constantTimeEquals("abcdef", "abcdef"));
@@ -121,6 +128,7 @@ TEST(constant_time_compare_still_compares) {
     CHECK(constantTimeEquals("", ""));
 }
 
+// Check that secure random produces distinct unpredictable tokens.
 // Time O(bytes), space O(bytes).
 TEST(secure_random_produces_distinct_unpredictable_tokens) {
     // A session token stands in for a password for thirty days, so this must

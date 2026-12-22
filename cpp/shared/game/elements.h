@@ -59,11 +59,13 @@ inline constexpr std::array<ElementalLabel, static_cast<int>(ElementalDamage::Co
     {"Overload", 0xFFD263u},
 }};
 
+// Format the elemental label.
 // Time O(1), space O(1).
 inline constexpr const ElementalLabel& elementalLabel(ElementalDamage kind) {
     return kElementalLabels[static_cast<int>(kind)];
 }
 
+// Check the bypasses elemental armor.
 // Time O(1), space O(1).
 inline constexpr bool bypassesElementalArmor(ElementalDamage element) {
     return element == ElementalDamage::Pyro || element == ElementalDamage::Hydro ||
@@ -71,6 +73,7 @@ inline constexpr bool bypassesElementalArmor(ElementalDamage element) {
            element == ElementalDamage::Overload;
 }
 
+// Calculate the elemental petal scale.
 // Time O(1), space O(1).
 inline constexpr double elementalPetalScale(bool usesMana) {
     return usesMana ? 1.25 : 0.85;
@@ -82,6 +85,7 @@ struct ElementalHit {
     ElementalDamage damage = ElementalDamage::None;
     double scale = 1.0;
 
+    // Look up the entry for the poison.
     // Time O(1), space O(1).
     constexpr ElementalHit forPoison() const {
         // Toxo poison gets the balance adjustment, but skips the direct-hit mana scale.

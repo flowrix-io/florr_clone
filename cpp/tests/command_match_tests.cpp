@@ -31,6 +31,7 @@ const std::vector<std::string> kTable = {
     "/whisper",
 };
 
+// Check which commands were offered.
 // Time O(matches + T), space O(matches + S) (including rankCommandMatches()).
 std::vector<std::string> offered(const std::string& typed) {
     std::vector<std::string> out;
@@ -40,6 +41,7 @@ std::vector<std::string> offered(const std::string& typed) {
 
 } // namespace
 
+// Check that a whole typed command is offered before the longer ones it starts.
 // Time O(bytes + T), space O(bytes + S) (including offered()).
 TEST(a_whole_typed_command_is_offered_before_the_longer_ones_it_starts) {
     // Enter completes the top row: "/admin give" must stay itself, not turn
@@ -50,12 +52,14 @@ TEST(a_whole_typed_command_is_offered_before_the_longer_ones_it_starts) {
     CHECK_EQ(offered("/admin give").size(), std::size_t(2));
 }
 
+// Check that command suggestions ignore case and doubled spaces.
 // Time O(bytes + T), space O(bytes + S) (including offered()).
 TEST(command_suggestions_ignore_case_and_doubled_spaces) {
     CHECK_EQ(offered("/ADMIN  Spawn").front(), std::string("/admin spawn"));
     CHECK_EQ(offered("/admin sp").size(), std::size_t(2));
 }
 
+// Check that a word inside a command finds it.
 // Time O(bytes + T), space O(bytes + S) (including offered()).
 TEST(a_word_inside_a_command_finds_it) {
     const std::vector<std::string> waves = offered("/admin waves");
@@ -67,6 +71,7 @@ TEST(a_word_inside_a_command_finds_it) {
     CHECK(offered("/give").empty());
 }
 
+// Check that a misspelt command is still offered.
 // Time O(bytes + T), space O(bytes + S) (including offered()).
 TEST(a_misspelt_command_is_still_offered) {
     CHECK_EQ(offered("/admin spwan").front(), std::string("/admin spawn"));
@@ -77,6 +82,7 @@ TEST(a_misspelt_command_is_still_offered) {
     CHECK(offered("/admin xyzzy").empty());
 }
 
+// Check that a line already on its arguments offers nothing.
 // Time O(T), space O(S) (including offered()).
 TEST(a_line_already_on_its_arguments_offers_nothing) {
     // Otherwise Enter would complete over what was typed instead of sending.

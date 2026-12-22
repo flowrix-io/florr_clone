@@ -17,6 +17,7 @@ constexpr std::uint32_t kGold = 0xFFD700u;
 
 } // namespace
 
+// Spawn the test entity.
 // Time O(items), space O(1) (amortized).
 void StarShower::spawn(double viewWidth) {
     if (stars_.size() >= kStars) return;
@@ -37,6 +38,7 @@ void StarShower::spawn(double viewWidth) {
     }
 }
 
+// Render the star shower.
 // Time O(items), space O(items) (amortized).
 void StarShower::draw(Canvas& canvas, double dt, double viewHeight) {
     // The reference integrates per FRAME at 60fps -- `y += vy`, `lifetime -=

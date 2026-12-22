@@ -13,11 +13,13 @@
 namespace flix {
 using namespace command;
 
+// Clear the mobs.
 // Time O(mobs + bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::clearMobs() {
     int removed = 0;
     Query<MobTag> mobs{server.world_};
     mobs.without<Pet>();
+    // Remove the matching mob.
     // Callback time O(T), space O(S) (including announceBossDefeat()).
     mobs.each([&](Entity entity, MobTag&) {
         if (server.world_.has<TrialMob>(entity)) return;
@@ -33,6 +35,7 @@ void GameServer::AdminCommand::clearMobs() {
     out("Killed " + plural(removed, "mob", "mobs") + " (pets left intact)");
 }
 
+// Spawn the requested mob.
 // Time O(items * bytes + words * bytes + T), space O(bytes + words + S) (amortized).
 void GameServer::AdminCommand::spawn() {
     if (lacks(AdminPower::SpawnMobs)) return;
@@ -41,16 +44,19 @@ void GameServer::AdminCommand::spawn() {
     //   spawn <mob> <rarity> <amount> [stack|unstack] -> N on you
     //   spawn <mob> <rarity> <x> <y>                  -> 1 at (x,y)
     //   spawn <mob> <rarity> <x> <y> <amount> [stack] -> N at (x,y)
+    // Check for a stack word.
     // Callback time O(bytes), space O(bytes).
     const auto isStackWord = [](const std::string& s) {
         const std::string k = lowerCase(s);
         return k == "stack" || k == "stacked";
     };
+    // Check for an unstack word.
     // Callback time O(bytes), space O(bytes).
     const auto isUnstackWord = [](const std::string& s) {
         const std::string k = lowerCase(s);
         return k == "unstack" || k == "unstacked" || k == "nostack";
     };
+    // Check for a stack flag.
     // Callback time O(bytes), space O(bytes).
     const auto isStackFlag = [&](const std::string& s) { return isStackWord(s) || isUnstackWord(s); };
 
@@ -250,6 +256,7 @@ void GameServer::AdminCommand::spawn() {
         words[1] + where + (count > 1 ? (stack ? ", stacked" : ", unstacked") : ""));
 }
 
+// Manage Universal spawns.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::universal() {
     if (lacks(AdminPower::SpawnMobs)) return;
@@ -257,6 +264,7 @@ void GameServer::AdminCommand::universal() {
     if (!answer.empty()) out(answer);
 }
 
+// Trigger the spawn.
 // Time O(words * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::triggerSpawn() {
     if (lacks(AdminPower::SpawnMobs)) return;
@@ -280,6 +288,7 @@ void GameServer::AdminCommand::triggerSpawn() {
         biomeName += words[i];
     }
     // Biome names: every staged map's, once each, in map order.
+    // Get the biome list.
     // Callback time O(n^2), space O(maps + bytes) (amortized).
     const auto biomeList = [&] {
         std::vector<std::string> names;
@@ -348,6 +357,7 @@ void GameServer::AdminCommand::triggerSpawn() {
     }
 }
 
+// Spawn an NPC.
 // Time O(items * bytes + words * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::spawnNpc() {
     // A mob all the same, and `hostile` stands it on the mobs' side.
@@ -422,6 +432,7 @@ void GameServer::AdminCommand::spawnNpc() {
         " side) at your location");
 }
 
+// Clear the NPCs.
 // Time O(n^2), space O(bytes).
 void GameServer::AdminCommand::clearNpcs() {
     // Every NPC, map-placed or not. The map's own are back on the next
@@ -429,6 +440,7 @@ void GameServer::AdminCommand::clearNpcs() {
     // whatever spawn_npc put down.
     int removed = 0;
     Query<NpcTag> npcs{server.world_};
+    // Count matching NPCs.
     // Callback time O(n), space O(1).
     npcs.each([&](Entity entity, NpcTag&) {
         // As a flower's body goes: a titan's ring and anything it summoned

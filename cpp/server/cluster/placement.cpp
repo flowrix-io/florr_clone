@@ -15,6 +15,7 @@ struct Tally {
     std::vector<int> count;
 };
 
+// Get the tally.
 // Time O(biomes + servers), space O(servers).
 Tally tally(const std::vector<BiomeLoad>& biomes, const std::vector<ServerLoad>& servers) {
     Tally t;
@@ -29,6 +30,7 @@ Tally tally(const std::vector<BiomeLoad>& biomes, const std::vector<ServerLoad>&
     return t;
 }
 
+// Check whether the placement is up.
 // Time O(1), space O(1).
 bool isUp(const std::vector<ServerLoad>& servers, int server) {
     return server >= 0 && server < static_cast<int>(servers.size()) &&
@@ -37,6 +39,7 @@ bool isUp(const std::vector<ServerLoad>& servers, int server) {
 
 } // namespace
 
+// Place the orphans.
 // Time O(n^2), space O(biomes + items + servers) (amortized).
 std::vector<Move> placeOrphans(const std::vector<BiomeLoad>& biomes,
                                const std::vector<ServerLoad>& servers) {
@@ -46,6 +49,7 @@ std::vector<Move> placeOrphans(const std::vector<BiomeLoad>& biomes,
     }
     // Heaviest first is what makes a greedy deal come out even; the order
     // given settles ties, so two gateways would deal the same hand.
+    // Compare orphans for sorting.
     // Callback time O(1), space O(1).
     std::stable_sort(orphans.begin(), orphans.end(), [&](int a, int b) {
         return biomes[static_cast<std::size_t>(a)].cost > biomes[static_cast<std::size_t>(b)].cost;
@@ -53,6 +57,7 @@ std::vector<Move> placeOrphans(const std::vector<BiomeLoad>& biomes,
 
     Tally t = tally(biomes, servers);
     std::vector<Move> moves;
+    // Get the full.
     // Callback time O(1), space O(1).
     const auto full = [&](std::size_t s) {
         // Never all of them, but where nowhere else will do.
@@ -60,6 +65,7 @@ std::vector<Move> placeOrphans(const std::vector<BiomeLoad>& biomes,
     };
     // Those with a home first, so that what is dealt to the quietest server is
     // dealt around them.
+    // Prefer biomes whose servers are online.
     // Callback time O(1), space O(1).
     std::stable_partition(orphans.begin(), orphans.end(), [&](int orphan) {
         return isUp(servers, biomes[static_cast<std::size_t>(orphan)].home);
@@ -86,6 +92,7 @@ std::vector<Move> placeOrphans(const std::vector<BiomeLoad>& biomes,
     return moves;
 }
 
+// Find the realms ready to return to their home server.
 // Time O(biomes + servers), space O(biomes + servers) (amortized).
 std::vector<Move> homecomings(const std::vector<BiomeLoad>& biomes,
                               const std::vector<ServerLoad>& servers) {
@@ -104,6 +111,7 @@ std::vector<Move> homecomings(const std::vector<BiomeLoad>& biomes,
     return moves;
 }
 
+// Balance the biomes across available servers.
 // Time O(servers + biomes), space O(servers).
 Move rebalance(const std::vector<BiomeLoad>& biomes, const std::vector<ServerLoad>& servers) {
     const Tally t = tally(biomes, servers);

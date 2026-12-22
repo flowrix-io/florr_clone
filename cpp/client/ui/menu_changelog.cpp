@@ -696,6 +696,7 @@ constexpr ChangelogEntry kChangelog[] = {
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
 
+// Change the count.
 // Time O(changes), space O(1).
 int changeCount(const ChangelogEntry& entry) {
     int count = 0;
@@ -708,6 +709,7 @@ int changeCount(const ChangelogEntry& entry) {
 /// words. A line carrying a link is left whole, since its link's underline and
 /// hit box are laid out along one row; a single word wider than the line is
 /// left to overhang rather than be cut.
+/// Wrap the change.
 /// Time O(bytes^2), space O(bytes) (amortized).
 std::vector<std::string> wrapChange(const std::string& change, double maxWidth) {
     if (maxWidth <= 0.0 || change.find("link:") != std::string::npos ||
@@ -739,6 +741,7 @@ std::vector<std::string> wrapChange(const std::string& change, double maxWidth) 
 /// How far a change is nested: every two leading spaces push its bullet one
 /// bullet-indent further right, so a release can group changes under a
 /// heading ("Buffs:" with the buffs beneath it).
+/// Change the depth.
 /// Time O(iterations), space O(1).
 int changeDepth(const char* change) {
     int depth = 0;
@@ -748,17 +751,20 @@ int changeDepth(const char* change) {
 }
 
 /// A change without its nesting spaces.
+/// Change the text.
 /// Time O(bytes + iterations), space O(bytes).
 std::string changeText(const char* change) {
     return change + changeDepth(change) * 2;
 }
 
 /// The wrap width left to a change once its nesting is taken off.
+/// Calculate the nested width.
 /// Time O(iterations), space O(1).
 double nestedWidth(const char* change, double maxWidth) {
     return maxWidth - kBulletIndent * static_cast<double>(changeDepth(change));
 }
 
+// Change the height.
 // Time O(bytes^2 + iterations), space O(bytes).
 double changeHeight(const char* change, double maxWidth) {
     return kBulletPitch +
@@ -766,6 +772,7 @@ double changeHeight(const char* change, double maxWidth) {
                             wrapChange(changeText(change), nestedWidth(change, maxWidth)).size() - 1);
 }
 
+// Calculate the entry height.
 // Time O(changes + T), space O(S) (including changeCount() and changeHeight()).
 double entryHeight(const ChangelogEntry& entry, double maxWidth) {
     double height = kDatePitch + kEntryGap;
@@ -801,19 +808,23 @@ struct ThumbDrag {
     double startOffset = 0;
 };
 
+// Get the thumb drag.
 // Time O(1), space O(1).
 ThumbDrag& thumbDrag() {
     static ThumbDrag drag;
     return drag;
 }
 
+// Check for whitespace.
 // Time O(1), space O(1).
 bool isSpaceByte(char c) {
     return std::isspace(static_cast<unsigned char>(c)) != 0;
 }
 
+// Check for the scheme.
 // Time O(bytes), space O(1).
 bool hasScheme(const std::string& url) {
+    // Check for the expected prefix.
     // Callback time O(bytes), space O(1).
     const auto starts = [&url](const char* prefix) {
         const std::size_t n = std::char_traits<char>::length(prefix);
@@ -826,6 +837,7 @@ bool hasScheme(const std::string& url) {
     return starts("http://") || starts("https://");
 }
 
+// Normalize the URL.
 // Time O(bytes), space O(bytes).
 std::string normalizeUrl(const std::string& raw) {
     return hasScheme(raw) ? raw : "https://" + raw;
@@ -833,6 +845,7 @@ std::string normalizeUrl(const std::string& raw) {
 
 /// `new URL(u).host + pathname`, with a trailing slash trimmed: a link is
 /// shown by where it goes, not by how it was written.
+/// Get the link label.
 /// Time O(bytes), space O(bytes).
 std::string linkLabel(const std::string& raw) {
     const std::string url = normalizeUrl(raw);
@@ -846,6 +859,7 @@ std::string linkLabel(const std::string& raw) {
 
 /// Splits a change line on `link:<token>`, exactly as the reference's regex
 /// does. A bare "link:" with no token after it is not a match and stays text.
+/// Parse the change.
 /// Time O(bytes * iterations + bytes^2), space O(bytes) (amortized).
 std::vector<Segment> parseChange(const std::string& change) {
     std::vector<Segment> segments;
@@ -877,6 +891,7 @@ std::vector<Segment> parseChange(const std::string& change) {
 /// its black outline sits ON TOP of the white dot instead of behind it. At
 /// 14px that outline is most of what the bullet looks like, which is why the
 /// order is reproduced rather than routed through ui::text().
+/// Render the bullet.
 /// Time O(bytes + pixels), space O(bytes + pixels).
 void drawBullet(Canvas& canvas, double x, double y, double strokeWidth) {
     TextStyle style;
@@ -894,6 +909,7 @@ void drawBullet(Canvas& canvas, double x, double y, double strokeWidth) {
 /// reference because a link underline leaves it at 1 for every bullet after
 /// it, which the reference does by leaking ctx.lineWidth. The line's own text
 /// takes the shared outline.
+/// Render the change.
 /// Time O(items * bytes + T), space O(bytes + S) (amortized).
 void drawChange(Canvas& canvas, const std::string& change, double x, double y, double& strokeWidth,
                 std::vector<LinkHit>& links) {
@@ -925,22 +941,26 @@ void drawChange(Canvas& canvas, const std::string& change, double x, double y, d
 
 } // namespace
 
+// Get the number of changelog releases.
 // Time O(1), space O(1).
 int changelogReleaseCount() {
     return kEntryCount;
 }
 
+// Get the preferred width.
 // Time O(1), space O(1).
 double ChangelogPanel::preferredWidth() {
     return 600.0;
 }
 
+// Reset the changelog panel.
 // Time O(1), space O(1).
 void ChangelogPanel::reset() {
     scroll_ = {};
     thumbDrag() = {};
 }
 
+// Render the changelog panel.
 // Time O(n^2 + T), space O(bytes + S).
 bool ChangelogPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;

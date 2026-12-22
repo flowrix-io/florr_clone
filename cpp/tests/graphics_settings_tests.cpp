@@ -23,8 +23,10 @@ constexpr int kFrameSize = 160;
 constexpr Vec2 kAt{1000.0, 1000.0};
 constexpr std::uint32_t kMobNetId = 77;
 
+// Load the shipped sprites.
 // Time O(T), space O(S).
 const SpriteCache& shippedSprites() {
+    // Prepare the test sprites.
     // Callback time O(T), space O(S) (including build() and shippedContent()).
     static const SpriteCache sprites = [] {
         SpriteCache cache;
@@ -34,6 +36,7 @@ const SpriteCache& shippedSprites() {
     return sprites;
 }
 
+// Look up the mob at the given position.
 // Time O(bytes + T), space O(bytes + S) (including mobIndex() and shippedContent()).
 RemoteEntity mobAt(const char* id, Vec2 at) {
     RemoteEntity mob;
@@ -46,12 +49,14 @@ RemoteEntity mobAt(const char* id, Vec2 at) {
     return mob;
 }
 
+// Use the shipped art.
 // Time O(T), space O(S) (including shippedContent() and shippedSprites()).
 void useShippedArt(WorldRenderer& renderer) {
     renderer.setContent(&testsupport::shippedContent());
     renderer.setSprites(&shippedSprites());
 }
 
+// Get the corresponding animation frame.
 // Time O(T), space O(S) (including draw()).
 std::vector<std::uint8_t> frameOf(WorldRenderer& renderer, const WorldView& view,
                                   double timeSeconds) {
@@ -62,6 +67,7 @@ std::vector<std::uint8_t> frameOf(WorldRenderer& renderer, const WorldView& view
 
 /// The frame just after a ladybug the renderer had drawn is killed, with the
 /// death animation on or off.
+/// Get the frame after kill.
 /// Time O(T), space O(S) (including useShippedArt() and setRealm()).
 std::vector<std::uint8_t> frameAfterKill(bool animation) {
     WorldRenderer renderer;
@@ -86,6 +92,7 @@ std::vector<std::uint8_t> frameAfterKill(bool animation) {
 
 } // namespace
 
+// Check that a killed mob balloons out only with the death animation on.
 // Time O(T), space O(S) (including useShippedArt() and setRealm()).
 TEST(a_killed_mob_balloons_out_only_with_the_death_animation_on) {
     WorldRenderer empty;
@@ -99,11 +106,13 @@ TEST(a_killed_mob_balloons_out_only_with_the_death_animation_on) {
     CHECK_EQ(testsupport::differingPixels(blank, frameAfterKill(false)), 0);
 }
 
+// Check that mob animation FPS holds a pose for the length of its frame.
 // Time O(T), space O(S) (including differingPixels()).
 TEST(mob_animation_fps_holds_a_pose_for_the_length_of_its_frame) {
     // A sandstorm spins on its own clock, which moves on by however far the
     // frame clock did since it was last drawn. Three frames of one renderer:
     // first sight at 1.0 s, then 1.15 s, then 1.25 s.
+    // Get the frames.
     // Callback time O(T), space O(S) (including useShippedArt() and setRealm()).
     const auto frames = [](double fps) {
         WorldRenderer renderer;
@@ -127,6 +136,7 @@ TEST(mob_animation_fps_holds_a_pose_for_the_length_of_its_frame) {
     CHECK(testsupport::differingPixels(stepped[1], stepped[2]) > 0);
 }
 
+// Check that a logged line reaches the on screen console.
 // Time O(bytes + lines), space O(bytes).
 TEST(a_logged_line_reaches_the_on_screen_console) {
     clientLog(LogLevel::Warning, "[test] console line %d", 42);

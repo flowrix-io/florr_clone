@@ -45,11 +45,13 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+// Get the time in milliseconds since.
 // Time O(1), space O(1).
 double millisSince(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
+// Get the percentile.
 // Time O(samples log samples), space O(log samples).
 double percentile(std::vector<double> samples, double p) {
     if (samples.empty()) return 0.0;
@@ -68,6 +70,7 @@ bool gVeterans = false;
 /// The admin and every fighter, made before the server opens the database:
 /// signing that many up over the wire would trip the per-address limit on
 /// new accounts.
+/// Set up the accounts.
 /// Time O(n^3 + T), space O(bytes + S).
 void seedAccounts(const std::string& path) {
     Database db;
@@ -117,6 +120,7 @@ constexpr const char* const kMobRarities[] = {"epic", "legendary", "mythic", "ul
 
 } // namespace
 
+// Run the combat bench tool.
 // Time O(n^3 log n + T), space O(n^2 + S) (amortized).
 int main(int argc, char** argv) {
     const double seconds = argc > 1 ? std::atof(argv[1]) : 20.0;
@@ -155,9 +159,11 @@ int main(int argc, char** argv) {
         clients.back()->joinGame(1920, 1080, {}, name);
         all.push_back(clients.back().get());
     }
+    // Check whether the client is in the game.
     // Callback time O(items), space O(1).
     if (!h.stepUntil(all, [&] {
             return std::all_of(all.begin(), all.end(),
+                               // Check the entry against the requested status.
                                // Callback time O(1), space O(1).
                                [](NetClient* c) { return c->status() == NetClient::Status::Playing; });
         })) {
@@ -200,10 +206,12 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Count the mobs.
     // Callback time O(mobs), space O(1).
     const auto countMobs = [&] {
         int n = 0;
         Query<MobTag, Transform> mobs{world};
+        // Count matching mobs.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&, Transform& at) {
             if (at.realm == realm && (at.position - centre).length() < 2500.0) ++n;
@@ -268,6 +276,7 @@ int main(int argc, char** argv) {
         }
         std::size_t shots = 0;
         Query<ProjectileTag> projectiles{world};
+        // Count matching projectiles.
         // Callback time O(1), space O(1).
         projectiles.each([&](Entity, ProjectileTag&) { ++shots; });
         peakShots = std::max(peakShots, shots);
@@ -282,6 +291,7 @@ int main(int argc, char** argv) {
     std::size_t mobsInWorld = 0;
     {
         Query<MobTag> mobs{world};
+        // Count matching mobs.
         // Callback time O(1), space O(1).
         mobs.each([&](Entity, MobTag&) { ++mobsInWorld; });
     }

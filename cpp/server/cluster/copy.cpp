@@ -39,6 +39,7 @@ constexpr std::size_t kCopyBacklogBytes = 2u << 20;
 constexpr double kCopySaveIntervalMillis = 30000.0;
 constexpr double kCopySaveSliceMillis = 2.0;
 
+// Store the row ref.
 // Time O(bytes + nodes * log fields), space O(bytes + depth).
 void putRowRef(ByteWriter& w, const Database& database, Database::Part part, const std::string& key) {
     std::string text;
@@ -51,6 +52,7 @@ void putRowRef(ByteWriter& w, const Database& database, Database::Part part, con
 
 /// What tells one database from another, and a copy of it from a stranger's.
 /// Hashed, since the secret itself is nobody's to find in a second file.
+/// Copy the lineage.
 /// Time O(bytes + nodes * log fields), space O(bytes + depth).
 std::string copyLineage(const Database& copy) {
     std::string secret;
@@ -58,6 +60,7 @@ std::string copyLineage(const Database& copy) {
     return crypto::sha256Hex("copy of " + secret);
 }
 
+// Look up the database at the given position.
 // Time O(bytes), space O(bytes).
 bool databaseAt(const std::string& path) {
     for (const char* suffix : {"", ".journal", ".journal.next"}) {
@@ -73,6 +76,7 @@ bool databaseAt(const std::string& path) {
 
 // -- the gateway -------------------------------------------------------------
 
+// Start copying the gateway database.
 // Time O(bytes + T), space O(S).
 void GameServer::gwBeginCopy(int slot) {
     Gateway::Server& server = *gateway_->bySlot(slot);
@@ -89,9 +93,11 @@ void GameServer::gwBeginCopy(int slot) {
                 server.copy.size());
 }
 
+// Process the copies on the gateway.
 // Time O(n^2 + T), space O(strings + S) (expected).
 void GameServer::gwServiceCopies(double now, bool everything) {
     Gateway& g = *gateway_;
+    // Send the prepared message.
     // Callback time O(T), space O(S) (including raw() and gwSend()).
     const auto send = [&](Gateway::Server& server, std::uint16_t count, const ByteWriter& rows) {
         ByteWriter w;
@@ -130,6 +136,7 @@ void GameServer::gwServiceCopies(double now, bool everything) {
     g.nextCopyMillis = now + kCopyIntervalMillis;
     ByteWriter rows;
     std::uint16_t count = 0;
+    // Write the pending output.
     // Callback time O(servers + T), space O(S).
     const auto flush = [&] {
         if (count == 0) return;
@@ -149,6 +156,7 @@ void GameServer::gwServiceCopies(double now, bool everything) {
     flush();
 }
 
+// Copy the state on the gateway.
 // Time O(bytes + servers), space O(bytes).
 std::string GameServer::gwCopyState(int slot) const {
     const Gateway::Server& server = *gateway_->bySlot(slot);
@@ -165,6 +173,7 @@ std::string GameServer::gwCopyState(int slot) const {
 
 // -- a server ----------------------------------------------------------------
 
+// Copy the message on the shard.
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::shCopyMessage(std::uint8_t message, ByteReader& reader) {
     Shard& s = *shard_;
@@ -225,6 +234,7 @@ void GameServer::shCopyMessage(std::uint8_t message, ByteReader& reader) {
     }
 }
 
+// Process the copy on the shard.
 // Time O(bytes + T), space O(S).
 void GameServer::shServiceCopy(double now) {
     Shard& s = *shard_;

@@ -28,6 +28,7 @@ struct HelGround {
     const MapData* map = nullptr;
     bool loaded = false;
     std::vector<const MapElement*> bands;
+    // Initialize the Hel ground.
     // Time O(elements + bands log bands + T), space O(log bands + S) (amortized).
     HelGround() {
         std::string error;
@@ -39,26 +40,32 @@ struct HelGround {
         if (!map) { loaded = false; return; }
         for (const auto& element : map->elements())
             if (element.isSpawnBand()) bands.push_back(&element);
+        // Compare bands by difficulty.
         // Callback time O(1), space O(1).
         std::sort(bands.begin(), bands.end(), [](const auto* a, const auto* b) {
             return a->difficulty < b->difficulty;
         });
     }
 };
+// Get the Hel ground.
 // Time O(T), space O(S) (including HelGround()).
 const HelGround& helGround() { static const HelGround ground; return ground; }
+// Find the center of the cell.
 // Time O(1), space O(1).
 Vec2 centreOfCell(int x, int y) { return {(x + .5) * 256, (y + .5) * 256}; }
 }
 
 namespace {
 /// The ring map's size, in tiles, and the tier a band stands for.
+/// Get the Hel size.
 /// Time O(T), space O(S) (including helGround()).
 int helSize() { return helGround().map != nullptr ? helGround().map->width() : 0; }
+// Get the band tier.
 // Time O(1), space O(1).
 int bandTier(const MapElement& band) { return rarityIndex(dominantTierForDifficulty(band.difficulty)); }
 }
 
+// Check that Hel zones progress from common to ultra and keep super boss opportunities.
 // Time O(bands + files * bytes + T), space O(S).
 TEST(hel_zones_progress_from_common_to_ultra_and_keep_super_boss_opportunities) {
     // Hel is seven rings round an ultra pit: common outermost, each ring a
@@ -95,6 +102,7 @@ TEST(hel_zones_progress_from_common_to_ultra_and_keep_super_boss_opportunities) 
     }
 }
 
+// Check that Hel zones every open cell has one band and is reachable from common.
 // Time O(n^3 + T), space O(iterations + S) (amortized).
 TEST(hel_zones_every_open_cell_has_one_band_and_is_reachable_from_common) {
     const auto& ground = helGround(); CHECK(ground.loaded);
@@ -143,6 +151,7 @@ TEST(hel_zones_every_open_cell_has_one_band_and_is_reachable_from_common) {
     CHECK_EQ(reached, openCount);
 }
 
+// Check that Hel zones all arrivals use the preserved Hel door on common ground.
 // Time O(T), space O(S) (including helGround() and playerSpawn()).
 TEST(hel_zones_all_arrivals_use_the_preserved_hel_door_on_common_ground) {
     const auto& ground = helGround(); CHECK(ground.loaded);
@@ -153,8 +162,10 @@ TEST(hel_zones_all_arrivals_use_the_preserved_hel_door_on_common_ground) {
     for (int i = 0; i < 200; ++i) {
         Vec2 at;
         // Common ground: one of the outer ring's bands, whichever it is.
+        // Respond to the common event.
         // Callback time O(bands * vertices), space O(1).
         const auto onCommon = [&](Vec2 p) {
+            // Check whether the entry matches.
             // Callback time O(vertices), space O(1).
             return std::any_of(ground.bands.begin(), ground.bands.end(), [&](const MapElement* band) {
                 return bandTier(*band) == 0 && band->contains(p);
@@ -168,6 +179,7 @@ TEST(hel_zones_all_arrivals_use_the_preserved_hel_door_on_common_ground) {
     }
 }
 
+// Check that Hel zones real map renders without signs.
 // Time O(n^3 + T), space O(bytes + S).
 TEST(hel_zones_real_map_renders_without_signs) {
     const auto& ground = helGround(); CHECK(ground.loaded);

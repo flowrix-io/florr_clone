@@ -99,6 +99,7 @@ inline constexpr double kItemTilePlateShade = 0.8;
 ///
 /// `facesInward` turns each icon of a stack to point at the cluster's centre
 /// instead of away from it, as the world draws a `clumpFacesInward` clump.
+/// Render the petal cluster.
 /// Time O(T), space O(S) (including clusterShape()).
 void drawPetalCluster(Canvas&, const SpriteCache&, std::uint16_t petalIndex, Rarity rarity,
                       double sizeStat, int count, double cx, double cy, double maxDiameter,
@@ -119,6 +120,7 @@ struct PetalIconMetric {
     double diameter = 0;
     double tilt = 0;
 };
+// Get the petal icon metric.
 // Time O(n^2), space O(bytes).
 PetalIconMetric petalIconMetric(std::uint16_t petalIndex, double sizeStat,
                                 const SpriteCache* sprites = nullptr);
@@ -195,6 +197,7 @@ struct ItemTile {
 
 /// Draws `tile` centred in `rect`, scaled from the 60x60 design cell to the
 /// shorter of the rect's sides.
+/// Render the item tile.
 /// Time O(T), space O(S) (including draw calls).
 void drawItemTile(Canvas&, const SpriteCache&, Rect rect, const ItemTile& tile);
 
@@ -205,6 +208,7 @@ void drawItemTile(Canvas&, const SpriteCache&, Rect rect, const ItemTile& tile);
 /// in, so no surface can be the one that forgot. The App binds it once to the
 /// profile NetClient keeps; unbound (a tool, a test) a tile draws the petal's
 /// own count.
+/// Set the viewer skills.
 /// Time O(1), space O(1).
 void setViewerSkills(const SkillSet* skills);
 
@@ -212,6 +216,7 @@ void setViewerSkills(const SkillSet* skills);
 /// K/M/B -- "12.3K", "456K", "2.1B" -- so a stack of billions still fits on
 /// the tile it labels instead of running across its neighbours. Rounded DOWN:
 /// a badge never claims a petal the account does not have.
+/// Get the stack count text.
 /// Time O(bytes), space O(bytes).
 std::string stackCountText(std::uint64_t count);
 
@@ -232,6 +237,7 @@ inline constexpr double kDropPulseAmount = 0.03;
 
 /// A drop's scale at `timeSeconds`, at `amount` of breath (the ground's own by
 /// default).
+/// Drop the pulse.
 /// Time O(1), space O(1).
 inline double dropPulse(double timeSeconds, double amount = kDropPulseAmount) {
     return 1.0 + std::sin(timeSeconds * kDropPulseRate) * amount;

@@ -16,6 +16,7 @@ namespace flix {
 
 namespace {
 
+// Get the reusable corruption.
 // Time O(1), space O(1).
 Rarity reusableCorruption(const Loadout& loadout, std::uint16_t corruptionIndex) {
     Rarity found = Rarity::Common;
@@ -32,6 +33,7 @@ Rarity reusableCorruption(const Loadout& loadout, std::uint16_t corruptionIndex)
 
 } // namespace
 
+// Get the Hel confinement remaining.
 // Time O(log fields + bytes), space O(bytes).
 double GameServer::helConfinementRemaining(const Session& session) const {
     const PlayerRecord* record = database_.findProgress(session.userId);
@@ -40,6 +42,7 @@ double GameServer::helConfinementRemaining(const Session& session) const {
     return std::isfinite(until) ? std::max(0.0, until - database_.nowMillis()) : 0.0;
 }
 
+// Restore the Hel corruption.
 // Time O(log fields + bytes), space O(bytes).
 void GameServer::restoreHelCorruption(Session& session, Entity body) {
     const PlayerRecord* record = database_.findProgress(session.userId);
@@ -54,6 +57,7 @@ void GameServer::restoreHelCorruption(Session& session, Entity body) {
     }
 }
 
+// Clear the Hel corruption.
 // Time O(log fields + bytes), space O(bytes).
 void GameServer::clearHelCorruption(Session& session) {
     const PlayerRecord* before = database_.findProgress(session.userId);
@@ -69,6 +73,7 @@ void GameServer::clearHelCorruption(Session& session) {
     }
 }
 
+// Activate the Hel corruption.
 // Time O(n + T), space O(bytes + nodes + S).
 void GameServer::activateHelCorruption(Session& session) {
     if (!session.playing() || session.userId.empty() || session.arena || session.eventKit ||
@@ -128,6 +133,7 @@ void GameServer::activateHelCorruption(Session& session) {
     }
 }
 
+// Update the reusable corruption.
 // Time O(sessions + bytes + players * items), space O(sessions + bytes) (expected, amortized).
 void GameServer::updateReusableCorruption(double nowMillis) {
     const auto corruptionIndex = content().petalIndex("corruption");
@@ -150,6 +156,7 @@ void GameServer::updateReusableCorruption(double nowMillis) {
     }
 
     Query<PlayerTag, Transform, PlayerVisuals> players{world_};
+    // Process each player.
     // Callback time O(items), space O(1) (expected).
     players.each([&](Entity body, PlayerTag&, Transform& at, PlayerVisuals& visuals) {
         const bool wasCorrupted = visuals.isCorrupted();
@@ -158,6 +165,7 @@ void GameServer::updateReusableCorruption(double nowMillis) {
         visuals.corruptionNearby =
             visuals.equippedCorruption == Rarity::Common && !auras.empty() &&
             isStanding(world_, body) &&
+            // Check the entry against the requested realm and position.
             // Callback time O(1), space O(1).
             std::any_of(auras.begin(), auras.end(), [&](const RealmPoint& aura) {
                 return aura.realm == at.realm && distanceSq(aura.position, at.position) <=
@@ -172,6 +180,7 @@ void GameServer::updateReusableCorruption(double nowMillis) {
     });
 }
 
+// Place the dark mark.
 // Time O(n), space O(bytes) (amortized).
 bool GameServer::placeDarkMark(Entity petal, Entity target, double nowMillis) {
     const PetalInstance* source = world_.tryGet<PetalInstance>(petal);
@@ -193,6 +202,7 @@ bool GameServer::placeDarkMark(Entity petal, Entity target, double nowMillis) {
     if (const Unrevivable* lock = world_.tryGet<Unrevivable>(target);
         lock && lock->active(nowMillis) && source->rarity != Rarity::Admin)
         return false;
+    // Check the entry against the requested owner and target.
     // Callback time O(1), space O(1).
     if (std::any_of(darkMarks_.begin(), darkMarks_.end(), [&](const PlacedDarkMark& mark) {
             return mark.owner == source->owner && mark.target == target && world_.isAlive(mark.petal);
@@ -239,6 +249,7 @@ bool GameServer::placeDarkMark(Entity petal, Entity target, double nowMillis) {
     return true;
 }
 
+// Complete the dark mark.
 // Time O(n + T), space O(nodes + bytes + S).
 bool GameServer::completeDarkMark(Entity owner, Entity target) {
     Session* victim = sessionForEntity(target);
@@ -273,6 +284,7 @@ bool GameServer::completeDarkMark(Entity owner, Entity target) {
     return true;
 }
 
+// Process the Hel petals.
 // Time O(n^2 + T), space O(S).
 void GameServer::serviceHelPetals(double nowMillis) {
     for (std::size_t i = 0; i < darkMarks_.size();) {
@@ -305,6 +317,7 @@ void GameServer::serviceHelPetals(double nowMillis) {
     if (index == kInvalidIndex) return;
     std::vector<Entity> petals;
     Query<PetalInstance, Transform, Health> candidates{world_};
+    // Collect matching entities.
     // Callback time O(1), space O(1) (amortized).
     candidates.each([&](Entity entity, PetalInstance& instance, Transform&, Health& health) {
         if (instance.configIndex == index && instance.slot < kLoadoutActiveSlots && health.alive() &&

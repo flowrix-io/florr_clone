@@ -7,6 +7,7 @@
 namespace flix {
 using namespace command;
 
+// Build the help text for chat commands.
 // Time O(bytes), space O(bytes) (including generated help).
 std::string GameServer::commandHelp(const Session& session) const {
     std::string help = "<b>Available commands:</b><br/>";
@@ -85,6 +86,7 @@ std::string GameServer::commandHelp(const Session& session) const {
                 "also cannot spawn mobs. The server owner is tier 1 that can also manage "
                 "tier 1 admins.<br/>";
         help += "<br/><b>Server commands (after /admin or /cmd):</b>";
+        // Build the command.
         // Callback time O(bytes), space O(bytes).
         const auto command = [&](const std::string& line) { help += "<br/>" + line; };
         command("save - Save the database now");

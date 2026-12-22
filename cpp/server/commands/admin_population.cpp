@@ -13,6 +13,7 @@
 namespace flix {
 using namespace command;
 
+// Set the enemy limit.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::AdminCommand::setMaxEnemies() {
     int count = 0;
@@ -36,6 +37,7 @@ void GameServer::AdminCommand::setMaxEnemies() {
         " mobs, " + std::to_string(server.spawning_->census().latent) + " of them asleep)");
 }
 
+// Set the bot count.
 // Time O(bytes + frames), space O(bytes).
 void GameServer::AdminCommand::setBotCount() {
     if (words.size() >= 2 && lowerCase(words[1]) == "default") {
@@ -67,6 +69,7 @@ void GameServer::AdminCommand::setBotCount() {
     out(reply);
 }
 
+// List the active squads.
 // Time O(n^3 + T), space O(bytes + S).
 void GameServer::AdminCommand::squads() {
     // What the REWARD RULE sees, which is the question a report of
@@ -128,6 +131,7 @@ void GameServer::AdminCommand::squads() {
     }
 }
 
+// Manage the server's bots.
 // Time O(bots + biomes * bytes + T), space O(bytes + S).
 void GameServer::AdminCommand::bots() {
     // What the population is DOING, not how big it is. A field of bots
@@ -176,12 +180,14 @@ void GameServer::AdminCommand::bots() {
     if (!spread.empty()) out("By biome: " + spread);
 }
 
+// Report the current boss status.
 // Time O(n^2 + T), space O(bytes + sessions + S) (amortized).
 void GameServer::AdminCommand::bossStatus() {
     // Two questions an operator asks together: is a boss of the top tier
     // loose somewhere, and who is in the Trial Grounds right now. Both
     // walk only what this server simulates; reading changes nothing.
     constexpr std::size_t kShown = 30;
+    // Find the position of the entry.
     // Callback time O(bytes + T), space O(bytes + S) (including biomeOfRealm() and biomeLabel()).
     const auto placeOf = [&](Realm realm) {
         const std::string biome = server.biomeOfRealm(realm);
@@ -195,6 +201,7 @@ void GameServer::AdminCommand::bossStatus() {
     int inChambers = 0;
     Query<MobTag, Transform, MobType> mobs{server.world_};
     mobs.without<Pet>();
+    // Collect matching mobs.
     // Callback time O(bytes + T), space O(bytes + S).
     mobs.each([&](Entity entity, MobTag&, Transform& at, MobType& type) {
         if (rarityIndex(type.rarity) < rarityIndex(Rarity::Apex)) return;
@@ -235,6 +242,7 @@ void GameServer::AdminCommand::bossStatus() {
 
     // -- the Trial Grounds: every account on a run, with where its run is
     // when this server holds it.
+    // Get the phase name.
     // Callback time O(1), space O(1).
     const auto phaseName = [](TrialPhase phase) {
         switch (phase) {

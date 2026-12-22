@@ -5,6 +5,7 @@
 
 using namespace flix;
 
+// Check that farming boost rewards movement and standing still costs the same amount.
 // Time O(bytes), space O(bytes).
 TEST(farming_boost_rewards_movement_and_standing_still_costs_the_same_amount) {
     farm_boost::State state;
@@ -18,6 +19,7 @@ TEST(farming_boost_rewards_movement_and_standing_still_costs_the_same_amount) {
     CHECK_NEAR(state.boost, 1.0015, 1e-9);
 }
 
+// Check that farming boost counts boss damage as activity and only expires bonuses.
 // Time O(bytes), space O(bytes).
 TEST(farming_boost_counts_boss_damage_as_activity_and_only_expires_bonuses) {
     farm_boost::State state;
@@ -35,6 +37,7 @@ TEST(farming_boost_counts_boss_damage_as_activity_and_only_expires_bonuses) {
     CHECK_EQ(state.boost, 0.5);
 }
 
+// Check that farming boost splits fractional drops and keeps common remainders per account.
 // Time O(iterations), space O(iterations).
 TEST(farming_boost_splits_fractional_drops_and_keeps_common_remainders_per_account) {
     farm_boost::State alice, bob;

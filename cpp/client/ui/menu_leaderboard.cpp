@@ -50,6 +50,7 @@ constexpr double kWheelStep = 100.0;
 
 /// Gold, silver, bronze. The only three rows that get a colour, because a
 /// board where every row is coloured has no podium.
+/// Rank the color.
 /// Time O(1), space O(1).
 std::uint32_t rankColor(int rank) {
     if (rank <= 3) {
@@ -60,6 +61,7 @@ std::uint32_t rankColor(int rank) {
 
 /// The board's own number format: tenths of a K, M, B or T (it stopped at M,
 /// so a big total read like 28482.0M).
+/// Format the XP.
 /// Time O(bytes), space O(bytes).
 std::string formatXp(double xp) {
     char buffer[32];
@@ -78,6 +80,7 @@ std::string formatXp(double xp) {
 
 /// Trimmed by character count, not by pixel width, as the browser's board
 /// trimmed it: twenty characters fit, and a longer name keeps seventeen.
+/// Get the display name.
 /// Time O(bytes), space O(bytes).
 std::string displayName(const std::string& name) {
     return name.size() > 20 ? name.substr(0, 17) + "..." : name;
@@ -92,6 +95,7 @@ struct BarDrag {
     double anchorScroll = 0;
 };
 
+// Get the bar drag.
 // Time O(1), space O(1).
 BarDrag& barDrag() {
     static BarDrag drag;
@@ -100,11 +104,13 @@ BarDrag& barDrag() {
 
 } // namespace
 
+// Get the preferred width.
 // Time O(1), space O(1).
 double LeaderboardPanel::preferredWidth() {
     return 500.0;
 }
 
+// Reset the leaderboard panel.
 // Time O(1), space O(1).
 void LeaderboardPanel::reset() {
     scroll_ = {};
@@ -112,6 +118,7 @@ void LeaderboardPanel::reset() {
     barDrag() = {};
 }
 
+// Render the leaderboard panel.
 // Time O(rows * bytes + T), space O(bytes + S).
 bool LeaderboardPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
@@ -221,6 +228,7 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
     panelClose(canvas, closeRect, closeRect.contains(mouse));
 
     if (admin) {
+        // Build the tab.
         // Callback time O(bytes + pixels), space O(bytes + pixels).
         const auto tab = [&](Rect r, const char* label, bool active) {
             ButtonStyle style;

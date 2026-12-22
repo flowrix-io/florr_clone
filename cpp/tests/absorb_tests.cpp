@@ -25,6 +25,7 @@ using flix::testsupport::seedUser;
 namespace {
 
 /// Seeds an account's Absorption talent, for the cases about the multiplier.
+/// Set up the absorbing.
 /// Time O(T), space O(S) (including load() and findUser()).
 void seedAbsorbing(const std::string& path, const std::string& username, Rarity tier) {
     Database db;
@@ -39,10 +40,12 @@ void seedAbsorbing(const std::string& path, const std::string& username, Rarity 
 
 /// Sends one Absorb and hands its answer back with `pending` cleared, as the
 /// panel reads it.
+/// Check whether the absorb is absorb.
 /// Time O(T), space O(S) (including requestAbsorb() and stepUntil()).
 bool absorb(Harness& h, NetClient& client, const std::vector<NetClient::AbsorbStack>& stacks,
             AbsorbOutcome& out) {
     client.requestAbsorb(stacks);
+    // Check whether the absorption result has arrived.
     // Callback time O(1), space O(1).
     if (!h.stepUntil({&client}, [&] { return client.absorbOutcome().pending; }, 200)) return false;
     out = client.absorbOutcome();
@@ -52,6 +55,7 @@ bool absorb(Harness& h, NetClient& client, const std::vector<NetClient::AbsorbSt
 
 } // namespace
 
+// Check that absorbing a rare pays one XP and each tier scales by 13.2.
 // Time O(1), space O(1).
 TEST(absorbing_a_rare_pays_one_xp_and_each_tier_scales_by_13_point_2) {
     CHECK_NEAR(absorbXpPerPetal(Rarity::Rare), 1.0, 1e-12);
@@ -62,6 +66,7 @@ TEST(absorbing_a_rare_pays_one_xp_and_each_tier_scales_by_13_point_2) {
     }
 }
 
+// Check that a request is floored once so fractions add up.
 // Time O(1), space O(1).
 TEST(a_request_is_floored_once_so_fractions_add_up) {
     const SkillSet none;
@@ -83,6 +88,7 @@ TEST(a_request_is_floored_once_so_fractions_add_up) {
     CHECK_EQ(absorbXpTotal(absorbUnits(Rarity::Rare), apex), 8.0);
 }
 
+// Check that the basic and universals cannot be absorbed.
 // Time O(bytes), space O(1).
 TEST(the_basic_and_universals_cannot_be_absorbed) {
     PetalConfig basic;
@@ -96,8 +102,10 @@ TEST(the_basic_and_universals_cannot_be_absorbed) {
     CHECK(!absorbable(rose, Rarity::Universal));
 }
 
+// Check that absorbing on the title screen pays the account.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(absorbing_on_the_title_screen_pays_the_account) {
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("absorb-title", [](const std::string& path) {
         seedUser(path, "eater", "password7");
@@ -112,6 +120,7 @@ TEST(absorbing_on_the_title_screen_pays_the_account) {
 
     NetClient client;
     CHECK(loginAs(h, client, "eater", "password7"));
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Rare) == 10u &&
@@ -127,6 +136,7 @@ TEST(absorbing_on_the_title_screen_pays_the_account) {
     CHECK(outcome.success);
     CHECK_EQ(outcome.xpGained, 36.0);
     CHECK_EQ(outcome.absorbed, 72u);
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Rare) == 0u && p.stackCount(light, Rarity::Epic) == 1u &&
@@ -134,8 +144,10 @@ TEST(absorbing_on_the_title_screen_pays_the_account) {
     }));
 }
 
+// Check that an absorb short of one stack takes nothing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_absorb_short_of_one_stack_takes_nothing) {
+    // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("absorb-short", [](const std::string& path) {
         seedUser(path, "eater", "password7");
@@ -155,6 +167,7 @@ TEST(an_absorb_short_of_one_stack_takes_nothing) {
 
     NetClient client;
     CHECK(loginAs(h, client, "eater", "password7"));
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Rare) == 10u;
@@ -185,8 +198,10 @@ TEST(an_absorb_short_of_one_stack_takes_nothing) {
     CHECK_EQ(p.totalXp, before);
 }
 
+// Check that the absorption talent multiplies what absorbing pays.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_absorption_talent_multiplies_what_absorbing_pays) {
+    // Prepare the test inventory.
     // Callback time O(T), space O(S) (including seedUser() and seedStack()).
     Harness h("absorb-talent", [](const std::string& path) {
         seedUser(path, "eater", "password7");
@@ -199,6 +214,7 @@ TEST(the_absorption_talent_multiplies_what_absorbing_pays) {
 
     NetClient client;
     CHECK(loginAs(h, client, "eater", "password7"));
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Rare) == 50u;
@@ -209,10 +225,12 @@ TEST(the_absorption_talent_multiplies_what_absorbing_pays) {
     CHECK_EQ(outcome.xpGained, 126.0);
 }
 
+// Check that absorbing in the world levels the flower up on the spot.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(absorbing_in_the_world_levels_the_flower_up_on_the_spot) {
     Harness h(
         "absorb-live",
+        // Prepare the test inventory.
         // Callback time O(bytes * log records), space O(bytes).
         [](const std::string& path) {
             seedUser(path, "eater", "password7");
@@ -226,6 +244,7 @@ TEST(absorbing_in_the_world_levels_the_flower_up_on_the_spot) {
     NetClient client;
     CHECK(loginAs(h, client, "eater", "password7"));
     client.joinGame(1920, 1080, {}, "Eater");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
                       200));
@@ -251,6 +270,7 @@ TEST(absorbing_in_the_world_levels_the_flower_up_on_the_spot) {
     CHECK_EQ(health.current, health.max);
     // And the record was brought level with the body straight away, so the
     // Profile that followed already counts it.
+    // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.totalXp == before + 348.0 && p.stackCount(rose, Rarity::Legendary) == 0u;

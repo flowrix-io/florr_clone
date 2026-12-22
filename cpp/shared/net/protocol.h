@@ -921,6 +921,7 @@ struct InputFrame {
     /// a bot, which has no pointer, sends.
     std::uint16_t aimDistance = 0;
 
+    // Write the input frame.
     // Time O(1), space O(1).
     void write(ByteWriter& w) const {
         w.u32(sequence);
@@ -933,6 +934,7 @@ struct InputFrame {
         w.u16(aimDistance);
     }
 
+    // Read the input frame.
     // Time O(1), space O(1).
     static InputFrame read(ByteReader& r) {
         InputFrame f;
@@ -947,8 +949,10 @@ struct InputFrame {
         return f;
     }
 
+    // Check whether the player is attacking.
     // Time O(1), space O(1).
     bool attacking() const { return (flags & InputAttack) != 0; }
+    // Check whether the player is defending.
     // Time O(1), space O(1).
     bool defending() const { return (flags & InputDefend) != 0; }
 };
@@ -1126,6 +1130,7 @@ enum SpawnFlags : std::uint8_t {
 /// which is every mob up to and including legendary, every flower, and every
 /// petal -- and those are the overwhelming majority of what is ever on screen.
 /// Above it the f32 takes over.
+/// Check the health field is wide.
 /// Time O(1), space O(1).
 inline bool healthFieldIsWide(double maxHealth) {
     return maxHealth > 65535.0;
@@ -1141,6 +1146,7 @@ inline bool healthFieldIsWide(double maxHealth) {
 /// clean away, while as a missing-fraction near 0 it survives with seven
 /// digits to spare. The trade is resolution on an almost-empty bar, where the
 /// mob is a sliver about to die and nobody is reading the exact number.
+/// Quantize the health fraction.
 /// Time O(1), space O(1).
 inline double quantizeHealthFraction(double fraction, bool wide) {
     const double clamped = clamp(fraction, 0.0, 1.0);
@@ -1155,6 +1161,7 @@ inline double quantizeHealthFraction(double fraction, bool wide) {
 /// each client so it can send only changes, and tracking the unrounded double
 /// would have it re-send a value that decodes to exactly what the client
 /// already has, every snapshot, forever.
+/// Write the health fraction.
 /// Time O(1), space O(1).
 inline double writeHealthFraction(ByteWriter& out, double fraction, bool wide) {
     const double clamped = clamp(fraction, 0.0, 1.0);
@@ -1167,6 +1174,7 @@ inline double writeHealthFraction(ByteWriter& out, double fraction, bool wide) {
 
 /// Reads back what writeHealthFraction wrote. `wide` comes from the record's
 /// own flag or mask bit, never from anything the reader has to look up.
+/// Read the health fraction.
 /// Time O(1), space O(1).
 inline double readHealthFraction(ByteReader& in, bool wide) {
     return wide ? 1.0 - static_cast<double>(in.f32()) : in.unitShort();
@@ -1379,6 +1387,7 @@ inline constexpr std::size_t kMaxLightningTargets = 24;
 /// different files, every stat the client shows is quietly wrong. Hashing the
 /// bytes at load and comparing them in the handshake turns that into an
 /// explicit "your content is out of date" at connect time.
+/// Get the content hash.
 /// Time O(bytes), space O(1).
 inline std::uint32_t contentHash(const std::string& text, std::uint32_t seed = 2166136261u) {
     std::uint32_t h = seed;
@@ -1407,16 +1416,19 @@ inline constexpr double kProfileCheckMillis = 2000.0;
 /// checked against the server's record whatever a client says this is.
 class ProfileDigest {
   public:
+    // Build the stack.
     // Time O(1), space O(1).
     void stack(std::uint16_t petalIndex, std::uint8_t rarity, std::uint32_t count) {
         sum_ += mix((std::uint64_t{1} << 56) | (std::uint64_t{rarity} << 48) |
                     (std::uint64_t{petalIndex} << 32) | count);
     }
+    // Look up the slot.
     // Time O(1), space O(1).
     void slot(std::size_t slot, std::uint16_t petalIndex, std::uint8_t rarity) {
         sum_ += mix((std::uint64_t{2} << 56) | ((std::uint64_t{slot} & 0xFFFFu) << 32) |
                     (std::uint64_t{rarity} << 16) | petalIndex);
     }
+    // Read the stored value.
     // Time O(1), space O(1).
     std::uint32_t value() const {
         const std::uint64_t h = mix(sum_);
@@ -1426,6 +1438,7 @@ class ProfileDigest {
   private:
     /// splitmix64's finaliser: every input bit reaches every output bit, so
     /// one stack's count moving by one changes the whole sum.
+    /// Get the mix.
     /// Time O(1), space O(1).
     static std::uint64_t mix(std::uint64_t x) {
         x += 0x9E3779B97F4A7C15ull;

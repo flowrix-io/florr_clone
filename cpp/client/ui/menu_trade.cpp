@@ -61,11 +61,13 @@ constexpr double kTradeSpinMs = 1000.0;
 constexpr double kTradeTimeoutSeconds = 8.0;
 constexpr double kRefusalSeconds = 3.0;
 
+// Check whether the item can be traded.
 // Time O(1), space O(1).
 bool tradable(std::uint16_t petalIndex) {
     return knownPetal(petalIndex) && content().petal(petalIndex).tradable;
 }
 
+// Get the tile key.
 // Time O(1), space O(1).
 std::uint32_t tileKey(std::uint16_t petalIndex, Rarity rarity) {
     return (static_cast<std::uint32_t>(petalIndex) << 8) |
@@ -74,11 +76,13 @@ std::uint32_t tileKey(std::uint16_t petalIndex, Rarity rarity) {
 
 } // namespace
 
+// Get the size of the trade panel.
 // Time O(stacks * items), space O(items).
 Vec2 TradePanel::size(const Profile& profile) {
     return {slotCardWidth(true), slotCardHeight(SlotGrid::rows(profile, true))};
 }
 
+// Reset the trade panel.
 // Time O(items), space O(1).
 void TradePanel::reset() {
     grid_.reset();
@@ -89,6 +93,7 @@ void TradePanel::reset() {
     refusal_.clear();
 }
 
+// Render the trade panel.
 // Time O(bytes + T), space O(bytes + S).
 bool TradePanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
@@ -196,6 +201,7 @@ bool TradePanel::render(MenuContext& ctx) {
     // for a petal it never takes. The petal and its count still show.
     const std::optional<SlotGrid::Pick> hovered =
         grid_.render(ctx, card, kTraderSkin, true,
+                     // Render the selected item.
                      // Callback time O(bytes), space O(bytes).
                      [&](std::uint16_t petalIndex, Rarity rarity, std::uint32_t owned) {
                          SlotCell cell;

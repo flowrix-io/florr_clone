@@ -129,6 +129,7 @@ inline constexpr int kPrestigeCost = 195;
 /// tier -- the purchase, the refund total, the panel -- asks this rather than
 /// indexing kTierCost, so a branch with its own prices cannot be charged at
 /// one rate and refunded at another.
+/// Get the skill tier cost.
 /// Time O(1), space O(1).
 inline int skillTierCost(SkillId id, int tier) {
     if (tier < 0) return 0;
@@ -168,6 +169,7 @@ inline constexpr std::array<SkillFork, 3> kSkillForks = {{
 }};
 
 /// The fork `id` hangs off, or nullptr for a branch that grows from the flower.
+/// Get the skill fork.
 /// Time O(1), space O(1).
 inline const SkillFork* skillFork(SkillId id) {
     for (const SkillFork& fork : kSkillForks) {
@@ -178,6 +180,7 @@ inline const SkillFork* skillFork(SkillId id) {
 
 /// What a node is called. Duplicator's second tier has a name of its own; every
 /// other tier is its branch's label.
+/// Get the skill tier label.
 /// Time O(1), space O(1).
 inline const char* skillTierLabel(SkillId id, int tier) {
     if (id == SkillId::Duplicator && tier == 1) return "Triplicator";
@@ -213,6 +216,7 @@ inline constexpr std::array<double, 2> kSecondChanceDurationMillis = {300.0, 150
 inline constexpr std::array<double, 2> kSecondChanceCooldownMillis = {60000.0, 30000.0};
 
 /// The window and lockout for a tier, or {0, 0} when that tier does nothing.
+/// Get the second chance effect.
 /// Time O(1), space O(1).
 inline std::array<double, 2> secondChanceEffect(int tier) {
     if (tier < 0 || tier >= static_cast<int>(kSecondChanceDurationMillis.size())) return {0.0, 0.0};
@@ -287,6 +291,7 @@ inline constexpr const std::array<double, kLadderRarityCount>& kPoisonSkillScale
 /// `tier` is a rarity index, or -1 for a branch never touched. Out-of-range
 /// tiers read as neutral rather than clamping, because the only way to get one
 /// is a corrupt record, and a corrupt record must not grant a bonus.
+/// Look up the scale at the given position.
 /// Time O(1), space O(1).
 inline double scaleAt(const std::array<double, kLadderRarityCount>& table, int tier) {
     return (tier >= 0 && tier < kLadderRarityCount) ? table[static_cast<std::size_t>(tier)] : 1.0;
@@ -296,19 +301,24 @@ inline double scaleAt(const std::array<double, kLadderRarityCount>& table, int t
 struct SkillSet {
     std::array<std::int8_t, kSkillCount> tier{};
 
+    // Initialize the skill set.
     // Time O(1), space O(1).
     SkillSet() { clear(); }
 
+    // Clear the skill set.
     // Time O(1), space O(1).
     void clear() { tier.fill(-1); }
 
+    // Get the level.
     // Time O(1), space O(1).
     int level(SkillId id) const { return tier[static_cast<std::size_t>(id)]; }
+    // Set the skill set value.
     // Time O(1), space O(1).
     void set(SkillId id, int t) { tier[static_cast<std::size_t>(id)] = static_cast<std::int8_t>(t); }
 
     /// Points already committed to the tree: every tier up to and including
     /// the one bought, on every branch.
+    /// Get the spent.
     /// Time O(tiers), space O(1).
     int spent() const {
         int total = 0;
@@ -320,7 +330,10 @@ struct SkillSet {
         return total;
     }
 
+    // Calculate the stat scale.
     // Time O(1), space O(1).
+    double statScale(SkillId id) const { return scaleAt(kStatSkillScale, level(id)); }
+    // Get the effect scale.
     // Time O(1), space O(1).
     double statScale(SkillId id) const {
         return scaleAt(id == SkillId::PlayerHealth ? kFlowerHealthSkillScale : kStatSkillScale,
@@ -330,20 +343,24 @@ struct SkillSet {
         return scaleAt(id == SkillId::Healing ? kHealingSkillScale : kEffectSkillScale, level(id));
     }
     /// Petal Health's or Pet Health's multiplier. See kHealthSkillScale.
+    /// Calculate the health scale.
     /// Time O(1), space O(1).
     double healthScale(SkillId id) const { return scaleAt(kHealthSkillScale, level(id)); }
 
     /// What every petal cooldown is multiplied by. A factor below one, so it
     /// is the one scale a caller must not clamp UP to 1.0 on a missing tree.
+    /// Reload the scale.
     /// Time O(1), space O(1).
     double reloadScale() const { return scaleAt(kReloadSkillScale, level(SkillId::Reload)); }
 
     /// What the poison a flower's petals leave is multiplied by, per second.
+    /// Calculate the poison scale.
     /// Time O(1), space O(1).
     double poisonScale() const { return scaleAt(kPoisonSkillScale, level(SkillId::Poison)); }
 
     /// True when `id` may be bought: always for a branch off the flower, and
     /// for a fork once its parent has reached the tier it hangs off.
+    /// Check the prerequisite met.
     /// Time O(1), space O(1).
     bool prerequisiteMet(SkillId id) const {
         const SkillFork* fork = skillFork(id);
@@ -351,6 +368,7 @@ struct SkillSet {
     }
 
     /// True when Second Chance's prerequisite is satisfied.
+    /// Check whether the second chance is unlocked.
     /// Time O(1), space O(1).
     bool secondChanceUnlocked() const { return prerequisiteMet(SkillId::SecondChance); }
 
@@ -358,6 +376,7 @@ struct SkillSet {
     /// the `copies` its petal and tier field on their own. Gated on the fork's
     /// prerequisite as well as the tier, so a record that holds the branch
     /// without the mythic Absorption under it grants nothing.
+    /// Get the petal copies.
     /// Time O(1), space O(1).
     int petalCopies(int copies) const {
         const int t = level(SkillId::Duplicator);
@@ -372,6 +391,7 @@ struct SkillSet {
 
     /// Pickup reach the Magnetism branch adds. Gated on legendary Absorption
     /// the same way petalCopies is gated on mythic.
+    /// Get the magnetism bonus.
     /// Time O(1), space O(1).
     double magnetismBonus() const {
         const int t = level(SkillId::Magnetism);
@@ -384,6 +404,7 @@ struct SkillSet {
 
     /// Luck points the Luck branch adds to a Dice petal's roll -- and only
     /// to that roll. Zero on an untouched branch or a corrupt tier.
+    /// Get the dice luck bonus.
     /// Time O(1), space O(1).
     double diceLuckBonus() const {
         const int t = level(SkillId::Luck);
@@ -391,12 +412,14 @@ struct SkillSet {
     }
 
     /// Whether this tree may join the prestige biomes.
+    /// Check whether the prestige is unlocked.
     /// Time O(1), space O(1).
     bool prestigeUnlocked() const { return level(SkillId::Prestige) >= 0; }
 };
 
 /// A slot's copy count for a flower that may or may not carry a tree. Bots and
 /// test rigs without one field the petal's own count.
+/// Get the petal copies.
 /// Time O(1), space O(1).
 inline int petalCopies(int copies, const SkillSet* skills) {
     return skills != nullptr ? skills->petalCopies(copies) : copies;
@@ -404,6 +427,7 @@ inline int petalCopies(int copies, const SkillSet* skills) {
 
 /// Points available: one per level, less what the tree already holds. Clamped
 /// at zero so a rebalance that raises a tier cost can never mint negative TP.
+/// Get the available talent points.
 /// Time O(tiers), space O(1).
 inline int availableTalentPoints(int level, const SkillSet& skills) {
     const int free = level - skills.spent();
@@ -412,6 +436,7 @@ inline int availableTalentPoints(int level, const SkillSet& skills) {
 
 /// Resolves a database key. Returns SkillId::Count for anything unknown, which
 /// is how an older record's retired branch is ignored rather than misapplied.
+/// Derive the skill from the key.
 /// Time O(bytes), space O(1).
 inline SkillId skillFromKey(const std::string& key) {
     for (int i = 0; i < kSkillCount; ++i) {
@@ -420,6 +445,7 @@ inline SkillId skillFromKey(const std::string& key) {
     return SkillId::Count;
 }
 
+// Get the skill tier count.
 // Time O(1), space O(1).
 inline int skillTierCount(SkillId id) {
     const std::size_t i = static_cast<std::size_t>(id);
@@ -438,6 +464,7 @@ struct SkillStep {
 /// already owned or is not a tier of the branch. The talent tree buys a node
 /// and everything under it in one go, the way florr's does, by sending these
 /// one at a time -- each is a request the server checks on its own.
+/// Get the skill purchase path.
 /// Time O(items + tiers), space O(items + tiers) (amortized).
 inline std::vector<SkillStep> skillPurchasePath(const SkillSet& skills, SkillId id, int tier) {
     std::vector<SkillStep> path;
@@ -453,6 +480,7 @@ inline std::vector<SkillStep> skillPurchasePath(const SkillSet& skills, SkillId 
 }
 
 /// What skillPurchasePath costs in talent points.
+/// Get the skill purchase cost.
 /// Time O(tiers + items), space O(items + tiers).
 inline int skillPurchaseCost(const SkillSet& skills, SkillId id, int tier) {
     int total = 0;

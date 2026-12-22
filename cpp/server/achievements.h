@@ -28,6 +28,7 @@ inline constexpr const char* kAchievementsKey = "achievements";
 inline constexpr const char* kBestCraftKey = "bestCraft";
 
 /// Notes a successful craft of `made` on the record, for CraftedAtRarity.
+/// Record the craft.
 /// Time O(log fields + bytes), space O(bytes).
 void recordCraft(PlayerRecord& record, Rarity made);
 
@@ -55,26 +56,31 @@ struct AchievementStats {
     int bestCrafted = -1;
 };
 
+// Get the achievement stats.
 // Time O(n^3 + T), space O(members + bytes + slots) (expected).
 AchievementStats achievementStats(const PlayerRecord& record);
 
 /// The goal's figure for `def`, capped at its target: what the panel's bar
 /// shows. Complete exactly when it equals `def.target`.
+/// Get the achievement progress.
 /// Time O(bytes), space O(1) (expected).
 double achievementProgress(const AchievementDef& def, const AchievementStats& stats);
 
+// Check whether the achievement is complete.
 // Time O(bytes), space O(1).
 inline bool achievementComplete(const AchievementDef& def, const AchievementStats& stats) {
     return achievementProgress(def, stats) >= def.target;
 }
 
 /// Whether the record already holds a claim of `def`. Read only.
+/// Check the achievement claimed.
 /// Time O(log fields + bytes), space O(bytes).
 bool achievementClaimed(const PlayerRecord& record, const AchievementDef& def);
 
 /// The name style the record wears, as the wire carries it
 /// (PlayerVisuals::nameStyle): kNoNameStyle unless the record names a style
 /// whose achievement it has claimed. Read only.
+/// Get the worn name style.
 /// Time O(log fields + bytes + iterations), space O(bytes).
 std::uint8_t wornNameStyle(const PlayerRecord& record);
 

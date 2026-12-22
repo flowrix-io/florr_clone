@@ -117,6 +117,7 @@ inline constexpr NameStyle kNameStyles[] = {
 inline constexpr int kNameStyleCount = static_cast<int>(sizeof(kNameStyles) / sizeof(kNameStyles[0]));
 
 namespace name_style_detail {
+// Compare the IDs.
 // Time O(iterations), space O(1).
 constexpr bool sameId(const char* a, const char* b) {
     while (*a != '\0' && *a == *b) {
@@ -125,6 +126,7 @@ constexpr bool sameId(const char* a, const char* b) {
     }
     return *a == *b;
 }
+// Check the table matches.
 // Time O(iterations), space O(1).
 constexpr bool tableMatches() {
     for (int i = 0; i < kAchievementCount; ++i) {
@@ -150,12 +152,14 @@ inline constexpr const char* kNameStyleKey = "nameStyle";
 inline constexpr std::uint8_t kNoNameStyle = 0;
 
 /// The style a body's `worn` byte names, or null for the plain name.
+/// Get the name style.
 /// Time O(1), space O(1).
 inline const NameStyle* nameStyleOf(std::uint8_t worn) {
     return worn == kNoNameStyle || worn > kNameStyleCount ? nullptr : &kNameStyles[worn - 1];
 }
 
 /// The worn byte for kAchievements[index]'s style.
+/// Get the name style byte.
 /// Time O(1), space O(1).
 inline constexpr std::uint8_t nameStyleByte(int achievementIndex) {
     return achievementIndex < 0 || achievementIndex >= kNameStyleCount
@@ -171,9 +175,11 @@ inline constexpr double kNameStyleCycleSeconds = 1.6;
 inline constexpr int kNameStyleSteps = 16;
 
 namespace name_style_detail {
+// Get the mix.
 // Time O(1), space O(1).
 inline std::uint32_t mix(std::uint32_t a, std::uint32_t b, double t) {
     t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    // Get the selected channel.
     // Callback time O(1), space O(1).
     const auto channel = [&](int shift) {
         const double x = static_cast<double>((a >> shift) & 0xFFu);
@@ -183,6 +189,7 @@ inline std::uint32_t mix(std::uint32_t a, std::uint32_t b, double t) {
     return channel(16) | channel(8) | channel(0);
 }
 /// A fully saturated, bright hue; `turn` in [0, 1).
+/// Get the hue.
 /// Time O(1), space O(1).
 inline std::uint32_t hue(double turn) {
     const double h = (turn - std::floor(turn)) * 6.0;
@@ -216,6 +223,7 @@ inline std::uint32_t hue(double turn) {
     }
     // Lifted toward white a little, so the darkest hues stay legible on the
     // black outline.
+    // Process the next byte.
     // Callback time O(1), space O(1).
     const auto byte = [](double v) {
         return static_cast<std::uint32_t>(std::lround(70.0 + v * 185.0));
@@ -226,6 +234,7 @@ inline std::uint32_t hue(double turn) {
 
 /// Where an animated style is in its cycle at `timeSeconds`, in [0, 1), held
 /// on one of kNameStyleSteps steps.
+/// Get the name style phase.
 /// Time O(1), space O(1).
 inline double nameStylePhase(double timeSeconds) {
     const double cycles = timeSeconds / kNameStyleCycleSeconds;
@@ -235,6 +244,7 @@ inline double nameStylePhase(double timeSeconds) {
 
 /// Whether every glyph of a name in `style` is the same colour, so the name
 /// can be filled as one run.
+/// Check the name style uniform.
 /// Time O(1), space O(1).
 inline bool nameStyleUniform(const NameStyle& style) {
     return style.effect == NameEffect::Solid || style.effect == NameEffect::Pulse;
@@ -242,6 +252,7 @@ inline bool nameStyleUniform(const NameStyle& style) {
 
 /// The fill of a glyph `along` the name (0 at its first glyph, 1 at its last)
 /// at `timeSeconds`.
+/// Get the name style color.
 /// Time O(1), space O(1).
 inline std::uint32_t nameStyleColor(const NameStyle& style, double along, double timeSeconds) {
     using namespace name_style_detail;

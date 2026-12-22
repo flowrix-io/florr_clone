@@ -9,6 +9,7 @@
 
 namespace flix::net {
 
+// Check the order admin database inventory.
 // Time O(n log n), space O(items + keys).
 bool orderAdminDbInventory(Json& value, const AdminDbPath& path) {
     if (path.size() > 2 || (!path.empty() && path[0] != "progress") ||
@@ -26,12 +27,14 @@ bool orderAdminDbInventory(Json& value, const AdminDbPath& path) {
     if (!inventory->isObject()) return false;
 
     auto keys = inventory->keys();
+    // Rank the entry by rarity.
     // Callback time O(bytes), space O(1).
     const auto rank = [](const std::string& key) {
         Rarity rarity = Rarity::Common;
         return tryParseRarity(key, rarity) ? rarityIndex(rarity) : kRarityCount;
     };
     std::stable_sort(keys.begin(), keys.end(),
+                     // Compare keys for sorting.
                      // Callback time O(1), space O(1).
                      [&](const auto& a, const auto& b) { return rank(a) < rank(b); });
     if (keys == inventory->keys()) return false;
@@ -51,6 +54,7 @@ constexpr int kMaxDepth = 64;
 
 /// `loadDepth` is how many more container levels to send loaded: negative is
 /// all of them, zero sends this node unloaded.
+/// Write the node.
 /// Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 void writeNode(ByteWriter& w, const Json& value, int loadDepth) {
     w.u8(static_cast<std::uint8_t>(value.type()));
@@ -94,6 +98,7 @@ void writeNode(ByteWriter& w, const Json& value, int loadDepth) {
     }
 }
 
+// Read the node.
 // Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 bool readNode(ByteReader& r, AdminDbNode& out, int depth) {
     if (depth > kMaxDepth) return false;
@@ -142,6 +147,7 @@ bool readNode(ByteReader& r, AdminDbNode& out, int depth) {
 
 } // namespace
 
+// Write the admin database path.
 // Time O(steps * bytes), space O(bytes).
 void writeAdminDbPath(ByteWriter& w, const AdminDbPath& path) {
     const std::size_t steps = path.size() > 255 ? 255 : path.size();
@@ -150,6 +156,7 @@ void writeAdminDbPath(ByteWriter& w, const AdminDbPath& path) {
         w.str(path[i]);
 }
 
+// Read the admin database path.
 // Time O(steps), space O(1).
 AdminDbPath readAdminDbPath(ByteReader& r) {
     AdminDbPath path;
@@ -160,12 +167,14 @@ AdminDbPath readAdminDbPath(ByteReader& r) {
     return path;
 }
 
+// Write the admin database text.
 // Time O(bytes), space O(bytes).
 void writeAdminDbText(ByteWriter& w, const std::string& text) {
     w.u32(static_cast<std::uint32_t>(text.size()));
     w.raw(text.data(), text.size());
 }
 
+// Read the admin database text.
 // Time O(items + bytes), space O(1).
 std::string readAdminDbText(ByteReader& r) {
     const std::uint32_t size = r.u32();
@@ -182,6 +191,7 @@ std::string readAdminDbText(ByteReader& r) {
     return text;
 }
 
+// Get the child.
 // Time O(keys * bytes), space O(1).
 AdminDbNode* AdminDbNode::child(const std::string& key) {
     for (std::size_t i = 0; i < keys.size(); ++i) {
@@ -190,11 +200,13 @@ AdminDbNode* AdminDbNode::child(const std::string& key) {
     return nullptr;
 }
 
+// Get the child.
 // Time O(keys * bytes), space O(1).
 const AdminDbNode* AdminDbNode::child(const std::string& key) const {
     return const_cast<AdminDbNode*>(this)->child(key);
 }
 
+// Find the matching entry in the admin database node.
 // Time O(n^3), space O(1).
 AdminDbNode* AdminDbNode::find(const AdminDbPath& path) {
     AdminDbNode* node = this;
@@ -205,6 +217,7 @@ AdminDbNode* AdminDbNode::find(const AdminDbPath& path) {
     return node;
 }
 
+// Write the admin database node.
 // Time O(T), space O(S) (including writeNode() and raw()).
 void writeAdminDbNode(ByteWriter& w, const Json& value) {
     // Encoded into a scratch writer first, because the budget is a question
@@ -222,11 +235,13 @@ void writeAdminDbNode(ByteWriter& w, const Json& value) {
     writeNode(w, value, 0);
 }
 
+// Read the admin database node.
 // Time O(T), space O(S) (including readNode()).
 bool readAdminDbNode(ByteReader& r, AdminDbNode& out) {
     return readNode(r, out, 0);
 }
 
+// Get the admin database scalar text.
 // Time O(bytes + nodes * log fields), space O(bytes + depth).
 std::string adminDbScalarText(const AdminDbNode& node) {
     switch (node.type) {
@@ -245,6 +260,7 @@ std::string adminDbScalarText(const AdminDbNode& node) {
     return {};
 }
 
+// Check the admin database node JSON.
 // Time O(nodes + bytes + T), space O(depth + bytes + S) (including nested values).
 bool adminDbNodeJson(const AdminDbNode& node, Json& out) {
     if (node.unloaded) return false;

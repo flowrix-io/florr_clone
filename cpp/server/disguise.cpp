@@ -29,10 +29,12 @@
 
 namespace flix {
 
+// Process the disguises.
 // Time O(players + T), space O(S).
 void GameServer::serviceDisguises() {
     const ContentRegistry& registry = content();
     Query<PlayerTag, Transform, Loadout, PlayerVisuals> players{world_};
+    // Count matching players.
     // Callback time O(T), space O(S) (including equippedPetal() and rollDisguise()).
     players.each([&](Entity body, PlayerTag&, Transform& at, Loadout& loadout, PlayerVisuals& visuals) {
         // A mimic beside a disguise is a disguise too, at the mimic's tier, as

@@ -77,16 +77,19 @@ inline constexpr int kCustomReachTiles = 40;
 /// The Custom mode plays as florr's Rift does (its maps' disable_levels and
 /// disable_talents): a flower's level and talent tree count for nothing
 /// there, so everybody fights on the same footing.
+/// Check whether levels count in this mode.
 /// Time O(1), space O(1).
 inline constexpr bool levelsCountIn(Realm realm) {
     return realm != kCustomRealm;
 }
+// Check whether talents count in this mode.
 // Time O(1), space O(1).
 inline constexpr bool talentsCountIn(Realm realm) {
     return realm != kCustomRealm;
 }
 /// The level a flower's health and body damage are figured at in `realm`:
 /// its own, or level 1 where levels do not count.
+/// Get the stat level.
 /// Time O(1), space O(1).
 inline constexpr int statLevel(Realm realm, int level) {
     return levelsCountIn(realm) ? level : 1;
@@ -94,32 +97,38 @@ inline constexpr int statLevel(Realm realm, int level) {
 /// The rarity ladders petal and mob stats are figured on in `realm`: the
 /// Rift's in the Custom mode, florr's flattened ones (shared/game/rarity.h
 /// kRiftScale), the game's everywhere else.
+/// Look up the stat scaling for this realm.
 /// Time O(1), space O(1).
 inline constexpr StatScaling scalingIn(Realm realm) {
     return realm == kCustomRealm ? StatScaling::Rift : StatScaling::Normal;
 }
 
 /// A byte off the wire or out of a file, made safe.
+/// Derive the realm from the byte.
 /// Time O(1), space O(1).
 inline constexpr Realm realmFromByte(std::uint8_t value) {
     return value < static_cast<std::uint8_t>(kMaxRealms) ? static_cast<Realm>(value) : Realm::Overworld;
 }
 
+// Get the realm index.
 // Time O(1), space O(1).
 inline constexpr std::size_t realmIndex(Realm realm) {
     return static_cast<std::size_t>(realm);
 }
 
+// Check for a trial realm.
 // Time O(1), space O(1).
 inline constexpr bool isTrialRealm(Realm realm) {
     const int value = static_cast<int>(realm);
     return value >= static_cast<int>(kFirstTrialRealm) &&
            value < static_cast<int>(kFirstTrialRealm) + kTrialRealmCount;
 }
+// Get the trial realm index.
 // Time O(1), space O(1).
 inline constexpr int trialRealmIndex(Realm realm) {
     return isTrialRealm(realm) ? static_cast<int>(realm) - static_cast<int>(kFirstTrialRealm) : -1;
 }
+// Get the trial realm.
 // Time O(1), space O(1).
 inline constexpr Realm trialRealm(int index) {
     return static_cast<Realm>(static_cast<int>(kFirstTrialRealm) + index);
@@ -130,6 +139,7 @@ inline constexpr Realm trialRealm(int index) {
 /// Slot 0 is the overworld and keeps realm 0, because that is the default a
 /// Transform is born with and the value every test and every legacy record
 /// already carries. The rest start after the two special realms.
+/// Get the world realm.
 /// Time O(1), space O(1).
 inline constexpr Realm worldRealm(int mapSlot) {
     return mapSlot <= 0 ? Realm::Overworld : static_cast<Realm>(mapSlot + 2);
@@ -137,6 +147,7 @@ inline constexpr Realm worldRealm(int mapSlot) {
 
 /// The map slot behind a realm, or -1 for the arena and the maze -- the two
 /// realms that are generated rather than authored and have no map file.
+/// Get the world map slot.
 /// Time O(1), space O(1).
 inline constexpr int worldMapSlot(Realm realm) {
     if (realm == Realm::Overworld) return 0;
@@ -148,6 +159,7 @@ inline constexpr int worldMapSlot(Realm realm) {
 
 /// True when a realm is one of the authored maps, i.e. has a tile grid and an
 /// annotation layer of its own.
+/// Check for a world realm.
 /// Time O(1), space O(1).
 inline constexpr bool isWorldRealm(Realm realm) {
     return worldMapSlot(realm) >= 0;
@@ -158,6 +170,7 @@ inline constexpr bool isWorldRealm(Realm realm) {
 /// whose map is built at run time rather than staged (shared/game/admin_arena.h).
 /// What terrain and movement ask; isWorldRealm() stays the question of which
 /// realms are manifest slots, with bands, doors and NPCs of their own.
+/// Check for the tile map.
 /// Time O(1), space O(1).
 inline constexpr bool hasTileMap(Realm realm) {
     return isWorldRealm(realm) || realm == kAdminArenaRealm;
@@ -173,6 +186,7 @@ struct HostedRealms {
     bool all = true;
     std::array<bool, kMaxRealms> realm{};
 
+    // Check whether the server hosts this realm.
     // Time O(1), space O(1).
     bool hosts(Realm r) const { return all || realm[realmIndex(r)]; }
 };
@@ -208,6 +222,7 @@ inline constexpr double kArenaWorldSize = 2.0 * (kArenaRadius + kArenaMargin);
 inline constexpr Vec2 kArenaSpawn{kArenaCentre.x + 1500.0, kArenaCentre.y};
 
 /// True inside the ring, edge inclusive -- the reference's isInPvpArena.
+/// Check the inside arena.
 /// Time O(1), space O(1).
 inline constexpr bool insideArena(Vec2 p) {
     return distanceSq(p, kArenaCentre) <= kArenaRadius * kArenaRadius;
@@ -233,6 +248,7 @@ struct RealmDisc {
     Vec2 centre;
     double radius = 0.0;
 };
+// Check for a disc realm.
 // Time O(1), space O(1).
 inline constexpr bool isDiscRealm(Realm realm) {
     return realm == Realm::Arena || realm == kWavesRealm || isTrialRealm(realm);

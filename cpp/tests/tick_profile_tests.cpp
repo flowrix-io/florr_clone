@@ -18,13 +18,16 @@ using namespace flix::testsupport;
 namespace {
 
 /// The next DebugStats the server sends `client`, sent now.
+/// Get next debug stats.
 /// Time O(T), space O(S) (including broadcastDebugStats() and stepUntil()).
 bool nextDebugStats(Harness& h, NetClient& client, NetClient::ServerDebugStats& out) {
     GameServerPeer::broadcastDebugStats(h.server);
+    // Check for fresh server performance statistics.
     // Callback time O(1), space O(1).
     return h.stepUntil({&client}, [&] { return client.takeServerDebugStats(out); });
 }
 
+// Find the matching index.
 // Time O(items * bytes), space O(1).
 int indexOf(const NetClient::ServerDebugStats& stats, const std::string& name) {
     for (std::size_t i = 0; i < stats.phases.size(); ++i) {
@@ -35,9 +38,11 @@ int indexOf(const NetClient::ServerDebugStats& stats, const std::string& name) {
 
 } // namespace
 
+// Check that tick profile sums phases in tick order and starts each window empty.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(tick_profile_sums_phases_in_tick_order_and_starts_each_window_empty) {
     Harness h("tick-profile-sums",
+              // Create the test account.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& p) { seedUser(p, "watcher", "password7"); }, dataDir(), 0);
     CHECK(h.ready);
@@ -86,9 +91,11 @@ TEST(tick_profile_sums_phases_in_tick_order_and_starts_each_window_empty) {
     CHECK(stats.phases.empty());
 }
 
+// Check that tick profile reports the real tick phases.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(tick_profile_reports_the_real_tick_phases) {
     Harness h("tick-profile-real",
+              // Create the test account.
               // Callback time O(bytes * log records), space O(bytes).
               [](const std::string& p) { seedUser(p, "watcher", "password7"); }, dataDir(), 0);
     CHECK(h.ready);

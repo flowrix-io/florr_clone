@@ -14,6 +14,7 @@ namespace flix {
 namespace {
 
 /// The same spelling the database keeps a skin's shapes in.
+/// Serialize the shapes as JSON.
 /// Time O(nodes + log fields + T), space O(nodes + S) (including skinToJson()).
 Json shapesToJson(const std::vector<SkinShape>& shapes) {
     CustomSkin skin;
@@ -21,6 +22,7 @@ Json shapesToJson(const std::vector<SkinShape>& shapes) {
     return skinToJson(skin)["shapes"];
 }
 
+// Read the shapes from JSON.
 // Time O(n^2 + T), space O(n + S) (including skinFromJson()).
 std::vector<SkinShape> shapesFromJson(const Json& shapes) {
     std::vector<SkinShape> out;
@@ -48,6 +50,7 @@ std::vector<SkinShape> shapesFromJson(const Json& shapes) {
 /// One board's keys, the open one's and each parked one's alike. The stats
 /// are written for a Petal or a Mob only, so a skin's board -- and so a skin
 /// draft as a whole -- is spelled exactly as it was before there were kinds.
+/// Store the board.
 /// Time O(log fields + bytes + T), space O(bytes + S).
 void putBoard(Json& out, SkinKind kind, const std::vector<SkinShape>& shapes, const std::string& name,
               int selected, const CreationStats& stats, const std::string& editingId,
@@ -65,6 +68,7 @@ void putBoard(Json& out, SkinKind kind, const std::vector<SkinShape>& shapes, co
     }
 }
 
+// Read the board.
 // Time O(bytes + log fields + T), space O(bytes + S).
 SkinBoard readBoard(SkinKind kind, const Json& in) {
     SkinBoard board;
@@ -85,6 +89,7 @@ SkinBoard readBoard(SkinKind kind, const Json& in) {
 
 } // namespace
 
+// Get the skin draft text.
 // Time O(log fields + bytes + T), space O(bytes + S).
 std::string skinDraftText(const SkinDraft& draft) {
     Json out = Json::object();
@@ -106,6 +111,7 @@ std::string skinDraftText(const SkinDraft& draft) {
     return out.dump();
 }
 
+// Parse the skin draft.
 // Time O(log fields + bytes + T), space O(bytes + S) (including parse() and readBoard()).
 bool parseSkinDraft(const std::string& text, SkinDraft& out) {
     Json json;
@@ -138,6 +144,7 @@ bool parseSkinDraft(const std::string& text, SkinDraft& out) {
     return true;
 }
 
+// Write the skin draft file.
 // Time O(bytes), space O(1).
 bool writeSkinDraftFile(const std::string& path, const std::string& text) {
     std::FILE* file = std::fopen(path.c_str(), "wb");

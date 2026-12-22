@@ -24,6 +24,7 @@ using namespace flix::testsupport;
 
 namespace {
 
+// Get the file bytes.
 // Time O(1), space O(1).
 std::string fileBytes(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
@@ -32,18 +33,21 @@ std::string fileBytes(const std::string& path) {
     return out.str();
 }
 
+// Append the bytes.
 // Time O(1), space O(1).
 void appendBytes(const std::string& path, const std::string& bytes) {
     std::ofstream out(path, std::ios::binary | std::ios::app);
     out << bytes;
 }
 
+// Write the bytes.
 // Time O(1), space O(1).
 void writeBytes(const std::string& path, const std::string& bytes) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out << bytes;
 }
 
+// Get the entry.
 // Time O(bytes), space O(bytes).
 AdminLogEntry entry(std::int64_t at, const std::string& user, const std::string& command,
                     int tier = 1, const std::string& lentBy = {}) {
@@ -57,6 +61,7 @@ AdminLogEntry entry(std::int64_t at, const std::string& user, const std::string&
 }
 
 /// Sends one admin_history page request and waits for its answer.
+/// Check the history page.
 /// Time O(log fields + bytes + T), space O(bytes + S).
 bool historyPage(Harness& h, NetClient& c, int offset, const std::string& filter = {}) {
     const double revision = c.adminTools("admin_history")["revision"].asDouble();
@@ -66,6 +71,7 @@ bool historyPage(Harness& h, NetClient& c, int offset, const std::string& filter
     q["offset"] = offset;
     q["filter"] = filter;
     c.requestAdminTools(q);
+    // Check for a new revision of the admin panel.
     // Callback time O(log fields), space O(1).
     return h.stepUntil({&c}, [&] {
         return c.adminTools("admin_history")["revision"].asDouble() > revision;
@@ -74,6 +80,7 @@ bool historyPage(Harness& h, NetClient& c, int offset, const std::string& filter
 
 /// A log of `count` commands, "cmd 0" oldest, alternating between boss and
 /// aide, written where the harness's server will find it.
+/// Set up the log.
 /// Time O(bytes^2 + T), space O(bytes + S).
 void seedLog(const std::string& dbPath, int count) {
     AdminLog log;
@@ -87,6 +94,7 @@ void seedLog(const std::string& dbPath, int count) {
 
 } // namespace
 
+// Check that admin log round trips and cuts a damaged tail.
 // Time O(bytes + T), space O(bytes + S).
 TEST(admin_log_round_trips_and_cuts_a_damaged_tail) {
     const std::string home = harnessHome("admin-log-file");
@@ -169,6 +177,7 @@ TEST(admin_log_round_trips_and_cuts_a_damaged_tail) {
     ::rmdir(home.c_str());
 }
 
+// Check that admin log secrets are blanked.
 // Time O(words * bytes + bytes^2), space O(bytes).
 TEST(admin_log_secrets_are_blanked) {
     CHECK_EQ(adminCommandForLog("db hunter2"), std::string("db ****"));
@@ -178,8 +187,10 @@ TEST(admin_log_secrets_are_blanked) {
     CHECK_EQ(adminCommandForLog("give alice basic 5"), std::string("give alice basic 5"));
 }
 
+// Check that admin commands are logged with their standing.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_commands_are_logged_with_their_standing) {
+    // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("admin-log-console", [](const std::string& p) {
         seedUser(p, "boss", "password7", true);
@@ -192,6 +203,7 @@ TEST(admin_commands_are_logged_with_their_standing) {
     CHECK(loginAs(h, helper, "helper", "password7"));
     helper.joinGame(1920, 1080, {}, "Helper");
     CHECK(h.stepUntil({&boss, &helper},
+                      // Check whether the client is in the game.
                       // Callback time O(1), space O(1).
                       [&] { return helper.status() == NetClient::Status::Playing; }, 200));
 
@@ -204,6 +216,7 @@ TEST(admin_commands_are_logged_with_their_standing) {
     // Reading the log is not written to it.
     CHECK(say(h, boss, "/admin history"));
     CHECK(say(h, boss, "/admin grant_admin helper"));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &helper}, [&] { return helper.isSkinAdmin(); }, 120));
     CHECK(say(h, helper, "/admin list-sockets"));
@@ -238,8 +251,10 @@ TEST(admin_commands_are_logged_with_their_standing) {
     CHECK(!helper.takeAdminHistoryRequest());
 }
 
+// Check that admin history opens its menu and pages newest first.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_history_opens_its_menu_and_pages_newest_first) {
+    // Create the test accounts.
     // Callback time O(T), space O(S) (including seedUser() and seedLog()).
     Harness h("admin-log-history", [](const std::string& p) {
         seedUser(p, "boss", "password7", true);
@@ -256,6 +271,7 @@ TEST(admin_history_opens_its_menu_and_pages_newest_first) {
     CHECK(loginAs(h, visitor, "visitor", "password7"));
 
     CHECK(say(h, boss, "/admin history"));
+    // Check whether the admin tools have updated.
     // Callback time O(log fields), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.adminTools("admin_history")["open"].asBool(); }));
     CHECK(boss.takeAdminHistoryRequest());
@@ -290,6 +306,7 @@ TEST(admin_history_opens_its_menu_and_pages_newest_first) {
 
     // `/admin history <filter>` opens on that filter.
     CHECK(say(h, boss, "/admin history boss"));
+    // Check the admin history request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.takeAdminHistoryRequest(); }));
     CHECK_EQ(boss.adminTools("admin_history")["filter"].asString(), std::string("boss"));
@@ -301,8 +318,10 @@ TEST(admin_history_opens_its_menu_and_pages_newest_first) {
     CHECK(!visitor.adminTools("admin_history")["rows"].isArray());
 }
 
+// Check that admin history panel renders a page.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(admin_history_panel_renders_a_page) {
+    // Create the test account.
     // Callback time O(T), space O(S) (including seedUser() and seedLog()).
     Harness h("admin-log-render", [](const std::string& p) {
         seedUser(p, "boss", "password7", true);
@@ -312,10 +331,12 @@ TEST(admin_history_panel_renders_a_page) {
     if (!h.ready) return;
     NetClient boss;
     CHECK(loginAs(h, boss, "boss", "password7"));
+    // Check whether the player has skin admin access.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.isSkinAdmin(); }));
     CHECK(fontsReady());
     CHECK(say(h, boss, "/admin history"));
+    // Check the admin history request.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.takeAdminHistoryRequest(); }));
 

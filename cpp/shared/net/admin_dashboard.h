@@ -117,15 +117,19 @@ struct AdminDashboardStack {
 };
 
 /// u32 connection, str username, str name, u8 realm, u8 flags.
+/// Write the admin dashboard player.
 /// Time O(bytes), space O(bytes).
 void writeAdminDashboardPlayer(ByteWriter&, const AdminDashboardPlayer&);
 /// False when the reader ran off the end; `out` is then unspecified.
+/// Read the admin dashboard player.
 /// Time O(bytes), space O(bytes).
 bool readAdminDashboardPlayer(ByteReader&, AdminDashboardPlayer& out);
 
 /// u16 itemType, u8 rarity, u32 count.
+/// Write the admin dashboard stack.
 /// Time O(1), space O(1).
 void writeAdminDashboardStack(ByteWriter&, const AdminDashboardStack&);
+// Read the admin dashboard stack.
 // Time O(1), space O(1).
 bool readAdminDashboardStack(ByteReader&, AdminDashboardStack& out);
 

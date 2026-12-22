@@ -9,9 +9,11 @@
 namespace flix {
 using namespace command;
 
+// Run the guild command.
 // Time O(n^2 + T), space O(bytes + S).
 void GameServer::runGuildCommand(Session& session, net::Connection& connection, const std::string& verb,
                                  const std::string& argument) {
+    // Append the next result.
     // Callback time O(bytes + frames), space O(bytes).
     const auto out = [&](const std::string& text) { sendSystem(connection, text); };
     // Use the same permission checks and actions as the guild panel.

@@ -43,6 +43,7 @@ namespace {
 // reallocating it after every pixel of a window resize.
 constexpr double kMaxBackingPixels = 4.0e6;
 /// JavaScript's `toFixed(2)`, for the stats overlay's frame time.
+/// Get two decimals.
 /// Time O(bytes), space O(bytes).
 std::string twoDecimals(double value) {
     char buffer[32];
@@ -50,6 +51,7 @@ std::string twoDecimals(double value) {
     return buffer;
 }
 
+// Get one decimal.
 // Time O(bytes), space O(bytes).
 std::string oneDecimal(double value) {
     char buffer[32];
@@ -57,6 +59,7 @@ std::string oneDecimal(double value) {
     return buffer;
 }
 
+// Format the bytes.
 // Time O(bytes), space O(bytes).
 std::string formatBytes(double bytes) {
     char buffer[32];
@@ -72,6 +75,7 @@ std::string formatBytes(double bytes) {
 
 } // namespace
 
+// Limit the render scale.
 // Time O(1), space O(1).
 double App::cappedRenderScale(const Window& window, double chosen) {
     const double current = window.renderScale();
@@ -85,11 +89,14 @@ double App::cappedRenderScale(const Window& window, double chosen) {
     return std::clamp(std::min(chosen, cap), 0.25, 1.0);
 }
 
+// Initialize the game client.
 // Time O(1), space O(1).
 App::App() = default;
+// Release client resources.
 // Time O(1), space O(1).
 App::~App() = default;
 
+// Open the window.
 // Time O(bytes), space O(bytes).
 bool App::openWindow(const AppConfig& config, std::string& errorOut) {
     if (window_.isOpen()) return true;
@@ -112,6 +119,7 @@ bool App::openWindow(const AppConfig& config, std::string& errorOut) {
     return true;
 }
 
+// Start the client and load its resources.
 // Time O(contentBytes + T), space O(contentBytes + S) (including resource loading).
 bool App::start(const AppConfig& config, std::string& errorOut) {
     config_ = config;
@@ -280,6 +288,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // The touch controls own their own contacts, and have to say so the
     // instant a finger lands rather than on the frame that follows -- see the
     // touch section of Window's header for why the answer cannot wait.
+    // Handle the touch claim.
     // Callback time O(items * bytes + buttons), space O(bytes).
     window_.setTouchClaimHandler([this](const TouchPoint& point) {
         if (!touchControlsVisible()) return false;
@@ -320,6 +329,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     return true;
 }
 
+// Run the client event loop.
 // Time O(iterations + T), space O(S) (including step() and shutdown()).
 void App::run() {
     while (step()) {
@@ -327,6 +337,7 @@ void App::run() {
     shutdown();
 }
 
+// Save the current client state.
 // Time O(T), space O(S) (including save() and settingsPath()).
 void App::persist() {
     // Written on the way out rather than on every toggle: this is a handful of
@@ -337,11 +348,13 @@ void App::persist() {
     saveSession();
 }
 
+// Shut down the client.
 // Time O(T), space O(S) (including persist()).
 void App::shutdown() {
     persist();
 }
 
+// Advance the client by one frame.
 // Time O(events + T), space O(S) (including the frame).
 bool App::step() {
     if (!running_ || !window_.pump()) return false;
@@ -408,6 +421,7 @@ bool App::step() {
     return running_;
 }
 
+// Process incoming server messages.
 // Time O(bytes + T), space O(bytes + S) (including poll() and onReconnected()).
 void App::pollNetwork() {
     // Zero timeout: the frame loop sets the cadence, and blocking here would
@@ -548,6 +562,7 @@ void App::pollNetwork() {
 // Text entry, and what may take the keyboard
 // ---------------------------------------------------------------------------
 
+// Touch the controls visible.
 // Time O(1), space O(1).
 bool App::touchControlsVisible() const {
     // Playing only. There is nothing on the title screen, and nothing on the
@@ -565,6 +580,7 @@ bool App::touchControlsVisible() const {
     return touchControlsWanted();
 }
 
+// Touch the controls wanted.
 // Time O(1), space O(1).
 bool App::touchControlsWanted() const {
     if (config_.forceTouchControls) return true;
@@ -573,6 +589,7 @@ bool App::touchControlsWanted() const {
     return menus_.settings().touchControlsWanted(coarsePointer_ || window_.touchSeen());
 }
 
+// Publish the keyboard regions.
 // Time O(items + regions), space O(regions + items) (amortized).
 void App::publishKeyboardRegions() {
     const std::vector<Rect>& boxes = ui::TextFieldRegions::instance().boxes();
@@ -599,6 +616,7 @@ void App::publishKeyboardRegions() {
     window_.setTouchScrollRegions(std::move(lists));
 }
 
+// Check whether a control has keyboard focus.
 // Time O(1), space O(1).
 bool App::keyboardCaptured() const {
     // The three things that can hold the caret, in the order updateLobby and
@@ -607,6 +625,7 @@ bool App::keyboardCaptured() const {
     return menus_.wantsText() || chatOpen_ || nameField_.focused || focusedField_ >= 0;
 }
 
+// Edit the text.
 // Time O(events * bytes), space O(bytes).
 void App::editText(std::string& target, std::size_t maxLength, ui::TextFieldState& state, bool masked) {
     if (masked) state.selection.collapse(target.size());
@@ -617,6 +636,7 @@ void App::editText(std::string& target, std::size_t maxLength, ui::TextFieldStat
     if (masked) state.selection.collapse(target.size());
 }
 
+// Update the text selection.
 // Time O(bytes + T), space O(bytes + S) (amortized).
 void App::updateTextSelection(Canvas& canvas) {
     ui::TextSelect& selectable = ui::TextSelect::instance();
@@ -741,6 +761,7 @@ void App::updateTextSelection(Canvas& canvas) {
 // Coming back, and leaving
 // ---------------------------------------------------------------------------
 
+// Restore the client state after reconnecting.
 // Time O(bytes + T), space O(bytes + S).
 void App::onReconnected() {
     // Whatever this client was holding about the last session is about a
@@ -764,6 +785,7 @@ void App::onReconnected() {
     storedToken_.clear();
 }
 
+// Return to the title screen.
 // Time O(n), space O(bytes).
 void App::leaveToTitle() {
     const bool inTrial = isTrialRealm(net_.view().realm());
@@ -771,6 +793,7 @@ void App::leaveToTitle() {
     if (!inTrial) returnToTitle();
 }
 
+// Return to the title screen.
 // Time O(1), space O(1).
 void App::returnToTitle() {
     menus_.close();
@@ -780,6 +803,7 @@ void App::returnToTitle() {
     screen_ = Screen::Lobby;
 }
 
+// Sign out of the current account.
 // Time O(n), space O(bytes).
 void App::logout() {
     // Not leaveToTitle(): that lands on the lobby, which is the one screen a
@@ -790,6 +814,7 @@ void App::logout() {
     showLoggedOut();
 }
 
+// Show the logged out.
 // Time O(1), space O(1).
 void App::showLoggedOut() {
     const bool inWorld = screen_ == Screen::Playing || screen_ == Screen::Dead;
@@ -833,6 +858,7 @@ void App::showLoggedOut() {
     screen_ = Screen::Login;
 }
 
+// Show the session replaced.
 // Time O(1), space O(1).
 void App::showSessionReplaced() {
     const bool inWorld = screen_ == Screen::Playing || screen_ == Screen::Dead;
@@ -861,6 +887,7 @@ void App::showSessionReplaced() {
 // ---------------------------------------------------------------------------
 
 #ifdef __EMSCRIPTEN__
+// Release the cached canvases.
 // Time O(1), space O(1).
 void App::dropCanvasCaches() {
     ui::resetTextAtlas();
@@ -881,6 +908,7 @@ void App::dropCanvasCaches() {
 }
 #endif
 
+// Get the snapshot window.
 // Time O(1), space O(1).
 std::unique_ptr<Canvas> App::snapshotWindow() {
     Canvas& canvas = window_.canvas();
@@ -899,6 +927,7 @@ namespace {
 /// gardn's MAX_TRANSITION_CIRCLE (Client/Game.cc). gardn counts it in canvas
 /// pixels at Ui::scale 1, which is our design unit. Raised to the half
 /// diagonal on a window wide enough that 2500 would leave the corners.
+/// Calculate the iris maximum radius.
 /// Time O(1), space O(1).
 double irisMaxRadius(double width, double height) {
     return std::max(2500.0, 0.5 * std::sqrt(width * width + height * height));
@@ -907,6 +936,7 @@ double irisMaxRadius(double width, double height) {
 /// One frame of gardn's transition_circle (Game::tick): growing multiplies by
 /// 1.05 per 60 Hz frame and adds dt/5; shrinking divides and subtracts. dt is
 /// in milliseconds, as gardn's Ui::dt is.
+/// Get the gardn iris step.
 /// Time O(1), space O(1).
 double gardnIrisStep(double radius, double dtMs, bool grow, double maxRadius) {
     const double factor = std::pow(1.05, dtMs * 60.0 / 1000.0);
@@ -920,6 +950,7 @@ constexpr float kIrisRimWidth = 10.0f;
 
 } // namespace
 
+// Start the scene wipe.
 // Time O(1), space O(1).
 void App::beginSceneWipe(bool toGame) {
     // Going out, snapshot BEFORE the scene commits. Nothing has painted yet
@@ -939,6 +970,7 @@ void App::beginSceneWipe(bool toGame) {
     wipe_.radius = toGame ? 0.0 : irisMaxRadius(window_.canvas().width(), window_.canvas().height());
 }
 
+// Check whether the next scene is ready.
 // Time O(1), space O(1).
 bool App::wipeReadyToReveal() const {
     // Going back to the title there is nothing to wait for. Going into a game
@@ -948,6 +980,7 @@ bool App::wipeReadyToReveal() const {
     return (screen_ == Screen::Playing || screen_ == Screen::Dead) && net_.view().self().netId != 0;
 }
 
+// Render the scene wipe.
 // Time O(T), space O(S) (including drawTitleBackground() and drawLoading()).
 void App::drawSceneWipe(Canvas& canvas) {
     if (wipe_.phase == SceneWipe::Phase::Idle) return;
@@ -1029,6 +1062,7 @@ void App::drawSceneWipe(Canvas& canvas) {
     }
 }
 
+// Render the boot fade.
 // Time O(1), space O(1).
 void App::drawBootFade(Canvas& canvas) {
     constexpr double kBootFadeSeconds = 1.0;
@@ -1053,6 +1087,7 @@ void App::drawBootFade(Canvas& canvas) {
     canvas.restore();
 }
 
+// Start the teleport iris.
 // Time O(1), space O(1).
 void App::followCamera(Vec2 target) {
     const double zoom = camera_.zoom() > 1e-6 ? camera_.zoom() : 1.0;
@@ -1069,6 +1104,7 @@ void App::beginTeleportIris() {
     teleportIris_.radius = irisMaxRadius(window_.canvas().width(), window_.canvas().height());
 }
 
+// Render the teleport iris.
 // Time O(1), space O(1).
 void App::drawTeleportIris(Canvas& canvas) {
     if (teleportIris_.phase == TeleportIris::Phase::Idle) return;
@@ -1142,6 +1178,7 @@ void App::drawTeleportIris(Canvas& canvas) {
 // Session persistence
 // ---------------------------------------------------------------------------
 
+// Load the session.
 // Time O(bytes), space O(bytes).
 void App::loadSession() {
     std::ifstream in(config_.sessionFile);
@@ -1154,6 +1191,7 @@ void App::loadSession() {
     std::getline(in, playerName_);
 }
 
+// Save the session.
 // Time O(1), space O(1).
 void App::saveSession() const {
     if (net_.sessionToken().empty() && playerName_.empty()) return;
@@ -1161,6 +1199,7 @@ void App::saveSession() const {
     if (out) out << net_.sessionToken() << "\n" << playerName_ << "\n";
 }
 
+// Get the settings path.
 // Time O(bytes), space O(bytes).
 std::string App::settingsPath() const {
     // Beside the session file, so one config directory holds both and a
@@ -1168,6 +1207,7 @@ std::string App::settingsPath() const {
     return config_.sessionFile + "-settings";
 }
 
+// Get the skin draft path.
 // Time O(bytes), space O(bytes).
 std::string App::skinDraftPath() const {
     return config_.sessionFile + "-skin-draft";
@@ -1181,6 +1221,7 @@ namespace {
 
 /// The wasm heap's size for the worst-frame line: a heap that grew during a
 /// hitch is a copy of all of it, and this is how to see that it did.
+/// Format the heap text.
 /// Time O(1), space O(1).
 std::string heapText() {
 #ifdef __EMSCRIPTEN__
@@ -1193,11 +1234,13 @@ std::string heapText() {
 
 } // namespace
 
+// Check whether the stats are visible.
 // Time O(1), space O(1).
 bool App::statsVisible() const {
     return config_.showStats || menus_.settings().showStats;
 }
 
+// Render the stats counters.
 // Time O(n^2 + T), space O(bytes + S) (amortized).
 void App::drawStatsCounters(Canvas& canvas, bool titleScreen) {
     TextStyle style;
@@ -1270,6 +1313,7 @@ void App::drawStatsCounters(Canvas& canvas, bool titleScreen) {
                              "/frame) | Memory: 0.00 MB",
                          0x00FF00u});
 
+        // Get the section.
         // Callback time O(bytes), space O(bytes).
         const auto section = [](const SectionStats& stats) {
             return twoDecimals(stats.avgMillis) + "/" + oneDecimal(stats.peakMillis) + "ms";

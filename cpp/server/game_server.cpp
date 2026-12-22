@@ -127,6 +127,7 @@ constexpr std::size_t kMaxHeldPickupCues = 4096;
 /// did there. An empty string means
 /// the killer is unknown, which is what leaves the client on its own fallback
 /// wording.
+/// Format the killer label.
 /// Time O(bytes), space O(bytes).
 std::string killerLabel(const World& world, Entity killer) {
     if (killer == NULL_ENTITY || !world.isAlive(killer)) return {};
@@ -149,11 +150,13 @@ std::string killerLabel(const World& world, Entity killer) {
 /// anything touches through, so no contact, petal, aura, strike, pet or bot
 /// ever finds it to ask. Nor an UNSEEN mob (observers.h), for the same
 /// reason: nobody sees it, so nothing collides with it this tick.
+/// Index bodies for collision queries.
 /// Time O(entities + cellRefs + T), space O(cellRefs + entities) (including visibility checks).
 void fileBodies(World& world, SpatialGrid& grid, const std::vector<ViewBox>& views) {
     grid.clear();
     Query<Transform, Body> bodies{world};
     bodies.without<ProjectileTag, Intangible>();
+    // Add the body to the spatial grid.
     // Callback time O(views + cells + newSlots), space O(S) (including mobSimulated() and insert()).
     bodies.each([&](Entity e, Transform& transform, Body& body) {
         if (world.has<MobTag>(e) &&
@@ -166,6 +169,7 @@ void fileBodies(World& world, SpatialGrid& grid, const std::vector<ViewBox>& vie
 
 } // namespace
 
+// Read the clock in milliseconds.
 // Time O(1), space O(1).
 double monotonicMillis() {
     using clock = std::chrono::steady_clock;
@@ -173,6 +177,7 @@ double monotonicMillis() {
     return std::chrono::duration<double, std::milli>(clock::now() - start).count();
 }
 
+// Update the rest after pass.
 // Time O(1), space O(1).
 void restAfterPass(double passStartedMillis) {
 #ifdef __EMSCRIPTEN__
@@ -183,12 +188,15 @@ void restAfterPass(double passStartedMillis) {
 #endif
 }
 
+// Initialize the game server.
 // Time O(realms + rows), space O(rows) (initial grid sizing).
 GameServer::GameServer() = default;
 
+// Release the server's resources.
 // Time O(ownedItems + T), space O(S) (including shutdown).
 GameServer::~GameServer() = default;
 
+// Get the admin database key.
 // Time O(bytes), space O(bytes).
 std::string GameServer::adminDbKey() const {
     if (!config_.fixedAdminDbKey.empty()) return config_.fixedAdminDbKey;
@@ -197,6 +205,7 @@ std::string GameServer::adminDbKey() const {
     return admin_db::readKeyFile(adminDbKeyPath_, key, error) ? key : std::string();
 }
 
+// Start the game server.
 // Time O(contentBytes + T), space O(contentBytes + S) (including map and database setup).
 bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     config_ = config;
@@ -229,6 +238,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // The journal is written before ANY byte leaves for a client, so nothing a
     // player has been shown -- a drop, a craft, a level, a new account -- can
     // be lost to this process dying, however it dies. See Database's journal.
+    // Prepare pending changes before saving.
     // Callback time O(T), space O(S) (including gwPassEdits() and flushJournal()).
     listener_.beforeWrite = [this] {
         if (gateway_) gwPassEdits();
@@ -319,6 +329,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // to the default world until they are told what shape each realm really is.
     sizeBroadphases();
     combat_ = std::make_unique<CombatSystem>();
+    // Respond to the phase event.
     // Callback time O(1), space O(1).
     combat_->onPhase = [this](const char* name) { markTickPhase(name); };
     spawning_ = std::make_unique<SpawnSystem>();
@@ -362,8 +373,10 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // here rather than to any one system. A system left unwired still
     // simulates -- its entities are simply not replicated, which is what a
     // headless test wants and what this must not be in production.
+    // Assign the next network ID.
     // Callback time O(1), space O(1).
     petals_->allocateNetId = [this] { return netIds_.next(); };
+    // Assign the next network ID.
     // Callback time O(1), space O(1).
     mobAi_->allocateNetId = [this] { return netIds_.next(); };
     spawning_->netIds = &netIds_;
@@ -376,12 +389,15 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // once a tick; the pointer never moves.
     loot_->squads = &squadIndex_;
     combat_->squads = &squadIndex_;
+    // Record damage dealt to the Universal.
     // Callback time O(T), space O(S) (including creditUniversalDamage()).
     combat_->onUniversalDamage = [this](Entity victim, Entity credited, double applied) {
         creditUniversalDamage(victim, credited, applied);
     };
+    // Choose who receives the Universal drop.
     // Callback time O(T), space O(S) (including universalRecipients()).
     loot_->universalRecipients = [this](Entity corpse) { return universalRecipients(corpse); };
+    // Find the owner of a removed body.
     // Callback time O(sessions * bytes), space O(1).
     loot_->ownerOfGoneBody = [this](Entity body) -> net::ConnectionId {
         const Session* session = creditedSession(body);
@@ -392,6 +408,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // hurt that dies here after it left pays its share, which
     // shBankAbsentLoot then sends to its bag. One server alone keeps the
     // reference's gate -- the body is still in the world wherever it went.
+    // Check whether a removed body still earns credit.
     // Callback time O(sessions * bytes), space O(1).
     loot_->creditsGoneBody = [this](Entity body) {
         if (!shard_) return false;
@@ -406,6 +423,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // whether this server may write that account's row. The ring's loot is
     // the run's, and a run (or a hosted kit) ends with the body that was in
     // it: a gone body's share there stays on the ground.
+    // Check whether to bank drops for a fallen player.
     // Callback time O(sessions * bytes), space O(1).
     loot_->banksDownedBody = [this](Entity body, Realm realm) {
         if (world_.isAlive(body)) return true;
@@ -416,6 +434,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // The crown's roll is the account's: a bot, a run in the arena or a hosted
     // kit has no account bag for the one crown to be in, and a flower already
     // holding it would roll for nothing (bankPickups gives no second one).
+    // Check eligibility for the Universal crown.
     // Callback time O(bytes + T), space O(bytes + S).
     loot_->mayFindUniversalCrown = [this](Entity body) {
         const Session* session = creditedSession(body);
@@ -438,6 +457,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // A pad leads to another map, which is a realm change: a new tile grid on
     // the wire and a cleared view on the client. Only the connection layer can
     // do that, so the movement pass reports the jump and this carries it out.
+    // Respond to the teleport event.
     // Callback time O(T), space O(S) (including moveEntityToRealm()).
     movement_->onTeleport = [this](Entity entity, Realm realm, Vec2 position) {
         // A dungeon copy's own pad leads back out beside the nest it was
@@ -451,18 +471,22 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     };
     dungeons_->worldMaps = &worldMaps_;
     combat_->worldMaps = &worldMaps_;
+    // Get the realm rarity.
     // Callback time O(1), space O(1).
     combat_->realmRarity = [this](Realm realm, Rarity& out) { return dungeons_->rarityOf(realm, out); };
+    // Move to realm.
     // Callback time O(T), space O(S) (including moveEntityToRealm()).
     dungeons_->moveToRealm = [this](Entity entity, Realm realm, Vec2 position) {
         moveEntityToRealm(entity, realm, position);
     };
+    // Check whether this entry is allowed.
     // Callback time O(bots), space O(1).
     dungeons_->admits = [this](Entity entity) { return botForEntity(entity) == nullptr; };
     // Bots exist to populate the OVERWORLD, and their controller is written
     // against it: its flow field, its ray casts and its broadphase queries
     // all read that one map. A bot carried through a pad would steer around
     // walls it is not standing among, so pads simply do not take bots.
+    // Check the takes teleporters.
     // Callback time O(bots), space O(1).
     movement_->takesTeleporters = [this](Entity entity) { return botForEntity(entity) == nullptr; };
     loot_->terrain = terrain_.get();
@@ -474,12 +498,14 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
 
     // A revived flower has to be un-announced to its own client, and only the
     // connection layer can do that.
+    // Restore the player after revival.
     // Callback time O(n), space O(bytes).
     petals_->onPlayerRevived = [this](Entity revived, Entity reviver) {
         onPlayerRevived(revived, reviver);
     };
     // A glitch compass with no Square to find points at the luckiest band,
     // which only the spawner knows.
+    // Get the luckiest band.
     // Callback time O(zones * viewers), space O(1).
     petals_->luckiestBand = [this](Realm realm, Vec2 from, Vec2& out) {
         return spawning_->luckiestBandCentre(realm, from, out);
@@ -514,6 +540,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     return true;
 }
 
+// Run the server loop.
 // Time O(ticks * tickCost + networkWork), space O(peakState) (over the session).
 void GameServer::run() {
     nextTickMillis_ = monotonicMillis();
@@ -526,6 +553,7 @@ void GameServer::run() {
     shutdown();
 }
 
+// Shut down the server and save progress.
 // Time O(sessions + T), space O(sessions + S) (including persistence).
 void GameServer::shutdown() {
     // Everybody in the world leaves it the way a disconnect would have them
@@ -559,6 +587,7 @@ void GameServer::shutdown() {
     }
 }
 
+// Flush the network.
 // Time O(T), space O(S) (including shFlush() and gwFlush()).
 void GameServer::flushNetwork() {
     if (shard_) {
@@ -569,6 +598,7 @@ void GameServer::flushNetwork() {
     listener_.flush();
 }
 
+// Check the hosts biome.
 // Time O(maps * bytes), space O(1).
 bool GameServer::hostsBiome(const std::string& biome) const {
     if (hosted_.all) return true;
@@ -578,6 +608,7 @@ bool GameServer::hostsBiome(const std::string& biome) const {
     return false;
 }
 
+// Synchronize the live progress.
 // Time O(sessions + T), space O(1) (including persistPlayer() and findProgress()).
 void GameServer::syncLiveProgress() {
     // XP and stars are paid onto the live body (the HUD has to see them this
@@ -604,6 +635,7 @@ void GameServer::syncLiveProgress() {
     }
 }
 
+// Save all active players.
 // Time O(sessions + T), space O(S) (including record conversion).
 std::size_t GameServer::persistAll() {
     std::size_t saved = 0;
@@ -616,6 +648,7 @@ std::size_t GameServer::persistAll() {
     return saved;
 }
 
+// Start the background save.
 // Time O(T), space O(S) (including noteStandingBosses() and persistBossClocks()).
 bool GameServer::startBackgroundSave() {
     // Same as saveDatabase: the boss clocks as they stand go in with it.
@@ -627,6 +660,7 @@ bool GameServer::startBackgroundSave() {
     return database_.backgroundSaveRunning() || database_.beginBackgroundSave();
 }
 
+// Save the game database.
 // Time O(rows + bytes + T), space O(largestRow + S) (including row serialization).
 void GameServer::saveDatabase() {
     // Which bosses stand NOW, not as of the last population pass: the file is
@@ -640,6 +674,7 @@ void GameServer::saveDatabase() {
     database_.save();
 }
 
+// Restore the boss clocks.
 // Time O(n^3), space O(bytes) (amortized).
 void GameServer::restoreBossClocks(double nowMillis) {
     bossClocksRestored_ = true;
@@ -671,6 +706,7 @@ void GameServer::restoreBossClocks(double nowMillis) {
     }
 }
 
+// Persist the boss clocks.
 // Time O(clocks * maps + T), space O(clocks + S) (including database updates).
 void GameServer::persistBossClocks() {
     const double offset = static_cast<double>(database_.nowMillis()) - clockMillis_;
@@ -711,11 +747,13 @@ void GameServer::persistBossClocks() {
     }
 }
 
+// Get the time in milliseconds until tick.
 // Time O(1), space O(1).
 double GameServer::millisUntilTick() const {
     return std::max(0.0, nextTickMillis_ - monotonicMillis());
 }
 
+// Process network traffic and run the next tick if due.
 // Time O(networkWork + tickCost), space O(peakState) (at most one tick).
 bool GameServer::step() {
     if (!running_.load()) {
@@ -812,6 +850,7 @@ bool GameServer::step() {
     return running_.load() || gateway_ || shard_;
 }
 
+// Process network traffic.
 // Time O(connections + bytes + T), space O(buffers + S) (including message handlers).
 void GameServer::serviceNetwork(int timeoutMillis) {
     if (shard_) {
@@ -833,6 +872,7 @@ void GameServer::serviceNetwork(int timeoutMillis) {
     listener_.poll(*this, timeoutMillis);
 }
 
+// Process the arrivals.
 // Time O(T), space O(S) (including serviceNetwork() and flushNetwork()).
 void GameServer::serviceArrivals() {
     if (!running_.load()) return;
@@ -840,6 +880,7 @@ void GameServer::serviceArrivals() {
     flushNetwork();
 }
 
+// Count connected players.
 // Time O(sessions), space O(1).
 std::size_t GameServer::playerCount() const {
     std::size_t n = 0;
@@ -849,6 +890,7 @@ std::size_t GameServer::playerCount() const {
     return n;
 }
 
+// Size the collision grids for each realm.
 // Time O(realms + rows), space O(rows).
 void GameServer::sizeBroadphases() {
     grid_.sizeToRealms(*terrain_);
@@ -861,6 +903,7 @@ void GameServer::sizeBroadphases() {
     if (petals_) petals_->sizeToRealms(*terrain_);
 }
 
+// Mark the tick phase.
 // Time O(1), space O(1).
 void GameServer::markTickPhase(const char* name) {
     if (tickPhaseCount_ < tickPhases_.size()) {
@@ -868,6 +911,7 @@ void GameServer::markTickPhase(const char* name) {
     }
 }
 
+// Describe the tick phases.
 // Time O(items * bytes), space O(bytes).
 std::string GameServer::describeTickPhases(double tookMillis) const {
     char buffer[64];
@@ -889,14 +933,17 @@ std::string GameServer::describeTickPhases(double tookMillis) const {
     return line;
 }
 
+// Combine the tick phases.
 // Time O(n^2), space O(1).
 void GameServer::foldTickPhases(double tookMillis) {
+    // Add the next entry.
     // Callback time O(1), space O(1).
     const auto add = [](TickPhaseTotal& total, double took) {
         total.totalMillis += took;
         if (took > total.maxMillis) total.maxMillis = took;
         ++total.runs;
     };
+    // Combine the next value with the result.
     // Callback time O(n^2), space O(1) (amortized).
     const auto fold = [&](std::vector<TickPhaseTotal>& totals, TickPhaseTotal& other) {
         // Where the next phase not seen before goes: straight after the one
@@ -928,6 +975,7 @@ void GameServer::foldTickPhases(double tookMillis) {
     ++tickReportTicks_;
 }
 
+// Report the tick phases.
 // Time O(n^2), space O(bytes).
 void GameServer::reportTickPhases(bool print) {
     if (print && tickReportTicks_ > 0) {
@@ -940,6 +988,7 @@ void GameServer::reportTickPhases(bool print) {
         // Per tick over every tick, so the phases add up to the mean above;
         // the ones too cheap to matter are left out.
         bool first = true;
+        // Store the next value.
         // Callback time O(bytes), space O(bytes).
         const auto put = [&](const TickPhaseTotal& phase) {
             const double mean = phase.totalMillis / ticks;
@@ -971,6 +1020,7 @@ void GameServer::reportTickPhases(bool print) {
     tickReportTicks_ = 0;
 }
 
+// Advance the simulation by one tick.
 // Time O(entities + T), space O(entities + S) (including simulation phases).
 void GameServer::tick(double nowMillis) {
     ++tick_;
@@ -1145,6 +1195,7 @@ void GameServer::tick(double nowMillis) {
     markTickPhase("send");
 }
 
+// Keep terrain around active players loaded.
 // Time O(players + T), space O(players + S) (including chunk generation).
 void GameServer::streamEndlessTerrain() {
     // An endless realm's ground is baked a chunk at a time around the flowers
@@ -1165,6 +1216,7 @@ void GameServer::streamEndlessTerrain() {
     }
 }
 
+// Run the gameplay systems for this tick.
 // Time O(entities + T), space O(entities + S) (including simulation phases).
 void GameServer::lockCameras() {
     Query<PlayerTag, Transform, PlayerLocation> flowers{world_};
@@ -1236,6 +1288,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     movement_->observerReach = replicator_.viewportReach;
     activePlayers_.clear();
     Query<PlayerTag, Transform> players{world_};
+    // Collect matching players.
     // Callback time O(1), space O(1) (amortized).
     players.each([&](Entity, PlayerTag&, Transform& transform) {
         activePlayers_.push_back({transform.position, transform.realm});
@@ -1364,6 +1417,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     markTickPhase("waves+trials");
 }
 
+// Remove dead entities from the world.
 // Time O(entities + T), space O(entities + S) (including removal handlers).
 void GameServer::reapDead() {
     // Death is a component, not a destroy, so everything later in the SAME tick
@@ -1446,6 +1500,7 @@ void GameServer::reapDead() {
     }
 }
 
+// Send each player a snapshot of their surroundings.
 // Time O(entities + viewers * snapshotCost), space O(entities + tracked + packets).
 void GameServer::replicate(double nowMillis) {
     Replicator::Frame frame;
@@ -1520,6 +1575,7 @@ void GameServer::replicate(double nowMillis) {
         }
         if (const auto* viewer = world_.tryGet<Transform>(viewpointOf(session))) {
             Query<UniversalBoss, Transform, Body> bosses{world_};
+            // Collect matching bosses.
             // Callback time O(1), space O(1) (amortized).
             bosses.each([&](Entity e, UniversalBoss& boss, Transform& at, Body& body) {
                 if (at.realm != viewer->realm || !isStanding(world_, e)) return;
@@ -1577,6 +1633,7 @@ void GameServer::replicate(double nowMillis) {
     replicator_.endPass();
 }
 
+// Broadcast the debug stats.
 // Time O(sessions + items + T), space O(S).
 void GameServer::broadcastDebugStats() {
     // Drained whether or not anyone is listening, so a window that spanned an
@@ -1612,6 +1669,7 @@ void GameServer::broadcastDebugStats() {
             ran += phase.runs > 0 ? 1 : 0;
         if (tickOtherTotal_.runs > 0) ++ran;
         w.u8(ran);
+        // Store the next value.
         // Callback time O(bytes), space O(bytes).
         const auto put = [&w](const TickPhaseTotal& phase) {
             if (phase.runs <= 0) return;
@@ -1628,6 +1686,7 @@ void GameServer::broadcastDebugStats() {
         phase = TickPhaseTotal{phase.name};
     tickOtherTotal_ = TickPhaseTotal{tickOtherTotal_.name};
     if (!anyone) return;
+    // Process each connection.
     // Callback time O(bytes + frames), space O(bytes).
     listener_.each([&](net::Connection& connection) {
         // A client whose flower is on another server hears of that one.

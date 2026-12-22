@@ -9,6 +9,7 @@
 using namespace flix;
 using namespace flix::testsupport;
 namespace {
+// Set up the wallet.
 // Time O(bytes + T), space O(bytes + S).
 void seedWallet(const std::string& path, const char* name, double stars, bool admin = false) {
     seedUser(path, name, "password7", admin);
@@ -19,11 +20,13 @@ void seedWallet(const std::string& path, const char* name, double stars, bool ad
     db.markDirty();
     CHECK(db.save());
 }
+// Get the wallet.
 // Time O(bytes), space O(bytes).
 PlayerRecord& wallet(Harness& h, const char* name) {
     auto& db = const_cast<Database&>(h.server.database());
     return db.progress(db.findUser(name)->id);
 }
+// Request the advanced admin.
 // Time O(log fields + bytes + T), space O(bytes + S).
 bool request(Harness& h, NetClient& client, const std::string& kind, const std::string& action,
              Json q = Json::object()) {
@@ -32,9 +35,11 @@ bool request(Harness& h, NetClient& client, const std::string& kind, const std::
     q["action"] = action;
     client.requestAdminTools(q);
     return h.stepUntil(
+        // Check for a new revision of the admin panel.
         // Callback time O(log fields), space O(1).
         {&client}, [&] { return client.adminTools(kind)["revision"].asDouble() > revision; }, 120);
 }
+// Get the rules.
 // Time O(log fields), space O(1).
 Json rules() {
     Json r = Json::object();
@@ -45,10 +50,12 @@ Json rules() {
     return r;
 }
 }
+// Check that advanced admin named codes require full admin and redeem once.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(advanced_admin_named_codes_require_full_admin_and_redeem_once) {
     Harness h(
         "advanced-codes",
+        // Prepare the test database.
         // Callback time O(T), space O(S) (including seedWallet()).
         [](const std::string& path) {
             seedWallet(path, "boss", 100, true);
@@ -73,6 +80,7 @@ TEST(advanced_admin_named_codes_require_full_admin_and_redeem_once) {
     CHECK(!boss.adminTools("codes")["ok"].asBool());
     const double before = wallet(h, "visitor").stars;
     visitor.requestRedeemCode("EVENT_NIGHT");
+    // Check the expected stars.
     // Callback time O(bytes), space O(bytes).
     CHECK(h.stepUntil({&visitor}, [&] { return wallet(h, "visitor").stars == before + 50; }));
     visitor.requestRedeemCode("EVENT_NIGHT");
@@ -81,10 +89,12 @@ TEST(advanced_admin_named_codes_require_full_admin_and_redeem_once) {
     CHECK(request(h, boss, "codes", "list"));
     CHECK_EQ(boss.adminTools("codes")["rows"].size(), std::size_t(0));
 }
+// Check that advanced admin events restore real inventory and enforce rules on modified clients.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(advanced_admin_events_restore_real_inventory_and_enforce_rules_on_modified_clients) {
     Harness h(
         "advanced-events",
+        // Prepare the test inventory.
         // Callback time O(T), space O(S) (including seedWallet() and seedStack()).
         [](const std::string& path) {
             seedWallet(path, "boss", 100, true);
@@ -101,6 +111,7 @@ TEST(advanced_admin_events_restore_real_inventory_and_enforce_rules_on_modified_
     h.server.world().add<Transform>(unowned);
     boss.joinGame(1000, 800, kAdminArenaSpawnChoice, "Boss");
     visitor.joinGame(1000, 800, {}, "Visitor");
+    // Check whether both clients are in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &visitor}, [&] {
         return boss.status() == NetClient::Status::Playing &&
@@ -165,9 +176,11 @@ TEST(advanced_admin_events_restore_real_inventory_and_enforce_rules_on_modified_
     CHECK_EQ(wallet(h, "visitor").totalXp, xp);
     CHECK_EQ(h.server.world().get<PlayerProgress>(guest->entity).stars, stars);
 }
+// Check that advanced admin map rules and event presets survive a database reopen.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(advanced_admin_map_rules_and_event_presets_survive_a_database_reopen) {
     Harness h(
+        // Prepare the test database.
         // Callback time O(T), space O(S) (including seedWallet()).
         "advanced-save", [](const std::string& path) { seedWallet(path, "boss", 100, true); },
         dataDir(), 0);
@@ -176,6 +189,7 @@ TEST(advanced_admin_map_rules_and_event_presets_survive_a_database_reopen) {
     NetClient boss;
     CHECK(loginAs(h, boss, "boss", "password7"));
     boss.joinGame(1000, 800, kAdminArenaSpawnChoice, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss}, [&] { return boss.status() == NetClient::Status::Playing; }));
     CHECK(say(h, boss, "/admin arena empty 12 10"));
@@ -217,9 +231,11 @@ TEST(advanced_admin_map_rules_and_event_presets_survive_a_database_reopen) {
     CHECK(!boss.adminTools("arena")["ok"].asBool());
     CHECK(h.server.terrain().atTile(3, 4, kAdminArenaRealm) == Tile::Solid);
 }
+// Check that advanced admin panels and arena map render locally.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(advanced_admin_panels_and_arena_map_render_locally) {
     Harness h(
+        // Prepare the test database.
         // Callback time O(T), space O(S) (including seedWallet()).
         "advanced-ui", [](const std::string& path) { seedWallet(path, "boss", 1000, true); }, dataDir(),
         0);
@@ -229,6 +245,7 @@ TEST(advanced_admin_panels_and_arena_map_render_locally) {
     CHECK(loginAs(h, client, "boss", "password7"));
     client.setWorldMaps(&h.server.worldMaps());
     client.joinGame(1000, 800, kAdminArenaSpawnChoice, "Boss");
+    // Check whether the client is in the game.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
     CHECK(fontsReady());
@@ -272,6 +289,7 @@ TEST(advanced_admin_panels_and_arena_map_render_locally) {
     // Hel exceeds the editor limit. A rejected map must leave the current layout intact.
     CHECK_EQ(client.adminArenaMap().width(), 8);
     CHECK(say(h, client, "/admin arena map garden"));
+    // Check the expected base.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&client}, [&] { return client.terrain().adminArena.base == "garden"; }));
     CHECK_EQ(client.adminArenaMap().width(), h.server.terrain().tileCols(Realm::Overworld));

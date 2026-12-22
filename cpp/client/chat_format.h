@@ -47,6 +47,7 @@ inline constexpr std::size_t kChatFormatColourCount =
     sizeof(kChatFormatColours) / sizeof(kChatFormatColours[0]);
 
 /// "#f44" when every channel is a doubled digit, "#ff4411" otherwise.
+/// Get the chat colour code.
 /// Time O(bytes), space O(bytes) (amortized).
 std::string chatColourCode(std::uint32_t rgb);
 
@@ -57,12 +58,14 @@ std::string chatColourCode(std::uint32_t rgb);
 /// control pressed twice undoes itself; a colour pressed over another colour
 /// replaces it. Returns false, changing nothing, when the result would not fit
 /// in `maxBytes` or there was nothing to do.
+/// Apply the chat format.
 /// Time O(items * bytes + bytes^2), space O(bytes).
 bool applyChatFormat(std::string& value, ui::TextSelection& selection, ChatFormat format,
                      std::uint32_t colour, std::size_t maxBytes);
 
 /// `text` with every tag cut out -- "<" + optional "/" + a letter, through the
 /// next ">". Character references and a bare "<" are left alone.
+/// Remove markup from chat text.
 /// Time O(bytes^2), space O(bytes) (amortized).
 std::string stripChatTags(const std::string& text);
 

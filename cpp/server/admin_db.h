@@ -21,21 +21,25 @@ namespace flix::admin_db {
 
 /// The value at `path` inside `root`, or null when any step is missing. An
 /// empty path is `root` itself.
+/// Look up the node at the given position.
 /// Time O(items * log fields + items * bytes), space O(1).
 const Json* nodeAt(const Json& root, const net::AdminDbPath& path);
 
 /// Puts `value` at `path`. Under an object the last step may be a new key; under
 /// an array it must be an existing index, or "-" to append. False, with a
 /// sentence in `error`, when the path does not lead anywhere.
+/// Look up the set at the given position.
 /// Time O(steps * keyBytes * log fields + T), space O(bytes + S) (including row updates).
 bool setAt(Json& root, const net::AdminDbPath& path, Json value, std::string& error);
 
 /// Deletes the value at `path`. An array closes up behind it.
+/// Look up the remove at the given position.
 /// Time O(n + T), space O(bytes + S).
 bool removeAt(Json& root, const net::AdminDbPath& path, std::string& error);
 
 /// `path` as one line for a log or a message: steps joined with '.', so
 /// ["progress", "inventory", "rare"] reads "progress.inventory.rare".
+/// Describe the path.
 /// Time O(items * bytes), space O(bytes).
 std::string describePath(const net::AdminDbPath& path);
 
@@ -52,6 +56,7 @@ struct Change {
 /// ARRAY -- is one change. An array is one value because its indices are not
 /// names: a slot put in at the front would read as every later slot changed,
 /// and applied to a list that has moved on since, would scramble it.
+/// Get the diff.
 /// Time O(T), space O(S) (including diffInto()).
 std::vector<Change> diff(const Json& base, const Json& edited);
 
@@ -60,6 +65,7 @@ std::vector<Change> diff(const Json& base, const Json& edited);
 /// point: what they do not name is left as it is now. A change under a key
 /// that has gone since is refused, as a set there would be (no level is
 /// invented); removing what is already gone is already done.
+/// Look up the patch at the given position.
 /// Time O(bytes + changes * nodes + T), space O(bytes + nodes + S).
 bool patchAt(Json& root, const net::AdminDbPath& path, const std::vector<Change>& changes,
              std::string& error);

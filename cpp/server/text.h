@@ -27,6 +27,7 @@ namespace flix {
 /// on `' '` and got an empty second field, so a double space silently printed
 /// the usage line instead of setting anything. Typing two spaces is not an
 /// error worth a diagnostic.
+/// Split the words.
 /// Time O(bytes^2), space O(bytes) (amortized).
 inline std::vector<std::string> splitWords(const std::string& s) {
     std::vector<std::string> words;
@@ -49,6 +50,7 @@ inline std::vector<std::string> splitWords(const std::string& s) {
 /// into chat -- a guild's name or description, the admin console's own output
 /// -- goes through this so the same words reach the screen instead of being
 /// swallowed.
+/// Get the escaped markup.
 /// Time O(bytes), space O(bytes).
 inline std::string escapedMarkup(const std::string& text) {
     std::string out;

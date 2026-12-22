@@ -42,6 +42,7 @@ constexpr double kSelfBarFull = 0.99;
 
 } // namespace
 
+// Snap the mob plate ease.
 // Time O(1), space O(1).
 void MobPlateEase::snap(double targetHealth, double targetShield, bool visible) {
     health = lag = targetHealth;
@@ -49,6 +50,7 @@ void MobPlateEase::snap(double targetHealth, double targetShield, bool visible) 
     opacity = visible ? 1.0 : 0.0;
 }
 
+// Advance the mob plate ease by one step.
 // Time O(1), space O(1).
 void MobPlateEase::step(double targetHealth, double targetShield, bool visible, double dtSeconds) {
     easeToward(opacity, visible ? 1.0 : 0.0, kPlateEaseSeconds, dtSeconds);
@@ -59,6 +61,7 @@ void MobPlateEase::step(double targetHealth, double targetShield, bool visible, 
     }
 }
 
+// Check the plate shows.
 // Time O(1), space O(1).
 bool WorldView::plateShows(const RemoteEntity& e) const {
     if (e.healthFraction <= 0.0) return false;
@@ -67,6 +70,7 @@ bool WorldView::plateShows(const RemoteEntity& e) const {
     return labelled || e.healthFraction < 1.0 || e.shieldFraction > kPlateShieldShows;
 }
 
+// Check the self bar shows.
 // Time O(1), space O(1).
 bool WorldView::selfBarShows(const RemoteEntity& self) const {
     if (self.healthFraction <= 0.0) return false;
@@ -77,6 +81,7 @@ bool WorldView::selfBarShows(const RemoteEntity& self) const {
            self.healthBar.health < kSelfBarFull || self.shieldFraction > kPlateShieldShows;
 }
 
+// Snap the health bar ease.
 // Time O(1), space O(1).
 void HealthBarEase::snap(double targetHealth, double targetShield) {
     health = lag = seenHealth_ = targetHealth;
@@ -85,6 +90,7 @@ void HealthBarEase::snap(double targetHealth, double targetShield) {
     primed_ = true;
 }
 
+// Advance the health bar ease by one step.
 // Time O(1), space O(1).
 void HealthBarEase::step(double targetHealth, double targetShield, double nowMillis, double dtSeconds) {
     if (!primed_) {
@@ -104,6 +110,7 @@ void HealthBarEase::step(double targetHealth, double targetShield, double nowMil
     }
 }
 
+// Clear the world view.
 // Time O(n), space O(1).
 void WorldView::clear() {
     ++epoch_;
@@ -127,6 +134,7 @@ void WorldView::clear() {
     interpolationDelayMillis = kMobRenderDelayMillis;
 }
 
+// Set the realm.
 // Time O(entities + events), space O(1).
 void WorldView::setRealm(Realm realm) {
     if (realm_ != realm) {
@@ -139,6 +147,7 @@ void WorldView::setRealm(Realm realm) {
         }
         events_.erase(
             std::remove_if(events_.begin(), events_.end(),
+                           // Choose which events to remove.
                            // Callback time O(1), space O(1).
                            [](const ViewEvent& e) { return e.kind == net::EventKind::UniversalPhase; }),
             events_.end());
@@ -146,6 +155,7 @@ void WorldView::setRealm(Realm realm) {
     realm_ = realm;
 }
 
+// Snap the all.
 // Time O(entities * samples), space O(1).
 void WorldView::releaseLingering(bool all, double releaseBeforeMillis) {
     for (auto it = entities_.begin(); it != entities_.end();) {
@@ -179,6 +189,7 @@ void WorldView::snapAll() {
     selfSamples_.clear();
 }
 
+// Get the local player's position on screen.
 // Time O(1), space O(1).
 Vec2 WorldView::selfDrawnPosition() const {
     // Until the first snapshot has placed this flower there is nothing to ease
@@ -186,6 +197,7 @@ Vec2 WorldView::selfDrawnPosition() const {
     return selfSnapPending_ ? self_.position : selfDrawnPosition_;
 }
 
+// Convert the value to render clock.
 // Time O(1), space O(1).
 double WorldView::toRenderClock(double serverMillis, double localMillis) {
     const double observed = serverMillis - localMillis;
@@ -205,6 +217,7 @@ double WorldView::toRenderClock(double serverMillis, double localMillis) {
     return serverMillis - clockOffsetMillis_;
 }
 
+// Note the lateness.
 // Time O(1), space O(1).
 void WorldView::noteLateness(double latenessMillis) {
     latenessPeakMillis_ = std::max(latenessMillis, latenessPeakMillis_ * kLatenessMemory);
@@ -217,11 +230,13 @@ namespace {
 /// The entities played back from a sample history rather than eased. An NPC
 /// plays back like the mob it is built from: a cruising oracle moves exactly
 /// as a bee does, and wants the same smoothing.
+/// Check whether the world view is buffered.
 /// Time O(1), space O(1).
 bool isBuffered(net::EntityKind kind) {
     return kind == net::EntityKind::Mob || kind == net::EntityKind::Npc;
 }
 
+// Push the sample.
 // Time O(samples), space O(1) (amortized).
 void pushSample(std::vector<RemoteEntity::Sample>& samples, double timeMillis, Vec2 position,
                 double angle) {
@@ -234,6 +249,7 @@ void pushSample(std::vector<RemoteEntity::Sample>& samples, double timeMillis, V
 /// The sample of anything that eases after its history. A history that cannot be glided along is dropped first:
 /// one from before the clock was re-anchored, or the far side of a teleport,
 /// which easePosition cuts across rather than glides.
+/// Push the chased sample.
 /// Time O(samples), space O(1).
 void pushChasedSample(std::vector<RemoteEntity::Sample>& samples, double timeMillis, Vec2 position,
                       double angle) {
@@ -245,6 +261,7 @@ void pushChasedSample(std::vector<RemoteEntity::Sample>& samples, double timeMil
     pushSample(samples, timeMillis, position, angle);
 }
 
+// Push the sample.
 // Time O(samples), space O(1).
 void pushSample(RemoteEntity& e, double timeMillis) {
     if (isBuffered(e.kind)) {
@@ -256,6 +273,7 @@ void pushSample(RemoteEntity& e, double timeMillis) {
 
 } // namespace
 
+// Update the client world from a server snapshot.
 // Time O(records + bytes + T), space O(records + bytes + S) (including entity updates).
 bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     const std::uint32_t tick = reader.u32();
@@ -708,6 +726,7 @@ namespace {
 /// which case the caller falls back to the plain ease -- freezing on the
 /// newest sample instead would stall every mob for the first playback delay
 /// after it comes into view.
+/// Play the back.
 /// Time O(samples), space O(1).
 bool playBack(const std::vector<RemoteEntity::Sample>& samples, double renderMillis, Vec2& out) {
     if (samples.size() < 2) return false;
@@ -745,6 +764,7 @@ bool playBack(const std::vector<RemoteEntity::Sample>& samples, double renderMil
 /// toward. Held at the newest sample when starved, never extrapolated: a
 /// flower stops and turns on a keypress, and an overshoot would be drawn as
 /// the whole world springing back.
+/// Get the chase point.
 /// Time O(samples), space O(1).
 RemoteEntity::Sample chasePoint(const std::vector<RemoteEntity::Sample>& samples, double renderMillis,
                                 Vec2 newest, double newestAngle) {
@@ -762,6 +782,7 @@ RemoteEntity::Sample chasePoint(const std::vector<RemoteEntity::Sample>& samples
             lerpAngle(before.angle, after.angle, f)};
 }
 
+// Get the chase point.
 // Time O(samples), space O(1).
 RemoteEntity::Sample chasePoint(const RemoteEntity& e, double renderMillis) {
     return chasePoint(e.samples, renderMillis, e.targetPosition, e.targetAngle);
@@ -773,6 +794,7 @@ RemoteEntity::Sample chasePoint(const RemoteEntity& e, double renderMillis) {
 /// respawn or the maze's rotation moving everyone to the new entrance, and
 /// must not be glided across, and a gap under the settle epsilon lands exactly
 /// instead of asymptoting.
+/// Ease the position.
 /// Time O(1), space O(1).
 void easePosition(Vec2& position, Vec2 target, double t, bool cut) {
     const Vec2 gap = target - position;
@@ -786,6 +808,7 @@ void easePosition(Vec2& position, Vec2 target, double t, bool cut) {
 
 } // namespace
 
+// Smooth the motion between snapshots.
 // Time O(n^2), space O(1) (expected).
 void WorldView::interpolate(double nowMillis, double dtSeconds) {
     const double t = easeFraction(easeTimeConstantSeconds, dtSeconds);

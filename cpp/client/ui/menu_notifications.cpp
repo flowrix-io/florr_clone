@@ -127,6 +127,7 @@ struct FeedState {
     bool counted = false;
 };
 
+// Feed the state.
 // Time O(1), space O(1).
 FeedState& feedState() {
     static FeedState state;
@@ -134,6 +135,7 @@ FeedState& feedState() {
 }
 
 /// The read-mark lookup set, brought up to date with the settings file's list.
+/// Read the marks.
 /// Time O(strings + bytes * log strings), space O(1).
 const std::set<std::string>& readMarks(const std::vector<std::string>& readIds) {
     FeedState& state = feedState();
@@ -153,6 +155,7 @@ struct ThumbDrag {
     double startOffset = 0;
 };
 
+// Get the thumb drag.
 // Time O(1), space O(1).
 ThumbDrag& thumbDrag() {
     static ThumbDrag drag;
@@ -161,6 +164,7 @@ ThumbDrag& thumbDrag() {
 
 // --- what a notice is about ----------------------------------------------------
 
+// Get the kind color.
 // Time O(1), space O(1).
 std::uint32_t kindColor(net::NotificationKind kind) {
     switch (kind) {
@@ -182,6 +186,7 @@ std::uint32_t kindColor(net::NotificationKind kind) {
     return kPaper;
 }
 
+// Format the kind title.
 // Time O(1), space O(1).
 const char* kindTitle(net::NotificationKind kind) {
     switch (kind) {
@@ -205,8 +210,10 @@ const char* kindTitle(net::NotificationKind kind) {
 
 /// A bell, drawn rather than typed: the shipped face has no glyph for one.
 /// `s` is about half its height.
+/// Fill the bell.
 /// Time O(1), space O(1).
 void fillBell(Canvas& canvas, Vec2 c, double s, std::uint32_t rgb) {
+    // Convert the coordinate to a float.
     // Callback time O(1), space O(1).
     const auto f = [](double v) { return static_cast<float>(v); };
     setFill(canvas, rgb);
@@ -225,8 +232,10 @@ void fillBell(Canvas& canvas, Vec2 c, double s, std::uint32_t rgb) {
 }
 
 /// A cut gem, for a craft: a diamond with a flat top.
+/// Fill the gem.
 /// Time O(1), space O(1).
 void fillGem(Canvas& canvas, Vec2 c, double s, std::uint32_t rgb) {
+    // Convert the coordinate to a float.
     // Callback time O(1), space O(1).
     const auto f = [](double v) { return static_cast<float>(v); };
     setFill(canvas, rgb);
@@ -242,6 +251,7 @@ void fillGem(Canvas& canvas, Vec2 c, double s, std::uint32_t rgb) {
 
 /// The tier a craft notice's petal was made at, or a universal spawn's mob
 /// stands at.
+/// Get the subject rarity.
 /// Time O(1), space O(1).
 Rarity subjectRarity(net::NotificationKind kind) {
     switch (kind) {
@@ -256,12 +266,14 @@ Rarity subjectRarity(net::NotificationKind kind) {
     }
 }
 
+// Check for a craft.
 // Time O(1), space O(1).
 bool isCraft(net::NotificationKind kind) {
     return kind == net::NotificationKind::SuperCraft || kind == net::NotificationKind::EternalCraft ||
            kind == net::NotificationKind::ApexCraft || kind == net::NotificationKind::UniversalCraft;
 }
 
+// Render the kind icon.
 // Time O(1), space O(1).
 void drawKindIcon(Canvas& canvas, Vec2 centre, double radius, net::NotificationKind kind) {
     const std::uint32_t color = kindColor(kind);
@@ -291,6 +303,7 @@ void drawKindIcon(Canvas& canvas, Vec2 centre, double radius, net::NotificationK
 /// spawned mob on a universal plate drawn as the Mob Gallery draws it, and
 /// otherwise -- or when this build has no such petal or mob -- the round
 /// icon of the notice's kind.
+/// Render the notice icon.
 /// Time O(T), space O(S) (including drawItemTile() and drawGalleryMob()).
 void drawNoticeIcon(MenuContext& ctx, Rect box, const NotificationEntry& notice) {
     Canvas& canvas = ctx.canvas;
@@ -308,6 +321,7 @@ void drawNoticeIcon(MenuContext& ctx, Rect box, const NotificationEntry& notice)
         // The gallery's 60-unit cell, scaled down to the icon: its rim, its
         // corner and its picture of the mob, all in proportion.
         const double scale = box.w / kCellSize;
+        // Convert the coordinate to a float.
         // Callback time O(1), space O(1).
         const auto f = [](double v) { return static_cast<float>(v); };
         canvas.save();
@@ -344,6 +358,7 @@ constexpr double kStarDiameter = 1.0;
 
 /// Calls `run` for each stretch of ordinary text in `s`, and `star` for each
 /// star between them, so measuring and painting walk the string the same way.
+/// Visit each message piece.
 /// Time O(items * bytes), space O(bytes).
 template <typename RunFn, typename StarFn>
 void forEachMessagePiece(const std::string& s, RunFn run, StarFn star) {
@@ -357,13 +372,16 @@ void forEachMessagePiece(const std::string& s, RunFn run, StarFn star) {
     }
 }
 
+// Measure the message.
 // Time O(items * bytes), space O(bytes).
 double measureMessage(const std::string& s, double size) {
     if (s.find(kStar) == std::string::npos) return measure(s, size);
     double width = 0;
     forEachMessagePiece(
+        // Measure the text run.
         // Callback time O(bytes), space O(bytes).
         s, [&](const std::string& run) { width += measure(run, size); },
+        // Include the width of the star.
         // Callback time O(1), space O(1).
         [&] { width += size * kStarAdvance; });
     return width;
@@ -371,6 +389,7 @@ double measureMessage(const std::string& s, double size) {
 
 /// text(), with the star drawn where the face has nothing to type. Left
 /// aligned, middle baseline: `y` is the line's centre.
+/// Format the message text.
 /// Time O(pixels + items * bytes), space O(bytes + pixels).
 void messageText(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& style) {
     if (s.find(kStar) == std::string::npos) {
@@ -381,11 +400,13 @@ void messageText(Canvas& canvas, const std::string& s, double x, double y, const
     double pen = x;
     forEachMessagePiece(
         s,
+        // Render the text and advance the cursor.
         // Callback time O(bytes + pixels), space O(bytes + pixels).
         [&](const std::string& run) {
             paintRun(canvas, run, pen, baseline, style);
             pen += measure(run, style.size);
         },
+        // Draw the star in the message.
         // Callback time O(1), space O(1).
         [&] {
             const double advance = style.size * kStarAdvance;
@@ -398,6 +419,7 @@ void messageText(Canvas& canvas, const std::string& s, double x, double y, const
 
 /// Greedy word wrap. Hard newlines always break; a single word wider than the
 /// line is left to overflow rather than being cut mid-word.
+/// Wrap the message.
 /// Time O(n^3 + T), space O(bytes + items^2 + S) (including measureMessage()).
 std::vector<std::string> wrapMessage(const std::string& message, double maxWidth) {
     std::vector<std::string> lines;
@@ -437,6 +459,7 @@ std::vector<std::string> wrapMessage(const std::string& message, double maxWidth
 // --- time ----------------------------------------------------------------------
 
 /// "now", "5m ago", "3h ago", "2d ago", "6w ago".
+/// Get the time ago.
 /// Time O(bytes), space O(bytes).
 std::string timeAgo(double stampMillis, double nowMillis) {
     const long long seconds = std::max(0LL, static_cast<long long>((nowMillis - stampMillis) / 1000.0));
@@ -452,6 +475,7 @@ std::string timeAgo(double stampMillis, double nowMillis) {
 
 enum class Day { Today, Yesterday, ThisWeek, Earlier };
 
+// Format the day label.
 // Time O(1), space O(1).
 const char* dayLabel(Day day) {
     switch (day) {
@@ -469,6 +493,7 @@ const char* dayLabel(Day day) {
 
 /// The Unix millisecond of the most recent local midnight: the groups are
 /// calendar days where the player is, not 24-hour windows.
+/// Get the local midnight time in milliseconds.
 /// Time O(1), space O(1).
 double localMidnightMillis(double nowMillis) {
     std::time_t now = static_cast<std::time_t>(nowMillis / 1000.0);
@@ -479,6 +504,7 @@ double localMidnightMillis(double nowMillis) {
     return static_cast<double>(std::mktime(&local)) * 1000.0;
 }
 
+// Get the day.
 // Time O(1), space O(1).
 Day dayOf(double stampMillis, double midnightMillis) {
     constexpr double kDayMillis = 86400.0 * 1000.0;
@@ -505,6 +531,7 @@ struct FeedLayout {
     double contentHeight = 0;
 };
 
+// Lay out the feed.
 // Time O(entries + T), space O(S) (including wrapMessage()).
 FeedLayout layoutFeed(const std::vector<const NotificationEntry*>& shown, double rowWidth,
                       double midnight, bool footer) {
@@ -544,11 +571,13 @@ FeedLayout layoutFeed(const std::vector<const NotificationEntry*>& shown, double
 
 } // namespace
 
+// Get the preferred width.
 // Time O(1), space O(1).
 double NotificationsPanel::preferredWidth() {
     return 600.0;
 }
 
+// Reset the notifications panel.
 // Time O(1), space O(1).
 void NotificationsPanel::reset() {
     scroll_ = {};
@@ -558,6 +587,7 @@ void NotificationsPanel::reset() {
     feedState().unreadOnly = false;
 }
 
+// Render the notifications panel.
 // Time O(n^2 log n + T), space O(entries + bytes + S) (amortized).
 bool NotificationsPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
@@ -577,6 +607,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
     // The settings file's list is the record; this set is only a lookup over it.
     std::vector<std::string>& readIds = ctx.settings.readNotifications;
     const std::set<std::string>& read = readMarks(readIds);
+    // Mark the read.
     // Callback time O(bytes * log strings), space O(1) (amortized).
     const auto markRead = [&](const std::string& id) {
         if (!state.read.insert(id).second) return;
@@ -682,6 +713,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
 
     // The showing tab is the "on" green (kAccent); the other is the regular
     // blue button (kContinue) it switches to.
+    // Build the tab.
     // Callback time O(bytes + pixels), space O(bytes + pixels).
     const auto tab = [&](Rect r, const std::string& label, bool active) {
         ButtonStyle style;
@@ -826,6 +858,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
     return true;
 }
 
+// Get the notifications unread.
 // Time O(n^2 log n), space O(1).
 int notificationsUnread(const NetClient& net, const ClientSettings& settings) {
     FeedState& state = feedState();
