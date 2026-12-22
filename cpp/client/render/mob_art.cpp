@@ -432,6 +432,23 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
         }
     };
 
+    // Stroke each mandible separately. Firefox can drop the first tip's
+    // round cap when both curves share a stroke. The queen's curves are
+    // 1.5 times as large and move twice as far, with the same stroke width.
+    // Callback time O(1), space O(1).
+    const auto antMandibles = [&canvas](float head, float scale, double pinch) {
+        ui::setStroke(canvas, 0x292929u);
+        const float bend = static_cast<float>(10.0 * scale - pinch);
+        const float tip = static_cast<float>(5.0 * scale - pinch);
+        for (const float side : {-1.0f, 1.0f}) {
+            canvas.beginPath();
+            canvas.moveTo(head, 7.0f * scale * side);
+            canvas.quadraticCurveTo(head + 11.0f * scale, bend * side,
+                                    head + 22.0f * scale, tip * side);
+            canvas.stroke();
+        }
+    };
+
     // The fly's pair of wings, which the moth wears too: two ovals swept back a
     // tenth of a turn from the shoulders, each beating a tenth of a turn about
     // the body's centre on the claw beat, at half opacity. Two fills, not one
@@ -1482,15 +1499,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
                 }
             }
 
-            ui::setStroke(canvas, 0x292929u);
-            canvas.beginPath();
-            canvas.moveTo(head, -7.0f);
-            canvas.quadraticCurveTo(head + 11.0f, static_cast<float>(-10.0 + a), head + 22.0f,
-                                    static_cast<float>(-5.0 + a));
-            canvas.moveTo(head, 7.0f);
-            canvas.quadraticCurveTo(head + 11.0f, static_cast<float>(10.0 - a), head + 22.0f,
-                                    static_cast<float>(5.0 - a));
-            canvas.stroke();
+            antMandibles(head, 1.0f, a);
 
             ui::setFill(canvas, base);
             ui::setStroke(canvas, outlineOf(base));
@@ -1539,16 +1548,8 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
                 canvas.restore();
             }
 
-            ui::setStroke(canvas, 0x292929u);
             roundStrokes(canvas, 7.0);
-            canvas.beginPath();
-            canvas.moveTo(25.0f, -10.5f);
-            canvas.quadraticCurveTo(41.5f, static_cast<float>(-15.0 + 2.0 * a), 58.0f,
-                                    static_cast<float>(-7.5 + 2.0 * a));
-            canvas.moveTo(25.0f, 10.5f);
-            canvas.quadraticCurveTo(41.5f, static_cast<float>(15.0 - 2.0 * a), 58.0f,
-                                    static_cast<float>(7.5 - 2.0 * a));
-            canvas.stroke();
+            antMandibles(25.0f, 1.5f, 2.0 * a);
 
             disc(ring, 25.0f, 24.5f);
             disc(body, 25.0f, 17.5f);
