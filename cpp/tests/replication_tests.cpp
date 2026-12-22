@@ -540,6 +540,11 @@ TEST(destroyed_entities_are_removed) {
 /// Killed cue that names it, so the renderer can play its death from it. A
 /// mob is not: its death replays the renderer's own shadow of it.
 /// Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
+///
+/// Not at once: the world is drawn a little in the past, so the petal stays
+/// drawn, and its cue waits, until playback has reached the snapshot that
+/// erased it -- or a petal that dies on a mob it flew to has its death played
+/// short of the mob.
 TEST(a_destroyed_petal_is_set_aside_beside_its_death_cue) {
     Fixture f;
     const Entity petal = f.world.create();
@@ -559,6 +564,13 @@ TEST(a_destroyed_petal_is_set_aside_beside_its_death_cue) {
     f.world.destroy(petal);
     f.world.destroy(mob);
     f.tick(client, 2, 1040);
+    // Still drawn, its cue held, until playback gets there.
+    CHECK(client.entities().count(petalId) == 1);
+    CHECK(client.removedPetals().empty());
+    for (const ViewEvent& e : client.events()) {
+        CHECK(!(e.kind == net::EventKind::Killed && e.netId == petalId));
+    }
+    client.interpolate(renderClockMillis() + 1000.0, 1.0 / 60.0);
     CHECK(client.entities().count(petalId) == 0);
     CHECK_EQ(client.removedPetals().size(), std::size_t(1));
     if (!client.removedPetals().empty()) {
@@ -1777,6 +1789,7 @@ TEST(a_mobs_ring_seed_is_replicated_as_a_petal_anchored_to_it) {
     const std::uint32_t seedId = netIdOf(f.world, seed);
     f.world.destroy(seed);
     f.tick(client, 2, 1033.0);
+    client.interpolate(renderClockMillis() + 1000.0, 1.0 / 60.0);
     CHECK(client.entities().count(seedId) == 0);
     CHECK(client.entities().count(netIdOf(f.world, mob)) == 1);
 }
@@ -2187,6 +2200,59 @@ TEST(universal_snapshots_keep_server_time_without_a_laser_start_time) {
     CHECK_NEAR(client.entities().at(netIdOf(f.world,boss)).universalPhaseStartedAtMillis,0,.001);
     client.clear();
     CHECK_NEAR(client.serverRenderMillis(), 0, .001);
+
+TEST(a_locked_camera_is_streamed_the_screen_it_draws) {
+    // At a side of the map the camera stops and the flower walks off its
+    // middle, so the far side of the screen is further from the flower than
+    // half a screen. All of it has to be streamed.
+    Fixture f;
+    const Vec2 drawn{kViewportWidth * 10.0, kViewportHeight * 10.0};
+    f.world.get<PlayerLocation>(f.viewer).viewport = drawn;
+    const Vec2 at = f.world.get<Transform>(f.viewer).position;
+    const Vec2 offset{drawn.x * 0.5 - 300.0, 0.0};   // locked at the left side
+    const Entity far = f.addMob(at + offset + Vec2{drawn.x * 0.5 - 50.0, 0.0});
+    const auto streams = [&](Vec2 viewOffset) {
+        Replicator::Frame frame;
+        frame.viewOffset = viewOffset;
+        frame.nowMillis = 1000;
+        ClientView seen;
+        ByteWriter out;
+        f.replicator.build(f.world, f.viewer, seen, frame, out);
+        ByteReader reader(out.data(), out.size());
+        reader.u8();
+        WorldView client;
+        CHECK(client.applySnapshot(reader));
+        return client.entities().count(netIdOf(f.world, far)) == 1;
+    };
+    CHECK(!streams(Vec2{}));
+    CHECK(streams(offset));
+}
+
+TEST(the_mana_bar_glides_to_the_pool_instead_of_jumping) {
+    Fixture f;
+    f.world.add<ManaPool>(f.viewer, ManaPool{100.0, 100.0, false});
+    WorldView client;
+    f.tick(client, 1, 1000);
+    // A bar that has just appeared starts where the pool stands.
+    client.interpolate(1000.0, 1.0 / 60.0);
+    CHECK_NEAR(client.self().manaShown, 1.0, 1e-9);
+
+    // A cast: part of the way on the first frame, there before long, and the
+    // pool itself is the server's figure throughout.
+    f.world.get<ManaPool>(f.viewer).current = 20.0;
+    f.tick(client, 2, 1040);
+    CHECK_NEAR(client.self().mana, 20.0, 1e-3);
+    client.interpolate(1040.0, 1.0 / 60.0);
+    CHECK(client.self().manaShown < 1.0);
+    CHECK(client.self().manaShown > 0.5);
+    for (int i = 0; i < 60; ++i) client.interpolate(1040.0 + i * 16.7, 1.0 / 60.0);
+    CHECK_NEAR(client.self().manaShown, 0.2, 1e-3);
+
+    // No pool, no bar.
+    f.world.get<ManaPool>(f.viewer) = ManaPool{};
+    f.tick(client, 3, 2200);
+    client.interpolate(2200.0, 1.0 / 60.0);
+    CHECK(client.self().manaShown < 0.0);
 }
 
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).

@@ -1710,6 +1710,18 @@ Rect Terrain::realmBounds(Realm realm) const {
 }
 
 // Time O(1), space O(1).
+Vec2 Terrain::cameraCentre(Vec2 target, Vec2 viewport, Realm realm) const {
+    if (isDiscRealm(realm) || (realm != Realm::Maze && !hasMap(realm))) return target;
+    const Rect bounds = realmBounds(realm);
+    const auto axis = [](double at, double view, double start, double length) {
+        if (!(view > 0.0) || !std::isfinite(at)) return at;
+        if (view >= length) return start + length * 0.5;
+        return clamp(at, start + view * 0.5, start + length - view * 0.5);
+    };
+    return {axis(target.x, viewport.x, bounds.x, bounds.w),
+            axis(target.y, viewport.y, bounds.y, bounds.h)};
+}
+
 double Terrain::realmSize(Realm realm) const {
     const Vec2 extent = realmExtent(realm);
     return std::max(extent.x, extent.y);

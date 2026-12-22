@@ -21,6 +21,7 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
 #include "client/boost_view.h"
+#include "client/afk_view.h"
 #include "client/app.h"
 
 #include <algorithm>
@@ -370,6 +371,8 @@ void App::drawHud(Canvas& canvas, double time) {
         text(canvas, buf, kHudXpX + kHudXpWidth * 0.5, kHudXpY + kHudXpHeight + 14.0, boostStyle);
     }
 
+    drawAfkCheck(canvas);
+
     // Over the HUD and under everything the menu system paints. A panel is the
     // one thing that takes the controls away, and it takes them away entirely
     // -- see touchControlsVisible -- so there is no case where a card lands on
@@ -382,6 +385,80 @@ void App::drawHud(Canvas& canvas, double time) {
 }
 
 // Time O(T), space O(S) (including hitTint() and drawDeadFlower()).
+// The AFK check card (client/afk_view.h): a winding path on a grid, and a dot
+// the player drags from its start to its end. Steps the drag as well as
+// drawing it, so the card answers the frame it is drawn on.
+void App::drawAfkCheck(Canvas& canvas) {
+    if (!afk_view::active()) return;
+    afk_view::State& afk = afk_view::state();
+    constexpr double kCell = 34.0;
+    const double gridW = afk_check::kCols * kCell;
+    const double gridH = afk_check::kRows * kCell;
+    const Rect card{window_.width() * 0.5 - (gridW + 40.0) * 0.5, 110.0, gridW + 40.0,
+                    gridH + 96.0};
+    afk.card = {card.x, card.y, card.w, card.h};
+    const double gx = card.x + 20.0;
+    const double gy = card.y + 66.0;
+    const Vec2 mouse{window_.mouseX(), window_.mouseY()};
+    const std::string answer = afk_view::step({(mouse.x - gx) / kCell, (mouse.y - gy) / kCell},
+                                              window_.mouseDown(MouseButton::Left),
+                                              window_.mousePressed(MouseButton::Left),
+                                              timeSeconds_);
+    if (!answer.empty()) net_.sendChat(answer);
+
+    const auto at = [&](afk_check::Point p) {
+        return Vec2{gx + p.x * kCell, gy + p.y * kCell};
+    };
+    canvas.save();
+    panelCard(canvas, card, PanelSkin{}, 4.0);
+    TextStyle title = labelStyle(18.0, kPaper);
+    title.align = Align::Centre;
+    text(canvas, "AFK Check", card.x + card.w * 0.5, card.y + 24.0, title);
+    TextStyle hint = labelStyle(12.0, kPaper);
+    hint.align = Align::Centre;
+    const int left = static_cast<int>(std::ceil(afk_view::secondsLeft(timeSeconds_)));
+    const std::string line = afk.sent ? std::string("Checking...")
+                                      : "Drag the dot to the end (" + std::to_string(left) + "s)";
+    text(canvas, line, card.x + card.w * 0.5, card.y + 46.0, hint);
+
+    // The board, then the path cut into it.
+    ui::setFill(canvas, 0x3A3940u);
+    canvas.beginPath();
+    canvas.roundRect(static_cast<float>(gx), static_cast<float>(gy), static_cast<float>(gridW),
+                     static_cast<float>(gridH), 6.0f);
+    canvas.fill();
+    const bool failed = timeSeconds_ - afk.failedAt < 0.45;
+    ui::setStroke(canvas, failed ? 0xE86A6Au : 0xD8CFAEu);
+    canvas.setLineWidth(static_cast<float>(afk_check::kHalfWidth * 2.0 * kCell));
+    canvas.setLineCap("round");
+    canvas.setLineJoin("round");
+    canvas.beginPath();
+    for (std::size_t i = 0; i < afk.path.size(); ++i) {
+        const Vec2 p = at(afk_check::centre(afk.path[i]));
+        if (i == 0) canvas.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
+        else canvas.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
+    }
+    canvas.stroke();
+
+    // The finish, then the dot.
+    const Vec2 end = at(afk_check::centre(afk.path.back()));
+    ui::setFill(canvas, 0x7FD36Bu);
+    canvas.beginPath();
+    canvas.arc(static_cast<float>(end.x), static_cast<float>(end.y),
+               static_cast<float>(kCell * 0.3), 0.0f, 6.2831853f);
+    canvas.fill();
+    const Vec2 dot = at(afk.dot);
+    ui::setFill(canvas, afk.dragging ? 0xFFFFFFu : 0xF2D64Bu);
+    ui::setStroke(canvas, 0x222222u);
+    canvas.setLineWidth(3.0f);
+    canvas.beginPath();
+    canvas.arc(static_cast<float>(dot.x), static_cast<float>(dot.y),
+               static_cast<float>(kCell * 0.24), 0.0f, 6.2831853f);
+    canvas.fill();
+    canvas.stroke();
+    canvas.restore();
+}
+
 void App::drawHudFlower(Canvas& canvas, std::uint32_t netId, double centreX, double centreY,
                         double radius, double time) {
     canvas.save();

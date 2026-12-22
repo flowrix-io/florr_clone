@@ -33,8 +33,10 @@ Vec2 cursorPointer(World& world, Entity owner, const PlayerInput& input, const T
     const Vec2 claim = location ? location->viewport : Vec2{kViewportWidth, kViewportHeight};
     const Vec2 viewport = claimableViewport(world, owner, content(), claim.x, claim.y);
     const Vec2 requested = Vec2::fromAngle(input.current.aimAngle, input.current.aimDistance);
-    return origin.position + Vec2{clamp(requested.x, -viewport.x * 0.5, viewport.x * 0.5),
-                                  clamp(requested.y, -viewport.y * 0.5, viewport.y * 0.5)};
+    const Vec2 middle = location ? location->viewOffset : Vec2{};
+    return origin.position +
+           Vec2{clamp(requested.x, middle.x - viewport.x * 0.5, middle.x + viewport.x * 0.5),
+                clamp(requested.y, middle.y - viewport.y * 0.5, middle.y + viewport.y * 0.5)};
 }
 
 /// Lets go of whatever the cursor holds, and of the body it was bound to.

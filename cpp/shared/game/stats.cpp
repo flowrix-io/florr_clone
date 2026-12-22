@@ -384,7 +384,8 @@ PetalStats buildPetalStats(const PetalConfig& petal, Rarity rarity, StatScaling 
     stats.bodyDamage = petal.bodyDamage * strength;
     stats.poisonPerSecond = petal.poisonPerSecond * strength;
     stats.poisonDurationMillis = petal.poisonDurationMillis;
-    stats.extraPoisonMillis = petal.extraPoisonMillis * extraPoisonTierScale(tier);
+    // Flat, as florr's privet tooltip is: one constant at every tier.
+    stats.extraPoisonMillis = petal.extraPoisonMillis;
     stats.noHealDurationMillis = petal.noHealDurationMillis;
     stats.burrowMillis = petal.burrowMillis;
 

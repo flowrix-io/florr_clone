@@ -793,6 +793,10 @@ bool ClientSettings::load(const std::string& path) {
             render.hideOtherPetals = number != 0;
         else if (key == "hideOtherPets")
             render.hideOtherPets = number != 0;
+        else if (key == "hideMobsBelow")
+            render.hideMobsBelow = std::clamp(number, 0, kHideBelowChoices - 1);
+        else if (key == "hideDropsBelow")
+            render.hideDropsBelow = std::clamp(number, 0, kHideBelowChoices - 1);
         else if (key == "hideOtherDamage")
             render.hideOtherDamage = number != 0;
         else if (key == "screenShake")
@@ -947,6 +951,8 @@ bool ClientSettings::save(const std::string& path) const {
          << "hitboxes " << (render.hitboxes ? 1 : 0) << '\n'
          << "hideOtherPetals " << (render.hideOtherPetals ? 1 : 0) << '\n'
          << "hideOtherPets " << (render.hideOtherPets ? 1 : 0) << '\n'
+         << "hideMobsBelow " << render.hideMobsBelow << '\n'
+         << "hideDropsBelow " << render.hideDropsBelow << '\n'
          << "hideOtherDamage " << (render.hideOtherDamage ? 1 : 0) << '\n'
          << "screenShake " << (render.screenShake ? 1 : 0) << '\n'
          << "mobDeathAnim " << (render.mobDeathAnimation ? 1 : 0) << '\n'

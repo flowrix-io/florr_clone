@@ -163,6 +163,28 @@ TEST(player_accelerates_to_terminal_velocity_and_coasts_to_rest) {
 }
 
 // Time O(setup + ticks * tickCost), space O(state).
+TEST(two_flowers_on_top_of_each_other_are_pushed_apart) {
+    // Player collision (user's rule, 2026-12-15): flowers are solid to one
+    // another, and an admin phasing through walls passes through them too.
+    Fixture fx;
+    const Entity a = fx.spawnPlayer({3000, 3000});
+    const Entity b = fx.spawnPlayer({3010, 3000});
+    fx.step(20);
+    const double gap = distance(fx.positionOf(a), fx.positionOf(b));
+    CHECK(gap > kPlayerBaseRadius * 2.0 - 1.0);
+    // Equal bodies give way equally, along the line between them.
+    CHECK(fx.positionOf(a).x < 3000.0);
+    CHECK(fx.positionOf(b).x > 3010.0);
+    CHECK_NEAR(fx.positionOf(a).y, 3000.0, 1e-6);
+
+    const Entity c = fx.spawnPlayer({4000, 4000});
+    const Entity d = fx.spawnPlayer({4005, 4000});
+    fx.world.get<PlayerInput>(c).adminPhase = true;
+    fx.step(5);
+    CHECK_NEAR(fx.positionOf(c).x, 4000.0, 1e-6);
+    CHECK_NEAR(fx.positionOf(d).x, 4005.0, 1e-6);
+}
+
 TEST(partial_move_strength_walks_instead_of_sprinting) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});
@@ -1427,6 +1449,37 @@ TEST(a_mob_and_a_loose_petal_are_eased_apart_by_mass) {
 }
 
 // Time O(setup + ticks * tickCost), space O(state).
+TEST(a_moon_is_solid_to_a_wild_mob_however_fast_it_runs) {
+    // The same bug pets had: the soft push is capped at 400 units a second, so
+    // anything quicker walked straight through a moon.
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    if (!error.empty()) return;
+    const std::uint16_t ladybug = content().mobIndex("ladybug");
+    const auto charge = [&](bool moon) {
+        Fixture fx;
+        const Entity slab = fx.spawnLoose({5000, 5000}, 60.0);
+        if (moon) {
+            fx.world.add<RingAnchor>(slab);
+            fx.world.add<Motion>(slab);
+        }
+        const Entity mob = fx.spawnMob({4800, 5000}, 40.0, 4.0);
+        fx.world.add<MobType>(mob, MobType{ladybug, Rarity::Common, 1.0});
+        double deepest = 0.0;
+        for (int i = 0; i < 2 * net::kTicksPerSecond; ++i) {
+            fx.world.get<Transform>(mob).position.x += 900.0 * net::kTickSeconds;
+            fx.step(1);
+            deepest = std::max(deepest, 100.0 - distance(fx.positionOf(slab), fx.positionOf(mob)));
+        }
+        // Never past it: still behind what it is pushing.
+        if (moon) CHECK(fx.positionOf(mob).x < fx.positionOf(slab).x);
+        return deepest;
+    };
+    CHECK(charge(true) < 1e-6);
+    // A wax is still the soft thing it was.
+    CHECK(charge(false) > 20.0);
+}
+
 TEST(an_npc_never_gives_way_to_a_loose_petal_and_two_slabs_split_evenly) {
     Fixture fx;
     // Callback time O(1), space O(1).

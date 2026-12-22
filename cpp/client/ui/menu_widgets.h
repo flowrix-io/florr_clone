@@ -69,6 +69,10 @@ struct TooltipBadge {
     std::string text;
     std::uint32_t color = kPaper;
     TooltipIcon icon = TooltipIcon::None;
+    /// Drawn instead of `text` while ALT is held, as TooltipLine::altText is.
+    std::string altText{};
+
+    const std::string& shown(bool alt) const { return alt && !altText.empty() ? altText : text; }
 };
 
 /// One row of a tooltip.

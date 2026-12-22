@@ -94,6 +94,9 @@ void startClient(const flix::AppConfig& config) {
     std::string error;
     if (!g_app->start(config, error)) {
         std::fprintf(stderr, "could not start: %s\n", error.c_str());
+        // No frame is coming, so the page stops waiting for one
+        // (shell.html, flixFirstFrame) rather than saying "Loading..." forever.
+        EM_ASM({ if (Module.flixFirstFrame) Module.flixFirstFrame(); });
         return;
     }
 

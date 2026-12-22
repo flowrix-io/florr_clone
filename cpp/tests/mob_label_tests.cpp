@@ -369,3 +369,51 @@ TEST(mob_labels_follow_the_names_setting_at_every_zoom) {
     CHECK(testsupport::differingPixels(frameAt(0.2, true), frameAt(0.2, false)) > 0);
     CHECK(testsupport::differingPixels(frameAt(0.1, true), frameAt(0.1, false)) > 0);
 }
+
+namespace {
+
+/// The middle of a frame holding an apex moon with `over` standing at its
+/// centre: the square a common mob's body covers, and none of its plate.
+std::vector<std::uint8_t> middleOfMoonWith(const std::vector<RemoteEntity>& over) {
+    WorldView view;
+    view.setRealm(Realm::Overworld);
+    RemoteEntity moon;
+    moon.netId = 90;
+    moon.kind = net::EntityKind::Petal;
+    moon.spawnFlags = net::SpawnLoosePetal;
+    moon.typeIndex = shipped().petalIndex("moon");
+    moon.position = moon.targetPosition = kMobAt;
+    moon.needsSnap = false;
+    moon.radius = 140;
+    view.seedForTest(moon);
+    for (const RemoteEntity& entity : over) view.seedForTest(entity);
+
+    Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
+    WorldRenderer renderer;
+    renderer.setContent(&shipped());
+    renderer.draw(canvas, view, frameCamera(), kMobAt, 0.0);
+    return canvas.getImageData(kFrameSize / 2 - 15, kFrameSize / 2 - 15, 30, 30);
+}
+
+} // namespace
+
+TEST(the_moon_is_drawn_over_every_mob_and_under_the_flowers) {
+    const std::vector<std::uint8_t> bare = middleOfMoonWith({});
+
+    RemoteEntity pet = mobOfType("ladybug");
+    pet.netId = 12;
+    pet.spawnFlags |= net::SpawnIsPet;
+    RemoteEntity nest = mobOfType("ant_hole");
+    nest.netId = 13;
+    CHECK_EQ(testsupport::differingPixels(bare, middleOfMoonWith({mobOfType("ladybug")})), 0);
+    CHECK_EQ(testsupport::differingPixels(bare, middleOfMoonWith({pet})), 0);
+    CHECK_EQ(testsupport::differingPixels(bare, middleOfMoonWith({nest})), 0);
+
+    RemoteEntity flower;
+    flower.netId = 14;
+    flower.kind = net::EntityKind::Player;
+    flower.position = flower.targetPosition = kMobAt;
+    flower.needsSnap = false;
+    flower.radius = 25;
+    CHECK(testsupport::differingPixels(bare, middleOfMoonWith({flower})) > 300);
+}

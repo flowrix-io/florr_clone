@@ -244,22 +244,26 @@ void GameServer::bankKills() {
         const Realm source = at != nullptr ? at->realm : Realm::Overworld;
         if (!content().mobAllowedIn(type->configIndex, source)) continue;
 
-        // A credited killing blow is the gate, exactly as it is in the
-        // reference: a mob finished by another mob is nobody's kill and enters
-        // nobody's gallery. A pet's kill belongs to the player who summoned it,
-        // and combat has already resolved that attribution onto Dead::killer.
-        // Chat still hears about a boss that went down that way, just with
-        // nobody to credit.
-        if (death.killer == NULL_ENTITY || !world_.isAlive(death.killer) ||
-            !world_.has<PlayerTag>(death.killer)) {
+        // Gallery credit follows loot eligibility, including slots held by
+        // players who have already left. Ranked before the gate below, so a
+        // kill whose finisher is gone still goes to who fought it.
+        rankContributors(world_, world_.tryGet<Bounty>(death.entity), Credit::IncludeDeparted, ranked);
+
+        // A killing blow that resolves to no living flower -- poison still
+        // ticking after its player died, a petal left behind by a flower that
+        // is gone -- used to make the kill nobody's: the boss line went out
+        // with no name ("A Apex ... has been defeated!") and nobody's gallery
+        // or stars saw it, however much damage players had dealt (user's
+        // report, 2026-12-15). The ledger still knows who fought it, so the
+        // kill is theirs. Only a mob no player ever hurt -- one finished by
+        // another mob alone -- is nobody's kill.
+        const bool playerKiller = death.killer != NULL_ENTITY && world_.isAlive(death.killer) &&
+                                  world_.has<PlayerTag>(death.killer);
+        if (!playerKiller && ranked.empty()) {
             announceBossDefeat(death.entity, *type, {});
             reportBossDamage(death.entity, *type);
             continue;
         }
-
-        // Gallery credit follows loot eligibility, including slots held by
-        // players who have already left.
-        rankContributors(world_, world_.tryGet<Bounty>(death.entity), Credit::IncludeDeparted, ranked);
         if (universal) {
             // The usual boss kill line and top damage dealer credit. Whoever
             // qualified for the event's loot (the same per-player damage floor) gets the

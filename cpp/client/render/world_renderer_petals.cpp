@@ -5,6 +5,7 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
 #include "client/render/world_renderer_internal.h"
+#include "client/ease.h"
 
 #include <cmath>
 #include <cstdint>
@@ -155,6 +156,12 @@ void WorldRenderer::drawPetalSprite(Canvas& canvas, const RemoteEntity& entity, 
     // From here it is the petal itself, which flashes when it is struck; the
     // two glows above are light, not petal.
     const ScopedColorTint flash(canvas, hitTint(entity.netId));
+    // Just reloaded: florr's pop, overshooting its size and settling, faded in.
+    if (entity.pop < 1.0) {
+        const float s = static_cast<float>(std::max(0.0, easeOutBack(entity.pop)));
+        canvas.scale(s, s);
+        canvas.setGlobalAlpha(static_cast<float>(canvas.globalAlpha() * entity.pop));
+    }
     canvas.rotate(static_cast<float>(rotation));
     // Both axes: a petal that declares an X offset is drawn off it in the
     // browser build too, and dropping one of the two silently moves it.

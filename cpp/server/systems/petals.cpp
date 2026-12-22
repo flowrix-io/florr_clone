@@ -23,6 +23,11 @@
 
 namespace flix {
 namespace {
+/// How near a hurt flower must be for a full flower's rose to fly to it.
+constexpr double kHealShareRange = 800.0;
+}  // namespace
+
+namespace {
 
 /// A pollen puff is stated as 12 x the petal's size across, and the field takes
 /// half of that. Stated against `size` rather than against the petal's radius:
@@ -433,6 +438,15 @@ bool hasNonProjectileAction(const PetalConfig& config, const PetalStats& stats) 
 /// more often than its longest declared gap. The tick floor keeps a config with
 /// a one-millisecond cooldown from becoming a per-tick emitter.
 /// Time O(1), space O(1).
+/// An egg is used up by its hatch and goes into its reload (user's rule,
+/// 2026-12-15). Sticks are the exception: a stick keeps its sandstorms out
+/// from the ring, and the timed and rolled summoners (magic stick, magic wand)
+/// pay for theirs in mana instead.
+bool eggBreaksOnHatch(const PetalConfig& config) {
+    return config.hatchesPets() && !config.petMobRandom && config.petLifetimeMillis <= 0.0 &&
+           config.id != "stick";
+}
+
 double actionIntervalMillis(const PetalConfig& config, const PetalStats& stats, Rarity rarity) {
     double interval = 0;
     if (stats.heal > 0.0 || stats.shield > 0.0) {
@@ -1820,6 +1834,11 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
     std::array<double, kLoadoutActiveSlots> manaBonuses{};
     std::size_t manaBonusCount = 0;
 
+    // Powder does not stack (user's rule, 2026-12-15): of the speed BOOSTS on
+    // the bar only the best one counts, where a row of them used to multiply
+    // into a flower too fast to steer. A slow (soil) still applies per slot.
+    double bestSpeedBoost = 1.0;
+
     if (const Loadout* loadout = world.tryGet<Loadout>(player)) {
         // Storage grants nothing: the browser breaks out of this same sum at
         // PRIMARY_LOADOUT_SLOTS, so a stashed clover is not a worn one.
@@ -1846,7 +1865,8 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
             // Flower health ADDS across slots: seven +500% cacti are +3500%,
             // not 6^7 times the pool (which let a row of them reach trillions).
             aggregate.modifiers.maxHealthScale += mods.maxHealth - 1.0;
-            aggregate.modifiers.speedScale *= mods.speed;
+            if (mods.speed > 1.0) bestSpeedBoost = std::max(bestSpeedBoost, mods.speed);
+            else aggregate.modifiers.speedScale *= mods.speed;
             aggregate.modifiers.adminSpeed = aggregate.modifiers.adminSpeed ||
                                              (equipped.rarity == Rarity::Admin && mods.speed > 1.0);
             aggregate.modifiers.damageScale *= mods.damage;
@@ -2017,6 +2037,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
     // High angular frequencies collapse the spring-followed petals toward
     // the hub. Bound the finished Admin ring, including stacked Faster petals.
     if (adminSpin) aggregate.spinScale = std::clamp(aggregate.spinScale, -6.0, 6.0);
+    aggregate.modifiers.speedScale *= bestSpeedBoost;
     aggregate.modifiers.aggroRangeScale = aggroCut * aggroBoost;
     // Basils stack harmonically (user's rule): best first, and the n-th best
     // adds 1/n of its bonus -- so each one more is worth having, and a bar
@@ -2385,7 +2406,11 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
                                                       : wrapAngle(spin + offset);
         // noPhysics petals are pure modifiers and emitters: they ride on the
         // flower instead of taking a place on the ring.
-        const double base = config.defendOnly ? defendOnlyRadius : ringRadius;
+        // An egg holds the resting ring like a defendOnly petal: it hatches
+        // pets, it does not swing, so a Third Eye or attacking does not carry
+        // it out to the mobs (nor does a Lentil draw it, below).
+        const bool holdsRing = config.defendOnly || isEggPetalId(config.id);
+        const double base = holdsRing ? defendOnlyRadius : ringRadius;
         double reach = config.noPhysics ? 0.0 : base * rangeMultiplier(config);
         // The lunge rides ON TOP of the extended ring and only while the
         // button is down, which is where gardn puts it: a wing held at rest
@@ -2445,14 +2470,15 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
         // petal as its radius is above -- rather than which buttons are down,
         // so the pearl goes out and comes in with the ring: attack and defend
         // held together is an extended ring, and so an extended pearl.
-        const bool extended = (config.defendOnly ? defendOnlyGap : ring->gap) > kPetalOrbitRestGap;
+        const bool extended = (holdsRing ? defendOnlyGap : ring->gap) > kPetalOrbitRestGap;
         // A defendOnly petal stays in its place on the ring. Attraction would
         // draw it out toward a mob, which is the swing it never makes -- and a
         // petal that ignores mobs has no business being drawn to one either.
         // With a radius of zero it is drawn to nothing.
         // Nor a Heaviest, which holds its place and moves the mob instead.
         const double petalAttraction =
-            config.defendOnly || config.ignoresMobs || petalShovesMobs(config) ? 0.0 : attractionRadius;
+            holdsRing || config.ignoresMobs || petalShovesMobs(config) ? 0.0
+                                                                                : attractionRadius;
         if (instance->ricochet.active &&
             flyRicochetPetal(world, petal, *instance, *transform, orbit, committedFlower,
                              instanceStats(registry, *instance).reloadMillis, nowMillis, dt)) {
@@ -2532,6 +2558,10 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
         // enough to catch a running flower. The landing window in runActions
         // still pays out a dive that a wall holds off.
         target = home;
+        // A heal given away flies to the flower it was given to.
+        if (instance.homingTo != NULL_ENTITY && world.isAlive(instance.homingTo)) {
+            if (const Transform* to = world.tryGet<Transform>(instance.homingTo)) target = to->position;
+        }
     }
 
     // The scripted flights: a recalled pearl, the ring changing hands. Nothing
@@ -2549,15 +2579,15 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
     instance.glideUntilMillis = 0.0;
 
     // Attraction -- ours; gardn has none. A mob in reach of the petal's place
-    // on the ring takes it: the target becomes a point on the mob's edge,
-    // circling it against the ring's turn and as fast as the ring carries the
-    // petal, so the step brings the petal in on a spiral and round the mob
-    // until its place is out of reach or the mob dies. A new mob's point
-    // starts at the petal's own bearing from it, so the petal is drawn
-    // straight in, not across.
-    const Entity mob = instance.homing ? NULL_ENTITY
-                                       : attractor(world, orbit, transform.realm, attractionRadius,
-                                                   instance.attractedTo);
+    // on the ring takes it: the target becomes a point on the mob's edge, at
+    // the petal's own bearing from it when the mob took it, so the petal is
+    // drawn straight in. From there it slides along the edge after its place
+    // on the ring, held back by friction, until its place is out of reach or
+    // the mob dies.
+    const Entity mob = instance.homing
+                           ? NULL_ENTITY
+                           : attractor(world, orbit, transform.realm, attractionRadius,
+                                       instance.attractedTo);
     if (mob != NULL_ENTITY) {
         const Vec2 centre = world.get<Transform>(mob).position;
         const double radius = world.get<Body>(mob).radius;
@@ -2566,8 +2596,22 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
             const Vec2 from = transform.position - centre;
             instance.attractedBearing = std::atan2(from.y, from.x);
         } else {
+            // Then it slides along the edge toward its place on the ring,
+            // against friction (kPetalMobFriction): the share of the pull that
+            // presses it into the mob holds it back, and it rides along as
+            // the mob moves.
+            const Vec2 normal = Vec2::fromAngle(instance.attractedBearing, 1.0);
+            const Vec2 tangent{-normal.y, normal.x};
+            const Vec2 pull = orbit - (centre + normal * edge);
+            const double along = pull.x * tangent.x + pull.y * tangent.y;
+            const double pressing = std::max(0.0, -(pull.x * normal.x + pull.y * normal.y));
+            const double free = std::max(0.0, std::fabs(along) - kPetalMobFriction * pressing);
+            // Capped by how fast the ring turns either way -- a yin yang turns
+            // it backwards, and a stopped ring still lets it slide.
+            const double cap = std::max(std::fabs(spinSpeed), kPetalMobSlideMinSpeed);
+            const double slide = std::min(free * kPetalMobSlideRate, cap) * std::max(0.0, dt);
             instance.attractedBearing =
-                wrapAngle(instance.attractedBearing - spinSpeed / edge * std::max(0.0, dt));
+                wrapAngle(instance.attractedBearing + std::copysign(slide, along) / edge);
         }
         target = centre + Vec2::fromAngle(instance.attractedBearing, edge);
     }
@@ -2582,6 +2626,12 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
     const double elapsedTicks = std::max(0.0, dt) / net::kTickSeconds;
     const int steps = dt > 0.0 ? std::clamp(static_cast<int>(std::lround(elapsedTicks)), 1, 4) : 0;
     Vec2 perTick = instance.ringVelocity * net::kTickSeconds;
+    // A petal a mob has is flown there at no more than kAttractedPetalMaxSpeed.
+    const double maxPerTick =
+        mob != NULL_ENTITY
+            ? std::min(std::max(kAttractedPetalMaxSpeed, 2.0 * spinSpeed),
+                       kAttractedPetalTopSpeed) * net::kTickSeconds
+            : 0.0;
     for (int step = 0; step < steps; ++step) {
         const Vec2 gap = target - transform.position;
         Vec2 acceleration = gap * kPetalPull;
@@ -2590,6 +2640,9 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
             acceleration = distance > 0.0 ? gap * (kPetalHomingPush / distance) : Vec2{};
         }
         perTick = perTick * kPetalFriction + acceleration;
+        if (maxPerTick > 0.0 && perTick.lengthSq() > maxPerTick * maxPerTick) {
+            perTick = perTick * (maxPerTick / perTick.length());
+        }
         transform.position += perTick;
     }
     instance.ringVelocity = perTick / net::kTickSeconds;
@@ -2805,11 +2858,43 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             const ManaPool* pool = world.tryGet<ManaPool>(player);
             const bool wantsMana =
                 stats.mana > 0.0 && pool != nullptr && pool->max > 0.0 && pool->current < pool->max;
-            const double charge =
-                std::max(0.0, stats.mana > 0.0 ? stats.manaChargeMillis : stats.healChargeMillis);
+            // A full flower's heal goes to a hurt flower near it instead: the
+            // nearest living one within kHealShareRange that the flower is not
+            // fighting, whose healing is not blocked. Kept while it still
+            // needs it, so the rose does not swap mid-dive.
+            Entity giftTo = NULL_ENTITY;
+            if (stats.heal > 0.0 && !wantsHeal && !wantsShield && !wantsMana && ownerHealth &&
+                ownerHealth->alive() && ownerHealth->current >= ownerHealth->max) {
+                const Transform* self = world.tryGet<Transform>(player);
+                auto needs = [&](Entity other) {
+                    if (other == player || !world.isAlive(other) || !world.has<PlayerTag>(other)) return false;
+                    const Health* h = world.tryGet<Health>(other);
+                    const Transform* at = world.tryGet<Transform>(other);
+                    if (!h || !h->alive() || h->current >= h->max || !at || !self) return false;
+                    if (at->realm != self->realm ||
+                        distanceSq(at->position, self->position) > kHealShareRange * kHealShareRange) {
+                        return false;
+                    }
+                    return !CombatSystem::canDamage(world, player, other) &&
+                           !CombatSystem::healingBlocked(world, other, nowMillis);
+                };
+                if (instance->homingTo != NULL_ENTITY && needs(instance->homingTo)) {
+                    giftTo = instance->homingTo;
+                } else if (self) {
+                    double nearest = kHealShareRange * kHealShareRange;
+                    for (const Entity other : playerList_) {
+                        if (!needs(other)) continue;
+                        const double gap = distanceSq(world.get<Transform>(other).position, self->position);
+                        if (gap <= nearest) { nearest = gap; giftTo = other; }
+                    }
+                }
+            }
+            instance->homingTo = giftTo;
+            const double charge = std::max(
+                0.0, stats.mana > 0.0 ? stats.manaChargeMillis : stats.healChargeMillis);
             const bool wasHoming = instance->homing;
             instance->homing = nowMillis - instance->spawnedAtMillis >= charge &&
-                               (wantsHeal || wantsShield || wantsMana);
+                               (wantsHeal || wantsShield || wantsMana || giftTo != NULL_ENTITY);
             // The dive's own clock, started on the tick it begins. A petal
             // that gives up homing -- the flower was healed by something else,
             // the pool filled -- goes back to the ring and starts a fresh
@@ -2820,8 +2905,9 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 instance->homingSinceMillis = nowMillis;
             }
             if (instance->homing) {
-                const Transform* owner = world.tryGet<Transform>(player);
-                const Body* ownerBody = world.tryGet<Body>(player);
+                const Entity receiver = giftTo != NULL_ENTITY ? giftTo : player;
+                const Transform* owner = world.tryGet<Transform>(receiver);
+                const Body* ownerBody = world.tryGet<Body>(receiver);
                 // Body to body, so the petal's own radius counts -- measuring
                 // only to the flower's centre left the dive a petal-radius
                 // short of contact. A homing petal chasing a running flower
@@ -2845,7 +2931,11 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 const bool overdue =
                     nowMillis - instance->homingSinceMillis >= kPetalHomingTimeoutMillis;
                 if (touched || overdue) {
-                    if (wantsHeal) {
+                    if (giftTo != NULL_ENTITY) {
+                        const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(player);
+                        const double scale = tree ? tree->skills.effectScale(SkillId::Healing) : 1.0;
+                        healPlayer(world, giftTo, stats.heal * scale, nowMillis);
+                    } else if (wantsHeal) {
                         const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(player);
                         const double scale = tree ? tree->skills.effectScale(SkillId::Healing) : 1.0;
                         healPlayer(world, player, stats.heal * scale, nowMillis);
@@ -2894,6 +2984,12 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
         // Bubble pops as soon as the ring is pulled in and propels the flower,
         // then pays its rarity-scaled reload.
         if ((config.id == "bubble" || config.id == "magic_bubble") && defending) {
+            // Its secondary reload: a fresh plain bubble sits on the ring a
+            // beat before it may pop.
+            if (config.id == "bubble" &&
+                nowMillis - instance->spawnedAtMillis < bubbleArmMillis(instance->rarity)) {
+                continue;
+            }
             // The body the burst throws: the flower, or the moon its ring is
             // laid out around -- the user's rule: a moon is boosted in the
             // flower's place.
@@ -3036,6 +3132,9 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             }
         }
         if (config.hatchesPets()) {
+            // Read before any hatch: a hatch is a create, and may move the
+            // instance's column out from under `instance`.
+            const std::uint8_t eggSub = instance->subIndex;
             // Looked up here rather than carried down the loop: raising a
             // corpse moves a flower between archetypes, and the player's
             // columns move with it.
@@ -3053,9 +3152,14 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                     summonTimedPets(world, registry, player, slot, config, stats, rarity,
                                     world.get<PetalSlotState>(player), nowMillis);
                 }
-            } else {
-                maintainPets(world, registry, player, slot, config, stats, rarity,
-                             world.get<PetalSlotState>(player));
+            } else if (maintainPets(world, registry, player, slot, config, stats, rarity,
+                                    world.get<PetalSlotState>(player)) &&
+                       eggBreaksOnHatch(config)) {
+                // The egg is used up by the hatch (user's rule, 2026-12-15):
+                // it breaks into its ordinary reload while the pet is out,
+                // rather than sitting on the ring as one more petal. Its pets
+                // stay -- a broken egg never recalls them.
+                spendPetal(world, registry, player, petal, slot, eggSub, stats, nowMillis);
             }
         }
         if (behaviour.intervalMillis > 0.0) {
@@ -3583,8 +3687,11 @@ void PetalSystem::reportLightning(World& world, Entity player, Vec2 at, double r
 
     // Drawn to the nearest of them when there are more than fit: the queue
     // trims (EventQueue::lightning).
+    const PlayerAccount* striker = world.tryGet<PlayerAccount>(player);
     events_->lightning(at, radius, realm, lightningTargets_,
-                       glitch ? std::uint8_t{net::DamageGlitch} : std::uint8_t{0});
+                       glitch ? std::uint8_t{net::DamageGlitch} : std::uint8_t{0},
+                       striker != nullptr ? player : NULL_ENTITY,
+                       striker != nullptr ? striker->connection : 0);
 }
 
 // Time O(entities + items + mobs), space O(1) (amortized).
@@ -4318,9 +4425,9 @@ void PetalSystem::reloadEggForPet(World& world, const ContentRegistry& registry,
 }
 
 // Time O(pets + T), space O(pets + S).
-void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, Entity player,
-                               std::uint8_t slot, const PetalConfig& config, const PetalStats& stats,
-                               Rarity rarity, PetalSlotState& state) {
+bool PetalSystem::maintainPets(World& world, const ContentRegistry& registry, Entity player,
+                               std::uint8_t slot, const PetalConfig& config,
+                               const PetalStats& stats, Rarity rarity, PetalSlotState& state) {
     PetalSlotState::Slot& slotState = state.slots[static_cast<std::size_t>(slot)];
     std::size_t kept = 0;
     for (const Entity pet : slotState.pets) {
@@ -4343,46 +4450,47 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
         // re-rolling on every loss would swap survivors out from under a fight.
         // A queen's soldiers are timed and do not hold it.
         for (const Entity pet : slotState.pets) {
-            if (!isTimedPet(world, pet)) return;
+            if (!isTimedPet(world, pet)) return false;
         }
         const Transform* owner = world.tryGet<Transform>(player);
-        if (owner == nullptr) return;
+        if (owner == nullptr) return false;
         // At the cap the roll would land nothing, so it is not paid for.
-        if (countOwnedPets(world, state) >= kMaxPetEntitiesPerPlayer) return;
+        if (countOwnedPets(world, state) >= kMaxPetEntitiesPerPlayer) return false;
         // Paid per pet rolled -- the magic wand's petManaCost is the magic
         // stick's, for each one -- and the same roll is kept until it can be
         // paid. The apex trio and the admin triple ride on the one payment,
         // as a timed summon's do.
-        const int roll =
-            slotState.pendingPetRoll > 0 ? slotState.pendingPetRoll : config.rollPetCount(rng_);
-        if (roll <= 0) return;
+        const int roll = slotState.pendingPetRoll > 0 ? slotState.pendingPetRoll
+                                                      : config.rollPetCount(rng_);
+        if (roll <= 0) return false;
         if (!spendMana(world, player, stats.petManaCost * roll)) {
             slotState.pendingPetRoll = roll;
-            return;
+            return false;
         }
         slotState.pendingPetRoll = 0;
-        summonRandomPets(world, registry, player, slot, petRarity, roll * multiple + stats.extraPets,
-                         owner->position, state, strengthBoost(rarity));
-        return;
+        summonRandomPets(world, registry, player, slot, petRarity,
+                         roll * multiple + stats.extraPets, owner->position, state,
+                         strengthBoost(rarity));
+        return false;
     }
 
     const int wanted = std::max(0, config.petCount) * multiple + stats.extraPets;
-    if (wanted <= 0) return;
+    if (wanted <= 0) return false;
 
     // Counted per SLOT: eggs of one type stack, so a second stick hatches a
     // pair of its own beside the first one's. The reference counts per mob
     // type across the owner, which made every egg past the first dead weight;
     // the entity cap (kMaxPetEntitiesPerPlayer) is what bounds a full row.
     const int current = countPetsOfType(world, state, slot, config.petMobIndex);
-    if (current >= wanted) return;
+    if (current >= wanted) return false;
     // A squad the cap cut short stays as it is: rebuilding it would recall
     // and re-hatch the same few every tick, since the cap is what is missing,
     // not the pets.
     const int room = kMaxPetEntitiesPerPlayer - (countOwnedPets(world, state) - current);
-    if (room <= current) return;
+    if (room <= current) return false;
 
     const Transform* ownerTransform = world.tryGet<Transform>(player);
-    if (!ownerTransform) return;
+    if (!ownerTransform) return false;
     const Vec2 ownerPosition = ownerTransform->position;
 
     // A squad REPLACES its predecessor rather than joining it: the slot's
@@ -4397,11 +4505,12 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
             summonPets(world, registry, player, slot, config.petMobIndex, petRarity, missing,
                        ownerPosition, state, strengthBoost(rarity));
         }
-        return;
+        return missing > 0;
     }
     recallPetsOfType(world, state, slot, config.petMobIndex);
     summonPets(world, registry, player, slot, config.petMobIndex, petRarity, wanted, ownerPosition,
                state, strengthBoost(rarity));
+    return true;
 }
 
 // Time O(pets), space O(1).
@@ -4653,6 +4762,12 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
     // Deliberately no Bounty: a pet awards no XP and drops nothing, so a
     // player's summons cannot be farmed by whoever kills them.
     world.add<Pet>(pet, Pet{player, slot, expiresAtMillis});
+    if (const Loadout* worn = world.tryGet<Loadout>(player); worn != nullptr && slot < worn->slots.size()) {
+        const std::uint16_t from = worn->slots[slot].configIndex;
+        if (from < registry.petalCount() && isEggPetalId(registry.petal(from).id)) {
+            world.get<Pet>(pet).fromEgg = true;
+        }
+    }
 
     Replicated replicated;
     replicated.kind = net::EntityKind::Mob;

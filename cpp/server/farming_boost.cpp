@@ -14,7 +14,7 @@ namespace farm_boost {
 namespace {
 
 constexpr double kMaxBoost = 3.0;
-constexpr double kMinBoost = 0.5;
+constexpr double kMinBoost = 1.0; // the boost never goes below 1x
 constexpr double kUltraGain = 0.0015;
 constexpr double kSuperGain = 0.015;
 constexpr double kApexCap = 3.0;
@@ -252,6 +252,15 @@ void GameServer::stepFarmingBoost(double nowMillis) {
         for (const Bounty::Share& share : bounty.contributors())
             bossDamage[share.player] += share.damage;
     });
+    // Egg wars: every flower wears its squad, so combat can tell squadmates'
+    // egg pets apart from everyone else's (CombatSystem::canDamage).
+    for (auto& entry : sessions_) {
+        Session& session = entry.second;
+        if (session.entity == NULL_ENTITY || !world_.isAlive(session.entity)) continue;
+        const Squad* squad = squads_.forMember(squadIdOf(session));
+        world_.ensure<SquadBadge>(session.entity).squad =
+            squad != nullptr ? static_cast<std::uint64_t>(std::hash<std::string>{}(squad->id)) | 1u : 0u;
+    }
     for (auto& entry : sessions_) {
         Session& session = entry.second;
         if (session.userId.empty() || session.entity == NULL_ENTITY || !world_.isAlive(session.entity))
