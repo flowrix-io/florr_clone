@@ -690,9 +690,25 @@ constexpr ChangelogEntry kChangelog[] = {
          "Better notifications UI",
          "Better mob gallery UI",
      }},
-    {"December 19, 2026", {"Reverted the DPS nerfs (stats will be final if players like it)"}},
-    {"December 19, 2026", {"Added Custom gamemode"}},
-    {"December 20, 2026", {"Added boosts", "Improved the experience of Custom gamemode"}}};
+    {"December 19, 2026",
+     {
+         "Reverted the DPS nerfs (stats will be final if players like it)"
+    }},
+    {"December 19, 2026",
+     {
+      "Added Custom gamemode"
+    }},
+    {"December 20, 2026",
+      {
+         "Added boosts", 
+         "Improved the experience of Custom gamemode"
+    }},
+    {"December 21, 2026",
+     {
+        "Bugfixes and optimizations",
+        "Boost now only activates with button in shop",
+     }},
+};
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
 
