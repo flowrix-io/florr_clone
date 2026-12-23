@@ -92,16 +92,11 @@ struct UniversalContribution {
     double damage = 0.0;
 };
 
-struct UniversalCohort {
-    std::vector<UniversalContribution> members;
-};
-
-/// Event-only damage history. Cohorts can join but never split: leaving a
-/// squad cannot lower the requirement for damage already dealt together.
+/// Universal loot tracks each account's own damage across lives and squad changes.
 struct UniversalDamageLedger {
     double initialMaxHealth = 0.0;
     double creditedDamage = 0.0;
-    std::vector<UniversalCohort> cohorts;
+    std::vector<UniversalContribution> members;
 };
 
 } // namespace flix

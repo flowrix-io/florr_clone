@@ -170,12 +170,12 @@ struct LeaderboardRow {
     double totalXp = 0;
 };
 
-/// How much of one boss this flower and its squad have dealt (net::MobDamageBoard).
+/// Damage credited toward loot for one boss (net::MobDamageBoard).
 struct MobDamageShare {
     std::uint32_t mobNetId = 0;
-    /// Thousandths of the MOB's max health this flower and its squad have dealt.
+    /// Thousandths of max HP, personal for Universal events and pooled otherwise.
     int permille = 0;
-    /// The loot rule would pay this flower or its squad right now.
+    /// This flower currently qualifies for loot.
     bool eligible = false;
 };
 

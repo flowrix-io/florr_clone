@@ -773,7 +773,7 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
     constexpr double kIconScale = 0.8 * 1.5;
     constexpr double kIconRadius = kHudFlowerRadius * kIconScale;
     const Vec2 eye = net_.view().self().position;
-    /// How much of each boss this flower and its squad have dealt. The server
+    /// Damage that counts toward loot for each boss. The server
     /// resends it every quarter second while the fight is on; silence means
     /// it ended (the mob died, or this flower did), or the line lagged.
     const MobDamageBoardState& damage = net_.mobDamageBoard();

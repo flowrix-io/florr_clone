@@ -54,7 +54,6 @@ class ModeSpawner;
 class LootSystem;
 class NpcSystem;
 class DungeonSystem;
-struct UniversalParticipant;
 struct UniversalDamageLedger;
 
 namespace account_search {
@@ -2310,21 +2309,11 @@ class GameServer : public net::TransportHandler {
     /// Rebuild the lookup from bodies to squads.
     /// Time O(squads + members + T), space O(members + S) (including body lookup).
     void rebuildSquadIndex();
-    /// Account-stable participation in a controlled Universal encounter.
-    /// Get the universal participant.
-    /// Time O(bytes), space O(bytes).
-    UniversalParticipant universalParticipant(SquadMemberId member);
-    // Get the universal roster.
-    // Time O(members * bytes), space O(members + bytes) (amortized).
-    std::vector<UniversalParticipant> universalRoster(const Squad& squad);
-    // Refresh the universal squad.
-    // Time O(entities + T), space O(S).
-    void refreshUniversalSquad(const Squad& squad);
-    // Refresh the universal participation.
-    // Time O(members * sessions * idBytes + T), space O(idBytes + S) (including squad updates).
+    /// Resolve each Universal contributor's current body by account.
+    /// Time O(members * sessions * idBytes), space O(idBytes).
     void refreshUniversalParticipation(UniversalDamageLedger& ledger);
     // Credit the universal damage.
-    // Time O(items + T), space O(items + S).
+    // Time O((sessions + members) * idBytes), space O(idBytes) (amortized).
     void creditUniversalDamage(Entity victim, Entity credited, double applied);
     // Get the universal recipients.
     // Time O(recipients^2 + T), space O(recipients + S) (amortized).

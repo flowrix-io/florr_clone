@@ -1065,7 +1065,7 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(paid.size(), std::size_t(1));
     CHECK(paid == std::vector<Entity>{session->entity});
     const auto& splitLedger = h.server.world().get<UniversalDamageLedger>(target);
-    CHECK_EQ(splitLedger.cohorts.front().members.size(), std::size_t(1));
+    CHECK_EQ(splitLedger.members.size(), std::size_t(1));
 
     alice.leaveGame();
     // Check whether the player has the expected body.
@@ -1104,13 +1104,13 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(paid.size(), std::size_t(1));
     CHECK(paid == std::vector<Entity>{GameServerPeer::bodyOf(h.server, "alice")});
     const auto& ledger = h.server.world().get<UniversalDamageLedger>(target);
-    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t(1));
+    CHECK_EQ(ledger.members.size(), std::size_t(1));
     CHECK_EQ(ledger.creditedDamage, 17.0);
 }
 
-// Check that universal real squads keep their threshold after leaving and count dead members.
+// Universal loot follows personal damage through squad changes.
 // Time O(setup + ticks * tickCost), space O(state).
-TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_members) {
+TEST(universal_real_squads_pay_each_member_on_their_own_damage) {
     // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("universal-squad-credit", [](const std::string& path) {
@@ -1135,7 +1135,12 @@ TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_mem
     h.server.world().add<UniversalEvent>(target, UniversalEvent{target});
     const Entity leadBody = GameServerPeer::bodyOf(h.server, "lead");
     const Entity mateBody = GameServerPeer::bodyOf(h.server, "mate");
-    GameServerPeer::creditUniversal(h.server, target, leadBody, 15);
+    constexpr std::uint32_t bossId = 1234567;
+    h.server.world().add<NetId>(target, NetId{bossId});
+    h.server.world().add<Transform>(target);
+    h.server.world().add<MobType>(target).rarity = Rarity::Universal;
+    h.server.world().add<Bounty>(target);
+    GameServerPeer::damageAndBankKills(h.server, target, leadBody, 15, h.clock);
     CHECK_EQ(GameServerPeer::universalRecipients(h.server, target).size(), std::size_t(1));
     CHECK(say(h, lead, "/squad-create public"));
     CHECK(say(h, lead, "/squad-invite mate"));
@@ -1143,18 +1148,30 @@ TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_mem
     CHECK(say(h, mate, "/squad-accept"));
     h.step(3, {&lead, &mate});
     CHECK(mate.squad().inSquad);
-    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
+
+    // Joining keeps the lead's 1.5% credit. The other player qualifies at
+    // exactly 15 HP too, even though the pair together dealt only 3%.
+    CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
+    GameServerPeer::damageAndBankKills(h.server, target, mateBody, 14, h.clock);
+    CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
+    CHECK(h.stepUntil({&lead, &mate}, [&] {
+        const auto* first = lead.mobDamageBoard().find(bossId);
+        const auto* second = mate.mobDamageBoard().find(bossId);
+        return first && first->permille == 15 && first->eligible &&
+               second && second->permille == 14 && !second->eligible;
+    }));
     CHECK(say(h, mate, "/squad-leave"));
     h.step(3, {&lead, &mate});
-    // Leaving after hitting as a group cannot regain the solo 1.5% rule.
-    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
+    CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
     CHECK(say(h, mate, "/squad-join " + lead.squad().id));
     h.step(3, {&lead, &mate});
     CHECK(mate.squad().inSquad);
+    GameServerPeer::damageAndBankKills(h.server, target, mateBody, 1, h.clock);
+    CHECK(h.stepUntil({&lead, &mate}, [&] {
+        const auto* share = mate.mobDamageBoard().find(bossId);
+        return share && share->permille == 15 && share->eligible;
+    }));
     h.server.world().add<Dead>(mateBody, Dead{});
-    GameServerPeer::creditUniversal(h.server, target, leadBody, 484);
-    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
-    GameServerPeer::creditUniversal(h.server, target, leadBody, 1);
     const auto paid = GameServerPeer::universalRecipients(h.server, target);
     CHECK_EQ(paid.size(), std::size_t(2));
     CHECK(std::find(paid.begin(), paid.end(), leadBody) != paid.end());

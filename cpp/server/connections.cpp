@@ -883,9 +883,8 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
         return it == squadIndex_.group.end() ? -1 : static_cast<long>(it->second);
     };
     const long myGroup = groupOf(session.entity);
-    // "You" on the bar is this flower and its squad: the squad is one
-    // contender for the loot, so it is one figure. A splitter's second body is
-    // its owner's, whichever session that is.
+    // Ordinary bosses pool squad damage. Universal events use each account's
+    // own contribution, including both bodies of a split flower.
     // Respond to my side event.
     // Callback time O(sessions * bytes), space O(1).
     const auto onMySide = [&](Entity body) {
@@ -928,7 +927,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
             continue;
         }
         ++it;
-        // Eternal and Apex always; Super unless the player turned it off.
+        // Eternal, Apex and Universal always, Super unless the player turned it off.
         const Rarity tier = kind->rarity;
         const bool shownTier = tier == Rarity::Eternal || tier == Rarity::Apex ||
                                tier == Rarity::Universal ||
@@ -944,9 +943,9 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
             if (eventLedger == nullptr || eventLedger->initialMaxHealth <= 0.0) continue;
             Share out;
             out.netId = id->value;
-            const double ours = universalCohortDamageFor(*eventLedger, session.userId);
+            const double personal = universalDamageFor(*eventLedger, session.userId);
             out.permille = static_cast<std::uint16_t>(
-                std::lround(std::clamp(ours / eventLedger->initialMaxHealth, 0.0, 1.0) * 1000.0));
+                std::lround(std::clamp(personal / eventLedger->initialMaxHealth, 0.0, 1.0) * 1000.0));
             out.eligible = std::any_of(recipients.begin(), recipients.end(),
                                        // Check the entry against the requested owns.
                                        // Callback time O(1), space O(1).
