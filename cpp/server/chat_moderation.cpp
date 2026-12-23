@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <iterator>
+#include <string_view>
 #include <utility>
 #include <cstring>
 #include <vector>
@@ -274,6 +275,61 @@ constexpr char kLatinExtendedA[] = "aaaaaacccccccc"
 static_assert(sizeof(kLatin1) - 1 == 0x40, "one letter per code point, U+00C0-U+00FF");
 static_assert(sizeof(kLatinExtendedA) - 1 == 0x80, "one letter per code point, U+0100-U+017F");
 
+/// Single-letter and digit forms outside the regular mathematical alphabets.
+/// Rows are sorted by 'first', with one byte per code point. A dot leaves the
+/// character for the look-alike check. The gaps in the mathematical script,
+/// fraktur, italic and double-struck alphabets are filled by U+21xx symbols.
+struct StyleRange {
+    std::uint32_t first;
+    std::string_view plain;
+};
+constexpr StyleRange kStyles[] = {
+    {0x00AA, "a.......23.....1o"}, // ª, ², ³, ¹, º
+    {0x00C0, kLatin1},
+    {0x0100, kLatinExtendedA},
+    // Latin Extended-B and phonetic variants (ƒ, ɦ, ɨ, ʂ).
+    {0x0180, "bbbb...ccdddd...effg...ikkl..nno"
+             "oo..pp.....ttttuuuvyyzz........."
+             ".............aaiioouuuuuuuuuu.aa"
+             "aa..ggggkko.oo..j...gg..nnaa..oo"
+             "aaaaeeeeiiiioooorrrruuuusstt..hh"
+             "nd..zzaaeeooooooooyylntj..acclts"
+             "z..bu.eejjqqrryy.a.b.cdd...e...."
+             "gg....h.i..lll...mnn.o......rrr."
+             "..s.f...tuuv....zz.........g.j.."},
+    // Modifier letters, superscripts and subscripts.
+    {0x02B0, "h.jr...wy"},
+    {0x02E1, "lsx"},
+    {0x1D2C, "a.b.de.ghijklmn.o.prtuwa...bde...g.km.o...ptu..v"},
+    {0x1D62, "iruv"},
+    {0x1D9C, "cc..f.g.i.iijlllm.nnno.s.tu.uv.zzz"},
+    // Latin Extended Additional, including precomposed Vietnamese vowels.
+    {0x1E00, "aabbbbbbccddddddddddeeeeeeeeeeff"
+             "gghhhhhhhhhhiiiikkkkkkllllllllmm"
+             "mmmmnnnnnnnnoooooooopppprrrrrrrr"
+             "ssssssssssttttttttuuuuuuuuuuvvvv"
+             "wwwwwwwwwwxxxxyyzzzzzzhtwyassss."
+             "aaaaaaaaaaaaaaaaaaaaaaaaeeeeeeee"
+             "eeeeeeeeiiiioooooooooooooooooooo"
+             "oooouuuuuuuuuuuuuuyyyyyyyy"},
+    {0x2070, "0i..456789+....n0123456789+.....aeox.hklmnpst"},
+    {0x2100, "..c.......ghhhhhiill.n...pqrrr.."
+             "....z...z.kabceeef.mo....i......"
+             ".....ddeij"},
+    {0x2160, "i...v....x..lcdmi...v....x..lcdm"}, // single Roman letters
+    {0x2460, "123456789"}, // circled digits
+    {0x24EA, "0"},
+    {0x24F5, "123456789.0"},
+    {0x2776, "123456789.123456789.123456789"},
+    {0x2C60, "lllprathhkkzz.m..vwwv...e.o.jvsz"},
+    {0xA7F1, "scfq"},
+    {0x107A5, "q"},
+    {0x1CCF0, "0123456789"}, // outlined digits
+    {0x1D6A4, "ij"}, // mathematical dotless i and j
+    {0x1F12B, "cr"}, // circled italic C and R
+    {0x1FBF0, "0123456789"}, // segmented digits
+};
+
 /// Letters of other scripts drawn exactly like a Latin one -- the Cyrillic
 /// "а" in a word that otherwise reads "fuck" -- and the small capitals fancy
 /// text is made of.
@@ -310,6 +366,9 @@ constexpr LookAlike kLookAlikes[] = {
     {0x03C5, 'u'},
     {0x03C7, 'x'},
     {0x03C9, 'w'},
+    {0x03DD, 'f'},
+    {0x03F2, 'c'},
+    {0x03F9, 'c'},
     // Cyrillic.
     {0x0401, 'e'},
     {0x0405, 's'},
@@ -327,6 +386,7 @@ constexpr LookAlike kLookAlikes[] = {
     {0x0422, 't'},
     {0x0423, 'y'},
     {0x0425, 'x'},
+    {0x0426, 'u'},
     {0x0430, 'a'},
     {0x0432, 'b'},
     {0x0435, 'e'},
@@ -346,9 +406,18 @@ constexpr LookAlike kLookAlikes[] = {
     {0x0455, 's'},
     {0x0456, 'i'},
     {0x0458, 'j'},
+    {0x0492, 'f'},
+    {0x0493, 'f'},
+    {0x049A, 'k'},
+    {0x049B, 'k'},
+    {0x049C, 'k'},
+    {0x049D, 'k'},
+    {0x04BA, 'h'},
+    {0x04BB, 'h'},
+    {0x04C3, 'k'},
+    {0x04C4, 'k'},
     {0x0501, 'd'},
     // Small capitals.
-    {0x01EB, 'q'},
     {0x0262, 'g'},
     {0x026A, 'i'},
     {0x0274, 'n'},
@@ -373,6 +442,7 @@ constexpr LookAlike kLookAlikes[] = {
     {0x1D22, 'z'},
     {0xA730, 'f'},
     {0xA731, 's'},
+    {0xA7AF, 'q'},
 };
 
 /// Digits and symbols written for letters.
@@ -384,13 +454,16 @@ constexpr StandIn kStandIns[] = {
     {'0', "o"},    {'1', "il"}, {'3', "e"},  {'4', "a"},    {'5', "s"}, {'7', "t"},
     {'8', "b"},    {'2', "zs"}, {'6', "gb"}, {'9', "g"},    {'+', "t"}, {'@', "a"},
     {'$', "s"},    {'!', "i"},  {'|', "il"}, {0x00A1, "i"}, // ¡
-    {0x20AC, "e"},                                          // €
+    // Currency symbols used in crossed-out lettering. A price made entirely
+    // of symbols and digits still has no actual letters.
+    {U'¢', "c"}, {U'฿', "b"}, {U'₣', "f"}, {U'₥', "m"}, {U'₦', "n"}, {U'₩', "w"},
+    {U'€', "e"}, {U'₭', "k"}, {U'₮', "t"}, {U'₱', "p"}, {U'₲', "g"}, {U'₳', "a"},
+    {U'₴', "s"}, {U'₵', "c"},
 };
 
-/// Where an a-z alphabet starts in the enclosed and squared letter blocks:
-/// ⒜, Ⓐ, ⓐ, 🄐, 🄰, 🅐, 🅰 and the regional indicators 🇦.
-constexpr std::uint32_t kEnclosedAlphabets[] = {
-    0x249C, 0x24B6, 0x24D0, 0x1F110, 0x1F130, 0x1F150, 0x1F170, 0x1F1E6,
+/// Enclosed, outlined and squared letters, plus the regional indicators 🇦.
+constexpr std::uint32_t kStyledAlphabets[] = {
+    0x249C, 0x24B6, 0x24D0, 0x1CCD6, 0x1F110, 0x1F130, 0x1F150, 0x1F170, 0x1F1E6,
 };
 
 struct Range {
@@ -433,29 +506,52 @@ bool within(std::uint32_t codePoint, const Range (&ranges)[N]) {
     return false;
 }
 
-/// What `codePoint` is to the filter, with the letters it reads as put in
-/// `cell`.
-/// Read the chat moderation.
-/// Time O(items), space O(1).
-Kind read(std::uint32_t codePoint, Cell& cell) {
-    // Fancy text first, folded onto the plain letter or digit it is drawn as.
-    if (codePoint >= 0xFF01 && codePoint <= 0xFF5E) {
-        codePoint -= 0xFEE0; // fullwidth ASCII
-    } else if (codePoint >= 0x1D400 && codePoint <= 0x1D6A3) {
-        // Mathematical letters: bold, italic, script, fraktur, double-struck,
-        // sans-serif and monospace, each an A-Z then an a-z.
-        codePoint = 'a' + (codePoint - 0x1D400) % 52 % 26;
-    } else if (codePoint >= 0x1D7CE && codePoint <= 0x1D7FF) {
-        codePoint = '0' + (codePoint - 0x1D7CE) % 10; // mathematical digits
-    } else {
-        for (const std::uint32_t first : kEnclosedAlphabets) {
-            if (codePoint >= first && codePoint < first + 26) {
-                codePoint = 'a' + (codePoint - first);
-                break;
-            }
-        }
+/// Fold only the characters a client draws, after parsing markup. Keep digits
+/// as digits so the spam checks can distinguish "99" from "gg".
+std::uint32_t plainStyle(std::uint32_t codePoint) {
+    if (codePoint < 0x80) return codePoint;
+    if (codePoint >= 0xFF01 && codePoint <= 0xFF5E) return codePoint - 0xFEE0; // fullwidth ASCII
+    if (codePoint >= 0x1D400 && codePoint <= 0x1D6A3)
+        return 'a' + (codePoint - 0x1D400) % 26; // mathematical A-Z, a-z
+    if (codePoint >= 0x1D6A8 && codePoint <= 0x1D7C9) {
+        // Five styles of the same Greek alphabet. Apply the existing Greek look-alikes below.
+        constexpr std::u32string_view greek =
+            U"ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΘΣΤΥΦΧΨΩ∇αβγδεζηθικλμνξοπρςστυφχψω∂εθκφρπ";
+        codePoint = greek[(codePoint - 0x1D6A8) % greek.size()];
     }
+    if (codePoint >= 0x1D7CE && codePoint <= 0x1D7FF)
+        return '0' + (codePoint - 0x1D7CE) % 10; // mathematical digits
+    for (const std::uint32_t first : kStyledAlphabets) {
+        if (codePoint >= first && codePoint < first + 26) return 'a' + (codePoint - first);
+    }
+    for (const auto& range : kStyles) {
+        if (codePoint < range.first) break;
+        const auto offset = codePoint - range.first;
+        if (offset < range.plain.size() && range.plain[offset] != '.') return range.plain[offset];
+    }
+    for (const auto& lookAlike : kLookAlikes) {
+        if (lookAlike.codePoint == codePoint) return lookAlike.reads;
+    }
+    return codePoint;
+}
 
+/// A Latin presentation ligature draws two or three letters in a single glyph.
+template <typename Emit>
+void eachPlainCharacter(std::uint32_t codePoint, Emit&& emit) {
+    constexpr std::string_view ligatures[] = {"ff", "fi", "fl", "ffi", "ffl", "st", "st"};
+    if (codePoint >= 0xFB00 && codePoint < 0xFB00 + std::size(ligatures)) {
+        for (char c : ligatures[codePoint - 0xFB00]) emit(c);
+    } else {
+        emit(plainStyle(codePoint));
+    }
+}
+
+/// What a style-folded character reads as in a word.
+Kind read(std::uint32_t codePoint, Cell& cell) {
+    if (codePoint == 0x01EB) { // ǫ is both an accented o and a common small-cap q.
+        cell.letters = letter('o') | letter('q');
+        return Kind::Letter;
+    }
     if (codePoint >= 'A' && codePoint <= 'Z') codePoint += 'a' - 'A';
     if (codePoint >= 'a' && codePoint <= 'z') {
         cell.letters = letter(static_cast<char>(codePoint));
@@ -476,23 +572,6 @@ Kind read(std::uint32_t codePoint, Cell& cell) {
     }
     if (codePoint < 0x80) return within(codePoint, kGaps) ? Kind::Gap : Kind::Mark;
 
-    char base = '.';
-    if (codePoint >= 0xC0 && codePoint < 0x100) {
-        base = kLatin1[codePoint - 0xC0];
-    } else if (codePoint >= 0x100 && codePoint < 0x180) {
-        base = kLatinExtendedA[codePoint - 0x100];
-    } else {
-        for (const LookAlike& lookAlike : kLookAlikes) {
-            if (lookAlike.codePoint == codePoint) {
-                base = lookAlike.reads;
-                break;
-            }
-        }
-    }
-    if (base != '.') {
-        cell.letters = letter(base);
-        return Kind::Letter;
-    }
     if (within(codePoint, kHidden)) return Kind::Hidden;
     if (within(codePoint, kGaps)) return Kind::Gap;
     return Kind::Mark;
@@ -585,9 +664,11 @@ std::vector<Drawn> drawnCharacters(const std::string& source, bool links) {
             if (glyph) continue;
             std::size_t length = 1;
             const std::uint32_t codePoint = decodeAt(span.text, at, length);
-            Drawn character{Kind::Mark, {}};
-            character.kind = read(codePoint, character.cell);
-            drawn.push_back(character);
+            eachPlainCharacter(codePoint, [&](std::uint32_t plain) {
+                Drawn character{Kind::Mark, {}};
+                character.kind = read(plain, character.cell);
+                drawn.push_back(character);
+            });
             at += length;
         }
     }
@@ -886,7 +967,7 @@ const char* findBlockedChinese(const std::string& source, bool links) {
             if (within(cp, kHidden)) continue;
             hasHan = hasHan || (cp >= 0x3400 && cp <= 0x9FFF);
             Cell cell;
-            const Kind kind = read(cp, cell);
+            const Kind kind = read(plainStyle(cp), cell);
             if (within(cp, kGaps) ||
                 (kind == Kind::Mark &&
                  (cp < 0x80 || (cp >= 0x2000 && cp <= 0x206F) || (cp >= 0x3000 && cp <= 0x303F) ||
@@ -1059,7 +1140,8 @@ void eachDrawn(const std::string& line, Drawn&& drawn) {
             const std::uint32_t codePoint = decodeAt(span.text, at, length);
             at += length;
             if (within(codePoint, kHidden)) continue;
-            drawn(within(codePoint, kGaps) ? std::uint32_t{' '} : codePoint, span);
+            eachPlainCharacter(within(codePoint, kGaps) ? std::uint32_t{' '} : codePoint,
+                               [&](std::uint32_t plain) { drawn(plain, span); });
         }
     }
 }

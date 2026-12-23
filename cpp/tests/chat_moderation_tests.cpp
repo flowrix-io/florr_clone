@@ -68,6 +68,36 @@ TEST(the_ways_people_spell_round_a_filter_are_read_through) {
     CHECK(blocked("s\xCC\xB6h\xCC\xB6i\xCC\xB6t\xCC\xB6"));
 }
 
+TEST(stylized_unicode_reads_as_the_same_chat_term) {
+    // Some mathematical alphabets use older letterlike symbols for individual letters.
+    CHECK_EQ(blockedWordIn(u8"𝑠ℎ𝑖𝑡"), std::string("shit"));
+    CHECK_EQ(blockedWordIn(u8"ℱ𝒰𝒞𝒦"), std::string("fuck"));
+    CHECK_EQ(blockedWordIn(u8"𝔻𝕀ℂ𝕂"), std::string("dick"));
+    CHECK_EQ(blockedWordIn(u8"𝔖ℌℑ𝔗"), std::string("shit"));
+    CHECK_EQ(blockedWordIn(u8"𝓈ℯ𝓂ℯ𝓃"), std::string("semen"));
+    CHECK_EQ(blockedWordIn(u8"𝑠<b>&#x210e;</b>ⁱ\u200B𝓽"), std::string("shit"));
+    CHECK_EQ(blockedWordIn(u8"baﬆard"), std::string("bastard"));
+    CHECK_EQ(blockedWordIn(u8"ϝ𝛖ϲ𝛋"), std::string("fuck"));
+
+    for (const char* line : {u8"ᶠᵘᶜᵏ", u8"ғᴜᴄᴋ", u8"ḟụḉḳ", u8"ƒυсκ", u8"ƑƲƇƘ",
+                             u8"ʄʊƈӄ", u8"FЦƇҜ", u8"₣Ʉ₵₭", u8"ƒυ¢к"})
+        CHECK_EQ(blockedWordIn(line), std::string("fuck"));
+    for (const char* line : {u8"ₛₕᵢₜ", u8"ˢʰ¹ᵗ", u8"ⓢⓗ①ⓣ", u8"ʂɦɨȶ", u8"ｓ𝗵𝟭𝓽",
+                             u8"₴Ⱨł₮", u8"ЅһіТ"})
+        CHECK_EQ(blockedWordIn(line), std::string("shit"));
+    CHECK_EQ(blockedWordInName(u8"ᵇⁱᵗᶜʰ"), std::string("bitch"));
+}
+
+TEST(stylized_unicode_preserves_word_boundaries_and_exceptions) {
+    for (const char* line : {u8"ᶜˡᵃˢˢ", u8"ℂ𝕃𝔸𝕊𝕊", u8"𝑠ℎ𝑖𝑡𝑎𝑘𝑒", u8"𝓈𝓃𝒾ℊℊℯ𝓇",
+                             u8"ᵖᵘˢʰ ⁱᵗ", u8"⁴⁵⁵ coins", u8"₳55", u8"你好 ℋℯ𝓁𝓁ℴ 🌻"})
+        CHECK_EQ(blockedWordIn(line), std::string());
+    CHECK_EQ(chatRepeatKey(u8"ℋℯ𝓁𝓁ℴ ᴡᵒʳˡᵈ¹"), chatRepeatKey("hello world1"));
+    CHECK_EQ(chatRepeatKey(u8"𝟭②３₄"), chatRepeatKey("1234"));
+    CHECK_EQ(chatRepeatKey(u8"oﬃce ⓿"), chatRepeatKey("office 0"));
+    CHECK(chatLineFloods(u8"helloℎℯℓℓℴʰᵉˡˡᵒʜᴇʟʟᴏ"));
+}
+
 // Check that a word hidden in markup is found.
 // Time O(T), space O(S) (including blocked()).
 TEST(a_word_hidden_in_markup_is_found) {
@@ -394,7 +424,8 @@ TEST(a_term_added_here_blocks_what_its_fit_says_with_every_spelling_rule) {
     CHECK(edits.block("noob", nullptr, said));
     // A new term is a whole word, or its plural, read through the same
     // spellings the built-in ones are.
-    for (const char* line : {"you noob", "NOOBS", "n00b", "n o o b", "n.o.o.b"}) {
+    for (const char* line : {"you noob", "NOOBS", "n00b", "n o o b", "n.o.o.b",
+                             u8"ℕ𝕆𝕆𝔹", u8"ⁿᵒᵒᵇ", u8"nǫǫb"}) {
         CHECK(blockedBy(edits, line));
     }
     CHECK(!blockedBy(edits, "noobish"));

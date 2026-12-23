@@ -4959,7 +4959,7 @@ TEST(a_line_with_a_blocked_word_reaches_nobody_and_the_speaker_is_told) {
 
     // Global: nothing of it goes out, the speaker's own copy included.
     const std::size_t bobBefore = bob.chat().size();
-    CHECK(say(h, alice, "well <b>sh1t</b>, that hurt"));
+    CHECK(say(h, alice, u8"well <b>𝑠ℎ1𝑡</b>, that hurt"));
     h.step(10, {&alice, &bob});
     CHECK(sawText(alice, "Your message was not sent: it contains a word that is not allowed"));
     CHECK(!sawText(alice, "that hurt"));
@@ -4978,11 +4978,11 @@ TEST(a_line_with_a_blocked_word_reaches_nobody_and_the_speaker_is_told) {
     // And a clean line still gets through, once the refused lines' share of
     // the chat budget (half a line a second) has come back: they were billed.
     h.step(ticksFor(2.0), {&alice, &bob});
-    alice.sendChat("good game");
+    alice.sendChat(u8"ℊℴℴ𝒹 𝑔𝑎𝑚𝑒");
     // Check whether the expected chat message arrived.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&alice, &bob}, [&] { return bob.chat().size() > bobBefore; }, 120));
-    CHECK(lineReading(bob, "good game") != nullptr);
+    CHECK(lineReading(bob, u8"ℊℴℴ𝒹 𝑔𝑎𝑚𝑒") != nullptr);
 }
 
 // Check that a line that a browser would draw reversed reaches nobody and the speaker is told.
