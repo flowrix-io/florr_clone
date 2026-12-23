@@ -145,3 +145,4 @@ change to the library is made and pushed in that repository, then the
 submodule commit is bumped here.
 
 Do not edit README.md
+Do not commit changes until the user says so
