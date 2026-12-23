@@ -146,6 +146,9 @@ void GameServer::AdminCommand::spawn() {
                 realmExtentText(*server.terrain_, spawnRealm) + ".");
             return;
         }
+        const Vec2 point = server.terrain_->settled({x, y}, spawnRealm);
+        x = point.x;
+        y = point.y;
         hasCoords = true;
         amountAt = 5;
     }

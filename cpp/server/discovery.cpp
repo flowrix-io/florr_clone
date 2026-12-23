@@ -159,6 +159,13 @@ void GameServer::handleRequestDiscoveredAreas(Session& session, net::Connection&
         clampSpan(y0, y1);
     }
 
+    // Zones from `from` on to the next copy of `zone`.
+    // Callback time O(1), space O(1).
+    const auto zonesPast = [](std::int64_t zone, std::int64_t from) {
+        constexpr std::int64_t period = kEndlessTiles / kSectionZoneTiles;
+        const std::int64_t past = (zone - from) % period;
+        return past < 0 ? past + period : past;
+    };
     std::vector<std::uint64_t> keys;
     std::uint32_t total = 0;
     if (map != nullptr && x1 >= x0) {
@@ -168,7 +175,9 @@ void GameServer::handleRequestDiscoveredAreas(Session& session, net::Connection&
             for (const std::uint64_t key : found->second.keys) {
                 int i = 0, j = 0;
                 sectionKeyZone(key, i, j);
-                if (i < x0 || i > x1 || j < y0 || j > y1) continue;
+                // Any copy of the zone in the rectangle: a map open near where
+                // the world comes round asks past the end of the numbering.
+                if (zonesPast(i, x0) > x1 - x0 || zonesPast(j, y0) > y1 - y0) continue;
                 keys.push_back(key);
                 if (keys.size() >= kDiscoveryQueryMaxKeys) break;
             }

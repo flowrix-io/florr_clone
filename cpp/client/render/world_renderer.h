@@ -652,8 +652,9 @@ class WorldRenderer {
     /// 48x48 chunks on screen, painted from their Tiled documents through the
     /// same chunk cache a map file's cells go through when it is on, and
     /// straight when it is off.
-    /// The ground `world` bakes, `reachTiles` each way from (0, 0): the whole
-    /// endless realm, or the Custom mode's square (kCustomReachTiles).
+    /// The ground `world` bakes: `reachTiles` each way from (0, 0), the Custom
+    /// mode's square (kCustomReachTiles), or with 0 the endless realm, which
+    /// has no bound.
     /// Render terrain in the endless world.
     /// Time O(n^2 + T), space O(n^2 + S) (expected, amortized).
     void drawEndlessTerrain(Canvas&, const Camera&, GeneratedWorld* world, int reachTiles) const;

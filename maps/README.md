@@ -81,11 +81,18 @@ and `worldgen_matches_the_viewer_page_cell_for_cell` holds the two in step.
 
 Unlike a drawn map, the endless realm is centred on (0, 0) and runs into
 negative coordinates as far as positive ones; the door stands by the origin.
-There is no edge anyone will reach: the world goes on 2^30 tiles (2.7e11
-units, about 28 years of non-stop walking) in every direction, as far as the
-engine's 32-bit tile indices go (`Terrain::realmBounds`). Positions are
-doubles in the simulation and on the wire (`ByteWriter::position`), so they
-stay exact to a fraction of a unit all the way out.
+There is no edge: about 2^30 tiles out (2.7e11 units, about 28 years of
+non-stop walking) the same world comes round again, with no seam where it joins,
+and goes on repeating in every direction (`worldgen::kPeriodCells`, a whole
+number of every lattice the generator draws on — a new lattice scale has to
+divide `kPeriodUnit`). Areas repeat with their ground: a copy has the same name,
+difficulty and discovery. Tile, chunk and zone indices stay 32-bit because a
+query is answered in the copy round the origin and moved back
+(`endlessLapOffset`). Positions are doubles in the simulation and on the wire
+(`ByteWriter::position`); a double gets too coarse to walk in some
+thousands of copies out, so anyone sent past sixteen copies (a teleport, a
+checkpoint, a login) is put down on the same ground in the copy round the origin
+(`endlessSettled`). No coordinate is out of range.
 
 What a chunk holds:
 
@@ -1269,9 +1276,12 @@ derived from the file rather than pinned, because the author is still drawing)
   section over every point, and the same spread of tiers 10^6 tiles out.
 - `endless_world_is_whole_both_ways_to_hundreds_of_billions_of_units` and
   `a_flower_billions_of_units_out_stands_exactly_where_the_server_says` — far
-  out on the negative side as on the positive, out to near the last chunk,
+  out on the negative side as on the positive, and copies of the world away,
   chunks bake and meet, mobs spawn, and the client's position and walls are
   the server's to a fraction of a unit.
+- `the_endless_world_repeats_without_a_seam` — the ground, walls and areas a
+  period away are the ones at home, chunks and bands join across the edge of a
+  copy, and a circle, a sight line and a body's neighbours work across it.
 - `an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded`.
 - `an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area`
   — only the Jungle's sections field an apex, an overdue clock puts a Lurker

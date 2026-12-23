@@ -2629,6 +2629,15 @@ namespace {
 constexpr double kEndlessBandReach = 48.0 * kTileSize;
 constexpr double kEndlessBandKeep = 80.0 * kTileSize;
 
+/// What a section's band is filed under: its key, told apart from the same
+/// section's other copies in the repeating world.
+/// Time O(1), space O(1).
+std::uint64_t endlessBandKey(const GeneratedSection& section) {
+    const auto lap = [](double v) { return static_cast<std::uint64_t>(static_cast<std::int64_t>(v)); };
+    return section.key ^ (lap(section.lap.x) * 0x9e3779b97f4a7c15ull) ^
+           (lap(section.lap.y) * 0xc2b2ae3d27d4eb4full);
+}
+
 } // namespace
 
 // Open the ground area.
@@ -2689,10 +2698,10 @@ void SpawnSystem::refreshEndlessZones(const ContentRegistry& content, const Terr
             if (viewer.realm != realm) continue;
             for (const GeneratedSection& section :
                  world->sectionsNear(viewer.position, kEndlessBandKeep))
-                kept[section.key] = true;
+                kept[endlessBandKey(section)] = true;
             near.push_back(world->sectionsNear(viewer.position, kEndlessBandReach));
             for (const GeneratedSection& section : near.back())
-                wanted.emplace(section.key, &section);
+                wanted.emplace(endlessBandKey(section), &section);
         }
 
         // Retire what nobody is near and nothing of is alive. A band with a

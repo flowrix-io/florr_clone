@@ -128,6 +128,13 @@ int floorDivInt(int a, int b) {
     return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0);
 }
 
+/// Where the map is centred to show `at`: in the copy of the world round the
+/// origin, whichever the flower is in, so its zones have 32-bit indices.
+/// Time O(1), space O(1).
+Vec2 mapPlace(Vec2 at) {
+    return at - endlessLapOffset(at);
+}
+
 // Get the zone of world.
 // Time O(1), space O(1).
 int zoneOfWorld(double at) {
@@ -327,7 +334,7 @@ void worldMapZonesInView(const Rect& map, Vec2 centre, double scale, int& zx0, i
 void App::openWorldMap() {
     worldMapOpen_ = true;
     worldMapDragging_ = false;
-    worldMapCentre_ = net_.view().selfDrawnPosition();
+    worldMapCentre_ = mapPlace(net_.view().selfDrawnPosition());
     const WorldMapLayout layout = worldMapLayout();
     worldMapScale_ = worldMapOpenScale(layout.map);
     // Asked at once, for whatever was found since the map was last open.
@@ -396,7 +403,7 @@ bool App::updateWorldMap() {
         } else if (hit(layout.zoomOut, mouse)) {
             zoomAbout(1.0 / kWorldMapZoomStep, middle);
         } else if (hit(layout.recentre, mouse)) {
-            worldMapCentre_ = net_.view().selfDrawnPosition();
+            worldMapCentre_ = mapPlace(net_.view().selfDrawnPosition());
         } else if (hit(layout.map, mouse)) {
             worldMapDragging_ = true;
             worldMapDragFrom_ = mouse;
@@ -415,10 +422,14 @@ bool App::updateWorldMap() {
     if (wheel != 0.0 && hit(layout.map, mouse))
         zoomAbout(std::pow(kWorldMapZoomStep, std::clamp(wheel, -4.0, 4.0)), mouse);
 
-    // Kept on the realm: the view never wanders past the world's edge.
-    const double reach = kEndlessReachTiles * kTileSize;
-    worldMapCentre_.x = std::clamp(worldMapCentre_.x, -reach, reach);
-    worldMapCentre_.y = std::clamp(worldMapCentre_.y, -reach, reach);
+    // The map goes on past where the world comes round, as the world does. A
+    // view dragged whole copies away is brought back to the same place in the
+    // first one, long before its zones run out of numbers; not at the join
+    // itself, where every zone on screen would be baked again.
+    if (!worldMapDragging_ && std::max(std::fabs(worldMapCentre_.x), std::fabs(worldMapCentre_.y)) >
+                                  kEndlessPeriod * 2.0) {
+        worldMapCentre_ = mapPlace(worldMapCentre_);
+    }
     return true;
 }
 
@@ -428,8 +439,8 @@ void App::prebakeWorldMap() {
     if (worldMapOpen_ || !worldMapAvailable() || !net_.selfPlaced()) return;
     const WorldMapLayout layout = worldMapLayout();
     int zx0 = 0, zy0 = 0, zx1 = 0, zy1 = 0;
-    worldMapZonesInView(layout.map, net_.view().selfDrawnPosition(), worldMapOpenScale(layout.map), zx0,
-                        zy0, zx1, zy1);
+    worldMapZonesInView(layout.map, mapPlace(net_.view().selfDrawnPosition()),
+                        worldMapOpenScale(layout.map), zx0, zy0, zx1, zy1);
     bakeWorldMapZones(zx0, zy0, zx1, zy1, kWorldMapPrebakeMillis);
 }
 
@@ -544,7 +555,7 @@ void App::paintWorldMapGround(int i, int j) {
     }
     thread_local std::vector<GeneratedWorld::Ground> cells;
     thread_local std::vector<std::uint8_t> rgba;
-    const int x0 = i * kZone, y0 = j * kZone;
+    const int x0 = worldgen::wrapLattice(i, kZone) * kZone, y0 = worldgen::wrapLattice(j, kZone) * kZone;
     map->endless()->ground(x0, y0, kZone, kZone, cells);
     rgba.resize(static_cast<std::size_t>(kZone) * kZone * 4);
     for (int y = 0; y < kZone; ++y) {
@@ -810,6 +821,10 @@ void App::drawWorldMap(Canvas& canvas) {
         const auto sectionOf = [&](std::uint64_t key) -> const GeneratedSection* {
             int i = 0, j = 0;
             sectionKeyZone(key, i, j);
+            // The copy of the zone nearest the view.
+            const int midI = zoneOfWorld(worldMapCentre_.x), midJ = zoneOfWorld(worldMapCentre_.y);
+            i = midI + worldgen::wrapLattice(static_cast<std::int64_t>(i) - midI, kSectionZoneTiles);
+            j = midJ + worldgen::wrapLattice(static_cast<std::int64_t>(j) - midJ, kSectionZoneTiles);
             const auto found = worldMapZones_.find(zoneKey(i, j));
             if (found == worldMapZones_.end()) return nullptr;
             for (const GeneratedSection& section : found->second)
@@ -910,7 +925,7 @@ void App::drawWorldMap(Canvas& canvas) {
     // Draw a dot.
     // Callback time O(1), space O(1).
     const auto dot = [&](Vec2 world, double radius, std::uint32_t fill) {
-        const Vec2 at = toScreen(world);
+        const Vec2 at = toScreen(endlessNearest(world, worldMapCentre_));
         if (at.x < map.x - radius || at.x > map.right() + radius || at.y < map.y - radius ||
             at.y > map.bottom() + radius) {
             return;

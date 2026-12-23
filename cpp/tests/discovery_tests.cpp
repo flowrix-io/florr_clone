@@ -128,12 +128,21 @@ TEST(the_discovered_areas_table_is_a_few_bytes_a_zone_and_reads_back_whole) {
             keys.push_back(section.key);
     CHECK(keys.size() > zones.size());
 
-    // The save format covers a wider range than the generator. Round-trip
-    // both signed extremes, but never generate terrain for an off-map key.
+    // The save format covers a wider range than the world has zones before it
+    // repeats. Round-trip both signed extremes; asked about, they are copies,
+    // whose areas have the original's keys.
     constexpr int lo = -(1 << 27);
     constexpr int hi = (1 << 27) - 1;
-    CHECK(world->zoneSections(hi, lo).empty());
-    CHECK(world->zoneSections(lo, hi).empty());
+    for (const auto& zone : {std::pair<int, int>{hi, lo}, {lo, hi}}) {
+        const std::vector<GeneratedSection> copies = world->zoneSections(zone.first, zone.second);
+        CHECK(!copies.empty());
+        for (const GeneratedSection& section : copies) {
+            int i = 0, j = 0;
+            sectionKeyZone(section.key, i, j);
+            CHECK(i != zone.first && j != zone.second);
+            CHECK_EQ(world->sectionAt(section.label).key, section.key);
+        }
+    }
     keys.push_back(sectionKey(hi, lo, 0));
     keys.push_back(sectionKey(lo, hi, 1));
 

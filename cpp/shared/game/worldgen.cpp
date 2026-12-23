@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -89,17 +90,19 @@ double rand2(std::int32_t x, std::int32_t y, std::uint32_t seed) {
 
 namespace {
 
-// Value noise at (x, y), -1..1: a random value at each lattice point, blended
-// across the square with smoothstep.
+// Value noise at cell (x, y), -1..1: a random value at each point of a lattice
+// of `scale` cells, blended across the square with smoothstep.
 // Get the smooth noise.
 // Time O(1), space O(1).
-double smoothNoise(double x, double y, std::uint32_t seed) {
+double smoothNoise(double cellX, double cellY, int scale, std::uint32_t seed) {
+    const double x = cellX / scale, y = cellY / scale;
     const double fx = std::floor(x), fy = std::floor(y);
     const double tx = x - fx, ty = y - fy;
     const double u = tx * tx * (3 - 2 * tx), v = ty * ty * (3 - 2 * ty);
-    const auto X = static_cast<std::int32_t>(fx), Y = static_cast<std::int32_t>(fy);
-    const double a = rand2(X, Y, seed), b = rand2(X + 1, Y, seed);
-    const double c = rand2(X, Y + 1, seed), d = rand2(X + 1, Y + 1, seed);
+    const int X = wrapLattice(static_cast<int>(fx), scale), X1 = wrapLattice(X + 1, scale);
+    const int Y = wrapLattice(static_cast<int>(fy), scale), Y1 = wrapLattice(Y + 1, scale);
+    const double a = rand2(X, Y, seed), b = rand2(X1, Y, seed);
+    const double c = rand2(X, Y1, seed), d = rand2(X1, Y1, seed);
     const double top = a + (b - a) * u, bottom = c + (d - c) * u;
     return 2 * (top + (bottom - top) * v) - 1;
 }
@@ -266,6 +269,7 @@ Pyramid makePyramid(std::uint32_t s, bool multi, std::vector<double> weights,
     }
     for (std::size_t i = 0; i < spec.size(); ++i) {
         const LevelSpec& L = spec[i];
+        assert(kPeriodUnit % L.scale == 0 && "the world's period must hold whole lattice squares");
         Level out;
         out.scale = L.scale;
         out.iters = L.iters >= 0 ? L.iters : (multi ? 1 : 2);
@@ -291,9 +295,11 @@ Grid field(const Pyramid& P, int i, int X0, int Y0, int W, int H) {
     const int ex = X0 - halo, ey = Y0 - halo, ew = W + 2 * halo, eh = H + 2 * halo;
     Grid g(static_cast<std::size_t>(ew) * eh);
     if (i == 0) {
-        for (int y = 0; y < eh; ++y)
+        for (int y = 0; y < eh; ++y) {
+            const int hy = wrapLattice(ey + y, L.scale);
             for (int x = 0; x < ew; ++x)
-                g[static_cast<std::size_t>(y) * ew + x] = P.init(ex + x, ey + y);
+                g[static_cast<std::size_t>(y) * ew + x] = P.init(wrapLattice(ex + x, L.scale), hy);
+        }
     } else {
         // Upsample from the coarser level. With jitter, each cell reads the
         // parent cell under a point nudged by up to half a parent cell, so
@@ -305,18 +311,18 @@ Grid field(const Pyramid& P, int i, int X0, int Y0, int W, int H) {
         const int ph = floorDiv(ey + eh - 1 + j, r) - py0 + 1;
         const Grid p = field(P, i - 1, px0, py0, pw, ph);
         for (int y = 0; y < eh; ++y) {
-            const int Y = ey + y;
+            const int Y = ey + y, hy = wrapLattice(Y, L.scale);
             for (int x = 0; x < ew; ++x) {
-                const int X = ex + x;
+                const int X = ex + x, hx = wrapLattice(X, L.scale);
                 int sx = X, sy = Y;
                 if (j) {
-                    const std::uint32_t hh = hash2(X, Y, L.jitter);
+                    const std::uint32_t hh = hash2(hx, hy, L.jitter);
                     sx += (static_cast<int>((hh & 3u) % 3u) - 1) * j;
                     sy += (static_cast<int>(((hh >> 2) & 3u) % 3u) - 1) * j;
                 }
                 const std::uint8_t v =
                     p[static_cast<std::size_t>(floorDiv(sy, r) - py0) * pw + (floorDiv(sx, r) - px0)];
-                g[static_cast<std::size_t>(y) * ew + x] = P.refine(L, v, X, Y);
+                g[static_cast<std::size_t>(y) * ew + x] = P.refine(L, v, hx, hy);
             }
         }
     }
@@ -421,6 +427,12 @@ constexpr int kRing = 8; // how far each chunk looks into its neighbours
 // Time O(1), space O(1).
 inline bool onSewerLine(int g) {
     return std::abs(mod(g + 1, kSewerGrid) - 1) <= 1;
+}
+
+// The draw of cell (x, y)'s square of a lattice of sx x sy cells.
+// Time O(1), space O(1).
+inline double latticeRand(int x, int sx, int y, int sy, std::uint32_t seed) {
+    return rand2(wrapLattice(floorDiv(x, sx), sx), wrapLattice(floorDiv(y, sy), sy), seed);
 }
 
 struct Terrain {
@@ -664,8 +676,7 @@ struct Generator::Impl {
                 // A bus or a nest, in water where its block says so
                 // (computer.tmj's water_computer traces).
                 if (v && (s == 1 || s == 2 || s == 4) && D[j + 1] == s && D[j + W] == s &&
-                    rand2(floorDiv(gx, s == 1 ? 256 : 64), floorDiv(gy, s == 2 ? 256 : 64),
-                          circuitWater) < 0.35) {
+                    latticeRand(gx, s == 1 ? 256 : 64, gy, s == 2 ? 256 : 64, circuitWater) < 0.35) {
                     t.kind[static_cast<std::size_t>(y) * w + x] = KindWater;
                 }
             }
@@ -697,8 +708,7 @@ struct Generator::Impl {
             for (int x = 0; x < w; ++x) {
                 const int j = (y + P) * W + x + P;
                 const bool near = crack[j - 1] || crack[j + 1] || crack[j - W] || crack[j + W];
-                const bool open = crack[j] || (near && rand2(floorDiv(x0 + x, 4), floorDiv(y0 + y, 4),
-                                                             fireWiden) < 0.5);
+                const bool open = crack[j] || (near && latticeRand(x0 + x, 4, y0 + y, 4, fireWiden) < 0.5);
                 t.wall[static_cast<std::size_t>(y) * w + x] = open ? 0 : 1;
             }
         }
@@ -711,8 +721,9 @@ struct Generator::Impl {
     Grid segments(int line, int m0, int n, std::uint32_t segSeed) const {
         const int halo = 2, len = n + 2 * halo;
         Grid a(static_cast<std::size_t>(len));
+        const int hashLine = wrapLattice(line, kSewerGrid);
         for (int i = 0; i < len; ++i)
-            a[i] = rand2(line, m0 - halo + i, segSeed) < 0.42 ? 1 : 0;
+            a[i] = rand2(hashLine, wrapLattice(m0 - halo + i, kSewerGrid), segSeed) < 0.42 ? 1 : 0;
         for (int it = 0; it < halo; ++it) {
             Grid b = a;
             for (int i = 1; i < len - 1; ++i)
@@ -766,7 +777,7 @@ struct Generator::Impl {
                     walkway = c[static_cast<std::size_t>(floorDiv(wy - 1, S) - m0y)] == 1 ||
                               c[static_cast<std::size_t>(floorDiv(wy + 1, S) - m0y)] == 1;
                 }
-                const bool deck = rand2(floorDiv(wx, 2 * S), floorDiv(wy, 2 * S), deckSeed) < 0.05;
+                const bool deck = latticeRand(wx, 2 * S, wy, 2 * S, deckSeed) < 0.05;
                 t.wall[j] = walkway || deck ? 0 : 1;
                 t.kind[j] = dirt[j] ? KindWall : KindWater;
             }
@@ -788,8 +799,7 @@ struct Generator::Impl {
     // Get the warp.
     // Time O(1), space O(1).
     static double warp(int x, int y, std::uint32_t s) {
-        return 24 * smoothNoise(x / 96.0, y / 96.0, s) +
-               8 * smoothNoise(x / 32.0, y / 32.0, s ^ 0x5bd1e995u);
+        return 24 * smoothNoise(x, y, 96, s) + 8 * smoothNoise(x, y, 32, s ^ 0x5bd1e995u);
     }
 
     // Warp the borders, then smooth the isolated cells left by rounding.
@@ -805,7 +815,7 @@ struct Generator::Impl {
         bool anyAnt = false, anyGarden = false;
         for (int y = 0; y < eh; ++y) {
             for (int x = 0; x < ew; ++x) {
-                const int gx = x0 - kClean + x, gy = y0 - kClean + y;
+                const int gx = wrapLattice(x0 - kClean + x, 1), gy = wrapLattice(y0 - kClean + y, 1);
                 const int k = (y + kWarp + jsRound(warp(gx, gy, warpSeedY))) * pw +
                               (x + kWarp + jsRound(warp(gx, gy, warpSeedX)));
                 const std::size_t e = static_cast<std::size_t>(y) * ew + x;
@@ -877,6 +887,9 @@ struct Generator::Impl {
     // Time O(iterations), space O(1).
     template <typename At>
     int crossing(const At& at, int cx, int cy, bool vertical) const {
+        // The two chunks a border is between name it alike, over the join too.
+        cx = wrapLattice(cx, kChunk);
+        cy = wrapLattice(cy, kChunk);
         for (int k = 0; k < kChunk; ++k)
             if (!at(-1, k) && !at(0, k)) return -1;
         const bool required = vertical ? mod(cy, 3) == 0 : true;
@@ -1005,7 +1018,7 @@ struct Generator::Impl {
             double rp = 0;
             if (pr.max > 0) {
                 const double v =
-                    0.5 + 0.5 * smoothNoise((cx * kChunk + x) / 7.0, (cy * kChunk + y) / 7.0, pathSeed);
+                    0.5 + 0.5 * smoothNoise(cx * kChunk + x, cy * kChunk + y, 7, pathSeed);
                 rp = pr.min + (pr.max - pr.min) * v;
             }
             const double reach = std::max(r, rp);
@@ -1249,7 +1262,7 @@ struct Generator::Impl {
                 if (c.biome[i] == Sewers) {
                     shape = onSewerLine(gx) || onSewerLine(gy) ? 0 : 60;
                 } else {
-                    const double v = 0.5 + 0.5 * smoothNoise(gx / 4.0, gy / 4.0, costSeed);
+                    const double v = 0.5 + 0.5 * smoothNoise(gx, gy, 4, costSeed);
                     shape = 12 * v * v;
                 }
                 cost[i] = 1 + shape + (edge < 3 ? 3 - edge : 0);
@@ -1302,7 +1315,10 @@ std::uint32_t Generator::sub(std::uint32_t k) const {
 // Get the chunk.
 // Time O(T), space O(S) (including generateChunk()).
 Chunk Generator::chunk(int cx, int cy) const {
-    return impl_->generateChunk(cx, cy);
+    Chunk c = impl_->generateChunk(wrapLattice(cx, kChunk), wrapLattice(cy, kChunk));
+    c.cx = cx;
+    c.cy = cy;
+    return c;
 }
 
 // Get the chunk biomes.
@@ -1310,6 +1326,8 @@ Chunk Generator::chunk(int cx, int cy) const {
 std::vector<std::uint8_t> Generator::chunkBiomes(int cx, int cy) const {
     // Use the same halo as generateChunk so a border tile sees the same neighbours.
     constexpr int side = kChunk + 2 * kRing;
+    cx = wrapLattice(cx, kChunk);
+    cy = wrapLattice(cy, kChunk);
     const auto layout = impl_->biomeLayout(cx * kChunk - kRing, cy * kChunk - kRing, side, side);
     Grid result(N);
     for (int y = 0; y < kChunk; ++y) {

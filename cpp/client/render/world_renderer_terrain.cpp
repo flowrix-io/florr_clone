@@ -876,7 +876,7 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
                     static_cast<float>(camera.viewportHeight()));
 
     if (map != nullptr && map->endless() != nullptr) {
-        drawEndlessTerrain(canvas, camera, map->endless(), kEndlessReachTiles);
+        drawEndlessTerrain(canvas, camera, map->endless(), 0);
         return;
     }
     // The Custom mode's: the generator's ground, cut to its square. Past the
@@ -975,12 +975,17 @@ constexpr int kEndlessBakesPerFrame = 2;
 
 // Render terrain in the endless world.
 // Time O(n^2 + T), space O(n^2 + S) (expected, amortized).
-void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, GeneratedWorld* world,
+void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& view, GeneratedWorld* world,
                                        int reachTiles) const {
     if (world == nullptr) return;
+    // Seen from the same place in the copy of the world round the origin,
+    // which is the one whose tiles have indices.
+    Camera camera = view;
+    camera.snapTo(view.centre() - endlessLapOffset(view.centre()));
     // The tiles drawn: -reach .. reach - 1 on each axis, and the chunks those
-    // are in.
-    const int reach = std::clamp(reachTiles, 1, kEndlessReachTiles);
+    // are in. Unbounded, that is the copy and a view's worth past its ends.
+    constexpr int kPastTheEnd = 1 << 20;
+    const int reach = reachTiles > 0 ? reachTiles : kEndlessReachTiles + kPastTheEnd;
     const int chunkLo = endlessChunkOf(-reach), chunkHi = endlessChunkOf(reach - 1);
     if (endlessWorld_ != world) {
         endlessWorld_ = world;

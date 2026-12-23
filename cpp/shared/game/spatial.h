@@ -114,13 +114,13 @@ class SpatialGrid {
     /// Time O(1), space O(1).
     int cellX(Realm realm, double x) const {
         const Layer& l = layer(realm);
-        return l.wrap ? wrappedCell(x, invCellSize_) : cellIndex(x, invCellSize_, l.cols);
+        return l.wrap ? wrappedCell(std::floor(x * invCellSize_)) : cellIndex(x, invCellSize_, l.cols);
     }
     // Find the grid row for a world position.
     // Time O(1), space O(1).
     int cellY(Realm realm, double y) const {
         const Layer& l = layer(realm);
-        return l.wrap ? wrappedCell(y, invCellSize_) : cellIndex(y, invCellSize_, l.rows);
+        return l.wrap ? wrappedCell(std::floor(y * invCellSize_)) : cellIndex(y, invCellSize_, l.rows);
     }
 
   private:
@@ -133,7 +133,19 @@ class SpatialGrid {
     static int cellIndex(double offset, double invCellSize, int axisCells);
     // Wrap the cell coordinate into range.
     // Time O(1), space O(1).
-    static int wrappedCell(double offset, double invCellSize);
+    static int wrappedCell(double cell);
+    /// The cells `from`..`to` an extent covers on one axis, and where the first
+    /// of them starts in the world. On a wrapped layer never a whole lap, which
+    /// would visit a bucket twice.
+    struct Walk {
+        int from = 0;
+        int to = 0;
+        double corner = 0.0;
+    };
+    struct Layer;
+    // Find the cells an extent covers on one axis.
+    // Time O(1), space O(1).
+    Walk walk(const Layer& layer, double lo, double hi, int axis) const;
 
     // A cell keeps only the index of its bucket. Allocate a row of indices
     // when the first body reaches it, even on the largest endless maps.
@@ -162,13 +174,6 @@ class SpatialGrid {
             return base + static_cast<std::uint32_t>(y * cols + x);
         }
 
-        /// The last cell a walk from `from` to `to` should visit: on a wrapped
-        /// layer never a whole lap, which would visit a bucket twice.
-        /// Walk the end.
-        /// Time O(1), space O(1).
-        int walkEnd(int from, int to, int axis) const {
-            return wrap && to - from >= axis ? from + axis - 1 : to;
-        }
         /// An offset from a cell's corner, folded onto the lap the corner is
         /// on: on a wrapped layer a body filed a lap away sits in the same
         /// bucket at the same place in it.

@@ -16,13 +16,22 @@
 //
 // THE COORDINATES. Unlike every other realm, an endless one is centred on
 // (0, 0) -- the generator's origin, so realm tiles and chunks are the
-// generator's own numbers -- and runs negative as far as positive: the door
-// stands by the origin and the world goes on kEndlessReachTiles (2^30 tiles,
-// 2.7e11 units, about 28 years of non-stop walking at a flower's top speed)
-// in every direction, as far as the engine's 32-bit tile indices go.
-// Terrain::realmBounds() is the rectangle. Positions are doubles in the
-// simulation and on the wire (ByteWriter::position), exact to a fraction of a
-// unit all the way out.
+// generator's own numbers -- and runs negative as far as positive. It has no
+// edge: kEndlessReachTiles out from the origin (2.7e11 units, about 28 years
+// of non-stop walking at a flower's top speed) the same world comes round
+// again, joined on without a seam (worldgen::kPeriodCells), and again after
+// that. Ground, areas and difficulty all repeat; the one door is in the copy
+// round the origin.
+//
+// Tile, chunk and zone indices stay 32-bit because nothing indexes further
+// than one copy and a little past it: a position is taken into the copy round
+// the origin (endlessLapOffset), asked about there, and the answer moved back
+// (Terrain, sectionAt, sectionsNear). Positions are doubles in the simulation
+// and on the wire (ByteWriter::position), exact to a fraction of a unit for
+// thousands of copies. Coarser than that and a step is lost in the rounding, so
+// nobody is put down that far: past kEndlessSettled an arrival is made at the
+// same place in the copy round the origin (endlessSettled), the same ground to
+// the last tile. So no coordinate is too far to teleport to.
 //
 // WHAT A CHUNK HOLDS (bakeChunk):
 //
@@ -82,6 +91,7 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
+#include <cmath>
 #include <cstdint>
 
 #include "shared/game/section_key.h"
@@ -94,15 +104,12 @@
 
 #include "shared/core/json.h"
 #include "shared/core/types.h"
+#include "shared/game/constants.h"
+#include "shared/game/worldgen.h"
 
 namespace flix {
 
 class TiledMap;
-
-namespace worldgen {
-class Generator;
-struct Chunk;
-} // namespace worldgen
 
 struct GeneratedMapSpec {
     std::string id;   ///< the entry's `generated` value; the realm's id
@@ -125,16 +132,50 @@ inline bool isGeneratedMapEntry(const Json& entry) {
 /// Tiles per side of a chunk: the generator's own chunk, so a realm chunk is
 /// exactly one generator chunk.
 inline constexpr int kEndlessChunkTiles = 48;
-/// How far the realm runs from (0, 0) on every side, negative and positive,
-/// in chunks and tiles: the most whole chunks inside 2^30 tiles, which is as
-/// far as the engine's 32-bit tile indices go (Terrain::toTileCoord). About
-/// 2.7e11 units -- decades of non-stop walking.
-inline constexpr int kEndlessReachChunks = 22369621;
-inline constexpr int kEndlessReachTiles = kEndlessReachChunks * kEndlessChunkTiles;
-/// The realm's side in tiles, from -kEndlessReachTiles up to (not including)
-/// +kEndlessReachTiles. Still inside int.
-inline constexpr int kEndlessTiles = 2 * kEndlessReachTiles;
-static_assert(kEndlessReachTiles <= (1 << 30) && kEndlessTiles > 0);
+/// Half the period the world repeats at, in tiles and chunks: the copy round
+/// the origin is tiles [-kEndlessReachTiles, kEndlessReachTiles).
+inline constexpr int kEndlessReachTiles = worldgen::kHalfPeriodCells;
+inline constexpr int kEndlessReachChunks = kEndlessReachTiles / kEndlessChunkTiles;
+/// The whole period, in tiles and in units.
+inline constexpr int kEndlessTiles = worldgen::kPeriodCells;
+inline constexpr double kEndlessPeriod = kEndlessTiles * kTileSize;
+static_assert(kEndlessChunkTiles == worldgen::kChunk && kEndlessReachTiles < (1 << 30) && kEndlessTiles > 0);
+
+/// The rectangle a repeating realm answers realmBounds() with, each way, in
+/// units: 2^52, the last doubles that tell one unit from the next. Nobody gets
+/// near it: arrivals are settled (endlessSettled) some five hundred times
+/// closer in, and the walk from there is hundreds of thousands of years.
+inline constexpr double kEndlessHorizon = 4503599627370496.0;
+
+/// What to take off `at` to bring it into the copy of the world round the
+/// origin: a whole number of periods on each axis, (0, 0) for every place in
+/// that copy. Exact, and so is taking it off.
+/// Time O(1), space O(1).
+inline Vec2 endlessLapOffset(Vec2 at) {
+    constexpr double half = kEndlessPeriod * 0.5;
+    const auto axis = [](double v) {
+        if ((v >= -half && v < half) || !std::isfinite(v)) return 0.0;
+        return std::floor((v + half) / kEndlessPeriod) * kEndlessPeriod;
+    };
+    return {axis(at.x), axis(at.y)};
+}
+/// How far out, each way, a place is still taken as it is written: sixteen
+/// copies, where a double holds a thousandth of a unit.
+inline constexpr double kEndlessSettled = 16.0 * kEndlessPeriod;
+/// Where to put a body sent to `at`: `at` itself, or, past kEndlessSettled on
+/// either axis, the same place in the copy round the origin. Exact for every
+/// finite number a double holds.
+/// Time O(1), space O(1).
+inline Vec2 endlessSettled(Vec2 at) {
+    if (!std::isfinite(at.x) || !std::isfinite(at.y)) return at;
+    if (std::fabs(at.x) <= kEndlessSettled && std::fabs(at.y) <= kEndlessSettled) return at;
+    return {std::remainder(at.x, kEndlessPeriod), std::remainder(at.y, kEndlessPeriod)};
+}
+/// The copy of `at` nearest to `to`: what a map centred on `to` marks it at.
+/// Time O(1), space O(1).
+inline Vec2 endlessNearest(Vec2 at, Vec2 to) {
+    return at - endlessLapOffset(at - to);
+}
 
 /// The chunk a tile is in, and the tile's place inside it, for negative
 /// tiles too.
@@ -147,12 +188,6 @@ inline constexpr int endlessChunkOf(int tile) {
 // Time O(1), space O(1).
 inline constexpr int endlessInChunk(int tile) {
     return tile - endlessChunkOf(tile) * kEndlessChunkTiles;
-}
-/// Whether chunk index `c` (on either axis) is inside the realm.
-/// Check the endless chunk in realm.
-/// Time O(1), space O(1).
-inline constexpr bool endlessChunkInRealm(int c) {
-    return c >= -kEndlessReachChunks && c < kEndlessReachChunks;
 }
 static_assert(endlessChunkOf(-1) == -1 && endlessInChunk(-1) == kEndlessChunkTiles - 1 &&
               endlessChunkOf(-kEndlessChunkTiles) == -1 && endlessChunkOf(47) == 0);
@@ -185,7 +220,11 @@ struct GeneratedCorners {
 
 /// One section: a biome inside one zone, and the band it is.
 struct GeneratedSection {
-    std::uint64_t key = 0; ///< stable across bakes: the zone and the biome; never 0
+    /// Stable across bakes: the zone and the biome; never 0. Every copy of the
+    /// section the repeating world holds has the same one -- the same name,
+    /// difficulty and discovery -- and `lap` says which copy this is.
+    std::uint64_t key = 0;
+    Vec2 lap; ///< whole periods from the copy round the origin
     int biome = 0;         ///< worldgen::Biome
     int tier = 0;          ///< rarityIndex of the tier its difficulty mostly spawns
     double difficulty = 0; ///< difficultyForTierValue(tier)
@@ -273,7 +312,8 @@ class GeneratedWorld {
     const GeneratedMapSpec& spec() const { return spec_; }
 
     /// The realm chunk (cx, cy) -- tiles [cx*48, cx*48+48) on each axis -- as a
-    /// loaded 48x48 Tiled map, or null outside the realm. Baked on first ask.
+    /// loaded 48x48 Tiled map. Baked on first ask; a chunk a whole period away
+    /// is the same map.
     /// Get the chunk.
     /// Time O(bytes + T), space O(S) (including bakeChunk()).
     std::shared_ptr<const TiledMap> chunk(int cx, int cy);
@@ -296,11 +336,12 @@ class GeneratedWorld {
     /// Get the sections.
     /// Time O(chunks + sections + T), space O(sections + S) (including section generation).
     std::vector<GeneratedSection> sectionsNear(Vec2 at, double radius);
-    /// The section holding `at`; key 0 off the realm.
+    /// The section holding `at`; key 0 for a place that is not a number.
     /// Look up the section at the given position.
     /// Time O(sections + T), space O(S).
     GeneratedSection sectionAt(Vec2 at);
-    /// Every section of zone (i, j) (see kSectionZoneTiles), whole. The
+    /// Every section of zone (i, j) (see kSectionZoneTiles), whole, wherever
+    /// (i, j) is: past the period, the zone's copy there. The
     /// reference is good until the next call that bakes or trims.
     /// Get the zone sections.
     /// Time O(n^2 + T), space O(bytes + S) (amortized).

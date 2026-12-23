@@ -555,7 +555,8 @@ bool GameServer::resolveCommandTarget(const std::string& identifier, CommandTarg
 // Time O(n), space O(bytes).
 void GameServer::teleportEntity(Entity entity, Vec2 position, bool playTransition) {
     if (!world_.isAlive(entity)) return;
-    if (Transform* transform = world_.tryGet<Transform>(entity)) transform->position = position;
+    if (Transform* transform = world_.tryGet<Transform>(entity))
+        transform->position = terrain_->settled(position, transform->realm);
     // Cancel the old impulse so the player lands without sliding.
     if (Motion* motion = world_.tryGet<Motion>(entity)) motion->velocity = {0, 0};
     if (Knockback* knockback = world_.tryGet<Knockback>(entity)) *knockback = Knockback{};

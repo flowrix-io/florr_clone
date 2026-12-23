@@ -496,7 +496,8 @@ Entity GameServer::spawnPlayer(Session& session) {
     Vec2 spawn;
     if (resume.held()) {
         // On floor even if the map was edited under the spot.
-        spawn = terrain_->findOpenSpawn(rng_, Vec2{resume.x, resume.y}, kTileSize, realm);
+        const Vec2 left = terrain_->settled(Vec2{resume.x, resume.y}, realm);
+        spawn = terrain_->findOpenSpawn(rng_, left, kTileSize, realm);
     } else if (realm == kAdminArenaRealm) {
         spawn = terrain_->findOpenSpawn(rng_, terrain_->spawnPoint(realm), kTileSize, realm);
     } else if (realm == Realm::Arena) {

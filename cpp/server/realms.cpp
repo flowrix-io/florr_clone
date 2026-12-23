@@ -32,6 +32,7 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
         const Realm hel = worldMaps_.realmOfId("hel", found);
         if (found && realm != hel) return;
     }
+    position = terrain_->settled(position, realm);
     if (transform->realm == realm && distanceSq(transform->position, position) < 1.0) return;
 
     const Realm from = transform->realm;

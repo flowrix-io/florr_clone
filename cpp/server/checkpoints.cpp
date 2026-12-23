@@ -128,7 +128,10 @@ void GameServer::handleCheckpoint(Session& session, net::Connection& connection,
             }
             if (stored != nullptr) {
                 for (const std::size_t i : slots) {
-                    if (stored->checkpoints[i].section == section.key) {
+                    // The same area, that is, not a copy of it a period away.
+                    const SavedCheckpoint& had = stored->checkpoints[i];
+                    if (had.section == section.key && std::fabs(had.x - at.x) < kEndlessPeriod * 0.5 &&
+                        std::fabs(had.y - at.y) < kEndlessPeriod * 0.5) {
                         refuse("Already one in this area");
                         return;
                     }
@@ -174,14 +177,10 @@ void GameServer::handleCheckpoint(Session& session, net::Connection& connection,
             // Where it was put down was open ground, but the realm's seed can
             // change under a saved checkpoint: land on the nearest open tile,
             // pushed clear of the walls round it.
-            Vec2 to{checkpoint.x, checkpoint.y};
-            if (terrain_->blocked(to, realm)) {
-                int tx = 0, ty = 0;
-                if (!terrain_->nearestOpenTile(to, tx, ty, realm)) {
-                    refuse("That checkpoint cannot be reached");
-                    return;
-                }
-                to = Terrain::tileCenter(tx, ty);
+            Vec2 to = terrain_->settled(Vec2{checkpoint.x, checkpoint.y}, realm);
+            if (terrain_->blocked(to, realm) && !terrain_->nearestOpenPoint(to, to, realm)) {
+                refuse("That checkpoint cannot be reached");
+                return;
             }
             const Body* body = world_.tryGet<Body>(session.entity);
             to = terrain_->resolveCircle(to, body != nullptr ? body->radius : kPlayerBaseRadius, realm);

@@ -65,11 +65,15 @@ void GameServer::AdminCommand::teleport() {
         return;
     }
     server.teleportEntity(target.entity, {x, y});
+    const Vec2 at = server.terrain_->settled({x, y}, realm);
     out("Teleported player " + target.name + " (" +
         std::to_string(target.session != nullptr
                            ? static_cast<std::uint64_t>(target.session->connection)
                            : static_cast<std::uint64_t>(target.entity)) +
-        ") to (" + words[2] + ", " + words[3] + ")");
+        ") to (" + words[2] + ", " + words[3] + ")" +
+        (at.x == x && at.y == y ? std::string()
+                                : ", the same ground as (" + wholeNumber(at.x) + ", " +
+                                      wholeNumber(at.y) + "), where they stand"));
 }
 
 // Teleport the selected group.

@@ -16,6 +16,7 @@
 #include "client/world_view.h"
 #include "render_rig.h"
 #include "shared/game/config.h"
+#include "shared/game/generated_map.h"
 #include "shared/game/map_elements.h"
 #include "test_data.h"
 
@@ -547,5 +548,58 @@ TEST(the_infinite_is_drawn_through_the_chunk_cache_and_looks_the_same) {
         CHECK(firstChunks > 0);
         CHECK(firstChunks < chunks);
         CHECK(differingPixels(first, baked, 1) == 0);
+    }
+}
+
+// Check that the endless ground is drawn across the join where it repeats.
+// Time O(T), space O(S) (including load() and frame()).
+TEST(the_endless_ground_is_drawn_across_the_join_where_it_repeats) {
+    TerrainScene scene;
+    CHECK(scene.load());
+    const MapData* infinite = nullptr;
+    for (const MapData& map : scene.maps.maps())
+        if (map.endless() != nullptr) infinite = &map;
+    CHECK(infinite != nullptr);
+    if (infinite == nullptr) return;
+    scene.view.setRealm(infinite->realm());
+    // Somewhere down the join with no circuit board in view, whose floor is
+    // black, nor sewers: a black pixel here is ground that was not drawn.
+    int row = -1;
+    std::vector<GeneratedWorld::Ground> cells;
+    for (int ty = 0; ty < 20000 && row < 0; ty += 8) {
+        infinite->endless()->ground(kEndlessReachTiles - 10, ty - 7, 20, 14, cells);
+        const auto dark = [](const GeneratedWorld::Ground& g) {
+            return g.biome == worldgen::Computer || g.biome == worldgen::Sewers;
+        };
+        if (std::none_of(cells.begin(), cells.end(), dark)) row = ty;
+    }
+    CHECK(row >= 0);
+    const Vec2 join{kEndlessPeriod * 0.5 - 64.0, row * kTileSize};
+    for (const bool cached : {false, true}) {
+        scene.renderer.setTerrainCache(cached);
+        // The join down the middle of the view, and the same place seen from
+        // other copies.
+        std::vector<std::uint8_t> first;
+        for (const Vec2 lap : {Vec2{0, 0}, Vec2{-1, 0}, Vec2{16, -16}}) {
+            const Vec2 centre = join + lap * kEndlessPeriod;
+            std::vector<std::uint8_t> pixels;
+            for (int i = 0; i < kFramesToBakeAll; ++i) pixels = scene.frame(centre, 0.5);
+            CHECK(blackLines(pixels, true) == 0);
+            CHECK(blackLines(pixels, false) == 0);
+            // Ground everywhere: nothing of the view is the black past an edge.
+            std::size_t black = 0;
+            for (std::size_t i = 0; i < pixels.size(); i += 4)
+                black += pixels[i] == 0 && pixels[i + 1] == 0 && pixels[i + 2] == 0;
+            CHECK(black * 20 < pixels.size() / 4);
+            if (first.empty()) first = pixels;
+            CHECK(differingPixels(first, pixels, 1) == 0);
+            if (const char* out = std::getenv("FLIX_SEAM_PPM")) {
+                if (std::FILE* f = std::fopen(out, "wb")) {
+                    std::fprintf(f, "P6\n%d %d\n255\n", kPixelWidth, kPixelHeight);
+                    for (std::size_t i = 0; i < pixels.size(); i += 4) std::fwrite(&pixels[i], 1, 3, f);
+                    std::fclose(f);
+                }
+            }
+        }
     }
 }

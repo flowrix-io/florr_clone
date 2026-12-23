@@ -61,6 +61,8 @@ std::string wholeNumber(double value) {
 // Find the sane coordinate in the selected area.
 // Time O(1), space O(1).
 bool saneCoordinateIn(const Terrain& terrain, Realm realm, double x, double y) {
+    // Ground that repeats for ever is under every number there is.
+    if (terrain.repeats(realm)) return std::isfinite(x) && std::isfinite(y);
     const Rect bounds = terrain.realmBounds(realm);
     return std::isfinite(x) && std::isfinite(y) && x >= bounds.left() && y >= bounds.top() &&
            x <= bounds.right() && y <= bounds.bottom();

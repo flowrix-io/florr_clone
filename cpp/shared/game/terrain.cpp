@@ -1117,16 +1117,24 @@ void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world
     clearCollisionShapes(realm);
     g = Grid();
     if (e.world) {
-        // The dimensions every bounded scan clamps to, with no tiles behind
-        // them: atTile() and the shape lookups ask the chunks instead. A
-        // bounded realm's are its square; past them is outside, and solid.
+        // The dimensions of the ground, with no tiles behind them: atTile()
+        // and the shape lookups ask the chunks instead. A bounded realm's are
+        // its square; past them is outside, and solid. The rest are one copy
+        // of a ground that repeats.
         const int reach =
             reachTiles > 0 ? std::min(reachTiles, kEndlessReachTiles) : kEndlessReachTiles;
         g.cols = 2 * reach;
         g.rows = 2 * reach;
         g.x0 = -reach;
         g.y0 = -reach;
+        g.repeats = reachTiles <= 0;
     }
+}
+
+// Get the offset of the realm copy a point is in.
+// Time O(1), space O(1).
+Vec2 Terrain::lapOffset(Vec2 p, Realm realm) const {
+    return grid(realm).repeats ? endlessLapOffset(p) : Vec2{};
 }
 
 // Check whether the terrain is endless.
@@ -1146,7 +1154,8 @@ const std::shared_ptr<GeneratedWorld>& Terrain::endlessWorld(Realm realm) const 
 const Terrain::EndlessChunk* Terrain::endlessChunk(Realm realm, int tx, int ty) const {
     Endless& e = endless_[realmIndex(realm)];
     if (!e.world || !grid(realm).contains(tx, ty)) return nullptr;
-    const int cx = endlessChunkOf(tx), cy = endlessChunkOf(ty);
+    const int cx = worldgen::wrapLattice(endlessChunkOf(tx), kEndlessChunkTiles);
+    const int cy = worldgen::wrapLattice(endlessChunkOf(ty), kEndlessChunkTiles);
     const std::uint64_t key = endlessKey(cx, cy);
     if (key == e.lastKey && e.last != nullptr) {
         e.last->usedPass = e.pass;
@@ -1167,7 +1176,7 @@ const Terrain::EndlessChunk* Terrain::endlessChunk(Realm realm, int tx, int ty) 
         std::shared_ptr<const TiledMap> cached = e.world->bakedChunk(cx, cy);
         TiledMap fresh;
         const TiledMap* map = cached.get();
-        if (map == nullptr && endlessChunkInRealm(cx) && endlessChunkInRealm(cy)) {
+        if (map == nullptr) {
             std::string error;
             if (e.world->bakeChunk(cx, cy, fresh, error)) {
                 map = &fresh;
@@ -1223,10 +1232,18 @@ Terrain::CellShapes Terrain::cellShapes(int tx, int ty, Realm realm) const {
 // Load nearby terrain chunks and drop distant ones.
 // Time O(observers * resident + requests log requests + T), space O(requests + newChunks + S).
 // Including chunk generation.
-int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radiusChunks,
+int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& points, int radiusChunks,
                           int keepChunks, int budget) {
     Endless& e = endless_[realmIndex(realm)];
     if (!e.world) return 0;
+    std::vector<Vec2> around = points;
+    for (Vec2& p : around)
+        p -= lapOffset(p, realm);
+    // The chunks between two on one axis, the short way round the world.
+    // Callback time O(1), space O(1).
+    const auto apart = [](int a, int b) {
+        return std::abs(worldgen::wrapLattice(static_cast<std::int64_t>(a) - b, kEndlessChunkTiles));
+    };
     // Find the chunk containing the position.
     // Callback time O(1), space O(1).
     const auto chunkOf = [](double world) {
@@ -1248,8 +1265,7 @@ int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radi
             const int cy = static_cast<int>(static_cast<std::uint32_t>(it->first));
             bool near = false;
             for (const Vec2& p : around) {
-                if (std::abs(chunkOf(p.x) - cx) <= keepChunks &&
-                    std::abs(chunkOf(p.y) - cy) <= keepChunks) {
+                if (apart(chunkOf(p.x), cx) <= keepChunks && apart(chunkOf(p.y), cy) <= keepChunks) {
                     near = true;
                     break;
                 }
@@ -1268,12 +1284,13 @@ int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radi
         const int pcx = chunkOf(p.x), pcy = chunkOf(p.y);
         for (int cy = pcy - radiusChunks; cy <= pcy + radiusChunks; ++cy) {
             for (int cx = pcx - radiusChunks; cx <= pcx + radiusChunks; ++cx) {
-                if (!endlessChunkInRealm(cx) || !endlessChunkInRealm(cy)) continue;
                 // A bounded realm's (the Custom mode's) chunks past its edge
                 // hold nothing anybody can reach.
-                if (cx < chunkLo || cx > chunkHi || cy < chunkLo || cy > chunkHi) continue;
-                if (e.chunks.count(endlessKey(cx, cy))) continue;
-                want.push_back({cx, cy, std::max(std::abs(cx - pcx), std::abs(cy - pcy))});
+                if (!g.repeats && (cx < chunkLo || cx > chunkHi || cy < chunkLo || cy > chunkHi)) continue;
+                const int hx = worldgen::wrapLattice(cx, kEndlessChunkTiles);
+                const int hy = worldgen::wrapLattice(cy, kEndlessChunkTiles);
+                if (e.chunks.count(endlessKey(hx, hy))) continue;
+                want.push_back({hx, hy, std::max(std::abs(cx - pcx), std::abs(cy - pcy))});
             }
         }
     }
@@ -1594,6 +1611,7 @@ std::optional<Terrain::ShapeCollision> Terrain::findCollision(Vec2 position, dou
 // Find the closest walkable tile.
 // Time O(tiles), space O(tiles).
 bool Terrain::nearestOpenTile(Vec2 p, int& outTx, int& outTy, Realm realm) const {
+    p -= lapOffset(p, realm);
     const int px = toTileCoord(p.x);
     const int py = toTileCoord(p.y);
     for (int ring = 0; ring <= kNearestOpenSearchTiles; ++ring) {
@@ -1618,6 +1636,15 @@ bool Terrain::nearestOpenTile(Vec2 p, int& outTx, int& outTy, Realm realm) const
         if (found) return true;
     }
     return false;
+}
+
+// Find the middle of the closest walkable tile.
+// Time O(tiles), space O(tiles).
+bool Terrain::nearestOpenPoint(Vec2 p, Vec2& out, Realm realm) const {
+    int tx = 0, ty = 0;
+    if (!nearestOpenTile(p, tx, ty, realm)) return false;
+    out = tileCenter(tx, ty) + lapOffset(p, realm);
+    return true;
 }
 
 // Resolve the wall.
@@ -1663,6 +1690,9 @@ Terrain::WallResolution Terrain::resolveWall(Vec2 position, double radius, Realm
     const Rect bounds = realmBounds(realm);
     position.x = clamp(position.x, bounds.left() - kTileSize, bounds.right() + kTileSize);
     position.y = clamp(position.y, bounds.top() - kTileSize, bounds.bottom() + kTileSize);
+    // Solved in the copy of a repeating realm that has tile indices.
+    const Vec2 lap = lapOffset(position, realm);
+    position -= lap;
 
     // This is the same four-pass collision solver used by
     // resolveEntityWallCollisions() in constants.ts, now against the SHAPES the
@@ -1687,7 +1717,7 @@ Terrain::WallResolution Terrain::resolveWall(Vec2 position, double radius, Realm
     // out clear, and it is the only thing `unresolved` says.
     if (!cleared) cleared = !findCollision(position, radius, realm);
 
-    result.position = position;
+    result.position = position + lap;
     result.unresolved = !cleared;
     return result;
 }
@@ -1711,6 +1741,8 @@ Vec2 Terrain::resolveCircle(Vec2 position, double radius, Realm realm) const {
     // Fall back only when the exact solver is still embedded; ordinary contact
     // and sliding keep the TypeScript result above.
     if (wall.unresolved) {
+        const Vec2 lap = lapOffset(position, realm);
+        position -= lap;
         int tx = 0;
         int ty = 0;
         if (!nearestOpenTile(position, tx, ty, realm))
@@ -1726,6 +1758,7 @@ Vec2 Terrain::resolveCircle(Vec2 position, double radius, Realm realm) const {
             if (!hit) break;
             position = hit->position;
         }
+        position += lap;
     }
 
     // Last-resort closure. The out-of-bounds-is-wall rule already keeps a body
@@ -1742,7 +1775,7 @@ bool Terrain::blocked(Vec2 p, Realm realm) const {
         return distanceSq(p, ring.centre) > ring.radius * ring.radius;
     }
     bool water = false;
-    return blockingLayerAt(p, realm, water) >= 0;
+    return blockingLayerAt(p - lapOffset(p, realm), realm, water) >= 0;
 }
 
 // Check whether the point lies in water.
@@ -1752,7 +1785,7 @@ bool Terrain::inWater(Vec2 p, Realm realm) const {
     bool water = false;
     // The TOPMOST shape containing the point names the kind, so a bridge drawn
     // over a pond is a bridge. Off the grid is wall, and wall is not water.
-    return blockingLayerAt(p, realm, water) >= 0 && water;
+    return blockingLayerAt(p - lapOffset(p, realm), realm, water) >= 0 && water;
 }
 
 // Measure the width and height of a realm.
@@ -1777,7 +1810,20 @@ Rect Terrain::realmBounds(Realm realm) const {
     const Vec2 extent = realmExtent(realm);
     if (!isEndless(realm)) return {0.0, 0.0, extent.x, extent.y};
     const Grid& g = grid(realm);
+    if (g.repeats) return {-kEndlessHorizon, -kEndlessHorizon, 2 * kEndlessHorizon, 2 * kEndlessHorizon};
     return {g.x0 * kTileSize, g.y0 * kTileSize, extent.x, extent.y};
+}
+
+// Check whether a realm's ground repeats for ever.
+// Time O(1), space O(1).
+bool Terrain::repeats(Realm realm) const {
+    return isEndless(realm) && grid(realm).repeats;
+}
+
+// Find where a body sent to a place is put down.
+// Time O(1), space O(1).
+Vec2 Terrain::settled(Vec2 p, Realm realm) const {
+    return repeats(realm) ? endlessSettled(p) : p;
 }
 
 // Get the longest side of a realm.
@@ -1835,6 +1881,9 @@ bool Terrain::segmentBlocked(Vec2 a, Vec2 b, Realm realm) const {
     }
     if (realm == Realm::Maze) return activeMaze().blocksLine(a, b);
     if (isDiscRealm(realm)) return false; // open floor, edge to edge
+    const Vec2 lap = lapOffset(a, realm);
+    a -= lap;
+    b -= lap;
 
     // The DDA visits every cell the segment passes through and asks each for
     // the shapes filed in it. A cell it does not visit cannot hold geometry the
@@ -1905,6 +1954,9 @@ bool Terrain::segmentTouchesBlockingTile(Vec2 a, Vec2 b, double eps, Realm realm
         return false;
     }
     if (!std::isfinite(eps) || eps < 0.0) eps = 0.0;
+    const Vec2 lap = lapOffset(a, realm);
+    a -= lap;
+    b -= lap;
 
     // Clamped to the grid, as the reference clamps its scan: tiles outside it
     // are air, so skipping them changes nothing and keeps the loop small. No
@@ -1937,6 +1989,7 @@ bool Terrain::hasLineOfSight(Vec2 a, Vec2 b, Realm realm, int sampleCount) const
 
     if (realm == Realm::Maze) return !activeMaze().blocksLine(a, b);
     if (isDiscRealm(realm)) return true;
+    a -= lapOffset(a, realm);
 
     const int samples = std::max(1, sampleCount);
     for (int i = 0; i <= samples; ++i) {
@@ -1992,11 +2045,10 @@ Vec2 Terrain::findOpenSpawn(Rng& rng, Vec2 around, double radius, Realm realm) c
         if (distanceSq(resolveCircle(p, kPlayerBaseRadius, realm), p) < 1.0) return p;
     }
 
-    int tx = 0, ty = 0;
-    if (nearestOpenTile(around, tx, ty, realm)) {
+    Vec2 c;
+    if (nearestOpenPoint(around, c, realm)) {
         // Jitter inside the tile so repeated fallbacks do not stack every mob
         // on one point.
-        const Vec2 c = tileCenter(tx, ty);
         const double j = kTileSize * 0.25;
         return {c.x + rng.range(-j, j), c.y + rng.range(-j, j)};
     }

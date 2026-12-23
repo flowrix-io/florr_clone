@@ -629,7 +629,7 @@ constexpr double kEndlessTopDifficulty = 130.0;
 /// The field's broadest swell, in zones from hill to hill (about 256 tiles):
 /// the ground changes about half a tier a zone, so a flower walking a few
 /// zones on finds the rarities round it moving.
-constexpr double kDifficultyWavelengthZones = 8.0;
+constexpr int kDifficultyWavelengthZones = 8;
 /// Octaves of detail over it, each half the size and kDifficultyGain the
 /// height. A gain under a half keeps the detail from steepening the slopes:
 /// an octave's slope is its height times its frequency.
@@ -663,18 +663,23 @@ constexpr double kDoorRampZones = 8.0;
 constexpr double kMinMobDensity = 0.8;
 constexpr double kMaxMobDensity = 2.0;
 /// The field's broadest swell, in zones from hill to hill (about 192 tiles).
-constexpr double kDensityWavelengthZones = 6.0;
+constexpr int kDensityWavelengthZones = 6;
 /// The -1..1 field is stretched by this over 0..1 before it is squared: kept
 /// low so the very top is a summit few hills reach. The square puts the
 /// middle at 1.1x and saves the top for the peaks.
 constexpr double kDensityContrast = 1.5;
 
+// The world's period holds a whole number of every octave's lattice squares.
+static_assert(kPeriodUnit % (kDifficultyWavelengthZones * kSectionZoneTiles) == 0 &&
+              kPeriodUnit % (kDensityWavelengthZones * kSectionZoneTiles) == 0 &&
+              (kDensityWavelengthZones * kSectionZoneTiles) % (1 << (kDifficultyOctaves - 1)) == 0);
+
 /// Perlin gradient noise at (x, y), about -0.7..0.7: a gradient at each
-/// lattice point, one of eight directions by its hash, blended with the
+/// point of a lattice of `scale`-tile squares, wrapped at the world's period, one of eight directions by its hash, blended with the
 /// quintic fade. Arithmetic only, so client and server read the same field.
 /// Get the perlin.
 /// Time O(1), space O(1).
-double perlin(double x, double y, std::uint32_t seed) {
+double perlin(double x, double y, int scale, std::uint32_t seed) {
     static constexpr double kD = 0.70710678118654752;
     static constexpr std::array<std::array<double, 2>, 8> kGradients{
         {{{1, 0}}, {{-1, 0}}, {{0, 1}}, {{0, -1}}, {{kD, kD}}, {{-kD, kD}}, {{kD, -kD}}, {{-kD, -kD}}}};
@@ -684,7 +689,7 @@ double perlin(double x, double y, std::uint32_t seed) {
     // Draw a dot.
     // Callback time O(1), space O(1).
     const auto dot = [&](int cx, int cy) {
-        const auto& g = kGradients[hash2(ix + cx, iy + cy, seed) & 7u];
+        const auto& g = kGradients[hash2(wrapLattice(ix + cx, scale), wrapLattice(iy + cy, scale), seed) & 7u];
         return g[0] * (dx - cx) + g[1] * (dy - cy);
     };
     // Smooth the transition between noise samples.
@@ -696,13 +701,14 @@ double perlin(double x, double y, std::uint32_t seed) {
     return top + v * (bottom - top);
 }
 
-/// Fractal (fBm) Perlin noise at (x, y), normalised to about -1..1.
+/// Fractal (fBm) Perlin noise at (x, y), normalised to about -1..1. `scale` is
+/// the tiles one unit of x and y stands for.
 /// Get the fractal noise.
 /// Time O(1), space O(1).
-double fractalNoise(double x, double y, std::uint32_t seed) {
+double fractalNoise(double x, double y, int scale, std::uint32_t seed) {
     double sum = 0.0, amplitude = 1.0, total = 0.0, frequency = 1.0;
     for (int octave = 0; octave < kDifficultyOctaves; ++octave) {
-        sum += amplitude * perlin(x * frequency, y * frequency, hash2(octave, 0x0c7a, seed));
+        sum += amplitude * perlin(x * frequency, y * frequency, scale >> octave, hash2(octave, 0x0c7a, seed));
         total += amplitude;
         amplitude *= kDifficultyGain;
         frequency *= 2.0;
@@ -1029,6 +1035,8 @@ std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& s
 // Get the gen chunk.
 // Time O(T), space O(S) (including chunk()).
 const Chunk& GeneratedWorld::genChunk(int gcx, int gcy) {
+    gcx = wrapLattice(gcx, kChunk);
+    gcy = wrapLattice(gcy, kChunk);
     const std::uint64_t key = pairKey(gcx, gcy);
     if (auto* had = genChunks_.find(key)) return **had;
     return *genChunks_.put(key, std::make_shared<const Chunk>(gen_->chunk(gcx, gcy)));
@@ -1078,7 +1086,10 @@ void GeneratedWorld::ground(int x0, int y0, int w, int h, std::vector<Ground>& o
 GeneratedCorners GeneratedWorld::corners(int cx, int cy) {
     GeneratedCorners c;
     // Generator coordinates of the chunk's first tile, less the margin the
-    // diagonal passes read.
+    // diagonal passes read. In the copy round the origin, whichever was asked
+    // for: they pick the tiles' variants too.
+    cx = wrapLattice(cx, kChunk);
+    cy = wrapLattice(cy, kChunk);
     const int gx0 = cx * kEndlessChunkTiles;
     const int gy0 = cy * kEndlessChunkTiles;
     c.side = kEndlessChunkTiles + 1 + 2 * kCornerMargin;
@@ -1273,7 +1284,8 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
 // Get the chunk.
 // Time O(bytes + T), space O(S) (including bakeChunk()).
 std::shared_ptr<const TiledMap> GeneratedWorld::chunk(int cx, int cy) {
-    if (!endlessChunkInRealm(cx) || !endlessChunkInRealm(cy)) return nullptr;
+    cx = wrapLattice(cx, kChunk);
+    cy = wrapLattice(cy, kChunk);
     const std::uint64_t key = pairKey(cx, cy);
     if (auto* had = baked_.find(key)) return *had;
     auto map = std::make_shared<TiledMap>();
@@ -1290,7 +1302,7 @@ std::shared_ptr<const TiledMap> GeneratedWorld::chunk(int cx, int cy) {
 // Get the baked chunk.
 // Time O(1), space O(1).
 std::shared_ptr<const TiledMap> GeneratedWorld::bakedChunk(int cx, int cy) const {
-    const auto* had = baked_.peek(pairKey(cx, cy));
+    const auto* had = baked_.peek(pairKey(wrapLattice(cx, kChunk), wrapLattice(cy, kChunk)));
     return had ? *had : nullptr;
 }
 
@@ -1341,7 +1353,7 @@ std::vector<std::uint8_t> majorityBiomes(const std::vector<std::uint8_t>& tiles)
 int GeneratedWorld::blockBiome(int bx, int by) {
     const int cx = floorDiv(bx, kBlocksPerSide);
     const int cy = floorDiv(by, kBlocksPerSide);
-    const auto key = pairKey(cx, cy);
+    const auto key = pairKey(wrapLattice(cx, kChunk), wrapLattice(cy, kChunk));
     const auto x = bx - cx * kBlocksPerSide;
     const auto y = by - cy * kBlocksPerSide;
     const auto at = static_cast<std::size_t>(y * kBlocksPerSide + x);
@@ -1355,13 +1367,20 @@ int GeneratedWorld::blockBiome(int bx, int by) {
 // Get the zone seed.
 // Time O(1), space O(1).
 Vec2 GeneratedWorld::zoneSeed(int i, int j) const {
-    return {(i + 0.15 + 0.7 * rand2(i, j, zoneSeed_)) * kZone,
-            (j + 0.15 + 0.7 * rand2(j, i, zoneSeed_ ^ 0x9e3779b9u)) * kZone};
+    const int hi = wrapLattice(i, kSectionZoneTiles), hj = wrapLattice(j, kSectionZoneTiles);
+    return {(i + 0.15 + 0.7 * rand2(hi, hj, zoneSeed_)) * kZone,
+            (j + 0.15 + 0.7 * rand2(hj, hi, zoneSeed_ ^ 0x9e3779b9u)) * kZone};
 }
 
 // Get the zone.
 // Time O(items^2), space O(1).
 void GeneratedWorld::zoneOf(int bx, int by, int& outI, int& outJ) const {
+    // Worked out in the copy round the origin, so a block and its copies fall
+    // to the same zone to the last bit, and moved back by whole zones.
+    const int hx = wrapLattice(bx, kBlock), hy = wrapLattice(by, kBlock);
+    const int zonesX = (bx - hx) / kZone, zonesY = (by - hy) / kZone;
+    bx = hx;
+    by = hy;
     // From a point nudged up to most of a block, so the borders come out
     // ragged rather than ruled.
     const double px = bx + 0.5 + (rand2(bx, by, zoneJitter_) - 0.5) * 1.6;
@@ -1382,6 +1401,8 @@ void GeneratedWorld::zoneOf(int bx, int by, int& outI, int& outJ) const {
             }
         }
     }
+    outI += zonesX;
+    outJ += zonesY;
 }
 
 // Get the zone difficulty.
@@ -1391,7 +1412,8 @@ double GeneratedWorld::zoneDifficulty(int zi, int zj, int biome) const {
     const Vec2 seed = zoneSeed(zi, zj);
     const double x = seed.x / kZone, y = seed.y / kZone;
     const double noise =
-        fractalNoise(x / kDifficultyWavelengthZones, y / kDifficultyWavelengthZones, difficultySeed_);
+        fractalNoise(x / kDifficultyWavelengthZones, y / kDifficultyWavelengthZones,
+                     kDifficultyWavelengthZones * kSectionZoneTiles, difficultySeed_);
     double d = kEndlessTopDifficulty * std::clamp(0.5 + 0.5 * kDifficultyContrast * noise, 0.0, 1.0);
     if (biome == Infinite) d = std::min(kEndlessTopDifficulty, d + kInfiniteDifficultyBonus);
     // Eased in round the door: smoothstep from the calm to the ramp's end.
@@ -1408,26 +1430,44 @@ double GeneratedWorld::zoneDensity(int zi, int zj) const {
     const Vec2 seed = zoneSeed(zi, zj);
     const double x = seed.x / kZone, y = seed.y / kZone;
     const double noise =
-        fractalNoise(x / kDensityWavelengthZones, y / kDensityWavelengthZones, densitySeed_);
+        fractalNoise(x / kDensityWavelengthZones, y / kDensityWavelengthZones,
+                     kDensityWavelengthZones * kSectionZoneTiles, densitySeed_);
     const double t = std::clamp(0.5 + 0.5 * kDensityContrast * noise, 0.0, 1.0);
     const double d = kMinMobDensity + (kMaxMobDensity - kMinMobDensity) * (t * t);
     // To the hundredth, as the page shows it.
     return std::round(d * 100.0) / 100.0;
 }
 
+namespace {
+
+// Move a section by whole periods of the world.
+// Time O(vertices), space O(1).
+void shiftSection(GeneratedSection& section, Vec2 offset) {
+    section.lap += offset * (1.0 / kEndlessPeriod);
+    for (Vec2& p : section.polygon)
+        p += offset;
+    section.bounds.x += offset.x;
+    section.bounds.y += offset.y;
+    section.label += offset;
+}
+
+} // namespace
+
 // Get the zone sections.
 // Time O(n^2 + T), space O(bytes + S) (amortized).
 const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj) {
-    // Saved keys have more coordinate bits than the world uses. Check them
-    // before multiplying by the block and tile widths. Keep the neighboring
-    // seeds whose irregular boundaries can still reach into the realm.
-    constexpr int limit = (kEndlessReachTiles + kSectionZoneTiles - 1) / kSectionZoneTiles + 2;
-    if (zi < -limit || zi >= limit || zj < -limit || zj >= limit) {
-        static const std::vector<GeneratedSection> empty;
-        return empty;
-    }
     const std::uint64_t zoneKey = pairKey(zi, zj);
     if (const auto* had = zones_.find(zoneKey)) return *had;
+    // Past the period: the zone round the origin it is a copy of, moved.
+    const int hi = wrapLattice(zi, kSectionZoneTiles), hj = wrapLattice(zj, kSectionZoneTiles);
+    if (hi != zi || hj != zj) {
+        const Vec2 offset{(static_cast<double>(zi) - hi) * kSectionZoneTiles * kTileSize,
+                          (static_cast<double>(zj) - hj) * kSectionZoneTiles * kTileSize};
+        std::vector<GeneratedSection> copy = zoneSections(hi, hj);
+        for (GeneratedSection& section : copy)
+            shiftSection(section, offset);
+        return zones_.put(zoneKey, std::move(copy));
+    }
 
     // The zone's blocks, by biome, in a window round its lattice cell.
     const int bx0 = zi * kZone - kZoneReach, by0 = zj * kZone - kZoneReach;
@@ -1533,6 +1573,8 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
 // Time O(chunks + sections + T), space O(sections + S) (including section generation).
 std::vector<GeneratedSection> GeneratedWorld::sectionsNear(Vec2 at, double radius) {
     std::vector<GeneratedSection> out;
+    const Vec2 lap = endlessLapOffset(at);
+    at -= lap;
     const double blockWorld = kBlock * kTileSize;
     // In generator blocks.
     const double bx = at.x / blockWorld;
@@ -1546,8 +1588,10 @@ std::vector<GeneratedSection> GeneratedWorld::sectionsNear(Vec2 at, double radiu
         for (int i = i0; i <= i1; ++i) {
             const Vec2 s = zoneSeed(i, j);
             if ((s.x - bx) * (s.x - bx) + (s.y - by) * (s.y - by) > r * r) continue;
-            for (const GeneratedSection& section : zoneSections(i, j))
+            for (const GeneratedSection& section : zoneSections(i, j)) {
                 out.push_back(section);
+                if (lap.x != 0.0 || lap.y != 0.0) shiftSection(out.back(), lap);
+            }
         }
     }
     return out;
@@ -1556,16 +1600,21 @@ std::vector<GeneratedSection> GeneratedWorld::sectionsNear(Vec2 at, double radiu
 // Look up the section at the given position.
 // Time O(sections + T), space O(S).
 GeneratedSection GeneratedWorld::sectionAt(Vec2 at) {
-    const double reach = kEndlessReachTiles * kTileSize;
-    if (!(at.x >= -reach && at.y >= -reach && at.x < reach && at.y < reach)) return {};
+    if (!std::isfinite(at.x) || !std::isfinite(at.y)) return {};
+    const Vec2 lap = endlessLapOffset(at);
+    at -= lap;
     const double blockWorld = kBlock * kTileSize;
     const int bx = static_cast<int>(std::floor(at.x / blockWorld));
     const int by = static_cast<int>(std::floor(at.y / blockWorld));
     int i = 0, j = 0;
     zoneOf(bx, by, i, j);
     const int biome = blockBiome(bx, by);
-    for (const GeneratedSection& s : zoneSections(i, j))
-        if (s.biome == biome) return s;
+    for (const GeneratedSection& s : zoneSections(i, j)) {
+        if (s.biome != biome) continue;
+        GeneratedSection found = s;
+        if (lap.x != 0.0 || lap.y != 0.0) shiftSection(found, lap);
+        return found;
+    }
     return {};
 }
 

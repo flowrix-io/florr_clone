@@ -572,6 +572,7 @@ class Terrain {
     // Look up an entry by index.
     // Time O(T), space O(S) (including atTile()).
     Tile at(Vec2 p, Realm realm = Realm::Overworld) const {
+        p -= lapOffset(p, realm);
         return atTile(toTileCoord(p.x), toTileCoord(p.y), realm);
     }
 
@@ -584,20 +585,29 @@ class Terrain {
     // Time O(1), space O(1).
     int tileRows(Realm realm = Realm::Overworld) const { return grid(realm).rows; }
     /// The first tile on each axis: 0 for every realm but an endless one, whose
-    /// tiles run as far negative as positive (shared/game/generated_map.h).
+    /// tiles run as far negative as positive (shared/game/generated_map.h). One
+    /// that repeats has no first tile: every index there is reads as ground.
     /// Get the tile minimum x.
     /// Time O(1), space O(1).
-    int tileMinX(Realm realm = Realm::Overworld) const { return grid(realm).x0; }
+    int tileMinX(Realm realm = Realm::Overworld) const {
+        return grid(realm).repeats ? -kTileCoordLimit : grid(realm).x0;
+    }
     // Get the tile minimum y.
     // Time O(1), space O(1).
-    int tileMinY(Realm realm = Realm::Overworld) const { return grid(realm).y0; }
+    int tileMinY(Realm realm = Realm::Overworld) const {
+        return grid(realm).repeats ? -kTileCoordLimit : grid(realm).y0;
+    }
     /// The last tile on each axis.
     /// Get the tile maximum x.
     /// Time O(1), space O(1).
-    int tileMaxX(Realm realm = Realm::Overworld) const { return grid(realm).x0 + grid(realm).cols - 1; }
+    int tileMaxX(Realm realm = Realm::Overworld) const {
+        return grid(realm).repeats ? kTileCoordLimit : grid(realm).x0 + grid(realm).cols - 1;
+    }
     // Get the tile maximum y.
     // Time O(1), space O(1).
-    int tileMaxY(Realm realm = Realm::Overworld) const { return grid(realm).y0 + grid(realm).rows - 1; }
+    int tileMaxY(Realm realm = Realm::Overworld) const {
+        return grid(realm).repeats ? kTileCoordLimit : grid(realm).y0 + grid(realm).rows - 1;
+    }
 
     /// Whether a point is inside something solid, in the given realm.
     ///
@@ -634,11 +644,23 @@ class Terrain {
     /// Time O(1), space O(1).
     Vec2 realmExtent(Realm realm) const;
 
-    /// The rectangle itself. An endless realm's is centred on (0, 0) and runs
-    /// about 2^30 tiles each way (shared/game/generated_map.h).
+    /// The rectangle itself. An endless realm's ground has none -- it repeats
+    /// for ever -- so its rectangle is every place a position can say:
+    /// kEndlessHorizon each way from (0, 0) (shared/game/generated_map.h). Its
+    /// realmExtent() is one copy of it. Not what decides where somebody may be
+    /// sent there: anywhere is (settled).
     /// Get the bounds of a realm.
     /// Time O(1), space O(1).
     Rect realmBounds(Realm realm) const;
+
+    /// True when the realm's ground repeats for ever, so no place is outside.
+    /// Time O(1), space O(1).
+    bool repeats(Realm realm) const;
+    /// Where a body sent to `p` is put down: `p`, except very far out in a
+    /// repeating realm, where it is the same place in a nearer copy
+    /// (endlessSettled).
+    /// Time O(1), space O(1).
+    Vec2 settled(Vec2 p, Realm realm) const;
 
     /// The longer axis of realmExtent(). What the broadphase sizes a square
     /// layer to.
@@ -793,17 +815,22 @@ class Terrain {
     Vec2 findOpenSpawn(Rng& rng, Vec2 around, double radius, Realm realm) const;
 
     /// The nearest tile a body can stand in, searched outward from `p`. False
-    /// when everything within the search bound is solid.
+    /// when everything within the search bound is solid. The tile is given in
+    /// the copy of a repeating world round the origin; nearestOpenPoint() is
+    /// the middle of it where `p` is.
     /// Find the closest walkable tile.
     /// Time O(tiles), space O(tiles).
     bool nearestOpenTile(Vec2 p, int& outTx, int& outTy, Realm realm = Realm::Overworld) const;
+    // Find the middle of the closest walkable tile.
+    // Time O(tiles), space O(tiles).
+    bool nearestOpenPoint(Vec2 p, Vec2& out, Realm realm) const;
 
     // -- endless realms -----------------------------------------------------
     //
     // An ENDLESS realm (shared/game/generated_map.h) has no grid of its own:
-    // it is kEndlessTiles on a side, centred on (0, 0), held as 48x48-tile
-    // chunks its world bakes
-    // when they are first asked about. Every query above answers it exactly as
+    // it is held as 48x48-tile chunks its world bakes
+    // when they are first asked about, and it repeats every kEndlessTiles: each
+    // query is answered in the copy round (0, 0) and moved back (lapOffset). Every query above answers it exactly as
     // it answers a map -- each cell's own authored shapes -- through the chunk
     // the cell is in. A chunk nobody has streamed in is baked on the spot;
     // streamChunks() is what keeps that off the hot path and memory bounded.
@@ -820,7 +847,7 @@ class Terrain {
     /// empty realm again. Drops whatever grid or chunks it held. `reachTiles`
     /// bounds it to a square that many tiles each way from (0, 0) -- the
     /// Custom mode's (kCustomReachTiles) -- and 0, the default, is the whole
-    /// endless realm (kEndlessReachTiles).
+    /// endless realm, which has no bound.
     /// Set the endless world.
     /// Time O(1), space O(1).
     void setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world, int reachTiles = 0);
@@ -905,7 +932,8 @@ class Terrain {
     std::size_t tileCount(Realm realm = Realm::Overworld) const { return grid(realm).tiles.size(); }
 
   private:
-    // Wide enough for an endless realm's (shared/game/generated_map.h).
+    // Wide enough for one copy of an endless realm (shared/game/generated_map.h)
+    // and nine million tiles past it either way, further than any query looks.
     static constexpr int kTileCoordLimit = 1 << 30;
 
     /// Beyond four tiles a circle spans more geometry than a push-out can
@@ -1022,12 +1050,16 @@ class Terrain {
         /// The first tile on each axis: negative for an endless realm only.
         int x0 = 0;
         int y0 = 0;
+        /// An endless realm with no bound: cols x rows from (x0, y0) is one
+        /// copy of a ground that goes on for ever.
+        bool repeats = false;
         // Check whether the grid contains the requested value.
         // Time O(1), space O(1).
         bool contains(int tx, int ty) const {
-            return static_cast<std::int64_t>(tx) - x0 >= 0 &&
-                   static_cast<std::int64_t>(tx) - x0 < cols &&
-                   static_cast<std::int64_t>(ty) - y0 >= 0 && static_cast<std::int64_t>(ty) - y0 < rows;
+            return repeats ||
+                   (static_cast<std::int64_t>(tx) - x0 >= 0 &&
+                    static_cast<std::int64_t>(tx) - x0 < cols &&
+                    static_cast<std::int64_t>(ty) - y0 >= 0 && static_cast<std::int64_t>(ty) - y0 < rows);
         }
         std::vector<std::uint8_t> tiles;
         /// Where spawnPoint() stands, as a tile index: the open cell nearest
@@ -1041,6 +1073,11 @@ class Terrain {
     // Look up the terrain grid for a realm.
     // Time O(1), space O(1).
     const Grid& grid(Realm realm) const { return grids_[realmIndex(realm)]; }
+
+    /// What to take off `p` for its tile to have an index: whole copies of a
+    /// repeating realm, nothing anywhere else.
+    /// Time O(1), space O(1).
+    Vec2 lapOffset(Vec2 p, Realm realm) const;
 
     // Get the shape grid.
     // Time O(1), space O(1).

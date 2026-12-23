@@ -42,9 +42,34 @@ namespace flix::worldgen {
 /// Bump whenever a change here, or in generated_map.cpp, changes what a seed
 /// produces. Folded into the content hash (ContentRegistry), so a client
 /// built with one generator cannot join a server running another.
-inline constexpr int kWorldGenVersion = 12; // Sections have a mob density field.
+inline constexpr int kWorldGenVersion = 13; // The world repeats every kPeriodCells.
 
 inline constexpr int kChunk = 48;
+
+/// THE WORLD REPEATS. Cell (x + kPeriodCells, y) is cell (x, y), and the same
+/// down the other axis, with nothing at the join: every random draw is made at
+/// a lattice point wrapped into one period (wrapLattice), so the automata and
+/// the noise run straight across it. For that the period is a whole number of
+/// every lattice anything is drawn on -- 16128 = 2^8 x 3^2 x 7 cells is the
+/// least that is -- and half of it is too, so the first copy is centred on the
+/// origin. It is about as long as 32-bit cell indices leave room for.
+inline constexpr int kPeriodUnit = 16128;
+inline constexpr int kHalfPeriodCells = kPeriodUnit * 66000;
+inline constexpr int kPeriodCells = 2 * kHalfPeriodCells;
+static_assert(kPeriodUnit % kChunk == 0 && (kPeriodUnit / kChunk) % 3 == 0);
+
+/// Lattice coordinate `v` of a lattice of `scale`-cell squares, in the copy of
+/// the world round the origin: in [-half, half), half a period either way.
+/// Time O(1), space O(1).
+inline constexpr int wrapLattice(std::int64_t v, int scale) {
+    const std::int64_t half = kHalfPeriodCells / scale;
+    if (v >= -half && v < half) return static_cast<int>(v);
+    const std::int64_t period = 2 * half;
+    const std::int64_t m = (v + half) % period;
+    return static_cast<int>((m < 0 ? m + period : m) - half);
+}
+static_assert(wrapLattice(kHalfPeriodCells, 1) == -kHalfPeriodCells &&
+              wrapLattice(-kHalfPeriodCells / 48 - 1, 48) == kHalfPeriodCells / 48 - 1);
 
 /// Cell values. Everything but Wall is open.
 enum Cell : std::uint8_t {
@@ -131,7 +156,7 @@ class Generator {
     Generator& operator=(const Generator&) = delete;
 
     /// The chunk at chunk coordinates (cx, cy). Not cached: a chunk is a pure
-    /// function of the seed and its coordinates.
+    /// function of the seed and its coordinates, wrapped into one period.
     /// Get the chunk.
     /// Time O(T), space O(S) (including generateChunk()).
     Chunk chunk(int cx, int cy) const;

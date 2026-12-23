@@ -110,6 +110,14 @@ TEST(worldgen_matches_the_viewer_page_cell_for_cell) {
         {"infinite-640", 1, 4, 0xe278b045u},         // computer (water), ocean, fire ants, termites
         {"infinite-640", -3, -3, 0x4b191addu},       // sewers
         {"infinite-640", 1, 0, 0xf1cf6850u},         // garden, ocean, a patch of jungle
+        // Where the world comes round: both sides of the join, its corners, and
+        // the second copy.
+        {"infinite-640", kEndlessReachChunks - 1, 0, 0x8d85a5f7u},
+        {"infinite-640", -kEndlessReachChunks, 0, 0xf69efc73u},
+        {"infinite-640", 3, kEndlessReachChunks - 1, 0xef6c5ca9u},
+        {"infinite-640", -kEndlessReachChunks, -kEndlessReachChunks, 0x9da3fd88u},
+        {"infinite-640", kEndlessReachChunks - 1, kEndlessReachChunks - 1, 0xebb15d04u},
+        {"infinite-640", kEndlessReachChunks + 2, 5 - 2 * kEndlessReachChunks, 0x7c89fb64u},
     };
     for (const Case& c : cases) {
         const worldgen::Generator gen(c.seed);
@@ -298,9 +306,8 @@ TEST(endless_terrain_answers_from_its_chunks_and_lets_them_go) {
     const Vec2 door = world->door();
     CHECK(!terrain.blocked(door, Realm::Overworld));
     CHECK(terrain.spawnPoint(Realm::Overworld).x == door.x);
-    // Past the realm's edge is wall.
-    CHECK(terrain.blocked({-(kEndlessReachTiles + 10.0) * kTileSize, door.y}, Realm::Overworld));
-    CHECK(terrain.blocked({door.x, (kEndlessReachTiles + 10.0) * kTileSize}, Realm::Overworld));
+    // No edge: a period away the door's ground is there again.
+    CHECK(!terrain.blocked({door.x - kEndlessPeriod, door.y + 3 * kEndlessPeriod}, Realm::Overworld));
     // Streaming bakes round the point and forgets what is far.
     terrain.streamChunks(Realm::Overworld, {door}, 1, 2, 100);
     CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 9);
@@ -687,10 +694,10 @@ TEST(endless_sewer_walkways_are_grate_decks_over_the_sewage) {
 }
 
 
-// "Completely infinite": no edge anyone will reach. The realm is centred on
-// (0, 0), the door beside it, and runs 2^30 tiles (2.7e11 units, decades of
-// walking) out on every side, negative as well as positive; out there it is
-// the same world: chunks bake, meet and collide as at home.
+// "Completely infinite": no edge. The realm is centred on (0, 0), the door
+// beside it, and runs on every side, negative as well as positive, repeating
+// after decades of walking; out there it is the same world: chunks bake, meet
+// and collide as at home.
 // Check that endless world is whole both ways to hundreds of billions of units.
 // Time O(items + T), space O(S).
 TEST(endless_world_is_whole_both_ways_to_hundreds_of_billions_of_units) {
@@ -704,7 +711,7 @@ TEST(endless_world_is_whole_both_ways_to_hundreds_of_billions_of_units) {
     const Rect bounds = terrain.realmBounds(Realm::Overworld);
     CHECK(bounds.left() < -2.7e11 && bounds.top() < -2.7e11 && bounds.right() > 2.7e11 && bounds.bottom() > 2.7e11);
     for (const Vec2 at : {Vec2{-3000.0, -5000.0}, Vec2{1e10, 1e10}, Vec2{-1e10, 3e9}, Vec2{-2.6e11, -2.6e11},
-                          Vec2{2.6e11, -2.6e11}, Vec2{-2.6e11, 2.6e11}}) {
+                          Vec2{2.6e11, -2.6e11}, Vec2{-2.6e11, 2.6e11}, Vec2{9e11, -4e12}}) {
         int open = 0;
         for (int j = 0; j < 40; ++j)
             for (int i = 0; i < 40; ++i)
@@ -714,8 +721,9 @@ TEST(endless_world_is_whole_both_ways_to_hundreds_of_billions_of_units) {
         CHECK(!world->sectionsNear(at, 32 * kTileSize).empty());
         CHECK(world->sectionAt(at).key != 0);
         // Its chunks bake whole and meet their neighbours.
-        const int cx = endlessChunkOf(Terrain::toTileCoord(at.x));
-        const int cy = endlessChunkOf(Terrain::toTileCoord(at.y));
+        const Vec2 home = at - endlessLapOffset(at);
+        const int cx = endlessChunkOf(Terrain::toTileCoord(home.x));
+        const int cy = endlessChunkOf(Terrain::toTileCoord(home.y));
         const auto chunk = world->chunk(cx, cy);
         CHECK(chunk && chunk->width() == kEndlessChunkTiles);
         const GeneratedCorners here = world->corners(cx, cy);
@@ -730,9 +738,124 @@ TEST(endless_world_is_whole_both_ways_to_hundreds_of_billions_of_units) {
     }
     // Sections far out on the negative side are as distinct as anywhere.
     CHECK(world->sectionAt({-1e10, -1e10}).key != world->sectionAt({1e10, 1e10}).key);
-    // The outermost chunks on every side still bake.
-    CHECK(world->chunk(-kEndlessReachChunks, -kEndlessReachChunks) != nullptr);
-    CHECK(world->chunk(kEndlessReachChunks - 1, kEndlessReachChunks - 1) != nullptr);
+}
+
+// Where the world comes round again there is nothing to see: the ground, its
+// walls and its areas run straight across the edge of a copy, and a period away
+// everything is as it is at home.
+// Check that the endless world repeats without a seam.
+// Time O(items + T), space O(S).
+TEST(the_endless_world_repeats_without_a_seam) {
+    // Every lattice wraps at the period: each cell a chunk past the edge reads
+    // is the one the chunk over there makes.
+    const worldgen::Generator gen("infinite-640");
+    constexpr int kPeriodChunks = 2 * kEndlessReachChunks;
+    for (const auto& at : {std::pair<int, int>{0, 0}, {-7, 12}, {-kEndlessReachChunks, 5}}) {
+        const worldgen::Chunk home = gen.chunk(at.first, at.second);
+        for (const int lap : {-1, 1, 20}) {
+            // (int arithmetic: twenty laps of chunks still fit)
+            const worldgen::Chunk copy = gen.chunk(at.first + lap * kPeriodChunks, at.second - lap * kPeriodChunks);
+            CHECK(copy.cells == home.cells && copy.biome == home.biome && copy.kind == home.kind);
+        }
+    }
+
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    const int last = kEndlessReachChunks - 1, first = -kEndlessReachChunks;
+    int seams = 0, open = 0, walls = 0;
+    for (int k = -6; k < 6; ++k) {
+        // Two chunks that meet at the join, down each axis and at its corner.
+        for (const bool across : {true, false}) {
+            const GeneratedCorners a = across ? world->corners(last, k) : world->corners(k, last);
+            const GeneratedCorners b = across ? world->corners(first, k) : world->corners(k, first);
+            for (int i = 0; i < a.side; ++i) {
+                const std::size_t ai = across ? a.at(a.side - 1, i) : a.at(i, a.side - 1);
+                const std::size_t bi = across ? b.at(0, i) : b.at(i, 0);
+                if (a.open[ai] != b.open[bi] || a.biome[ai] != b.biome[bi] || a.kind[ai] != b.kind[bi]) ++seams;
+                (a.open[ai] ? open : walls)++;
+            }
+        }
+    }
+    CHECK_EQ(seams, 0);
+    CHECK(open > 0 && walls > 0);
+    // The biomes run across too: no more of them change over the join than
+    // over any other line of chunks.
+    const auto changes = [&](int left, int right) {
+        int n = 0;
+        for (int k = -40; k < 40; ++k) {
+            const std::vector<std::uint8_t> a = gen.chunkBiomes(left, k), b = gen.chunkBiomes(right, k);
+            for (int y = 0; y < worldgen::kChunk; ++y)
+                n += a[y * worldgen::kChunk + worldgen::kChunk - 1] != b[y * worldgen::kChunk];
+        }
+        return n;
+    };
+    const int atJoin = changes(last, first);
+    std::printf("  biome changes over the join: %d of 3840, elsewhere %d\n", atJoin, changes(100, 101));
+    CHECK(atJoin < 400);
+
+    Terrain terrain;
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    const Vec2 door = world->door();
+    const double edge = kEndlessPeriod * 0.5;
+    int differ = 0, unlike = 0, gaps = 0;
+    for (int j = -20; j <= 20; ++j) {
+        for (int i = -20; i <= 20; ++i) {
+            // Round the door, and round a corner of the copy, against the
+            // same places whole periods away.
+            for (const Vec2 from : {door, Vec2{edge, -edge}}) {
+                const Vec2 p = from + Vec2{i * 97.0, j * 89.0};
+                for (const Vec2 lap : {Vec2{-1, 0}, Vec2{3, -2}, Vec2{900, 4000}}) {
+                    const Vec2 q = p + lap * kEndlessPeriod;
+                    differ += terrain.blocked(p, Realm::Overworld) != terrain.blocked(q, Realm::Overworld);
+                    if (i % 5 != 0 || j % 5 != 0) continue;
+                    const Vec2 pushed = terrain.resolveCircle(p, 20.0, Realm::Overworld) - p;
+                    const Vec2 there = terrain.resolveCircle(q, 20.0, Realm::Overworld) - q;
+                    differ += distance(pushed, there) > 1.5; // units, at a double's grain out there
+                    const Vec2 eye = p + Vec2{700.0, 400.0};
+                    differ += terrain.hasLineOfSight(p, eye, Realm::Overworld) !=
+                              terrain.hasLineOfSight(q, eye + lap * kEndlessPeriod, Realm::Overworld);
+                    const GeneratedSection a = world->sectionAt(p), b = world->sectionAt(q);
+                    unlike += a.key == 0 || a.key != b.key || a.name != b.name || a.difficulty != b.difficulty;
+                    unlike += distance(b.label - a.label, lap * kEndlessPeriod) > 1.0;
+                    unlike += a.lap == b.lap;
+                    // One of the sections round the point is the one at it.
+                    int holds = 0;
+                    for (const GeneratedSection& s : world->sectionsNear(q, 64 * kTileSize))
+                        holds += s.key == b.key && s.lap == b.lap;
+                    gaps += holds != 1;
+                }
+            }
+        }
+    }
+    CHECK_EQ(differ, 0);
+    CHECK_EQ(unlike, 0);
+    CHECK_EQ(gaps, 0);
+
+    // The streamed ring round a flower at the corner of a copy is nine chunks,
+    // the same nine from either side of the join.
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    CHECK_EQ(terrain.streamChunks(Realm::Overworld, {{edge - 1.0, edge - 1.0}}, 1, 2, 100), 9);
+    CHECK_EQ(terrain.streamChunks(Realm::Overworld, {{edge - 1.0 - kEndlessPeriod, edge - 1.0}}, 1, 2, 100), 0);
+    CHECK_EQ(terrain.streamChunks(Realm::Overworld, {{edge + 1.0, edge - 1.0}}, 1, 2, 100), 3);
+
+    // Bodies either side of a line find each other, wherever the line is.
+    SpatialGrid grid;
+    grid.sizeToRealms(terrain);
+    std::vector<Entity> found;
+    for (const double line : {0.0, edge, 600.0 * 1073741824.0, -600.0 * 1073741824.0, 5.0 * kEndlessPeriod, 1e14}) {
+        grid.clear();
+        const Entity left = static_cast<Entity>(1), right = static_cast<Entity>(2), far = static_cast<Entity>(3);
+        grid.insert(left, Realm::Overworld, {line - 20.0, line}, 25.0);
+        grid.insert(right, Realm::Overworld, {line + 20.0, line}, 25.0);
+        grid.insert(far, Realm::Overworld, {line + 5000.0, line}, 25.0);
+        for (const double x : {-10.0, 10.0}) {
+            grid.queryOverlapping(Realm::Overworld, {line + x, line}, 30.0, found);
+            CHECK_EQ(found.size(), std::size_t(2));
+            grid.query(Realm::Overworld, {line + x, line}, 900.0, found);
+            CHECK_EQ(found.size(), std::size_t(2));
+        }
+    }
 }
 
 // Billions of units from the door, on the negative side too, the client still
@@ -765,15 +888,12 @@ TEST(a_flower_billions_of_units_out_stands_exactly_where_the_server_says) {
     // Callback time O(1), space O(1).
     people.each([&](Entity, PlayerTag&, Transform& t) { realm = t.realm; door = t.position; });
 
-    for (const Vec2 offset : {Vec2{1e10, -4e9}, Vec2{-1e10, 1e10}, Vec2{-2.6e11, -2.6e11}}) {
+    for (const Vec2 offset : {Vec2{1e10, -4e9}, Vec2{-1e10, 1e10}, Vec2{-2.6e11, -2.6e11},
+                              Vec2{kEndlessPeriod * 0.5, 0.0}, Vec2{-7e12, 7e12}}) {
         // The nearest open tile: walls there can run wider than any fixed
         // grid of probes.
         Vec2 far = door + offset;
-        int tx = 0, ty = 0;
-        if (h.server.terrain().blocked(far, realm) &&
-            h.server.terrain().nearestOpenTile(far, tx, ty, realm)) {
-            far = Terrain::tileCenter(tx, ty);
-        }
+        if (h.server.terrain().blocked(far, realm)) h.server.terrain().nearestOpenPoint(far, far, realm);
         CHECK(!h.server.terrain().blocked(far, realm));
         far.x += 0.3125;   // a fraction no f32 out here could carry
         // Set the position of the player.
@@ -801,6 +921,67 @@ TEST(a_flower_billions_of_units_out_stands_exactly_where_the_server_says) {
                 if (client.terrain().blocked(p, realm) != h.server.terrain().blocked(p, realm)) ++differ;
             }
         CHECK_EQ(differ, 0);
+    }
+}
+
+// No number is too far to be sent to, and no arrival is somewhere a flower
+// cannot walk: out past 2^52 a step is lost in a double's rounding.
+// Check that a flower teleported any distance out can still walk.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_flower_teleported_any_distance_out_in_the_endless_realm_can_still_walk) {
+    // Create the test account.
+    // Callback time O(bytes * log records), space O(bytes).
+    Harness h("endless-teleport", [](const std::string& path) {
+        seedUser(path, "keeper", "password7", true);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    WorldMaps clientMaps;
+    std::string mapsError;
+    CHECK(clientMaps.load(dataDir(), nullptr, mapsError));
+    NetClient client;
+    client.setWorldMaps(&clientMaps);
+    CHECK(loginAs(h, client, "keeper", "password7"));
+    client.joinGame(1920, 1080, "infinite", "Keeper");
+    // Check whether the client is in the game.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
+    CHECK(say(h, client, "/admin god on"));
+    const Terrain& terrain = h.server.terrain();
+    Query<PlayerTag, Transform> people{h.server.world()};
+    // Find the flower's place.
+    // Callback time O(1), space O(1).
+    const auto stand = [&] {
+        Transform found;
+        people.each([&](Entity, PlayerTag&, Transform& t) { found = t; });
+        return found;
+    };
+    const Realm realm = stand().realm;
+    CHECK(terrain.repeats(realm));
+    std::uint32_t sequence = 1000;
+    for (const char* text : {"9000000000000", "4503599627370496", "-4503599627370496", "1e18", "-3e200"}) {
+        const double x = std::strtod(text, nullptr);
+        CHECK(say(h, client, std::string("/admin teleport keeper ") + text + " 0"));
+        h.step(20, {&client});
+        const Vec2 meant = terrain.settled({x, 0.0}, realm);
+        CHECK_EQ(std::remainder(x, kEndlessPeriod), std::remainder(meant.x, kEndlessPeriod));
+        CHECK(std::fabs(meant.x) <= kEndlessSettled);
+        CHECK(distance(stand().position, meant) < 40 * kTileSize);
+        // Walk each way: a wall may stand on one side, not on all four.
+        double walked = 0;
+        for (const double way : {0.0, kTau * 0.25, kTau * 0.5, kTau * 0.75}) {
+            const Vec2 from = stand().position;
+            net::InputFrame input;
+            input.moveAngle = way;
+            input.moveStrength = 1.0;
+            for (int i = 0; i < 15; ++i) {
+                input.sequence = ++sequence;
+                client.sendInput(input);
+                h.step(1, {&client});
+            }
+            walked = std::max(walked, distance(from, stand().position));
+        }
+        CHECK(walked > 50.0);
+        CHECK(distance(client.view().self().position, stand().position) < 200.0);
     }
 }
 

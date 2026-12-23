@@ -104,14 +104,32 @@ int SpatialGrid::cellIndex(double offset, double invCellSize, int axisCells) {
 
 // Wrap the cell coordinate into range.
 // Time O(1), space O(1).
-int SpatialGrid::wrappedCell(double offset, double invCellSize) {
-    const double c = std::floor(offset * invCellSize);
-    // Past any endless realm's far edge even at the separation pass's
-    // 512-unit cells, and far enough inside int that walkEnd() cannot wrap.
-    constexpr double kLimit = 1 << 30;
-    if (!(c > -kLimit)) return -(1 << 30);
-    if (!(c < kLimit)) return 1 << 30;
-    return static_cast<int>(c);
+int SpatialGrid::wrappedCell(double cell) {
+    // An endless realm has no far edge, so past what an int counts the cells
+    // are counted round again: by a multiple of every layer's axis, so a cell
+    // keeps its slot.
+    constexpr double kLap = 1 << 30;
+    if (!std::isfinite(cell)) return 0;
+    if (cell > -kLap && cell < kLap) return static_cast<int>(cell);
+    return static_cast<int>(cell - kLap * std::floor(cell / kLap));
+}
+
+// Find the cells an extent covers on one axis.
+// Time O(1), space O(1).
+SpatialGrid::Walk SpatialGrid::walk(const Layer& layer, double lo, double hi, int axis) const {
+    Walk out;
+    if (!layer.wrap) {
+        out.from = cellIndex(lo, invCellSize_, axis);
+        out.to = cellIndex(hi, invCellSize_, axis);
+        out.corner = out.from * cellSize_;
+        return out;
+    }
+    const double first = std::floor(lo * invCellSize_), last = std::floor(hi * invCellSize_);
+    out.from = wrappedCell(first);
+    // Never more than once round the layer.
+    out.to = out.from + static_cast<int>(std::min(last - first, static_cast<double>(axis - 1)));
+    out.corner = first * cellSize_;
+    return out;
 }
 
 // Start a new grid pass.
@@ -149,10 +167,8 @@ void SpatialGrid::insert(Entity e, Realm realm, Vec2 position, double radius) {
     if (storage_ == Storage::Circles) filedCircles_[idx] = FiledCircle{position, filedRadius};
 
     Layer& target = layer(realm);
-    const int x0 = cellX(realm, position.x - radius);
-    const int x1 = target.walkEnd(x0, cellX(realm, position.x + radius), target.cols);
-    const int y0 = cellY(realm, position.y - radius);
-    const int y1 = target.walkEnd(y0, cellY(realm, position.y + radius), target.rows);
+    const auto [x0, x1, left] = walk(target, position.x - radius, position.x + radius, target.cols);
+    const auto [y0, y1, top] = walk(target, position.y - radius, position.y + radius, target.rows);
     for (int cy = y0; cy <= y1; ++cy) {
         for (int cx = x0; cx <= x1; ++cx) {
             getBucket(target, cx, cy).members.push_back(e);
@@ -187,10 +203,8 @@ void SpatialGrid::queryRect(Realm realm, Vec2 min, Vec2 max, std::vector<Entity>
     if (min.y > max.y) std::swap(min.y, max.y);
 
     const Layer& source = layer(realm);
-    const int x0 = cellX(realm, min.x);
-    const int x1 = source.walkEnd(x0, cellX(realm, max.x), source.cols);
-    const int y0 = cellY(realm, min.y);
-    const int y1 = source.walkEnd(y0, cellY(realm, max.y), source.rows);
+    const auto [x0, x1, left] = walk(source, min.x, max.x, source.cols);
+    const auto [y0, y1, top] = walk(source, min.y, max.y, source.rows);
 
     // A single bucket is already unique unless someone filed an entity twice.
     if (x0 == x1 && y0 == y1 && !refiled_) {
@@ -307,10 +321,8 @@ void SpatialGrid::queryOverlapping(Realm realm, Vec2 center, double radius,
     const Layer& source = layer(realm);
     const Vec2 min{center.x - radius, center.y - radius};
     const Vec2 max{center.x + radius, center.y + radius};
-    const int x0 = cellX(realm, min.x);
-    const int x1 = source.walkEnd(x0, cellX(realm, max.x), source.cols);
-    const int y0 = cellY(realm, min.y);
-    const int y1 = source.walkEnd(y0, cellY(realm, max.y), source.rows);
+    const auto [x0, x1, left] = walk(source, min.x, max.x, source.cols);
+    const auto [y0, y1, top] = walk(source, min.y, max.y, source.rows);
 
     // Every answer is stamped, because a body touching two sub-cells or two
     // buckets is under both -- but only once it has passed the overlap test,
@@ -324,7 +336,8 @@ void SpatialGrid::queryOverlapping(Realm realm, Vec2 center, double radius,
             const Bucket* bucket = findBucket(source, cx, cy);
             if (!bucket) continue;
             const FineBucket& split = fineBucket(source, *bucket, cx, cy);
-            const Vec2 corner{cx * cellSize_, cy * cellSize_};
+            // Where the cell is under the query, whichever lap its number is on.
+            const Vec2 corner{left + (cx - x0) * cellSize_, top + (cy - y0) * cellSize_};
             const int sx0 = fineIndex(min.x - corner.x);
             const int sx1 = fineIndex(max.x - corner.x);
             const int sy0 = fineIndex(min.y - corner.y);

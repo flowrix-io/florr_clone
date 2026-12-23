@@ -72,22 +72,22 @@ const char* mazeBiomeLabel(MazeBiome biome) {
 /// chunk is no hitch.
 constexpr int kEndlessMinimapChunks = 3;
 
-/// The endless realm's minimap window round `me`: its first chunk. False in a
-/// realm that is not endless.
+/// The endless realm's minimap window round `me`, a place in the copy of the
+/// world round the origin: its first chunk. False in a realm that is not
+/// endless.
 /// Check the endless minimap window.
 /// Time O(1), space O(1).
 bool endlessMinimapWindow(const WorldMaps& maps, Realm realm, Vec2 me, int& cx, int& cy) {
     const MapData* map = maps.forRealm(realm);
     if (map == nullptr || map->endless() == nullptr) return false;
     const double chunkWorld = kEndlessChunkTiles * kTileSize;
-    const int first = -kEndlessReachChunks, last = kEndlessReachChunks - kEndlessMinimapChunks;
     // Find the chunk containing the position.
     // Callback time O(1), space O(1).
     const auto chunkOf = [&](double at) {
         return static_cast<int>(std::clamp(std::floor(at / chunkWorld), -1e9, 1e9));
     };
-    cx = std::clamp(chunkOf(me.x) - kEndlessMinimapChunks / 2, first, last);
-    cy = std::clamp(chunkOf(me.y) - kEndlessMinimapChunks / 2, first, last);
+    cx = chunkOf(me.x) - kEndlessMinimapChunks / 2;
+    cy = chunkOf(me.y) - kEndlessMinimapChunks / 2;
     return true;
 }
 
@@ -98,8 +98,7 @@ constexpr double kEndlessMinimapShownChunks = kEndlessMinimapChunks - 1;
 
 /// The box's fit: the whole realm, or -- in an endless realm -- a window that
 /// follows the flower, which sits in the middle of the box and the map slides
-/// under it continuously rather than jumping a chunk at a time. Held inside
-/// the baked window, which only matters at the realm's far reach.
+/// under it continuously rather than jumping a chunk at a time.
 /// Find the minimap fit.
 /// Time O(1), space O(1).
 MinimapFit minimapFitFor(const Terrain& terrain, const WorldMaps& maps, Realm realm, Vec2 me) {
@@ -547,7 +546,14 @@ void App::drawMinimap(Canvas& canvas) {
     // time, it says how big it is, and all of it belongs in the corner. A map
     // that is not square letterboxes rather than stretching; see minimap.h.
     const Realm realm = net_.view().realm();
-    const Vec2 me = net_.view().selfDrawnPosition();
+    // An endless realm's corner is drawn in the copy of the world round the
+    // origin, whichever one the flower is in; every place marked on it is moved
+    // by the same `lap`.
+    const MapData* mapHere = worldMaps_.forRealm(realm);
+    const Vec2 self = net_.view().selfDrawnPosition();
+    const Vec2 lap =
+        mapHere != nullptr && mapHere->endless() != nullptr ? endlessLapOffset(self) : Vec2{};
+    const Vec2 me = self - lap;
     const MinimapFit fit = minimapFitFor(net_.terrain(), worldMaps_, realm, me);
 
     int windowX = 0, windowY = 0;
@@ -632,7 +638,7 @@ void App::drawMinimap(Canvas& canvas) {
     // Draw a dot.
     // Callback time O(1), space O(1).
     const auto dot = [&](Vec2 world, double radius, std::uint32_t fill, bool outlined) {
-        const Vec2 box = fit.toBox(world);
+        const Vec2 box = fit.toBox(world - lap);
         const double dx = x + box.x;
         const double dy = y + box.y;
         // Strictly inside, as the reference tests it: a body outside the map's
@@ -682,7 +688,7 @@ void App::drawMinimap(Canvas& canvas) {
             dot(entry.position, 4.0, kCheckpointsSkin.fill, true);
     }
     // Self last, so the yellow dot is never hidden under someone standing on it.
-    dot(me, 3.0, kMinimapSelfColor, true);
+    dot(self, 3.0, kMinimapSelfColor, true);
 
     // The camera's own rectangle, inside the clip, with hitboxes on. The
     // reference strokes it from cameraX/cameraY, which are the world-space TOP
@@ -691,7 +697,7 @@ void App::drawMinimap(Canvas& canvas) {
     // exactly what it is: the view is a hundredth of this map.
     if (menus_.settings().render.hitboxes) {
         const Rect view = camera_.visibleWorld();
-        const Vec2 corner = fit.toBox({view.x, view.y});
+        const Vec2 corner = fit.toBox(Vec2{view.x, view.y} - lap);
         setStroke(canvas, kInk);
         canvas.setLineWidth(2.0f);
         canvas.beginPath();

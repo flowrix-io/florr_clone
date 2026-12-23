@@ -228,6 +228,20 @@
 
 const CHUNK = 48;
 
+// The world repeats every PERIOD cells, with nothing at the join: every random
+// draw is made at a lattice point wrapped into the copy round the origin, and
+// the period is a whole number of every lattice anything is drawn on (16128 =
+// 2^8 x 3^2 x 7 is the least that is). See kPeriodCells in worldgen.h.
+const HALF_PERIOD = 16128 * 66000;
+
+// Coordinate v of a lattice of `scale`-cell squares, in that copy.
+function wrapLattice(v, scale) {
+  const half = HALF_PERIOD / scale;
+  if (v >= -half && v < half) return v;
+  const m = (v + half) % (2 * half);
+  return (m < 0 ? m + 2 * half : m) - half;
+}
+
 // Cell values. Everything but WALL is open.
 const FLOOR = 0;
 const WALL = 1;
@@ -308,17 +322,25 @@ function rand2(x, y, seed) {
   return hash2(x, y, seed) / 4294967296;
 }
 
-// Value noise at (x, y), -1..1: a random value at each lattice point, blended
-// across the square with smoothstep. Smooth, and nothing but arithmetic, so
+// Value noise at cell (cellX, cellY), -1..1: a random value at each point of a
+// lattice of `scale` cells, blended across the square with smoothstep. Smooth, and nothing but arithmetic, so
 // the game's port reads the same numbers.
-function smoothNoise(x, y, seed) {
+function smoothNoise(cellX, cellY, scale, seed) {
+  const x = cellX / scale, y = cellY / scale;
   const fx = Math.floor(x), fy = Math.floor(y);
   const tx = x - fx, ty = y - fy;
   const u = tx * tx * (3 - 2 * tx), v = ty * ty * (3 - 2 * ty);
-  const a = rand2(fx, fy, seed), b = rand2(fx + 1, fy, seed);
-  const c = rand2(fx, fy + 1, seed), d = rand2(fx + 1, fy + 1, seed);
+  const X = wrapLattice(fx, scale), X1 = wrapLattice(fx + 1, scale);
+  const Y = wrapLattice(fy, scale), Y1 = wrapLattice(fy + 1, scale);
+  const a = rand2(X, Y, seed), b = rand2(X1, Y, seed);
+  const c = rand2(X, Y1, seed), d = rand2(X1, Y1, seed);
   const top = a + (b - a) * u, bottom = c + (d - c) * u;
   return 2 * (top + (bottom - top) * v) - 1;
+}
+
+// The draw of cell (x, y)'s square of a lattice of sx x sy cells.
+function latticeRand(x, sx, y, sy, seed) {
+  return rand2(wrapLattice(Math.floor(x / sx), sx), wrapLattice(Math.floor(y / sy), sy), seed);
 }
 
 function clamp(v, lo, hi) {
@@ -388,7 +410,7 @@ function field(levels, i, X0, Y0, W, H) {
   let g = new Uint8Array(ew * eh);
   if (i === 0) {
     for (let y = 0; y < eh; y++)
-      for (let x = 0; x < ew; x++) g[y * ew + x] = L.init(ex + x, ey + y);
+      for (let x = 0; x < ew; x++) g[y * ew + x] = L.init(wrapLattice(ex + x, L.scale), wrapLattice(ey + y, L.scale));
   } else {
     // Upsample from the coarser level. With jitter, each cell reads the
     // parent cell under a point nudged by up to half a parent cell, so
@@ -401,17 +423,17 @@ function field(levels, i, X0, Y0, W, H) {
     const ph = Math.floor((ey + eh - 1 + j) / r) - py0 + 1;
     const p = field(levels, i - 1, px0, py0, pw, ph);
     for (let y = 0; y < eh; y++) {
-      const Y = ey + y;
+      const Y = ey + y, hy = wrapLattice(Y, L.scale);
       for (let x = 0; x < ew; x++) {
-        const X = ex + x;
+        const X = ex + x, hx = wrapLattice(X, L.scale);
         let sx = X, sy = Y;
         if (j) {
-          const hh = hash2(X, Y, L.jitter);
+          const hh = hash2(hx, hy, L.jitter);
           sx += ((hh & 3) % 3 - 1) * j;
           sy += (((hh >>> 2) & 3) % 3 - 1) * j;
         }
         const v = p[(Math.floor(sy / r) - py0) * pw + Math.floor(sx / r) - px0];
-        g[y * ew + x] = L.refine ? L.refine(v, X, Y) : v;
+        g[y * ew + x] = L.refine ? L.refine(v, hx, hy) : v;
       }
     }
   }
@@ -741,7 +763,7 @@ function createGenerator(options) {
         wall[y * w + x] = v;
         // A bus or a nest, in water where its block says so.
         if (v && (s === 1 || s === 2 || s === 4) && D[j + 1] === s && D[j + W] === s &&
-            rand2(Math.floor(gx / (s === 1 ? 256 : 64)), Math.floor(gy / (s === 2 ? 256 : 64)), circuitWater) < 0.35) {
+            latticeRand(gx, s === 1 ? 256 : 64, gy, s === 2 ? 256 : 64, circuitWater) < 0.35) {
           kind[y * w + x] = KIND_WATER;
         }
       }
@@ -776,7 +798,7 @@ function createGenerator(options) {
       for (let x = 0; x < w; x++) {
         const j = (y + P) * W + x + P;
         const near = crack[j - 1] || crack[j + 1] || crack[j - W] || crack[j + W];
-        const open = crack[j] || (near && rand2((x0 + x) >> 2, (y0 + y) >> 2, sw) < 0.5);
+        const open = crack[j] || (near && latticeRand(x0 + x, 4, y0 + y, 4, sw) < 0.5);
         wall[y * w + x] = open ? 0 : 1;
       }
     }
@@ -812,7 +834,7 @@ function createGenerator(options) {
   function segments(line, m0, n, seed) {
     const halo = 2, len = n + 2 * halo;
     let a = new Uint8Array(len);
-    for (let i = 0; i < len; i++) a[i] = rand2(line, m0 - halo + i, seed) < 0.42 ? 1 : 0;
+    for (let i = 0; i < len; i++) a[i] = rand2(wrapLattice(line, SEWER_GRID), wrapLattice(m0 - halo + i, SEWER_GRID), seed) < 0.42 ? 1 : 0;
     for (let it = 0; it < halo; it++) {
       const b = a.slice();
       for (let i = 1; i < len - 1; i++) b[i] = a[i - 1] + a[i] + a[i + 1] >= 2 ? 1 : 0;
@@ -850,7 +872,7 @@ function createGenerator(options) {
           walkway = c[Math.floor((wy - 1) / S) - m0y] === 1 || c[Math.floor((wy + 1) / S) - m0y] === 1;
         }
         // A platform: now and then a whole 2x2 block of the grid is decked.
-        const deck = rand2(Math.floor(wx / (2 * S)), Math.floor(wy / (2 * S)), deckSeed) < 0.05;
+        const deck = latticeRand(wx, 2 * S, wy, 2 * S, deckSeed) < 0.05;
         wall[j] = walkway || deck ? 0 : 1;
         kind[j] = dirt[j] ? KIND_WALL : KIND_WATER;
       }
@@ -867,7 +889,7 @@ function createGenerator(options) {
   const CLEAN = 2;
   const warpSeedX = sub(7), warpSeedY = sub(8);
   const warp = (x, y, s) =>
-    24 * smoothNoise(x / 96, y / 96, s) + 8 * smoothNoise(x / 32, y / 32, (s ^ 0x5bd1e995) >>> 0);
+    24 * smoothNoise(x, y, 96, s) + 8 * smoothNoise(x, y, 32, (s ^ 0x5bd1e995) >>> 0);
 
   // Biome, wall and kind of every cell over a rect, straight from the
   // automata (before any joining).
@@ -885,7 +907,7 @@ function createGenerator(options) {
     let anyAnt = false, anyGarden = false;
     for (let y = 0; y < eh; y++) {
       for (let x = 0; x < ew; x++) {
-        const gx = x0 - CLEAN + x, gy = y0 - CLEAN + y;
+        const gx = wrapLattice(x0 - CLEAN + x, 1), gy = wrapLattice(y0 - CLEAN + y, 1);
         const k = (y + WARP + Math.round(warp(gx, gy, warpSeedY))) * pw +
                   (x + WARP + Math.round(warp(gx, gy, warpSeedX)));
         from[y * ew + x] = k;
@@ -954,6 +976,9 @@ function createGenerator(options) {
   // d = -1 the last cell on the near side, and so on.
   // Returns the position to cut at, or -1 when nothing needs cutting.
   function crossing(at, cx, cy, vertical) {
+    // The two chunks a border is between name it alike, over the join too.
+    cx = wrapLattice(cx, CHUNK);
+    cy = wrapLattice(cy, CHUNK);
     for (let k = 0; k < CHUNK; k++) if (!at(-1, k) && !at(0, k)) return -1;
     const required = vertical ? mod(cy, 3) === 0 : true;
     if (!required) return -1;
@@ -1058,7 +1083,7 @@ function createGenerator(options) {
       const [pmin, pmax] = PATH_RADIUS[b];
       let rp = 0;
       if (pmax > 0) {
-        const v = 0.5 + 0.5 * smoothNoise((cx * CHUNK + x) / 7, (cy * CHUNK + y) / 7, pathSeed);
+        const v = 0.5 + 0.5 * smoothNoise(cx * CHUNK + x, cy * CHUNK + y, 7, pathSeed);
         rp = pmin + (pmax - pmin) * v;
       }
       const reach = Math.max(r, rp);
@@ -1253,7 +1278,7 @@ function createGenerator(options) {
         if (biome[i] === SEWERS) {
           shape = onSewerLine(gx) || onSewerLine(gy) ? 0 : 60;
         } else {
-          const v = 0.5 + 0.5 * smoothNoise(gx / 4, gy / 4, costSeed);
+          const v = 0.5 + 0.5 * smoothNoise(gx, gy, 4, costSeed);
           shape = 12 * v * v;
         }
         cost[i] = 1 + shape + (edge < 3 ? 3 - edge : 0);
@@ -1282,7 +1307,9 @@ function createGenerator(options) {
     const key = cx + "," + cy;
     let c = chunks.get(key);
     if (!c) {
-      c = generateChunk(cx, cy);
+      c = generateChunk(wrapLattice(cx, CHUNK), wrapLattice(cy, CHUNK));
+      c.cx = cx;
+      c.cy = cy;
       chunks.set(key, c);
     }
     return c;
@@ -1408,13 +1435,19 @@ function createAreas(gen) {
   // ---- Zones ----
 
   function zoneSeed(i, j) {
-    return [(i + 0.15 + 0.7 * rand2(i, j, zoneSeedHash)) * ZONE,
-            (j + 0.15 + 0.7 * rand2(j, i, (zoneSeedHash ^ 0x9e3779b9) >>> 0)) * ZONE];
+    const hi = wrapLattice(i, ZONE * BLOCK), hj = wrapLattice(j, ZONE * BLOCK);
+    return [(i + 0.15 + 0.7 * rand2(hi, hj, zoneSeedHash)) * ZONE,
+            (j + 0.15 + 0.7 * rand2(hj, hi, (zoneSeedHash ^ 0x9e3779b9) >>> 0)) * ZONE];
   }
 
   // The zone block (bx, by) belongs to: the nearest seed to a point nudged up
   // to most of a block, so the borders come out ragged rather than ruled.
   function zoneOf(bx, by) {
+    // Worked out in the copy of the world round the origin, and moved back.
+    const hx = wrapLattice(bx, BLOCK), hy = wrapLattice(by, BLOCK);
+    const zonesX = (bx - hx) / ZONE, zonesY = (by - hy) / ZONE;
+    bx = hx;
+    by = hy;
     const px = bx + 0.5 + (rand2(bx, by, zoneJitter) - 0.5) * 1.6;
     const py = by + 0.5 + (rand2(by, bx, zoneJitter) - 0.5) * 1.6;
     const ci = Math.floor(px / ZONE), cj = Math.floor(py / ZONE);
@@ -1426,7 +1459,7 @@ function createAreas(gen) {
         if (d < best) { best = d; oi = i; oj = j; }
       }
     }
-    return [oi, oj];
+    return [oi + zonesX, oj + zonesY];
   }
 
   const blockBiomes = new Map();
@@ -1457,11 +1490,11 @@ function createAreas(gen) {
   const INFINITE_BONUS = 15, DOOR_CALM = 1.5, DOOR_RAMP = 8;
   const D = 0.70710678118654752;
   const GRADIENTS = [[1, 0], [-1, 0], [0, 1], [0, -1], [D, D], [-D, D], [D, -D], [-D, -D]];
-  function perlin(x, y, seed) {
+  function perlin(x, y, scale, seed) {
     const fx = Math.floor(x), fy = Math.floor(y);
     const dx = x - fx, dy = y - fy;
     const dot = (cx, cy) => {
-      const g = GRADIENTS[hash2(fx + cx, fy + cy, seed) & 7];
+      const g = GRADIENTS[hash2(wrapLattice(fx + cx, scale), wrapLattice(fy + cy, scale), seed) & 7];
       return g[0] * (dx - cx) + g[1] * (dy - cy);
     };
     const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
@@ -1470,10 +1503,11 @@ function createAreas(gen) {
     const bottom = dot(0, 1) + u * (dot(1, 1) - dot(0, 1));
     return top + v * (bottom - top);
   }
-  function fractalNoise(x, y, seed) {
+  // `scale` is the cells one unit of x and y stands for.
+  function fractalNoise(x, y, scale, seed) {
     let sum = 0, amplitude = 1, total = 0, frequency = 1;
     for (let octave = 0; octave < OCTAVES; octave++) {
-      sum += amplitude * perlin(x * frequency, y * frequency, hash2(octave, 0x0c7a, seed));
+      sum += amplitude * perlin(x * frequency, y * frequency, scale / frequency, hash2(octave, 0x0c7a, seed));
       total += amplitude;
       amplitude *= GAIN;
       frequency *= 2;
@@ -1482,7 +1516,8 @@ function createAreas(gen) {
   }
   function zoneDifficulty(i, j, b) {
     const [sx, sy] = zoneSeed(i, j);
-    const noise = fractalNoise(sx / ZONE / WAVELENGTH, sy / ZONE / WAVELENGTH, difficultySeed);
+    const noise = fractalNoise(sx / ZONE / WAVELENGTH, sy / ZONE / WAVELENGTH,
+      WAVELENGTH * ZONE * BLOCK, difficultySeed);
     let d = TOP * clamp(0.5 + 0.5 * CONTRAST * noise, 0, 1);
     if (b === INFINITE) d = Math.min(TOP, d + INFINITE_BONUS);
     const [dx, dy] = zoneSeed(door().zone[0], door().zone[1]);
@@ -1498,7 +1533,8 @@ function createAreas(gen) {
   const DENSITY_MIN = 0.8, DENSITY_MAX = 2, DENSITY_WAVELENGTH = 6, DENSITY_CONTRAST = 1.5;
   function zoneDensity(i, j) {
     const [sx, sy] = zoneSeed(i, j);
-    const noise = fractalNoise(sx / ZONE / DENSITY_WAVELENGTH, sy / ZONE / DENSITY_WAVELENGTH, densitySeed);
+    const noise = fractalNoise(sx / ZONE / DENSITY_WAVELENGTH, sy / ZONE / DENSITY_WAVELENGTH,
+      DENSITY_WAVELENGTH * ZONE * BLOCK, densitySeed);
     const t = clamp(0.5 + 0.5 * DENSITY_CONTRAST * noise, 0, 1);
     return Math.round((DENSITY_MIN + (DENSITY_MAX - DENSITY_MIN) * (t * t)) * 100) / 100;
   }
@@ -1546,6 +1582,19 @@ function createAreas(gen) {
     const key = i + "," + j;
     let out = zones.get(key);
     if (out) return out;
+    // Past the period: the zone round the origin it is a copy of, moved.
+    const hi = wrapLattice(i, ZONE * BLOCK), hj = wrapLattice(j, ZONE * BLOCK);
+    if (hi !== i || hj !== j) {
+      const dx = (i - hi) * ZONE, dy = (j - hj) * ZONE;  // in blocks
+      out = zoneAreas(hi, hj).map(a => ({
+        ...a, i, j,
+        blocks: a.blocks.map(([bx, by]) => [bx + dx, by + dy]),
+        x: a.x + dx * BLOCK,
+        y: a.y + dy * BLOCK,
+      }));
+      zones.set(key, out);
+      return out;
+    }
     const bx0 = i * ZONE - ZONE_REACH, by0 = j * ZONE - ZONE_REACH, W = ZONE + 2 * ZONE_REACH;
     const owner = new Int8Array(W * W).fill(-1);
     const blocks = BIOMES.map(() => []);
