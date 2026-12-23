@@ -1788,7 +1788,7 @@ Vec2 Terrain::cameraCentre(Vec2 target, Vec2 viewport, Realm realm) const {
     const auto axis = [](double at, double view, double start, double length) {
         if (!(view > 0.0) || !std::isfinite(at)) return at;
         if (view >= length) return start + length * 0.5;
-        return clamp(at, start + view * 0.5, start + length - view * 0.5);
+        return at;
     };
     return {axis(target.x, viewport.x, bounds.x, bounds.w),
             axis(target.y, viewport.y, bounds.y, bounds.h)};
