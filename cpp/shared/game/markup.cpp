@@ -193,7 +193,7 @@ TagKind classify(const std::string& name) {
     }
     if (name == "br" || name == "wbr") return TagKind::Break;
     if (name == "a") return TagKind::Rich;
-    if (name == "img") return TagKind::Image;
+    // if (name == "img") return TagKind::Image;
     // script and iframe land here with everything else, and that is the point:
     // there is no branch anywhere in this file that runs a script or opens an
     // embed, so there is nothing for a chat line to reach.
