@@ -44,9 +44,11 @@ namespace {
 
 constexpr double kPad = kMenuPadding;
 constexpr double kTitleHeight = 30.0;
-/// Under the title: the progress line and bar, then the rarity tabs over the
-/// columns.
-constexpr double kTitleGap = 34.0;
+/// Under the title: the progress line, then each rarity's kills and its tab
+/// over the columns.
+constexpr double kTitleGap = 50.0;
+constexpr double kColumnKillsSize = 12.0;
+constexpr double kColumnKillsUp = 9.0; ///< tab top to the middle of its kills
 constexpr double kProgressTextY = 4.0; ///< below the title band
 constexpr double kColumnTabH = 5.0;
 constexpr double kColumnTabGap = 4.0; ///< tab bottom to the first row
@@ -77,7 +79,7 @@ constexpr double kContentTop = kPad + kTitleHeight + kTitleGap;
 /// row, the padding either side, the scrollbar reserve, and the same ~4.5
 /// units of slack the reference leaves at each end of a row.
 constexpr double kGridSlack = 9.0;
-constexpr double kCardHeight = 607.0;
+constexpr double kCardHeight = 623.0;
 
 /// The kill tally, top-right, tilted the way the reference shot draws it: it
 /// reads as a sticker stuck on the plate rather than as part of the artwork,
@@ -1084,10 +1086,13 @@ bool GalleryPanel::render(MenuContext& ctx) {
     // Progress over every mob and shown tier, not just the rows on screen.
     int found = 0;
     int total = 0;
+    std::array<double, static_cast<std::size_t>(kTierColumns)> columnKills{};
     for (const std::uint16_t mobIndex : mobRows().order) {
         for (int tier = 0; tier < columns; ++tier) {
             ++total;
-            if (profile.killCount(mobIndex, galleryRarity(tier)) > 0) ++found;
+            const std::uint32_t kills = profile.killCount(mobIndex, galleryRarity(tier));
+            if (kills > 0) ++found;
+            columnKills[static_cast<std::size_t>(tier)] += static_cast<double>(kills);
         }
     }
 
@@ -1169,7 +1174,7 @@ bool GalleryPanel::render(MenuContext& ctx) {
         }
     }
 
-    // --- header: the found count, then a rarity tab over each column ---------
+    // --- header: the found count, then each column's kills over its tab -------
     {
         TextStyle caption = galleryStyle(13.0, kPaper);
         caption.align = Align::Centre;
@@ -1184,6 +1189,14 @@ bool GalleryPanel::render(MenuContext& ctx) {
                         static_cast<float>(tabTop), static_cast<float>(kCell + kGridGap),
                         static_cast<float>(kColumnTabH));
             canvas.fill();
+            // Every mob killed at this rarity. In full until it would crowd
+            // its neighbours.
+            const double kills = columnKills[static_cast<std::size_t>(tier)];
+            TextStyle count = galleryStyle(kColumnKillsSize, kPaper);
+            count.align = Align::Centre;
+            count.baseline = Baseline::Middle;
+            text(canvas, kills < 100000.0 ? withSeparators(kills) : abbreviateNumber(kills),
+                 startX + tier * (kCell + kGridGap) + kCell * 0.5, tabTop - kColumnKillsUp, count);
         }
     }
 

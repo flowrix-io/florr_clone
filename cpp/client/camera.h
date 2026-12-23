@@ -23,12 +23,8 @@
 //
 //  * The camera is pinned to the flower, never eased toward it. src/game.ts's
 //    updateCamera writes the camera straight from the flower's *drawn*
-//    position each frame, so the flower sits exactly on the screen centre --
-//    until a screen edge reaches the map's, where the camera stops and the
-//    flower walks on across the screen (Terrain::cameraCentre, through
-//    App::followCamera). So nothing may take the screen centre for the
-//    flower: the mouse control law measures the cursor from the flower's
-//    drawn position, through screenToWorld().
+//    position each frame, so the flower sits exactly on the screen centre, at the
+//    sides of a map too (Terrain::cameraCentre, through App::followCamera).
 
 #include "shared/core/types.h"
 
@@ -36,8 +32,7 @@ namespace flix {
 
 class Camera {
   public:
-    /// Centres the camera on `target`, already held inside the map by
-    /// App::followCamera. The only way the camera moves: it is
+    /// Centres the camera on `target`, by way of App::followCamera. The only way the camera moves: it is
     /// called every frame with the flower's drawn position, and again on
     /// respawn and teleport.
     /// Choose the destination for the snap.

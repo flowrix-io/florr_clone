@@ -331,6 +331,21 @@ struct Account {
     bool muted = false;
     std::int64_t mutedAtMillis = 0;
     std::string mutedBy;
+    /// Wall-clock millis a timed mute (`/mod mute <name> 10m`) lifts itself at.
+    /// Zero for one that stands until somebody unmutes them.
+    std::int64_t mutedUntilMillis = 0;
+    /// Whether a timed mute has run out.
+    /// Time O(1), space O(1).
+    bool muteExpired(std::int64_t now) const {
+        return muted && mutedUntilMillis != 0 && now >= mutedUntilMillis;
+    }
+
+    /// Barred from the game by an admin (`/admin ban`, or Ban on the profile
+    /// card) until one lifts it: no login and no saved session gets in. Not
+    /// `adminBanned`, which only takes an admin's powers.
+    bool banned = false;
+    std::int64_t bannedAtMillis = 0;
+    std::string bannedBy;
 
     /// One mute or unmute of this account, as `muteHistory` keeps it.
     struct MuteEvent {
@@ -346,6 +361,8 @@ struct Account {
         std::string standing;
         /// Lifted by `unmute_all` rather than one by one.
         bool all = false;
+        /// How long a timed mute was given, or zero.
+        std::int64_t forMillis = 0;
     };
     /// Every mute and unmute of this account, oldest first, the newest
     /// kMuteHistoryKept of them. `mutedBy` says who muted it last; this says

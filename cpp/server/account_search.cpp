@@ -301,6 +301,22 @@ constexpr StoredField kStoredFields[] = {
      // Find who muted the account.
      // Callback time O(1), space O(1).
      [](const Account& a) -> const std::string& { return a.mutedBy; }},
+    {"muteduntil", "mutedUntil", StoredKind::Time,
+     // Read when the account's timed mute ends.
+     // Callback time O(1), space O(1).
+     [](const Account& a) { return static_cast<double>(a.mutedUntilMillis); }, noText},
+    {"banned", "banned", StoredKind::Flag,
+     // Read whether the account is banned from the game.
+     // Callback time O(1), space O(1).
+     [](const Account& a) { return a.banned ? 1.0 : 0.0; }, noText},
+    {"bannedat", "bannedAt", StoredKind::Time,
+     // Read when the account was banned.
+     // Callback time O(1), space O(1).
+     [](const Account& a) { return static_cast<double>(a.bannedAtMillis); }, noText},
+    {"bannedby", "bannedBy", StoredKind::Text, noNumber,
+     // Find who banned the account from the game.
+     // Callback time O(1), space O(1).
+     [](const Account& a) -> const std::string& { return a.bannedBy; }},
     {"chatmoderator", "chatModerator", StoredKind::Flag,
      // Read the account's chat moderator.
      // Callback time O(1), space O(1).

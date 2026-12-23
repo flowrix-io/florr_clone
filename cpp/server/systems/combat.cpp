@@ -42,8 +42,13 @@ constexpr unsigned markBit(Element element) {
     return 1u << markIndex(element);
 }
 constexpr double kElementMarkMillis = 4000.0;
-/// How long a Honey hit lures a mob to its flower.
+/// How long a mob goes on after a Honey's flower once it is out of its reach.
 constexpr double kHoneyLureMillis = 30000.0;
+/// How far round its flower a Honey draws mobs in from, by tier.
+constexpr double kHoneyLureBaseRadius = 400.0;
+constexpr double kHoneyLureRadiusPerRarity = 50.0;
+/// The lure lasts far longer than this, so it is not swept for every tick.
+constexpr double kHoneySweepMillis = 250.0;
 constexpr double kReactionMillis = 5000.0;
 constexpr double kReactionTickMillis = 750.0;
 /// Players whose own damage-over-time pulse one mob carries at once
@@ -2879,6 +2884,7 @@ void CombatSystem::runContactPhase(World& world, const SpatialGrid& grid,
     // swings, so the ring neither hits it again nor is credited for it.
     gatherAuras(world, content);
     resolveAuras(world, grid, nowMillis);
+    lureToHoney(world, grid, content, nowMillis);
     gatherContact(world, content);
     gatherPetals(world, content, nowMillis);
     fileShots(world);
@@ -3471,6 +3477,59 @@ void CombatSystem::resolveAuras(World& world, const SpatialGrid& grid, double no
                 .hits.arm(victim, nowMillis + kRaindropAuraDamageIntervalMillis);
             applyDamage(world, victim, aura.player, aura.damage, nowMillis, DamageKind::Direct,
                         aura.elemental);
+        }
+    }
+}
+
+// Draw every mob near a flower with a Honey out to that flower.
+// Time O(flowers * slots + cells + candidates), space O(flowers + peakCandidates).
+void CombatSystem::lureToHoney(World& world, const SpatialGrid& grid, const ContentRegistry& content,
+                               double nowMillis) {
+    // A clock that went back (a fresh world) sweeps at once.
+    if (nowMillis < nextHoneySweepMillis_ && nextHoneySweepMillis_ - nowMillis <= kHoneySweepMillis) {
+        return;
+    }
+    nextHoneySweepMillis_ = nowMillis + kHoneySweepMillis;
+    const std::uint16_t honey = content.petalIndex("honey");
+    if (honey == kNoPetal) return;
+
+    honeys_.clear();
+    // Collect the flowers with a Honey out, each at its best one's reach.
+    // Callback time O(slots), space O(1) (amortized).
+    queries_->auras.each([&](Entity e, PlayerTag&, Loadout& loadout, Transform& transform) {
+        double radius = 0;
+        for (int i = 0; i < kLoadoutActiveSlots; ++i) {
+            const EquippedPetal slot = equippedPetal(content, loadout, i);
+            if (slot.configIndex != honey) continue;
+            // Eaten or broken, it draws nothing until it reloads.
+            if (loadout.slots[static_cast<std::size_t>(i)].broken) continue;
+            radius = std::max(radius, kHoneyLureBaseRadius +
+                                          ladderIndex(slot.rarity) * kHoneyLureRadiusPerRarity);
+        }
+        if (radius > 0.0) honeys_.push_back({e, transform.position, radius, transform.realm});
+    });
+
+    for (const HoneySource& honeyed : honeys_) {
+        if (!isStanding(world, honeyed.player)) continue;
+        grid.query(honeyed.realm, honeyed.position, honeyed.radius + kBroadphasePad, candidates_);
+        for (const Entity mob : candidates_) {
+            if (!world.has<MobTag>(mob) || world.has<Pet>(mob)) continue;
+            if (!world.isAlive(mob) || world.has<Dead>(mob)) continue;
+            const Transform* at = world.tryGet<Transform>(mob);
+            if (at == nullptr) continue;
+            const Body* body = world.tryGet<Body>(mob);
+            const double reach = honeyed.radius + (body != nullptr ? body->radius : 0.0);
+            if (distanceSq(at->position, honeyed.position) >= reach * reach) continue;
+            if (!canDamage(world, mob, honeyed.player)) continue;
+            Afflictions& lured = world.ensure<Afflictions>(poolOwner(world, mob));
+            // Two honeys do not tug one mob back and forth: the first keeps it
+            // until its lure runs out or its flower is gone.
+            if (lured.luredBy != honeyed.player && lured.luredBy != NULL_ENTITY &&
+                nowMillis < lured.luredUntilMillis && isStanding(world, lured.luredBy)) {
+                continue;
+            }
+            lured.luredBy = honeyed.player;
+            lured.luredUntilMillis = nowMillis + kHoneyLureMillis;
         }
     }
 }
@@ -4152,15 +4211,9 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
                     // its own poison too.
                     applyExtraPoison(world, victim, source.attacker, source.extraPoisonMillis,
                                      nowMillis);
-                    if (source.fromHoney) {
-                        // Honey lures instead of slowing: what it hits goes
-                        // after the honey's flower for 30 s.
-                        if (world.has<MobTag>(victim) && world.isAlive(source.owner)) {
-                            Afflictions& lured = world.ensure<Afflictions>(poolOwner(world, victim));
-                            lured.luredBy = source.owner;
-                            lured.luredUntilMillis = nowMillis + kHoneyLureMillis;
-                        }
-                    } else {
+                    // Honey lures instead of slowing, and by being out, not by
+                    // hitting: see lureToHoney.
+                    if (!source.fromHoney) {
                         applySlow(world, victim, source.slowFactor, source.slowDurationMillis,
                                   source.rarity, nowMillis);
                     }

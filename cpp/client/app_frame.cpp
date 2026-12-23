@@ -1,6 +1,7 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
+#include "client/afk_view.h"
 #include "client/app.h"
 
 #include <algorithm>
@@ -355,6 +356,8 @@ void App::updateScreen(double dt) {
                                                                    : TitleBar::System);
     }
 
+    // Before the chat's own keys and the menus', on whichever screen shows it.
+    clickChatName();
     switch (screen_) {
         case Screen::Connecting:
             updateConnecting();
@@ -454,11 +457,14 @@ void App::handleMenuRequests(bool inWorld) {
 void App::beginDraw() {
     chatBox_ = {};
     chatDeleteButtons_.clear();
+    chatNameHits_.clear();
     if (!chatOpen_ || chatSuggestion_ >= 0 || timeSeconds_ >= chatDeleteUntil_ || !net_.haveSession() ||
         (!net_.isSkinAdmin() && !net_.isChatModerator())) {
         chatDeletePending_ = 0;
     }
-    menus_.setPointerBlocked(contextMenu_.contains({window_.mouseX(), window_.mouseY()}));
+    // Nor do the panels and the petal bar under the AFK check's card answer.
+    menus_.setPointerBlocked(contextMenu_.contains({window_.mouseX(), window_.mouseY()}) ||
+                             afk_view::capturesMouse(window_.mouseX(), window_.mouseY()));
 #ifdef __EMSCRIPTEN__
     canvasPhaseMark_ = canvasOpsEmitted();
 #endif
@@ -545,6 +551,9 @@ void App::drawGamePanels(Canvas& canvas, double dt) {
         tutorial_.draw(canvas, menus_.open() != MenuId::Crafting
                                    ? Rect{}
                                    : menus_.craftPanelBounds(window_.width(), window_.height()));
+    // Over everything, the HUD hidden or not: it can be anywhere on the screen,
+    // and a player who cannot see all of it is kicked for it.
+    drawAfkCheck(canvas);
 }
 
 // Render the title panels.

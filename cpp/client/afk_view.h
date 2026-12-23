@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -35,7 +36,23 @@ struct State {
     bool sent = false;
     double sentAt = 0;
     Rect card;                    ///< last drawn, for the input pass
+    double spotX = 0.5;           ///< where on the screen the card is, 0 to 1
+    double spotY = 0.5;
 };
+
+/// The least gap between the card and a side of the screen.
+inline constexpr double kEdge = 16.0;
+
+/// Where a card `w` by `h` goes on a screen `viewW` by `viewH`: at this check's
+/// own spot, whole on the screen. Asked every frame, so a window made smaller
+/// brings the card in with it. A screen too small for it has it centred.
+inline Rect placeCard(const State& s, double viewW, double viewH, double w, double h) {
+    const auto along = [](double spot, double view, double size) {
+        const double room = view - size - kEdge * 2;
+        return room <= 0 ? (view - size) * 0.5 : kEdge + room * std::clamp(spot, 0.0, 1.0);
+    };
+    return {along(s.spotX, viewW, w), along(s.spotY, viewH, h), w, h};
+}
 
 inline State& state() {
     static State s;
@@ -74,6 +91,11 @@ inline bool take(const std::string& text) {
     fresh.path = afk_check::decodePath(rest.substr(a + 1, b - a - 1));
     fresh.secondsGiven = std::atof(rest.substr(b + 1).c_str());
     if (fresh.path.size() < 2) return true;
+    // Somewhere new each time, so a script cannot know where to press.
+    static std::mt19937 random{std::random_device{}()};
+    std::uniform_real_distribution<double> anywhere(0.0, 1.0);
+    fresh.spotX = anywhere(random);
+    fresh.spotY = anywhere(random);
     s = fresh;
     resetDot(s);
     return true;

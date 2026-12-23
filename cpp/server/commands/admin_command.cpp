@@ -119,6 +119,9 @@ void GameServer::AdminCommand::run() {
 
         {"mute", &AdminCommand::changeMute},
         {"unmute", &AdminCommand::changeMute},
+        {"ban", &AdminCommand::changeBan},
+        {"unban", &AdminCommand::changeBan},
+        {"list_bans", &AdminCommand::listBans},
         {"grant_mod", &AdminCommand::changeModerator},
         {"revoke_mod", &AdminCommand::changeModerator},
         {"list_mods", &AdminCommand::listMods},

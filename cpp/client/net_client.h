@@ -128,6 +128,8 @@ struct Profile {
 struct PlayerProfileView {
     std::string name;
     bool online = false;
+    /// The account is muted: only ever true for a moderator or an admin.
+    bool muted = false;
     /// How long ago the account was last on, as of this answer; 0 while it is
     /// online or when the server never recorded one.
     double lastSeenAgoMillis = 0;

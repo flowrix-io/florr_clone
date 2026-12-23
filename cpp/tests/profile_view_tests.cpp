@@ -149,6 +149,7 @@ TEST(a_hidden_profile_is_shown_only_to_its_owner_and_admins) {
         seedUser(path, "asker", "password7");
         seedUser(path, "shy", "password7");
         seedUser(path, "staff", "password7", /*admin=*/true);
+        seedUser(path, "keeper", "password7");
         seedUser(path, "later", "password7");
     }, dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -197,6 +198,22 @@ TEST(a_hidden_profile_is_shown_only_to_its_owner_and_admins) {
     // Check whether the requested profile is visible.
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&asker, &shy, &staff}, [&] { return staff.playerProfileView().name == "shy"; }));
+
+    // And a chat moderator, who is also told the account is muted. The owner
+    // of a muted account is not.
+    CHECK(say(h, staff, "/admin grant_mod keeper"));
+    CHECK(!staff.playerProfileView().muted);
+    NetClient keeper;
+    CHECK(loginAs(h, keeper, "keeper", "password7"));
+    CHECK(say(h, keeper, "/mod mute shy 10m"));
+    keeper.sendChat("/profile shy");
+    shy.sendChat("/profile");
+    // Check whether the requested profile is visible.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil({&keeper, &shy}, [&] { return keeper.playerProfileView().name == "shy"; }));
+    CHECK(keeper.playerProfileView().muted);
+    h.step(20, {&keeper, &shy});
+    CHECK(!shy.playerProfileView().muted);
 
     // Off again, and the card is everyone's. A fresh asker, so the
     // one-a-second limit on the first is not what this waits on.

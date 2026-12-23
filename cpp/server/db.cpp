@@ -803,6 +803,12 @@ Account accountFromJson(const Json& value, const std::string& storedKey) {
     account.muted = value["muted"].asBool(false);
     account.mutedAtMillis = static_cast<std::int64_t>(value["mutedAt"].asDouble(0));
     account.mutedBy = value["mutedBy"].asString();
+    account.mutedUntilMillis =
+        account.muted ? static_cast<std::int64_t>(value["mutedUntil"].asDouble(0)) : 0;
+    account.banned = value["banned"].asBool(false);
+    account.bannedAtMillis =
+        account.banned ? static_cast<std::int64_t>(value["bannedAt"].asDouble(0)) : 0;
+    account.bannedBy = account.banned ? value["bannedBy"].asString() : "";
     // Read strictly: an entry that does not say "mute" or "unmute" is dropped
     // rather than guessed at, so the record never claims what nobody did.
     for (const Json& entry : value["muteHistory"].items()) {
@@ -816,6 +822,7 @@ Account accountFromJson(const Json& value, const std::string& storedKey) {
         event.byId = entry["byId"].asString();
         event.standing = entry["as"].asString();
         event.all = entry["all"].asBool(false);
+        event.forMillis = static_cast<std::int64_t>(entry["for"].asDouble(0));
         account.noteMute(std::move(event));
     }
     account.chatModerator = value["chatModerator"].asBool(false);
@@ -841,6 +848,10 @@ Account accountFromJson(const Json& value, const std::string& storedKey) {
                    "muted",
                    "mutedAt",
                    "mutedBy",
+                   "mutedUntil",
+                   "banned",
+                   "bannedAt",
+                   "bannedBy",
                    "muteHistory",
                    "chatModerator",
                    "chatModeratorBy",
@@ -881,6 +892,12 @@ Json accountToJson(const Account& account) {
         out["muted"] = true;
         if (account.mutedAtMillis != 0) out["mutedAt"] = millisJson(account.mutedAtMillis);
         if (!account.mutedBy.empty()) out["mutedBy"] = account.mutedBy;
+        if (account.mutedUntilMillis != 0) out["mutedUntil"] = millisJson(account.mutedUntilMillis);
+    }
+    if (account.banned) {
+        out["banned"] = true;
+        if (account.bannedAtMillis != 0) out["bannedAt"] = millisJson(account.bannedAtMillis);
+        if (!account.bannedBy.empty()) out["bannedBy"] = account.bannedBy;
     }
     if (!account.muteHistory.empty()) {
         Json history = Json::array();
@@ -892,6 +909,7 @@ Json accountToJson(const Account& account) {
             if (!event.byId.empty()) entry["byId"] = event.byId;
             if (!event.standing.empty()) entry["as"] = event.standing;
             if (event.all) entry["all"] = true;
+            if (event.forMillis != 0) entry["for"] = millisJson(event.forMillis);
             history.push(std::move(entry));
         }
         out["muteHistory"] = std::move(history);

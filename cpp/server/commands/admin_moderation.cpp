@@ -7,6 +7,7 @@
 #include "server/commands/arguments.h"
 #include "server/text.h"
 #include "server/chat_moderation.h"
+#include "shared/game/mute_time.h"
 
 namespace flix {
 using namespace command;
@@ -36,6 +37,46 @@ void GameServer::AdminCommand::changeMute() {
     outEach(lines);
     out((muting ? "Muted " : "Unmuted ") + std::to_string(changed) + " of " +
         plural(static_cast<int>(lines.size()), "account", "accounts") + ".");
+}
+
+// Ban or unban a player.
+// Time O(names * sessions * bytes + T), space O(bytes + names + S) (amortized).
+void GameServer::AdminCommand::changeBan() {
+    const bool banning = verb == "ban";
+    // One account by name: a search that bans by the hundred is a typo away.
+    if (words.size() != 2) {
+        out("Usage: " + verb + " <username>");
+        return;
+    }
+    std::string said;
+    server.setBanned(session, words[1], banning, said);
+    out(said);
+}
+
+// List the banned accounts.
+// Time O(names * bytes + rows * bytes), space O(names + bytes) (amortized).
+void GameServer::AdminCommand::listBans() {
+    std::vector<std::string> rows;
+    for (const std::string& username : server.database_.usernames()) {
+        const Account* account = std::as_const(server.database_).findUser(username);
+        if (account == nullptr || !account->banned) continue;
+        rows.push_back(account->username +
+                       (account->bannedBy.empty() ? std::string()
+                                                  : " \xE2\x80\x94 by " + account->bannedBy) +
+                       (account->bannedAtMillis != 0
+                            ? ", " + agoLabel(server.database_.nowMillis() - account->bannedAtMillis)
+                            : std::string()));
+    }
+    if (rows.empty()) {
+        out("Nobody is banned.");
+        return;
+    }
+    out("Banned accounts (" + std::to_string(rows.size()) + "):");
+    constexpr std::size_t kShown = 40;
+    const std::size_t from = rows.size() > kShown ? rows.size() - kShown : 0;
+    if (from > 0) out("  ... and " + std::to_string(from) + " more before these");
+    for (std::size_t i = from; i < rows.size(); ++i)
+        out("  " + rows[i]);
 }
 
 // Update moderator access.
@@ -148,6 +189,7 @@ void GameServer::AdminCommand::unmuteAll() {
         Account* account = server.database_.findUser(name);
         account->muted = false;
         account->mutedAtMillis = 0;
+        account->mutedUntilMillis = 0;
         account->mutedBy.clear();
         server.noteMute(*account, session, false, true);
         ++lifted;
@@ -199,6 +241,11 @@ void GameServer::AdminCommand::muteHistory() {
         return at != 0 ? utcTimestamp(at) + " (" + agoLabel(now - at) + ")"
                        : std::string("at an unknown time");
     };
+    // " for 10m" after a timed mute.
+    // Callback time O(1), space O(1).
+    const auto span = [](const Account::MuteEvent& event) {
+        return event.forMillis != 0 ? " for " + mute_time::label(event.forMillis) : std::string();
+    };
     constexpr std::size_t kShown = 30;
 
     if (words.size() == 2) {
@@ -223,7 +270,8 @@ void GameServer::AdminCommand::muteHistory() {
         for (std::size_t i = from; i < history.size(); ++i) {
             const Account::MuteEvent& event = history[i];
             out("  " + when(event.atMillis) + " \xE2\x80\x94 " +
-                (event.muted ? "muted by " : "unmuted by ") + actor(event));
+                (event.muted ? "muted" + span(event) + " by " : std::string("unmuted by ")) +
+                actor(event));
         }
         return;
     }
@@ -240,7 +288,9 @@ void GameServer::AdminCommand::muteHistory() {
         for (const Account::MuteEvent& event : account->muteHistory) {
             rows.push_back(
                 {event.atMillis, when(event.atMillis) + " \xE2\x80\x94 " + account->username +
-                                     (event.muted ? " muted by " : " unmuted by ") + actor(event)});
+                                     (event.muted ? " muted" + span(event) + " by "
+                                                  : std::string(" unmuted by ")) +
+                                     actor(event)});
         }
     }
     if (rows.empty()) {

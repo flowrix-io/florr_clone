@@ -862,6 +862,10 @@ class App {
     /// Time O(bytes + T), space O(bytes + S) (amortized).
     void updateTextSelection(Canvas&);
 
+    /// Opens the profile of the player whose name in the chat was clicked, as
+    /// `/profile` does. Every frame, on every screen that shows the chat.
+    /// Time O(names + bytes), space O(bytes).
+    void clickChatName();
     /// The auth form's field at `index`, or null when there is none there.
     /// Read a sign-in field.
     /// Time O(bytes), space O(bytes).
@@ -1219,6 +1223,16 @@ class App {
         std::uint64_t messageId;
     };
     std::vector<ChatDeleteButton> chatDeleteButtons_;
+    /// Players' names as last painted in the chat. A click on one opens
+    /// that player's profile, as `/profile` and a leaderboard row do.
+    struct ChatNameHit {
+        Rect bounds;
+        std::string name;
+    };
+    std::vector<ChatNameHit> chatNameHits_;
+    /// The name a press landed on, and where: a drag from it selects text.
+    std::string chatNamePressed_;
+    Vec2 chatNamePressedAt_;
     std::uint64_t chatDeletePending_ = 0;
     double chatDeleteUntil_ = 0;
     /// The channel strip as last painted -- each whole tab, and the checkbox

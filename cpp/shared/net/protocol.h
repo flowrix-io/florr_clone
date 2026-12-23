@@ -750,6 +750,8 @@ enum AchievementFlags : std::uint8_t {
 enum PlayerProfileViewFlags : std::uint8_t {
     /// The account has a session on the server right now.
     kProfileViewOnline = 1u << 0,
+    /// The account is muted. Set only for a moderator or an admin asking.
+    kProfileViewMuted = 1u << 1,
 };
 
 // ---------------------------------------------------------------------------

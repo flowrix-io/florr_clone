@@ -627,8 +627,8 @@ class CombatSystem {
         /// A Jelly: its shove does nothing to an Apex (people were bouncing
         /// apex mobs into other flowers with it).
         bool fromJelly = false;
-        /// A Honey: lures what it hits to its flower for kHoneyLureMillis
-        /// instead of slowing it.
+        /// A Honey: does not slow what it hits. It lures the mobs round its
+        /// flower instead (lureToHoney).
         bool fromHoney = false;
         /// A jelly: against a mob, its shove is a distance set by its own tier
         /// and gated by rarity (jellyMobShove) instead of `knockback` / mass.
@@ -1197,6 +1197,17 @@ class CombatSystem {
     // Time O(entities + flowers), space O(1) (amortized).
     bool standsAlone(World& world, Entity flower);
     std::vector<AuraSource> auras_;
+    /// A flower with a Honey out, and how far it draws mobs in from.
+    struct HoneySource {
+        Entity player = NULL_ENTITY;
+        Vec2 position;
+        double radius = 0;
+        Realm realm = Realm::Overworld;
+    };
+    std::vector<HoneySource> honeys_;
+    double nextHoneySweepMillis_ = 0;
+    /// Sends every mob round a flower with a Honey out after that flower.
+    void lureToHoney(World&, const SpatialGrid&, const ContentRegistry&, double nowMillis);
     std::vector<LightningSource> strikers_;
     std::vector<FieldSource> fields_;
     std::vector<ShotSource> shots_;

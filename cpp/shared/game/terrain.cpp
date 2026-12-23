@@ -1782,16 +1782,8 @@ Rect Terrain::realmBounds(Realm realm) const {
 
 // Get the longest side of a realm.
 // Time O(1), space O(1).
-Vec2 Terrain::cameraCentre(Vec2 target, Vec2 viewport, Realm realm) const {
-    if (isDiscRealm(realm) || (realm != Realm::Maze && !hasMap(realm))) return target;
-    const Rect bounds = realmBounds(realm);
-    const auto axis = [](double at, double view, double start, double length) {
-        if (!(view > 0.0) || !std::isfinite(at)) return at;
-        if (view >= length) return start + length * 0.5;
-        return clamp(at, start + view * 0.5, start + length - view * 0.5);
-    };
-    return {axis(target.x, viewport.x, bounds.x, bounds.w),
-            axis(target.y, viewport.y, bounds.y, bounds.h)};
+Vec2 Terrain::cameraCentre(Vec2 target, Vec2, Realm) const {
+    return target;
 }
 
 double Terrain::realmSize(Realm realm) const {
