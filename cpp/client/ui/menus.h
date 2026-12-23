@@ -1964,6 +1964,26 @@ class PlayerProfilePanel {
     enum class Tab { Overview, Index };
 
   private:
+    /// Mute and, for admins, Ban: on another player's card, and only for a
+    /// client the server has told it holds the standing. Drawn in `box`.
+    /// Render the staff controls.
+    /// Time O(bytes + T), space O(bytes + S).
+    void staffControls(MenuContext&, Rect box, const std::string& name, bool pointer);
+    std::string muteTime_ = "10m";
+    ui::TextFieldState muteField_;
+    /// Whether the account stands muted: the card's word, then each answer's.
+    bool muted_ = false;
+    /// When a mute given from this card runs out, or zero.
+    double mutedUntil_ = 0;
+    double mutedForSeconds_ = 0;
+    /// Ban asks once more before it is sent: until when that answer counts.
+    double banArmedUntil_ = 0;
+    /// What the last button came to, and the chat line its answer comes after.
+    std::string staffAnswer_;
+    std::uint64_t staffMark_ = 0;
+    bool staffWaiting_ = false;
+    double staffSentAt_ = 0;
+
     ui::Scroller scroll_;
     /// The card the scroll position belongs to: a new answer starts at the top.
     std::string shownName_;

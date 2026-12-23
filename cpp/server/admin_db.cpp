@@ -347,6 +347,10 @@ std::string lockedFieldReason(const std::string& field) {
         return "The admin flag, tier, owner and ban cannot be changed from the editor, for "
                "security. Use promote_admin, demote_admin, ban_admin and unban_admin.";
     }
+    if (field == "banned" || field == "bannedAt" || field == "bannedBy") {
+        return "A ban cannot be changed from the editor. Use /admin ban and /admin unban, which "
+               "also sign the player out.";
+    }
     if (field == "muteHistory") {
         return "The mute history is a record of who muted and unmuted the account; it cannot "
                "be changed here. Tier 1 admins read it with mute_history.";
@@ -821,6 +825,9 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
         updated.adminBannedAtMillis = account->adminBannedAtMillis;
         updated.adminBannedBy = account->adminBannedBy;
         updated.muteHistory = account->muteHistory;
+        updated.banned = account->banned;
+        updated.bannedAtMillis = account->bannedAtMillis;
+        updated.bannedBy = account->bannedBy;
         *account = std::move(updated);
         after = accountRecordJson(*account);
     } else {

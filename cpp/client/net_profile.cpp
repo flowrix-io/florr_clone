@@ -257,7 +257,9 @@ void NetClient::handlePlayerProfileView(ByteReader& reader) {
 
     PlayerProfileView next;
     next.name = reader.str();
-    next.online = (reader.u8() & net::kProfileViewOnline) != 0;
+    const std::uint8_t viewFlags = reader.u8();
+    next.online = (viewFlags & net::kProfileViewOnline) != 0;
+    next.muted = (viewFlags & net::kProfileViewMuted) != 0;
     next.lastSeenAgoMillis = finite(reader.f64());
     next.joined = reader.str();
     next.totalXp = finite(reader.f64());

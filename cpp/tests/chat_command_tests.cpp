@@ -2440,6 +2440,109 @@ TEST(an_admin_makes_a_chat_moderator_who_mutes_and_unmutes_players) {
     CHECK(!h.server.database().findUser("loud")->muted);
 }
 
+// Check that a mute given a time lifts itself when it is up.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_moderator_mutes_for_a_time_and_it_lifts_itself) {
+    // Create the test accounts.
+    // Callback time O(bytes * log records), space O(bytes).
+    Harness h("cmd-timed-mute", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "loud", "password7");
+        seedUser(path, "away", "password7");
+    });
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, loud;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, loud, "loud", "password7"));
+    universalTestWallMillis = h.server.database().nowMillis();
+    GameServerPeer::setDatabaseClock(h.server, universalTestWallClock);
+
+    for (const char* bad : {"10", "m", "0s", "10x", "-5m", "999d"}) {
+        CHECK(say(h, boss, std::string("/mod mute loud ") + bad));
+        CHECK(!h.server.database().findUser("loud")->muted);
+    }
+    CHECK(sawText(boss, "is not a time."));
+
+    CHECK(say(h, boss, "/mod mute loud 10m"));
+    CHECK(sawText(boss, "Muted loud for 10m."));
+    CHECK_EQ(h.server.database().findUser("loud")->mutedUntilMillis,
+             universalTestWallMillis + 10 * 60 * 1000);
+    // Check for the expected chat message.
+    // Callback time O(bytes * pattern), space O(bytes).
+    CHECK(h.stepUntil({&boss, &loud}, [&] { return sawText(loud, "muted by an admin for 10m"); }));
+    CHECK(say(h, loud, "hello there"));
+    CHECK(sawText(loud, "cannot send chat messages for another 10m"));
+    CHECK(say(h, boss, "/mod muted"));
+    CHECK(sawText(boss, "10m left"));
+
+    // Given again, the new time stands.
+    CHECK(say(h, boss, "/mod mute loud 10s"));
+    CHECK(sawText(boss, "Muted loud for 10s."));
+    CHECK(say(h, boss, "/mod mute away 1h30m"));
+    CHECK(sawText(boss, "Muted away for 1h 30m (offline)."));
+
+    universalTestWallMillis += 11 * 1000;
+    // Check for the expected chat message.
+    // Callback time O(bytes * pattern), space O(bytes).
+    CHECK(h.stepUntil({&boss, &loud}, [&] { return sawText(loud, "Your mute has ended."); }));
+    CHECK(!h.server.database().findUser("loud")->muted);
+    CHECK(h.server.database().findUser("away")->muted);
+    loud.sendChat("i am back");
+    // Check for the expected chat message.
+    // Callback time O(bytes * pattern), space O(bytes).
+    CHECK(h.stepUntil({&boss, &loud}, [&] { return sawText(boss, "i am back"); }));
+    GameServerPeer::setDatabaseClock(h.server, nullptr);
+}
+
+// Check that only a full admin bans, and that a ban shuts every way in.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_ban_signs_a_player_out_and_keeps_them_out_until_lifted) {
+    // Create the test accounts.
+    // Callback time O(bytes * log records), space O(bytes).
+    Harness h("cmd-ban", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "chief", "password7", true);
+        seedUser(path, "keeper", "password7");
+        seedUser(path, "cheat", "password7");
+    });
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, keeper, cheat;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, keeper, "keeper", "password7"));
+    CHECK(loginAs(h, cheat, "cheat", "password7"));
+    CHECK(say(h, boss, "/admin grant_mod keeper"));
+
+    // The command is refused by the account's own standing, moderators too.
+    CHECK(say(h, keeper, "/admin ban cheat"));
+    CHECK(say(h, cheat, "/admin ban keeper"));
+    CHECK(sawText(keeper, "Command does not exist."));
+    CHECK(!h.server.database().findUser("cheat")->banned);
+    CHECK(!h.server.database().findUser("keeper")->banned);
+
+    CHECK(say(h, boss, "/admin ban boss"));
+    CHECK(sawText(boss, "You cannot ban yourself."));
+    CHECK(say(h, boss, "/admin ban chief"));
+    CHECK(!h.server.database().findUser("chief")->banned);
+
+    CHECK(say(h, boss, "/admin ban cheat"));
+    CHECK(sawText(boss, "Banned cheat."));
+    // Check whether the session has ended.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil({&boss, &cheat}, [&] { return !cheat.haveSession(); }));
+    CHECK_EQ(cheat.authMessage, std::string("This account is banned."));
+    CHECK(say(h, boss, "/admin list_bans"));
+    CHECK(sawText(boss, "cheat \xE2\x80\x94 by boss"));
+
+    NetClient again;
+    CHECK(!loginAs(h, again, "cheat", "password7"));
+    CHECK_EQ(again.authMessage, std::string("This account is banned."));
+
+    CHECK(say(h, boss, "/admin unban cheat"));
+    CHECK(sawText(boss, "Unbanned cheat."));
+    NetClient back;
+    CHECK(loginAs(h, back, "cheat", "password7"));
+}
+
 // Check that chat deletion checks current standing and removes exactly one line and its bubble.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(chat_deletion_checks_current_standing_and_removes_exactly_one_line_and_its_bubble) {

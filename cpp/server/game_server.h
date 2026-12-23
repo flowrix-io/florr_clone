@@ -1541,7 +1541,7 @@ class GameServer : public net::TransportHandler {
     /// asker's own. Works for an account that is offline: it reads the saved
     /// row, so what an online account shows is the row as last written. An
     /// account that hides its card (Account::profileHidden) is shown only to
-    /// itself and to an admin; anyone else is told in chat that it is private.
+    /// itself, admins and moderators; anyone else is told in chat it is private.
     /// (profile_view.cpp)
     /// Send the player profile view.
     /// Time O(n^2 log n + T), space O(bytes + stacks + S) (amortized).
@@ -2514,7 +2514,23 @@ class GameServer : public net::TransportHandler {
     /// True when the account's flag changed.
     /// Set the muted.
     /// Time O(bytes + T), space O(bytes + S).
-    bool setMuted(const Session& session, const std::string& username, bool muting, std::string& said);
+    /// `forMillis` makes a mute that lifts itself after that long; zero is one
+    /// that stands until somebody unmutes them.
+    bool setMuted(const Session& session, const std::string& username, bool muting, std::string& said,
+                  std::int64_t forMillis = 0);
+    /// Clears `username`'s timed mute if it has run out, and tells the player.
+    void liftExpiredMute(const std::string& username);
+    /// Lifts the timed mutes of the players who are on, once a second.
+    void stepMutes(double nowMillis);
+    double nextMuteCheckMillis_ = 0;
+    /// Bars an account from the game, or lets it back in: `/admin ban` and
+    /// `/admin unban`. A full admin only, never themselves nor an admin of
+    /// their own tier or above. Signs the account out everywhere. True when
+    /// the ban changed.
+    bool setBanned(const Session& session, const std::string& username, bool banning,
+                   std::string& said);
+    /// What a banned player is told, at the door and on the way out.
+    static constexpr const char* kBannedReason = "This account is banned.";
     /// The accounts a console account command (clear_skin_votes, mute,
     /// grant_mod, block_guests, ...) was given in `words[from...]`: usernames,
     /// each an account exactly, or -- once any word holds a search's `:`, `<`,
@@ -2543,7 +2559,8 @@ class GameServer : public net::TransportHandler {
     /// Puts one mute or unmute by `session` on `account`'s mute history.
     /// Note the mute.
     /// Time O(bytes + entries), space O(bytes).
-    void noteMute(Account& account, const Session& session, bool muted, bool all) const;
+    void noteMute(Account& account, const Session& session, bool muted, bool all,
+                  std::int64_t forMillis = 0) const;
 
     /// What an admin command's `<player>` argument resolved to.
     ///
@@ -3310,8 +3327,7 @@ class GameServer : public net::TransportHandler {
     void openAfkCheck(Session& session, net::Connection& peer, double nowMillis);
     /// One player's AFK check, by connection.
     struct AfkWatch {
-        double playedMillis = 0;      ///< time in the world since the last check
-        double dueAfterMillis = 0;    ///< played time the next check is due at
+        double playedMillis = 0;      ///< time in the world since the last mark or check
         double lastSeenMillis = 0;
         std::uint32_t id = 0;         ///< nonzero while a check is open
         std::vector<int> path;

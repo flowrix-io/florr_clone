@@ -299,6 +299,7 @@ const Fixture& fixture() {
               "sting":{"name":"Sting","damage":10,"health":5,"size":1,"knockback":2,"damageCooldown":500},
               "plain":{"name":"Plain","damage":10,"health":5,"size":1},
               "jelly":{"name":"Jelly","damage":1,"health":5,"size":1,"knockback":15},
+              "honey":{"name":"Honey","damage":10,"health":10,"size":1},
               "venom":{"name":"Venom","damage":1,"health":5,"size":1,"poison":0.01,"poisonDuration":2000},
               "spore":{"name":"Spore","damage":0,"health":6,"size":1,"knockback":3,"poison":0.01,"poisonDuration":2000},
               "burr":{"name":"Burr","damage":5,"health":5,"size":1,"armorReduction":1.5},
@@ -356,6 +357,48 @@ const Fixture& fixture() {
 }
 
 } // namespace
+
+// ---------------------------------------------------------------------------
+// Honey
+// ---------------------------------------------------------------------------
+
+// Check that a honey lures every mob round its flower, hit or not.
+// Time O(T), space O(S) (including step()).
+TEST(a_honey_lures_every_mob_near_its_flower_and_not_only_what_it_hits) {
+    const Fixture& f = fixture();
+    const std::uint16_t honey = f.registry.petalIndex("honey");
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    Loadout loadout;
+    loadout.slots[0].configIndex = honey;
+    loadout.slots[0].rarity = Rarity::Common;
+    a.world.add<Loadout>(player, loadout);
+    const Entity near = a.mob({1300, 1000}, 100.0);
+    const Entity behind = a.mob({1000, 700}, 100.0);
+    const Entity far = a.mob({2000, 1000}, 100.0);
+    const Entity pet = a.mob({1050, 1000}, 100.0);
+    a.world.add<Pet>(pet);
+
+    // Get the flower a mob is lured by.
+    // Callback time O(1), space O(1).
+    const auto lurer = [&](Entity mob) {
+        const Afflictions* lure = a.world.tryGet<Afflictions>(mob);
+        return lure != nullptr ? lure->luredBy : NULL_ENTITY;
+    };
+    a.step(1000.0, f.registry);
+    CHECK_EQ(lurer(near), player);
+    CHECK_EQ(lurer(behind), player);
+    CHECK_EQ(lurer(far), NULL_ENTITY);
+    CHECK_EQ(lurer(pet), NULL_ENTITY);
+    CHECK_NEAR(a.world.get<Afflictions>(near).luredUntilMillis, 31000.0, 1e-6);
+
+    // Broken, it draws nothing: the lure already on a mob is left to run out.
+    a.world.get<Loadout>(player).slots[0].broken = true;
+    a.world.get<Transform>(far).position = {1200, 1000};
+    a.step(2000.0, f.registry);
+    CHECK_EQ(lurer(far), NULL_ENTITY);
+    CHECK_NEAR(a.world.get<Afflictions>(near).luredUntilMillis, 31000.0, 1e-6);
+}
 
 // ---------------------------------------------------------------------------
 // applyDamage: the single path

@@ -293,6 +293,11 @@ void GameServer::handleLogin(Session& session, net::Connection& connection, Byte
     }
     // A player who signed in is not what the limit is for.
     accountLimits_.refundLoginAttempt(address);
+    // Said only to somebody who has the password.
+    if (account->banned) {
+        sendAuthResult(connection, net::AuthStatus::BadCredentials, "", "", kBannedReason);
+        return;
+    }
 
     signInAs(session, std::string(account->id), std::string(account->username), {});
     welcomeSignedIn(session, connection);
@@ -313,6 +318,11 @@ void GameServer::handleResume(Session& session, net::Connection& connection, Byt
     const Database::Session* record = database_.resolveSession(token);
     if (!record) {
         sendAuthResult(connection, net::AuthStatus::SessionExpired, "", "", "Please log in again.");
+        return;
+    }
+    if (const Account* account = std::as_const(database_).findUserById(record->userId);
+        account != nullptr && account->banned) {
+        sendAuthResult(connection, net::AuthStatus::SessionExpired, "", "", kBannedReason);
         return;
     }
 

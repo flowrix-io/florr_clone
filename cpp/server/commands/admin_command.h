@@ -209,6 +209,12 @@ class GameServer::AdminCommand {
     // Mute or unmute a player.
     // Time O(names + bytes + T), space O(bytes + names + S) (amortized).
     void changeMute();
+    // Ban or unban a player.
+    // Time O(names * sessions * bytes + T), space O(bytes + names + S) (amortized).
+    void changeBan();
+    // List the banned accounts.
+    // Time O(names * bytes + rows * bytes), space O(names + bytes) (amortized).
+    void listBans();
     // Update moderator access.
     // Time O(n^3 + T), space O(bytes + ids + S) (amortized).
     void changeModerator();

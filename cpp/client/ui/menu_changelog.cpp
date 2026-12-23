@@ -708,6 +708,16 @@ constexpr ChangelogEntry kChangelog[] = {
         "Bugfixes and optimizations",
         "Boost now only activates with button in shop",
      }},
+    {"December 22, 2026",
+     {
+        "Honey now lures every mob around you, not only the ones it hits",
+        "Moderators can mute for a set time: /mod mute <player> 10s/10m/1h",
+        "Mute and Ban buttons on player profiles for moderators and admins",
+        "Click a player's name in chat to open their profile",
+        "Mob Gallery shows your total kills of each rarity",
+        "The camera always follows your flower again, even zoomed out at map edges",
+        "AFK checks now have a 50/50 chance every 30 minutes, at a random spot on the screen",
+     }},
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));

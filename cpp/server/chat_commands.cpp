@@ -17,6 +17,7 @@
 #include "server/game_server_internal.h"
 #include "server/commands/arguments.h"
 #include "server/text.h"
+#include "shared/game/mute_time.h"
 
 namespace flix {
 using namespace command;
@@ -61,8 +62,56 @@ bool GameServer::speakerMuted(const Session& session, net::Connection& connectio
     // The mutable lookup would invalidate the cached account on every message.
     const Account* account = std::as_const(database_).findUser(session.username);
     if (account == nullptr || !account->muted) return false;
+    const std::int64_t now = database_.nowMillis();
+    if (account->muteExpired(now)) {
+        liftExpiredMute(session.username);
+        return false;
+    }
+    if (account->mutedUntilMillis != 0) {
+        sendSystem(connection, "<span style=\"color: #ff8866;\">You are muted and cannot send chat "
+                               "messages for another " +
+                                   mute_time::label(account->mutedUntilMillis - now) + ".</span>");
+        return true;
+    }
     sendSystem(connection, kMutedNotice);
     return true;
+}
+
+// Clear a timed mute that has run out, and tell its player.
+// Time O(sessions * bytes + bytes), space O(bytes).
+void GameServer::liftExpiredMute(const std::string& username) {
+    const Account* seen = std::as_const(database_).findUser(username);
+    if (seen == nullptr || !seen->muteExpired(database_.nowMillis())) return;
+    Account* account = database_.findUser(username);
+    account->muted = false;
+    account->mutedAtMillis = 0;
+    account->mutedUntilMillis = 0;
+    account->mutedBy.clear();
+    database_.markDirty();
+    if (Session* holder = sessionForUser(account->username)) {
+        if (net::Connection* peer = listener_.find(holder->connection)) {
+            sendSystem(*peer, "<span style=\"color: #6eff6e;\">Your mute has ended. You can send "
+                              "chat messages again.</span>");
+        }
+    }
+}
+
+// Lift the timed mutes of the players who are on, once a second. Anyone
+// offline has theirs lifted the first time it is asked about.
+// Time O(sessions * bytes + T), space O(bytes + S).
+void GameServer::stepMutes(double nowMillis) {
+    if (nowMillis < nextMuteCheckMillis_) return;
+    nextMuteCheckMillis_ = nowMillis + 1000.0;
+    const std::int64_t now = database_.nowMillis();
+    std::vector<std::string> over;
+    for (const auto& entry : sessions_) {
+        const Session& session = entry.second;
+        if (!session.authenticated()) continue;
+        const Account* account = std::as_const(database_).findUserById(session.userId);
+        if (account != nullptr && account->muteExpired(now)) over.push_back(account->username);
+    }
+    for (const std::string& name : over)
+        liftExpiredMute(name);
 }
 
 // Check the chat moderator.
@@ -93,7 +142,8 @@ std::string GameServer::muteStanding(const Session& session) const {
 
 // Note the mute.
 // Time O(bytes + entries), space O(bytes).
-void GameServer::noteMute(Account& account, const Session& session, bool muted, bool all) const {
+void GameServer::noteMute(Account& account, const Session& session, bool muted, bool all,
+                          std::int64_t forMillis) const {
     Account::MuteEvent event;
     event.atMillis = database_.nowMillis();
     event.muted = muted;
@@ -101,13 +151,16 @@ void GameServer::noteMute(Account& account, const Session& session, bool muted, 
     event.byId = session.userId;
     event.standing = muteStanding(session);
     event.all = all;
+    event.forMillis = forMillis;
     account.noteMute(std::move(event));
 }
 
 // Set the muted.
 // Time O(bytes + T), space O(bytes + S).
 bool GameServer::setMuted(const Session& session, const std::string& username, bool muting,
-                          std::string& said) {
+                          std::string& said, std::int64_t forMillis) {
+    // A mute that ran out while its player was away is no mute.
+    liftExpiredMute(username);
     const bool admin = effectiveAdmin(session);
     // Straight to the account, so an offline player can be muted too: the
     // flag is persisted and outlives the session. By account name alone: a
@@ -141,7 +194,10 @@ bool GameServer::setMuted(const Session& session, const std::string& username, b
             return false;
         }
     }
-    if (seen->muted == muting) {
+    // A mute given again with a time, or a timed one given again without,
+    // replaces the one that stands.
+    const bool retimed = muting && seen->muted && (forMillis != 0 || seen->mutedUntilMillis != 0);
+    if (seen->muted == muting && !retimed) {
         said = seen->username + " is already " + (muting ? "muted." : "not muted.");
         return false;
     }
@@ -149,10 +205,13 @@ bool GameServer::setMuted(const Session& session, const std::string& username, b
     account->muted = muting;
     account->mutedAtMillis = muting ? database_.nowMillis() : 0;
     account->mutedBy = muting ? session.username : std::string();
-    noteMute(*account, session, muting, false);
+    account->mutedUntilMillis = muting && forMillis != 0 ? account->mutedAtMillis + forMillis : 0;
+    noteMute(*account, session, muting, false, muting ? forMillis : 0);
     database_.markDirty();
-    std::printf("[chat] %s (%s) %s %s\n", session.username.c_str(), muteStanding(session).c_str(),
-                muting ? "muted" : "unmuted", account->username.c_str());
+    const std::string span =
+        muting && forMillis != 0 ? " for " + mute_time::label(forMillis) : std::string();
+    std::printf("[chat] %s (%s) %s %s%s\n", session.username.c_str(), muteStanding(session).c_str(),
+                muting ? "muted" : "unmuted", account->username.c_str(), span.c_str());
 
     Session* holder = sessionForUser(account->username);
     if (holder != nullptr) {
@@ -160,13 +219,77 @@ bool GameServer::setMuted(const Session& session, const std::string& username, b
             sendSystem(*peer, muting ? std::string("<span style=\"color: #ff8866;\">You have been "
                                                    "muted by ") +
                                            (admin ? "an admin" : "a moderator") +
-                                           " and can no longer send chat messages.</span>"
+                                           (span.empty()
+                                                ? std::string(" and can no longer send chat messages.")
+                                                : span + ". You cannot send chat messages until then.") +
+                                           "</span>"
                                      : "<span style=\"color: #6eff6e;\">You have been unmuted and "
                                        "can send chat messages again.</span>");
         }
     }
-    said = std::string(muting ? "Muted " : "Unmuted ") + account->username +
+    said = std::string(muting ? "Muted " : "Unmuted ") + account->username + span +
            (holder != nullptr ? "." : " (offline).");
+    return true;
+}
+
+// Ban an account from the game, or lift its ban.
+// Time O(sessions * bytes + T), space O(bytes + S).
+bool GameServer::setBanned(const Session& session, const std::string& username, bool banning,
+                           std::string& said) {
+    // Read off the session each time, whatever the client that sent this
+    // believes. A full admin's act, as ban_admin and grant_mod are: a console
+    // lent for one life must not lock an account out for good.
+    if (!session.admin) {
+        said = "Only a full admin can ban or unban players.";
+        return false;
+    }
+    const Account* seen = std::as_const(database_).findUser(username);
+    if (seen == nullptr) {
+        said = "No account named \"" + username + "\" exists.";
+        return false;
+    }
+    if (seen->id == session.userId) {
+        said = "You cannot ban yourself.";
+        return false;
+    }
+    // Downward only, as ban_admin is.
+    if (seen->admin && seen->adminTier <= adminTier(session)) {
+        said = seen->username + " is " + adminTierLabel(seen->adminTier) +
+               ". You can only ban admins of a lower tier than your own.";
+        return false;
+    }
+    if (seen->banned == banning) {
+        said = seen->username + (banning ? " is already banned." : " is not banned.");
+        return false;
+    }
+    Account* account = database_.findUser(username);
+    account->banned = banning;
+    account->bannedAtMillis = banning ? database_.nowMillis() : 0;
+    account->bannedBy = banning ? session.username : std::string();
+    database_.markDirty();
+    const std::string name = account->username;
+    const std::string userId = account->id;
+    std::printf("[admin] %s (%s) %s %s\n", session.username.c_str(),
+                adminTierLabel(adminTier(session)).c_str(), banning ? "banned" : "unbanned",
+                name.c_str());
+    bool online = false;
+    if (banning) {
+        // Every way in it holds, then every socket signed into it: as a
+        // logout does (handleLogout), which saves the flower first.
+        database_.revokeSessionsForUser(name);
+        for (auto& [id, other] : sessions_) {
+            if (!other.authenticated() || other.userId != userId) continue;
+            online = true;
+            signOut(other);
+            if (net::Connection* peer = listener_.find(id)) {
+                sendAuthResult(*peer, net::AuthStatus::SessionExpired, "", "", kBannedReason);
+            }
+        }
+    }
+    // Not lost to a crash before the next persist.
+    database_.maybeSave(monotonicMillis());
+    said = std::string(banning ? "Banned " : "Unbanned ") + name +
+           (banning && !online ? " (offline)." : ".");
     return true;
 }
 

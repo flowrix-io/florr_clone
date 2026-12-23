@@ -12,7 +12,7 @@
 // can trail the server the flower is on by a few seconds).
 //
 // An account may keep its card private (the Account card's switch,
-// Account::profileHidden): then only its owner and an admin are shown it, and
+// Account::profileHidden): then only its owner and staff are shown it, and
 // anyone else is told so in chat.
 
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
@@ -111,10 +111,10 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
         sendSystem(connection, "No player named <b>" + escapedMarkup(lookup) + "</b>.");
         return;
     }
-    // The owner's choice, held on the account: nobody but the owner and an
-    // admin reads a hidden card. Compared by account id, never by the name
+    // The owner's choice, held on the account: nobody but the owner, an admin
+    // and a chat moderator reads a hidden card. Compared by account id, never by the name
     // typed -- any capitalisation of a name finds the same account.
-    if (account->profileHidden && account->id != session.userId && !effectiveAdmin(session)) {
+    if (account->profileHidden && account->id != session.userId && !chatModerates(session)) {
         sendSystem(connection, "<b>" + escapedMarkup(account->username) + "</b>'s profile is private.");
         return;
     }
@@ -176,7 +176,12 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
     ByteWriter w(256 + bag.size() * 7);
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::PlayerProfileView));
     w.str(account->username);
-    w.u8(online ? net::kProfileViewOnline : 0);
+    std::uint8_t viewFlags = online ? net::kProfileViewOnline : 0;
+    // What turns the card's Mute into an Unmute, and nobody else's business.
+    if (account->muted && !account->muteExpired(now) && chatModerates(session)) {
+        viewFlags |= net::kProfileViewMuted;
+    }
+    w.u8(viewFlags);
     w.f64(lastSeenAgo);
     w.str(utcDate(account->createdAtMillis));
     w.f64(record.totalXp);

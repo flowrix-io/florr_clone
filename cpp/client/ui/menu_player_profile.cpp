@@ -36,6 +36,8 @@
 #include "client/ui/touch_scroll.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
+#include "shared/game/markup.h"
+#include "shared/game/mute_time.h"
 #include "shared/game/rarity.h"
 
 namespace flix {
@@ -111,6 +113,24 @@ constexpr int kTierColumns = kLadderRarityCount + 1;
 // Time O(1), space O(1).
 constexpr Rarity indexRarity(int column) {
     return column < kLadderRarityCount ? static_cast<Rarity>(column) : Rarity::Universal;
+}
+
+// The staff card over the level bar: Mute with its time, then Ban.
+constexpr double kStaffRow = 32.0;
+constexpr double kStaffGap = 6.0;
+constexpr double kStaffAnswerHeight = 18.0;
+constexpr double kMuteButtonWidth = 84.0;
+constexpr std::uint32_t kMuteFill = 0xD98E32u;
+constexpr std::uint32_t kUnmuteFill = 0x4FA84Fu;
+constexpr std::uint32_t kBanFill = 0xAE5B58u;
+constexpr std::uint32_t kBanArmedFill = 0xCC2222u;
+/// How long "Are you sure?" waits for the second click.
+constexpr double kBanArmedSeconds = 4.0;
+/// How long a button waits for the server's answer before it can be tried again.
+constexpr double kStaffAnswerSeconds = 3.0;
+/// Time O(1), space O(1).
+constexpr double staffHeight(bool admin) {
+    return kMenuPadding * 2 + kStaffRow + (admin ? kStaffGap + kStaffRow : 0.0) + kStaffAnswerHeight;
 }
 
 constexpr std::uint32_t kOnline = 0x6EFF6Eu;
@@ -578,6 +598,143 @@ void PlayerProfilePanel::reset() {
     scroll_ = {};
     shownName_.clear();
     tab_ = Tab::Overview;
+    muteField_.blur();
+    banArmedUntil_ = 0;
+    staffAnswer_.clear();
+    staffWaiting_ = false;
+}
+
+// Render the staff controls.
+// Time O(bytes + T), space O(bytes + S).
+void PlayerProfilePanel::staffControls(MenuContext& ctx, Rect box, const std::string& name,
+                                       bool pointer) {
+    Canvas& canvas = ctx.canvas;
+    const Vec2 mouse = ctx.mouse();
+    const double now = ctx.timeSeconds;
+    // What the server last said this account is. Only what is drawn hangs on
+    // it: the server looks the account up again on every command.
+    const bool admin = ctx.net.isSkinAdmin();
+    panelCard(canvas, box, kAccountSkin);
+    const double left = box.x + kMenuPadding;
+    const double inner = box.w - kMenuPadding * 2;
+
+    // Send a command and wait for its answer.
+    // Callback time O(bytes), space O(bytes).
+    const auto send = [&](const std::string& line) {
+        staffMark_ = ctx.net.chatSequence();
+        staffSentAt_ = now;
+        staffWaiting_ = true;
+        staffAnswer_ = "...";
+        ctx.net.sendChat(line);
+    };
+    // Draw one button.
+    // Callback time O(bytes + pixels), space O(bytes + pixels).
+    const auto press = [&](Rect r, const std::string& label, std::uint32_t fill, bool enabled) {
+        const bool hovered = enabled && pointer && r.contains(mouse);
+        ButtonStyle look;
+        look.fill = fill;
+        look.textSize = 14.0;
+        look.outlineWidth = 3.0;
+        look.radius = kMenuRadius;
+        look.enabled = enabled;
+        button(canvas, r, label, hovered, hovered && ctx.window.mouseDown(MouseButton::Left), look);
+        return hovered && ctx.released();
+    };
+
+    // Mute, for as long as the box says -- or Unmute, in place of both, while
+    // the account stands muted.
+    if (muted_ && mutedUntil_ > 0 && now >= mutedUntil_) {
+        muted_ = false;
+        mutedUntil_ = 0;
+        staffAnswer_.clear();
+    }
+    const Rect field{left, box.y + kMenuPadding, inner - kMuteButtonWidth - kStaffGap, kStaffRow};
+    const Rect mute{field.right() + kStaffGap, field.y, kMuteButtonWidth, kStaffRow};
+    std::int64_t millis = 0;
+    if (muted_) {
+        muteField_.blur();
+        if (press(Rect{left, field.y, inner, kStaffRow}, "Unmute", kUnmuteFill, !staffWaiting_) &&
+            (ctx.net.isSkinAdmin() || ctx.net.isChatModerator())) {
+            send("/mod unmute " + name);
+        }
+    } else {
+        inputField(canvas, field, muteTime_, "10s, 10m, 1h", muteField_.focused, now, &muteField_);
+        trackTextMouse(ctx.window, muteField_, field, inputFieldRun(field, muteTime_, muteField_),
+                       muteTime_, now);
+    }
+    bool entered = false;
+    if (muteField_.focused) {
+        ctx.wantsText = true;
+        TextEditOptions typing;
+        typing.maxBytes = 12;
+        typing.asciiOnly = true;
+        editText(ctx.window, muteTime_, muteField_, now, typing);
+        entered = ctx.window.keyPressed(Key::Enter);
+        if (ctx.window.keyPressed(Key::Escape)) muteField_.blur();
+    }
+    const bool valid = mute_time::parse(muteTime_, millis);
+    if (!muted_ && (press(mute, "Mute", kMuteFill, valid && !staffWaiting_) || (entered && valid)) &&
+        (ctx.net.isSkinAdmin() || ctx.net.isChatModerator())) {
+        muteField_.blur();
+        mutedForSeconds_ = static_cast<double>(millis) / 1000.0;
+        send("/mod mute " + name + " " + muteTime_);
+    }
+
+    double y = field.bottom();
+    if (admin) {
+        const Rect ban{left, y + kStaffGap, inner, kStaffRow};
+        const bool armed = now < banArmedUntil_;
+        if (press(ban, armed ? "Are you sure?" : "Ban", armed ? kBanArmedFill : kBanFill, true)) {
+            if (armed && ctx.net.isSkinAdmin()) {
+                banArmedUntil_ = 0;
+                send("/admin ban " + name);
+            } else {
+                banArmedUntil_ = now + kBanArmedSeconds;
+            }
+        } else if (armed && ctx.released()) {
+            // A click anywhere else takes it back.
+            banArmedUntil_ = 0;
+        }
+        y = ban.bottom();
+    }
+
+    // The answer comes as a line of system chat, which this card covers.
+    if (staffWaiting_ && now - staffSentAt_ > kStaffAnswerSeconds) {
+        staffWaiting_ = false;
+        staffAnswer_ = "No answer. Try again.";
+    }
+    if (staffWaiting_) {
+        const std::vector<ChatLine>& chat = ctx.net.chat();
+        const std::uint64_t fresh = ctx.net.chatSequence() - staffMark_;
+        for (std::size_t i = chat.size() - std::min<std::size_t>(chat.size(), fresh); i < chat.size();
+             ++i) {
+            if (chat[i].channel != net::ChatChannel::System || isSuperBossLine(chat[i])) continue;
+            const std::string said = markupPlainText(chat[i].text);
+            if (said.rfind("[ADMIN]", 0) == 0) continue;
+            staffAnswer_ = said;
+            staffWaiting_ = false;
+            // The answer says how the account stands now, whoever got there first.
+            if (said.rfind("Muted ", 0) == 0) {
+                muted_ = true;
+                mutedUntil_ = now + mutedForSeconds_;
+            } else if (said.rfind("Unmuted ", 0) == 0 ||
+                       said.find(" is already not muted.") != std::string::npos) {
+                muted_ = false;
+                mutedUntil_ = 0;
+            } else if (said.find(" is already muted.") != std::string::npos) {
+                muted_ = true;
+                mutedUntil_ = 0;
+            }
+            break;
+        }
+    }
+    const std::string line = !staffAnswer_.empty() ? staffAnswer_
+                             : valid || muted_    ? std::string()
+                                                  : std::string("Time: 10s, 10m, 1h or 1d");
+    if (!line.empty()) {
+        text(canvas, ellipsize(line, 12.0, inner), box.x + box.w * 0.5, y + kStaffAnswerHeight * 0.5 + 3.0,
+             style(12.0, kPaper, Align::Centre));
+    }
 }
 
 // Get the preferred width.
@@ -607,6 +764,12 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
         scroll_.offset = 0;
         shownName_ = view.name;
         tab_ = Tab::Overview;
+        muted_ = view.muted;
+        mutedUntil_ = 0;
+        muteField_.blur();
+        banArmedUntil_ = 0;
+        staffAnswer_.clear();
+        staffWaiting_ = false;
     }
 
     bool keepOpen = true;
@@ -661,7 +824,12 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
     const double groupWidth = sideWidth + kPad + width + kScrollbarLane;
     const double groupLeft = panel.x + std::max(kPad, (panel.w - groupWidth) * 0.5);
 
-    const double sideHeight = kBarHeight + kSectionGap + kStatPad * 2 +
+    // The staff card goes first, so a short window clips the counters, not it.
+    // Never on one's own card: nobody mutes or bans themselves.
+    const bool staff = (ctx.net.isSkinAdmin() || ctx.net.isChatModerator()) &&
+                       view.name != ctx.net.profile().username;
+    const double staffSpace = staff ? staffHeight(ctx.net.isSkinAdmin()) + kSectionGap : 0.0;
+    const double sideHeight = staffSpace + kBarHeight + kSectionGap + kStatPad * 2 +
                               static_cast<double>(statsOf(view).size()) * (kRowHeight + kRowGap) -
                               kRowGap;
     const Rect side{groupLeft, areaTop + std::max(0.0, (areaHeight - sideHeight) * 0.5), sideWidth,
@@ -675,10 +843,18 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
     canvas.rect(static_cast<float>(side.x - 4.0), static_cast<float>(areaTop),
                 static_cast<float>(side.w + 8.0), static_cast<float>(areaHeight));
     canvas.clip();
-    levelBar(canvas, Rect{side.x, side.y, side.w, kBarHeight}, view);
+    if (staff) {
+        staffControls(ctx, Rect{side.x, side.y, side.w, staffSpace - kSectionGap}, view.name,
+                      inPanel && !ctx.window.touchScrolling());
+    } else {
+        muteField_.blur();
+    }
+    const double statsTop = side.y + staffSpace;
+    levelBar(canvas, Rect{side.x, statsTop, side.w, kBarHeight}, view);
     asked = counters(
         canvas, ctx,
-        Rect{side.x, side.y + kBarHeight + kSectionGap, side.w, side.h - kBarHeight - kSectionGap},
+        Rect{side.x, statsTop + kBarHeight + kSectionGap, side.w,
+             side.h - staffSpace - kBarHeight - kSectionGap},
         view, showing, inPanel && side.contains(mouse));
     canvas.restore();
 

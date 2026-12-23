@@ -377,8 +377,6 @@ void App::drawHud(Canvas& canvas, double time) {
         text(canvas, buf, kHudXpX + kHudXpWidth * 0.5, kHudXpY + kHudXpHeight + 14.0, boostStyle);
     }
 
-    drawAfkCheck(canvas);
-
     // Over the HUD and under everything the menu system paints. A panel is the
     // one thing that takes the controls away, and it takes them away entirely
     // -- see touchControlsVisible -- so there is no case where a card lands on
@@ -401,9 +399,8 @@ void App::drawAfkCheck(Canvas& canvas) {
     constexpr double kCell = 34.0;
     const double gridW = afk_check::kCols * kCell;
     const double gridH = afk_check::kRows * kCell;
-    const Rect card{window_.width() * 0.5 - (gridW + 40.0) * 0.5, 110.0, gridW + 40.0,
-                    gridH + 96.0};
-    afk.card = {card.x, card.y, card.w, card.h};
+    afk.card = afk_view::placeCard(afk, window_.width(), window_.height(), gridW + 40.0, gridH + 96.0);
+    const Rect card{afk.card.x, afk.card.y, afk.card.w, afk.card.h};
     const double gx = card.x + 20.0;
     const double gy = card.y + 66.0;
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};

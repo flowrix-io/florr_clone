@@ -1032,6 +1032,8 @@ void GameServer::tick(double nowMillis) {
         nextMarketExpiryCheckMillis_ = nowMillis + 1000;
         expireMarketListings();
     }
+    // Above the idle gate: a muted player waiting on the title screen can chat.
+    stepMutes(nowMillis);
     tickPhaseCount_ = 0;
     if (!bossClocksRestored_) restoreBossClocks(nowMillis);
     tickStartedMillis_ = monotonicMillis();
@@ -1704,9 +1706,10 @@ namespace flix {
 // -- AFK check (shared/game/afk_check.h) ---------------------------------------
 
 namespace {
-/// Played time between checks: somewhere in this window, fresh each time.
-constexpr double kAfkCheckMinMillis = 20.0 * 60.0 * 1000.0;
-constexpr double kAfkCheckMaxMillis = 40.0 * 60.0 * 1000.0;
+/// Every this much played time a coin is tossed for a check, so nobody can
+/// tell which mark will ask.
+constexpr double kAfkMarkMillis = 30.0 * 60.0 * 1000.0;
+constexpr double kAfkMarkChance = 0.5;
 /// A flower that has not touched its movement for this long gets one now.
 constexpr double kAfkIdleMillis = 5.0 * 60.0 * 1000.0;
 /// ...but not again sooner than this after the last.
@@ -1720,9 +1723,6 @@ void GameServer::stepAfkChecks(double nowMillis) {
         AfkWatch& watch = afkWatch_[session.connection];
         const double dt = watch.lastSeenMillis > 0 ? std::max(0.0, nowMillis - watch.lastSeenMillis) : 0.0;
         watch.lastSeenMillis = nowMillis;
-        if (watch.dueAfterMillis <= 0) {
-            watch.dueAfterMillis = rng_.range(kAfkCheckMinMillis, kAfkCheckMaxMillis);
-        }
         net::Connection* peer = listener_.find(session.connection);
         if (!session.playing() || peer == nullptr) {
             // Off the field: nothing is due, and an open check is dropped.
@@ -1734,7 +1734,6 @@ void GameServer::stepAfkChecks(double nowMillis) {
                 // Out of time: back to the title screen, as an admin's kick.
                 watch.id = 0;
                 watch.playedMillis = 0;
-                watch.dueAfterMillis = rng_.range(kAfkCheckMinMillis, kAfkCheckMaxMillis);
                 leaveWorld(session);
                 ByteWriter w;
                 w.u8(static_cast<std::uint8_t>(net::ServerMessage::LeftWorld));
@@ -1751,7 +1750,12 @@ void GameServer::stepAfkChecks(double nowMillis) {
         const PlayerInput* input = world_.tryGet<PlayerInput>(session.entity);
         const bool idle = input != nullptr && input->stillMillis >= kAfkIdleMillis &&
                           watch.playedMillis >= kAfkIdleGapMillis;
-        if (watch.playedMillis < watch.dueAfterMillis && !idle) continue;
+        if (!idle) {
+            if (watch.playedMillis < kAfkMarkMillis) continue;
+            // At the mark, either way the next one is thirty minutes off.
+            watch.playedMillis = 0;
+            if (rng_.range(0.0, 1.0) >= kAfkMarkChance) continue;
+        }
 
         openAfkCheck(session, *peer, nowMillis);
     }
@@ -1774,7 +1778,6 @@ void GameServer::openAfkCheck(Session& session, net::Connection& peer, double no
     watch.sentMillis = nowMillis;
     watch.deadlineMillis = nowMillis + afk_check::kAnswerSeconds * 1000.0;
     watch.playedMillis = 0;
-    watch.dueAfterMillis = rng_.range(kAfkCheckMinMillis, kAfkCheckMaxMillis);
     sendNotice(peer, net::NoticeSeverity::Info,
                std::string(afk_check::kTag) + std::to_string(watch.id) + ":" +
                    afk_check::encodePath(watch.path) + ":" +

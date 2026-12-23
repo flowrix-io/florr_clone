@@ -5,13 +5,14 @@
 #include "server/text.h"
 #include "server/chat_moderation.h"
 #include "server/guilds.h"
+#include "shared/game/mute_time.h"
 
 namespace flix {
 using namespace command;
 
 namespace {
 constexpr const char* kModCommands =
-    "Moderator commands: /mod mute <username>, /mod unmute <username>, /mod muted (who is "
+    "Moderator commands: /mod mute <username> [10s|10m|1h] (no time = until unmuted), /mod unmute <username>, /mod muted (who is "
     "muted), /mod afk <username> (send them an AFK check), /mod terms (the chat filter's terms). Open chat and select Delete beside a "
     "player message, then Confirm to remove it for everyone who received it.";
 constexpr const char* kTermCommands =
@@ -32,12 +33,21 @@ void GameServer::runModCommand(Session& session, net::Connection& connection,
     const std::string verb = words.empty() ? std::string() : lowerCase(words[0]);
 
     if (verb == "mute" || verb == "unmute") {
-        if (words.size() != 2) {
-            out("Usage: /mod " + verb + " <username>");
+        const bool muting = verb == "mute";
+        if (words.size() != 2 && !(muting && words.size() == 3)) {
+            out(muting ? "Usage: /mod mute <username> [time], like 10s, 10m, 1h or 1d. No time mutes "
+                         "them until they are unmuted."
+                       : "Usage: /mod unmute <username>");
+            return;
+        }
+        std::int64_t forMillis = 0;
+        if (words.size() == 3 && !mute_time::parse(words[2], forMillis)) {
+            out("\"" + words[2] + "\" is not a time. Use a number and s, m, h or d: 10s, 10m, 1h, "
+                "1h30m (365d at most).");
             return;
         }
         std::string said;
-        setMuted(session, words[1], verb == "mute", said);
+        setMuted(session, words[1], muting, said, forMillis);
         out(said);
         return;
     }
@@ -49,12 +59,15 @@ void GameServer::runModCommand(Session& session, net::Connection& connection,
         std::vector<std::string> rows;
         for (const std::string& name : database_.usernames()) {
             const Account* account = std::as_const(database_).findUser(name);
-            if (account == nullptr || !account->muted) continue;
+            if (account == nullptr || !account->muted || account->muteExpired(now)) continue;
             rows.push_back(
                 account->username +
                 (account->mutedBy.empty() ? std::string() : " \xE2\x80\x94 by " + account->mutedBy) +
                 (account->mutedAtMillis != 0 ? ", " + agoLabel(now - account->mutedAtMillis)
-                                             : std::string()));
+                                             : std::string()) +
+                (account->mutedUntilMillis != 0
+                     ? ", " + mute_time::label(account->mutedUntilMillis - now) + " left"
+                     : std::string()));
         }
         if (rows.empty()) {
             out("Nobody is muted.");

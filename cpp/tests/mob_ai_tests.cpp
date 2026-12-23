@@ -924,6 +924,27 @@ TEST(passive_mob_never_seeks_a_player_standing_next_to_it) {
     CHECK_EQ(sim.totalAttacks, std::uint64_t(0));
 }
 
+// Check that a honey's lure draws in a passive mob, until it runs out.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_lured_passive_mob_goes_to_the_flower_until_the_lure_ends) {
+    CHECK(contentReady());
+    Sim sim;
+    const Entity mob = sim.spawnMob("bee", kOrigin);
+    const Entity player = sim.spawnPlayer(kOrigin + Vec2{300, 0});
+    Afflictions& lured = sim.world.ensure<Afflictions>(mob);
+    lured.luredBy = player;
+    lured.luredUntilMillis = sim.now + 1000.0;
+
+    const double before = sim.gap(mob, player);
+    sim.tick(10);
+    CHECK_EQ(sim.brainOf(mob).target, player);
+    CHECK(sim.gap(mob, player) < before - 5.0);
+
+    sim.now += 2000.0;
+    sim.tick(2);
+    CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
+}
+
 // Check that a passive mob that is hit neither retaliates nor bolts.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_passive_mob_that_is_hit_neither_retaliates_nor_bolts) {

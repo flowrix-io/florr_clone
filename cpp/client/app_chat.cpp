@@ -25,6 +25,7 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
+#include "client/afk_view.h"
 #include "client/app.h"
 #include "client/chat_channels.h"
 #include "client/chat_format.h"
@@ -426,10 +427,13 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin unmute_all", "Lift every mute on every account", kForAdmins},
     {"/admin mute_history",
      "Who muted and unmuted a player, and when (tier 1): /admin mute_history [player]", kForAdmins},
+    {"/admin ban", "Bar an account from the game: /admin ban <player>", kForAdmins},
+    {"/admin unban", "Let a banned account back in: /admin unban <player>", kForAdmins},
+    {"/admin list_bans", "List banned accounts", kForAdmins},
     {"/admin grant_mod", "Make a player a chat moderator: /admin grant_mod <player>", kForAdmins},
     {"/admin revoke_mod", "Take chat moderator away: /admin revoke_mod <player>", kForAdmins},
     {"/admin list_mods", "List chat moderators", kForAdmins},
-    {"/mod mute", "Bar a player from chat until unmuted: /mod mute <player>", kForMods},
+    {"/mod mute", "Bar a player from chat: /mod mute <player> [10s|10m|1h]", kForMods},
     {"/mod unmute", "Let a muted player chat again: /mod unmute <player>", kForMods},
     {"/mod muted", "List muted accounts", kForMods},
     {"/mod afk", "Send a player an AFK check (60s to finish it): /mod afk <player>", kForMods},
@@ -582,6 +586,8 @@ struct ChatToken {
     std::string image;
     double imageWidth = 0;
     double imageHeight = 0;
+    /// Part of the name of the player who said the line.
+    bool author = false;
 };
 
 /// The same run once it knows which row it is on and where along it.
@@ -595,6 +601,7 @@ struct ChatPlacedRun {
     bool blink = false;
     double width = 0;
     int code = 0;
+    bool author = false;
 };
 
 /// One row of a laid-out message.
@@ -678,7 +685,7 @@ std::vector<ChatRow> layoutChatMessage(const std::vector<ChatToken>& tokens, dou
         // Callback time O(bytes), space O(bytes) (amortized).
         const auto place = [&](const std::string& run, double x) {
             rows.back().runs.push_back({run, x, token.size, token.fill, token.italic, token.underline,
-                                        token.blink, measure(run, token.size), token.code});
+                                        token.blink, measure(run, token.size), token.code, token.author});
             if (token.pre) rows.back().pre = true;
         };
         double gap = (rows.back().runs.empty() || token.joinsPrevious) ? 0.0 : measure(" ", token.size);
@@ -707,6 +714,9 @@ std::vector<ChatRow> layoutChatMessage(const std::vector<ChatToken>& tokens, dou
     if (rowAfterPicture && rows.size() > 1) rows.pop_back();
     return rows;
 }
+
+/// How far a click on a speaker's name may move and still be a click.
+constexpr double kChatNameClickSlack = 8.0;
 
 /// The slant a synthetic italic gets. There is one face in this build --
 /// Ubuntu Bold; italic is not shipped at all -- so <i> is drawn the way a
@@ -821,7 +831,10 @@ std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = t
             const std::size_t space = name.find(' ', at);
             const std::string part =
                 name.substr(at, space == std::string::npos ? std::string::npos : space - at);
-            if (!part.empty()) word(part, fill);
+            if (!part.empty()) {
+                word(part, fill);
+                tokens.back().author = tab >= 0;
+            }
             if (space == std::string::npos) break;
             at = space + 1;
         }
@@ -1146,6 +1159,36 @@ void App::openChatWithSlash() {
     // top row when the draft CHANGES -- and the draft does not change on
     // the frames after this one, so the list would otherwise stay hidden).
     chatSuggestion_ = 0;
+}
+
+// Open the profile of the player whose name in the chat was clicked.
+// Time O(names + bytes), space O(bytes).
+void App::clickChatName() {
+    // On release, and only where the press landed: a drag from a name is
+    // selecting text. The chat need not be open -- a press on a line of it is
+    // never an attack (sendInputFrame).
+    const Vec2 pointer{window_.mouseX(), window_.mouseY()};
+    if (window_.mousePressed(MouseButton::Left)) {
+        chatNamePressed_.clear();
+        if (!afk_view::capturesMouse(pointer.x, pointer.y) && !menus_.capturesMouse(pointer) && !contextMenu_.contains(pointer) &&
+            !tutorial_.capturesMouse(pointer)) {
+            for (const ChatNameHit& hit : chatNameHits_) {
+                if (!hit.bounds.contains(pointer)) continue;
+                chatNamePressed_ = hit.name;
+                chatNamePressedAt_ = pointer;
+                break;
+            }
+        }
+    }
+    if (!window_.mouseReleased(MouseButton::Left) || chatNamePressed_.empty()) return;
+    const std::string name = std::move(chatNamePressed_);
+    chatNamePressed_.clear();
+    if (distance(pointer, chatNamePressedAt_) > kChatNameClickSlack || !net_.haveSession()) return;
+    net_.sendChat("/profile " + name);
+    // As sending the command by hand does; the draft is kept.
+    chatOpen_ = false;
+    chatSuggestion_ = -1;
+    chatHistoryAt_ = -1;
 }
 
 // Edit the current chat message.
@@ -1646,6 +1689,7 @@ void App::drawChat(Canvas& canvas, double time) {
             std::vector<ChatRow> rows;
             std::uint64_t deleteId;
             Rect textColumn;
+            const ChatLine* line;
         };
         std::vector<LaidOutMessage> newestFirst;
         double content = 0;        // every laid-out row, in pixels
@@ -1664,7 +1708,7 @@ void App::drawChat(Canvas& canvas, double time) {
                 Rect textColumn = column;
                 if (deleteId != 0) textColumn.w -= kChatDeleteWidth + kChatTextInset * 2;
                 newestFirst.push_back(
-                    {layoutChatMessage(chatLineTokens(*it), textColumn.w), deleteId, textColumn});
+                    {layoutChatMessage(chatLineTokens(*it), textColumn.w), deleteId, textColumn, &*it});
                 const double height = messageHeight(newestFirst.back().rows);
                 content += height;
                 if (landed) arrivedContent += height;
@@ -1742,6 +1786,20 @@ void App::drawChat(Canvas& canvas, double time) {
                     const double cellTop = cellBottom - std::max(row.height, above + below);
                     if (cellBottom < panel.y || cellTop > panel.bottom()) continue;
                     drawChatRow(canvas, row, message.textColumn, rowBaseline, time);
+                    // The speaker's name is a link to their profile.
+                    for (const ChatPlacedRun& run : row.runs) {
+                        if (!run.author) continue;
+                        const double top = std::max(cellTop, panel.y);
+                        const Rect name{message.textColumn.x + run.x, top, run.width,
+                                        std::min(cellBottom, panel.bottom()) - top};
+                        if (name.h <= 0) continue;
+                        chatNameHits_.push_back({name, message.line->author});
+                        if (!name.contains(pointer) || menus_.capturesMouse(pointer)) continue;
+                        setFill(canvas, run.fill);
+                        canvas.fillRect(static_cast<float>(name.x), static_cast<float>(rowBaseline + 2.0),
+                                        static_cast<float>(name.w), 1.5f);
+                        window_.setCursorShape(CursorShape::Hand);
+                    }
                 }
                 baseline = firstRow - rows.front().height;
                 if (baseline + below < panel.y) break;

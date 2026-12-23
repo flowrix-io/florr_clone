@@ -102,8 +102,7 @@ bool petPointer(World& world, Entity owner, Rarity petRarity, Vec2 ownerPosition
     const PlayerLocation* location = world.tryGet<PlayerLocation>(owner);
     const Vec2 half =
         (location != nullptr ? location->viewport : Vec2{kViewportWidth, kViewportHeight}) * 0.5;
-    // The screen's own middle, which is not the flower's once the camera has
-    // locked at a side of the map.
+    // The screen's own middle, measured from the flower.
     const Vec2 middle = location != nullptr ? location->viewOffset : Vec2{};
     const Vec2 offset = Vec2::fromAngle(input->current.aimAngle, input->current.aimDistance);
     pointer = ownerPosition + Vec2{clamp(offset.x, middle.x - half.x, middle.x + half.x),
@@ -2094,6 +2093,14 @@ void MobAiSystem::steerMob(World& world, const Terrain& terrain, const SpatialGr
             break;
 
         case AiKind::Passive:
+            // Honey draws in the ones that never hunt, too.
+            if (const Afflictions* lure = world.tryGet<Afflictions>(self);
+                lure != nullptr && lure->luredBy != NULL_ENTITY &&
+                nowMillis < lure->luredUntilMillis) {
+                driven = steerAggressive(world, terrain, grid, self, type, transform, body, ai, drive,
+                                         chaseSpeed, nowMillis, dt, desired, facing, commands);
+                break;
+            }
             // Nothing to hunt, and nothing to run from either: the reference has no
             // mob flee state at all, so a passive mob being hit keeps hopping about
             // on the idle machine and stays where the player's petals can reach it

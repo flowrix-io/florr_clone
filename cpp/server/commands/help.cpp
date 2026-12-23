@@ -54,7 +54,8 @@ std::string GameServer::commandHelp(const Session& session) const {
         help += "<br/><br/><b>Moderator commands" +
                 std::string(effectiveAdmin(session) ? " (admins have them too)" : "") + ":</b><br/>";
         help += "Open chat and select Delete beside a player message, then Confirm.<br/>";
-        help += "/mod mute &lt;username&gt; - Bar a player from chat until unmuted (not admins" +
+        help += "/mod mute &lt;username&gt; [time] - Bar a player from chat for 10s, 10m, 1h or 1d, "
+                "or until unmuted with no time (not admins" +
                 std::string(effectiveAdmin(session) ? "" : " or other moderators") + ")<br/>";
         help += "/mod unmute &lt;username&gt; - Let a muted player chat again<br/>";
         help += "/mod muted - List muted accounts<br/>";
@@ -158,6 +159,10 @@ std::string GameServer::commandHelp(const Session& session) const {
         command("unmute_all - Lift every mute");
         command("mute_history [username] - Who muted and unmuted an account, and when; "
                 "without a name, the newest on every account (tier 1 only)");
+        command("ban &lt;username&gt; - Bar an account from the game and sign it out (full admins "
+                "only)");
+        command("unban &lt;username&gt;");
+        command("list_bans");
         command("grant_mod &lt;accounts&gt; - Let moderators delete messages, mute and unmute "
                 "players and edit the chat filter (full admins only)");
         command("revoke_mod &lt;accounts&gt;");

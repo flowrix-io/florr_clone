@@ -1338,7 +1338,7 @@
         "size": 1.1,
         "cooldown": 1700,
         "price": 10,
-        "description": "Sticky and sweet. Lures the mobs it hits to you for 30s.",
+        "description": "Sticky and sweet. Lures every mob around you to you for 30s.",
         "color": "#f7cf2f",
         "count": 1,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-12.5 -12.5 25 25\" xmlns=\"http://www.w3.org/2000/svg\">\n  <polygon points=\"11,0 5.5,9.526 -5.5,9.526 -11,0 -5.5,-9.526 5.5,-9.526\"\n           fill=\"#f7cf2f\"\n           stroke=\"#c8a826\"\n           stroke-width=\"3\"\n           stroke-linejoin=\"round\" />\n</svg>",
