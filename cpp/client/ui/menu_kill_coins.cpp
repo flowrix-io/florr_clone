@@ -2,6 +2,7 @@
 #include "client/ui/menus.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -23,10 +24,8 @@ namespace {
 
 constexpr Vec2 kOffscreen{-1e9, -1e9};
 constexpr std::uint32_t kCoinFace = kKillCoinsSkin.fill;
-constexpr double kOddsSwatchWidth = 66.0;
-constexpr double kOddsSwatchHeight = 44.0;
+constexpr double kOddsSide = 66.0;
 constexpr double kOddsGap = 6.0;
-constexpr double kOddsLabelSize = 10.5;
 constexpr double kOddsPercentSize = 14.0;
 constexpr double kRollCardWidth = 260.0;
 constexpr double kRollCardHeight = 130.0;
@@ -60,34 +59,59 @@ void drawCoinRow(Canvas& canvas, Rect button, const std::string& label, double i
          windowText(size, Align::Left));
 }
 
-void drawOdds(Canvas& canvas, Rect panel) {
+using PreviewPetals = std::array<std::uint16_t, kLadderRarityCount>;
+
+// Pick once per opening, from the same eligible petals as a real roll.
+// Start at Common so higher tiers can also draw from their exclusive petals.
+PreviewPetals pickPreviews() {
+    Rng rng(static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::vector<std::uint16_t> pool;
+    for (const auto index : content().petalDisplayOrder()) {
+        if (petalSellable(index)) pool.push_back(index);
+    }
+    PreviewPetals previews;
+    previews.fill(kNoPetal);
+    for (int i = 0; i < kLadderRarityCount; ++i) {
+        const auto tier = static_cast<Rarity>(i);
+        const auto end = std::partition(pool.begin(), pool.end(), [tier](std::uint16_t index) {
+            return petalComesAt(content().petal(index), tier);
+        });
+        if (end == pool.begin()) continue;
+        const auto pick = rng.below(static_cast<std::uint32_t>(end - pool.begin()));
+        previews[i] = pool[pick];
+        pool[pick] = pool.back();
+        pool.pop_back();
+    }
+    return previews;
+}
+
+void drawOdds(MenuContext& ctx, Rect panel, const PreviewPetals& previews, bool interactive) {
+    Canvas& canvas = ctx.canvas;
     text(canvas, "Roll a Random Petal", panel.x + panel.w * 0.5, panel.y + kHeadingMiddle,
          windowText(kOffersHeadingSize));
     const std::string earn = "Kill Coins: +" + std::to_string(killCoinsForKill(Rarity::Eternal)) +
                              " Eternal, +" + std::to_string(killCoinsForKill(Rarity::Apex)) +
                              " Apex, +" + std::to_string(killCoinsForKill(Rarity::Universal)) +
-                             " Universal kill. The rarer the tier, the rarer the roll.";
+                             " Universal kill. Odds are per tier. Petals are examples.";
     text(canvas, earn, panel.x + panel.w * 0.5, panel.y + kSubMiddle, windowText(kSubSize));
 
-    // The odds: one swatch a tier, its chance under it.
-    const double rowWidth =
-        kLadderRarityCount * kOddsSwatchWidth + (kLadderRarityCount - 1) * kOddsGap;
+    const double rowWidth = kLadderRarityCount * kOddsSide + (kLadderRarityCount - 1) * kOddsGap;
     const double rowLeft = panel.x + (panel.w - rowWidth) * 0.5;
     const double rowTop = panel.y + kGridTop;
-    const double half = kButtonBorder * 0.5;
+    ItemTile slot;
+    slot.nameOverride = "Random";
+    slot.tooltip = interactive;
+    slot.timeSeconds = ctx.timeSeconds;
     for (int i = 0; i < kLadderRarityCount; ++i) {
-        const Rarity tier = static_cast<Rarity>(i);
-        const Rect swatch{rowLeft + i * (kOddsSwatchWidth + kOddsGap) + half, rowTop + half,
-                          kOddsSwatchWidth - kButtonBorder, kOddsSwatchHeight - kButtonBorder};
-        drawFlorrButton(canvas, swatch, rarityColor(tier), kButtonBorder, kButtonRadius, false,
-                        false);
-        text(canvas, rarityLabel(tier), swatch.x + swatch.w * 0.5, swatch.y + swatch.h * 0.5,
-             windowText(kOddsLabelSize));
+        slot.rarity = static_cast<Rarity>(i);
+        slot.petalIndex = previews[i];
+        const Rect swatch{rowLeft + i * (kOddsSide + kOddsGap), rowTop, kOddsSide, kOddsSide};
+        const double centre = swatch.x + kOddsSide * 0.5;
+        drawItemTile(canvas, ctx.sprites, swatch, slot);
         char percent[16];
         const double odds = kKillCoinRollOdds[static_cast<std::size_t>(i)];
         std::snprintf(percent, sizeof percent, odds < 1.0 ? "%.1f%%" : "%.0f%%", odds);
-        text(canvas, percent, swatch.x + swatch.w * 0.5,
-             rowTop + kOddsSwatchHeight + kOddsPercentSize * kLineHeight * 0.5,
+        text(canvas, percent, centre, swatch.bottom() + kOddsPercentSize * kLineHeight * 0.5,
              windowText(kOddsPercentSize));
     }
 }
@@ -107,6 +131,7 @@ Rect KillCoinsPanel::bounds(int w, int h) {
 }
 
 void KillCoinsPanel::reset() {
+    previews_.reset();
     // Keep the last petal across openings. A lost reply must not disable Roll forever.
     rollPending_ = false;
     pressedAt_ = kOffscreen;
@@ -158,43 +183,36 @@ bool KillCoinsPanel::render(MenuContext& ctx, bool live) {
     const Rect icon = drawBalance(canvas, panel, withSeparators(ctx.net.profile().killCoins),
                                   "You gain Kill Coins by defeating Eternal, Apex", "and Universal mobs.");
     drawCoinIcon(canvas, icon.x, icon.y, icon.w);
-    drawOdds(canvas, panel);
+    if (!previews_) previews_ = pickPreviews();
+    drawOdds(ctx, panel, *previews_, live && !alertOpen_);
 
     const double rowTop = panel.y + kGridTop;
-    const double half = kButtonBorder * 0.5;
     // The last roll's card: the petal, popping in as it lands, and its name.
-    const double cardTop = rowTop + kOddsSwatchHeight + kOddsPercentSize * kLineHeight + 16.0;
+    const double cardTop = rowTop + kOddsSide + kOddsPercentSize * kLineHeight + 16.0;
     const Rect card{panel.x + (panel.w - kRollCardWidth) * 0.5, cardTop, kRollCardWidth,
                     kRollCardHeight};
     fillQuadRound(canvas, card, kPlateRadius, kWindowRim);
-    const Rect tileRect{card.x + (card.w - kTile) * 0.5, card.y + 10.0, kTile, kTile};
+    const Vec2 middle{centre, card.y + 10.0 + kTile * 0.5};
+    const double captionY = middle.y + kTile * 0.5 + 20.0;
+    ItemTile tile;
     if (knownPetal(rolledPetal_)) {
         const double since = std::max(0.0, ctx.timeSeconds - rolledAt_);
         const double scale = 1.0 + kRollPop * std::exp(-kRollPopRate * since);
-        const Vec2 middle{tileRect.x + tileRect.w * 0.5, tileRect.y + tileRect.h * 0.5};
-        canvas.save();
-        canvas.translate(static_cast<float>(middle.x), static_cast<float>(middle.y));
-        canvas.scale(static_cast<float>(scale), static_cast<float>(scale));
-        canvas.translate(static_cast<float>(-middle.x), static_cast<float>(-middle.y));
-        ItemTile tile;
         tile.petalIndex = rolledPetal_;
         tile.rarity = rolledRarity_;
         tile.timeSeconds = ctx.timeSeconds;
-        drawItemTile(canvas, ctx.sprites, tileRect, tile);
-        canvas.restore();
+        drawSlotTile(canvas, ctx.sprites, middle, kTile * scale, 0.0, tile);
         const std::string name = std::string(rarityLabel(rolledRarity_)) + " " +
                                  content().petal(rolledPetal_).name;
-        text(canvas, name, card.x + card.w * 0.5, tileRect.bottom() + 20.0,
+        text(canvas, name, centre, captionY,
              windowText(kTabSize, Align::Centre, rarityColor(rolledRarity_)));
     } else {
-        drawFlorrButton(canvas,
-                        {tileRect.x + half, tileRect.y + half, tileRect.w - kButtonBorder,
-                         tileRect.h - kButtonBorder},
-                        kDialogGrey, kButtonBorder, kButtonRadius, false, false);
-        text(canvas, "?", tileRect.x + tileRect.w * 0.5, tileRect.y + tileRect.h * 0.5,
-             windowText(40.0));
-        text(canvas, "Your roll shows up here", card.x + card.w * 0.5, tileRect.bottom() + 20.0,
-             windowText(kSubSize));
+        tile.empty = true;
+        tile.emptyFill = kDialogGrey;
+        tile.emptyBorder = hsvScale(tile.emptyFill, kItemTilePlateShade);
+        drawSlotTile(canvas, ctx.sprites, middle, kTile, 0.0, tile);
+        text(canvas, "?", middle.x, middle.y, windowText(40.0));
+        text(canvas, "Your roll shows up here", centre, captionY, windowText(kSubSize));
     }
 
     const Rect roll{centre - kRollButtonWidth * 0.5, card.bottom() + 14.0,

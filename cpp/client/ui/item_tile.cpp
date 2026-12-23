@@ -598,7 +598,8 @@ void drawItemTile(Canvas& canvas, const SpriteCache& sprites, Rect rect, const I
     }
 
     if (filled && tile.showName) {
-        const std::string& name = content().petal(tile.petalIndex).name;
+        const std::string& name =
+            tile.nameOverride.empty() ? content().petal(tile.petalIndex).name : tile.nameOverride;
         if (!name.empty()) {
             TextStyle label;
             label.size = kNameSize;

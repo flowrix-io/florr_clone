@@ -260,6 +260,12 @@ TEST(the_craft_key_shows_kill_coins_in_the_bottom_left_only_at_the_bounty_keeper
     const Rect card = slotCardBounds(size.x, size.y, canvas.width(), canvas.height());
     CHECK(shows(kKillCoinNpcName, card));
     CHECK(shows("Kill Coins", card));
+    // Preview tiles show petal art. The odds stay visible beneath each tier.
+    for (int i = 0; i < kLadderRarityCount; ++i) {
+        CHECK(!shows(rarityLabel(static_cast<Rarity>(i)), card));
+    }
+    CHECK(shows("28%", card));
+    CHECK(shows("0.2%", card));
     CHECK(menus.capturesMouse({card.x + 10, card.bottom() - 10}));
     CHECK(!menus.capturesMouse({card.x + 10, card.y - 10}));
 

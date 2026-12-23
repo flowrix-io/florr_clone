@@ -1501,6 +1501,7 @@ class KillCoinsPanel {
     bool render(MenuContext&, bool live);
 
   private:
+    std::optional<std::array<std::uint16_t, kLadderRarityCount>> previews_;
     bool rollPending_ = false;
     std::uint16_t rolledPetal_ = kNoPetal;
     Rarity rolledRarity_ = Rarity::Common;
