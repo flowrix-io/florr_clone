@@ -647,6 +647,7 @@ void NetClient::forgetAccount() {
     absorbOutcome_ = AbsorbOutcome{};
     titanHolders_.clear();
     shopOutcome_ = ShopOutcome{};
+    killCoinOutcome_ = KillCoinOutcome{};
     passwordOutcome_ = PasswordOutcome{};
     usernameOutcome_ = UsernameOutcome{};
     switchOutcome_ = SwitchOutcome{};

@@ -1099,7 +1099,7 @@ void MenuSystem::toggle(MenuId id) {
             trader_.reset();
             titan_.reset();
             assembler_.reset();
-            killCoins_.reset(ShopPanel::Mode::KillCoins);
+            killCoins_.reset();
             break;
         case MenuId::Talents:
             talents_.reset();
@@ -1502,13 +1502,8 @@ Rect MenuSystem::panelBounds(MenuId id, int viewWidth, int viewHeight) {
 // Get the craft panel bounds.
 // Time O(1), space O(1).
 Rect MenuSystem::craftPanelBounds(int w, int h) const {
-    const Rect seat = slotCardBounds(craftSize_.x, craftSize_.y, w, h);
-    if (nearbyNpc_ != NpcService::KillCoins) return seat;
-
-    // The roll has a fixed layout, with no scrolling grid to absorb a shorter view.
-    const double availableWidth = std::max(0.0, w - seat.x - kMenuPadding);
-    const double fit = std::min(seat.h / craftSize_.y, availableWidth / seat.w);
-    return {seat.x, seat.bottom() - craftSize_.y * fit, seat.w * fit, craftSize_.y * fit};
+    if (nearbyNpc_ == NpcService::KillCoins) return KillCoinsPanel::bounds(w, h);
+    return slotCardBounds(craftSize_.x, craftSize_.y, w, h);
 }
 
 // Get the icon.
@@ -3407,7 +3402,7 @@ Vec2 craftWindowSize(NpcService npc, bool absorb, const Profile& profile) {
         case NpcService::Market:
             return {746, 541};
         case NpcService::KillCoins:
-            return {ShopPanel::preferredWidth(), ShopPanel::preferredHeight()};
+            return KillCoinsPanel::size();
         case NpcService::Casino:
         case NpcService::None:
             break;
@@ -3484,10 +3479,13 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
             break;
         case MenuId::Crafting:
             // The open card follows the nearest service as the player moves.
-            keepOpen = nearbyNpc_ == NpcService::KillCoins ? killCoins_.render(ctx)
-                       : nearbyNpc_ == NpcService::Oracle   ? oracle_.render(ctx)
-                       : nearbyNpc_ == NpcService::Trader   ? trader_.render(ctx)
-                       : nearbyNpc_ == NpcService::Titan    ? titan_.render(ctx)
+            if (nearbyNpc_ == NpcService::KillCoins) {
+                keepOpen = killCoins_.render(ctx, open_ == MenuId::Crafting && craftOpen_ >= 0.9);
+                break;
+            }
+            keepOpen = nearbyNpc_ == NpcService::Oracle   ? oracle_.render(ctx)
+                       : nearbyNpc_ == NpcService::Trader ? trader_.render(ctx)
+                       : nearbyNpc_ == NpcService::Titan  ? titan_.render(ctx)
                        : nearbyNpc_ == NpcService::Assembler
                            ? assembler_.render(ctx, nearbyMob_, nearbyTier_, nearbyRecipe_)
                        : absorbMode_ ? absorb_.render(ctx)
@@ -3734,7 +3732,6 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
         panelRect_ = craftPanelBounds(canvas.width(), canvas.height());
         const double below = static_cast<double>(canvas.height()) + kSlotCardClosedDrop;
         panelRect_.y += (1.0 - clamp(craftOpen_, 0.0, 1.0)) * (below - panelRect_.y);
-        killCoins_.setSlide(craftOpen_, open_ != MenuId::Crafting);
     } else if (slidesFromLeft(drawn_)) {
         // x = lerp(-50 - w, seat, open): florr's slide, in from the left.
         panelRect_ = panelBounds(drawn_, canvas.width(), canvas.height());

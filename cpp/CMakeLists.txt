@@ -319,11 +319,13 @@ add_library(flix_client STATIC
   client/ui/menus.cpp
   client/ui/menu_inventory.cpp
   client/ui/menu_slot_card.cpp
+  client/ui/store_window.cpp
   client/ui/menu_absorb.cpp
   client/ui/menu_crafting.cpp
   client/ui/menu_oracle.cpp
   client/ui/menu_trade.cpp
   client/ui/menu_assembler.cpp
+  client/ui/menu_kill_coins.cpp
   client/ui/menu_titan.cpp
   client/ui/menu_gallery.cpp
   client/ui/menu_guild.cpp

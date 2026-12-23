@@ -27,6 +27,7 @@
 #include "client/interpolation.h"
 #include "client/render/world_renderer.h"
 #include "client/ui/menu_widgets.h"
+#include "client/ui/store_window.h"
 #include "client/ui/touch_scroll.h"
 #include "client/ui/item_tile.h"
 #include "shared/core/types.h"
@@ -1491,6 +1492,25 @@ class AssemblerPanel {
     std::array<SlotMotion, kAssemblerMaxOutputs> pops_{};
 };
 
+/// The Bounty Keeper's roll panel, selected by the craft key while in reach.
+class KillCoinsPanel {
+  public:
+    static Vec2 size();
+    static Rect bounds(int viewWidth, int viewHeight);
+    void reset();
+    bool render(MenuContext&, bool live);
+
+  private:
+    bool rollPending_ = false;
+    std::uint16_t rolledPetal_ = kNoPetal;
+    Rarity rolledRarity_ = Rarity::Common;
+    double rolledAt_ = 0;
+    Vec2 pressedAt_{-1e9, -1e9};
+    bool alertOpen_ = false;
+    std::vector<std::string> alertLines_;
+    ui::store::Dialog alert_;
+};
+
 /// The body diameter the bestiary draws mob `mobIndex` at in its 60-unit
 /// tile, the same at every tier. A PAINTED mob (gardn's drawing code) is at
 /// gardn's mob gallery size: one gardn has paints exactly as far as gardn's
@@ -1643,11 +1663,10 @@ class TalentsPanel {
 /// redemption. florr's premium shop window (see
 /// menu_shop.cpp), seated under the top icon row and sliding in from the left.
 ///
-/// Mr. Bee's market shares the shop window. The Bounty Keeper uses the same
-/// renderer in the bottom-left craft window with only the Kill Coins tab.
+/// Mr. Bee's market shares the shop window.
 class ShopPanel {
   public:
-    enum class Mode : std::uint8_t { Shop, Market, KillCoins };
+    enum class Mode : std::uint8_t { Shop, Market };
 
     // Render the shop panel.
     // Time O(n^2 + T), space O(bytes + items + S) (amortized).
@@ -1677,9 +1696,8 @@ class ShopPanel {
     }
 
   private:
-    /// Grouped by the window that shows them: the shop's four, Mr. Bee's
-    /// two, the Bounty Keeper's one.
-    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Redeem, Market, Orders, KillCoins };
+    /// The shop's four tabs followed by Mr. Bee's two.
+    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Redeem, Market, Orders };
     Tab initialTab() const;
     Tab tab_ = Tab::Offers;
     Mode mode_ = Mode::Shop;
@@ -2773,7 +2791,7 @@ class MenuSystem {
     TradePanel trader_;
     TitanPanel titan_;
     AssemblerPanel assembler_;
-    ShopPanel killCoins_;
+    KillCoinsPanel killCoins_;
     TalentsPanel talents_;
     GalleryPanel gallery_;
     ShopPanel shop_;

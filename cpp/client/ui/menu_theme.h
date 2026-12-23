@@ -62,9 +62,10 @@ inline constexpr PanelSkin kOracleSkin{0x66869Eu};
 inline constexpr PanelSkin kTraderSkin{0xFFE763u};
 inline constexpr PanelSkin kTitanSkin{0x333333u};
 inline constexpr PanelSkin kAssemblerSkin{0x999999u};
-/// The Bounty Keeper's copper: the kill coin's own face, which the craft key
-/// wears while the flower stands at it (its window is the shop's).
+/// The Bounty Keeper's copper for the currency, roll button and nearby craft key.
 inline constexpr PanelSkin kKillCoinsSkin{0xD9822Bu};
+/// The green frame shared by the star store, market and Bounty Keeper.
+inline constexpr PanelSkin kStoreWindowSkin{0x7EEF6Du};
 inline constexpr PanelSkin kGallerySkin{0xE6D64Cu};
 /// florr's Talents window. The tree's own ink -- every connector, the node
 /// rims, the flower's hub and the TP badge -- is slotCardShade of its theme.
