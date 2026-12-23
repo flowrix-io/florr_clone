@@ -27,6 +27,7 @@
 #include "client/interpolation.h"
 #include "client/render/world_renderer.h"
 #include "client/ui/menu_widgets.h"
+#include "client/ui/store_window.h"
 #include "client/ui/touch_scroll.h"
 #include "client/ui/item_tile.h"
 #include "shared/core/types.h"
@@ -1491,6 +1492,26 @@ class AssemblerPanel {
     std::array<SlotMotion, kAssemblerMaxOutputs> pops_{};
 };
 
+/// The Bounty Keeper's roll panel, selected by the craft key while in reach.
+class KillCoinsPanel {
+  public:
+    static Vec2 size();
+    static Rect bounds(int viewWidth, int viewHeight);
+    void reset();
+    bool render(MenuContext&, bool live);
+
+  private:
+    std::optional<std::array<std::uint16_t, kLadderRarityCount>> previews_;
+    bool rollPending_ = false;
+    std::uint16_t rolledPetal_ = kNoPetal;
+    Rarity rolledRarity_ = Rarity::Common;
+    double rolledAt_ = 0;
+    Vec2 pressedAt_{-1e9, -1e9};
+    bool alertOpen_ = false;
+    std::vector<std::string> alertLines_;
+    ui::store::Dialog alert_;
+};
+
 /// The body diameter the bestiary draws mob `mobIndex` at in its 60-unit
 /// tile, the same at every tier. A PAINTED mob (gardn's drawing code) is at
 /// gardn's mob gallery size: one gardn has paints exactly as far as gardn's
@@ -1643,34 +1664,17 @@ class TalentsPanel {
 /// redemption. florr's premium shop window (see
 /// menu_shop.cpp), seated under the top icon row and sliding in from the left.
 ///
-/// The same window is the menu of two NPCs, opened by the craft key at them:
-/// Mr. Bee's market (its Market and Orders tabs), and the Bounty Keeper's
-/// kill-coin roll (NpcService::KillCoins), which is not one of the shop's own
-/// tabs.
+/// Mr. Bee's market shares the shop window.
 class ShopPanel {
   public:
+    enum class Mode : std::uint8_t { Shop, Market };
+
     // Render the shop panel.
     // Time O(n^2 + T), space O(bytes + items + S) (amortized).
     bool render(MenuContext&);
     // Reset the shop panel.
     // Time O(lines + items), space O(1).
-    void reset();
-    // Open the market.
-    // Time O(1), space O(1).
-    void openMarket(bool orders = false) {
-        mode_ = Mode::Market;
-        tab_ = orders ? Tab::Orders : Tab::Market;
-    }
-    /// The Bounty Keeper's window: the kill-coin roll and nothing else.
-    /// Open the kill coins.
-    /// Time O(1), space O(1).
-    void openKillCoins() {
-        mode_ = Mode::KillCoins;
-        tab_ = Tab::KillCoins;
-    }
-    // Kill the coins open.
-    // Time O(1), space O(1).
-    bool killCoinsOpen() const { return mode_ == Mode::KillCoins; }
+    void reset(Mode mode);
     // Get the preferred width.
     // Time O(1), space O(1).
     static double preferredWidth();
@@ -1693,10 +1697,9 @@ class ShopPanel {
     }
 
   private:
-    /// Grouped by the window that shows them: the shop's four, Mr. Bee's
-    /// two, the Bounty Keeper's one.
-    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Redeem, Market, Orders, KillCoins };
-    enum class Mode : std::uint8_t { Shop, Market, KillCoins };
+    /// The shop's four tabs followed by Mr. Bee's two.
+    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Redeem, Market, Orders };
+    Tab initialTab() const;
     Tab tab_ = Tab::Offers;
     Mode mode_ = Mode::Shop;
     double open_ = 1.0;
@@ -2409,8 +2412,7 @@ class MenuSystem {
 
     /// The NPC the player's flower is standing at, its service None when it is
     /// at none. The app measures it every frame; the craft panel reads it to
-    /// decide whether it is the forge, the oracle, the trader, the titan or an
-    /// assembler this frame -- and, at an assembler, which one.
+    /// choose the service to show, including which recipe an assembler offers.
     /// Set the nearby NPC.
     /// Time O(1), space O(1).
     void setNearbyNpc(const NearbyNpc& npc) {
@@ -2419,9 +2421,7 @@ class MenuSystem {
         nearbyTier_ = npc.rarity;
         nearbyRecipe_ = npc.recipe;
     }
-    /// The craft menu's card for a `w` x `h` view as it stands this frame: the
-    /// forge's, or the oracle's, the trader's or the titan's while the flower
-    /// is at one.
+    /// The craft menu's card for the current NPC and view size.
     /// Get the craft panel bounds.
     /// Time O(1), space O(1).
     Rect craftPanelBounds(int w, int h) const;
@@ -2812,6 +2812,7 @@ class MenuSystem {
     TradePanel trader_;
     TitanPanel titan_;
     AssemblerPanel assembler_;
+    KillCoinsPanel killCoins_;
     TalentsPanel talents_;
     GalleryPanel gallery_;
     ShopPanel shop_;

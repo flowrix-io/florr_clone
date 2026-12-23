@@ -55,7 +55,7 @@ struct Profile {
     double totalXp = 0;
     int level = 1;
     double stars = 0; ///< see PlayerProgress::stars
-    /// The shop's second currency (shared/game/shop.h killCoinsForKill).
+    /// Balance for rolls at the Bounty Keeper.
     double killCoins = 0;
 
     using Stack = Inventory::Stack;
@@ -172,12 +172,12 @@ struct LeaderboardRow {
     double totalXp = 0;
 };
 
-/// How much of one boss this flower and its squad have dealt (net::MobDamageBoard).
+/// Damage credited toward loot for one boss (net::MobDamageBoard).
 struct MobDamageShare {
     std::uint32_t mobNetId = 0;
-    /// Thousandths of the MOB's max health this flower and its squad have dealt.
+    /// Thousandths of max HP, personal for Universal events and pooled otherwise.
     int permille = 0;
-    /// The loot rule would pay this flower or its squad right now.
+    /// This flower currently qualifies for loot.
     bool eligible = false;
 };
 
@@ -443,13 +443,18 @@ struct TradeOutcome {
 /// modal on the shop card -- "Purchase failed: ..." / "Code redemption failed:
 /// ..." -- and a chat line is not that.
 struct ShopOutcome {
-    bool pending = false;      ///< a result arrived that the panel has not read
-    bool redeem = false;       ///< false for a purchase
-    bool killCoinRoll = false; ///< a kill-coin roll's answer
+    bool pending = false;
+    bool redeem = false; ///< false for a purchase
     bool ok = false;
     double stars = 0; ///< what a redeemed code paid
     std::string message;
-    /// What a kill-coin roll landed on; kNoPetal otherwise.
+};
+
+/// Held until the Bounty Keeper's panel can show the result.
+struct KillCoinOutcome {
+    bool pending = false;
+    bool ok = false;
+    std::string message;
     std::uint16_t petalIndex = kNoPetal;
     Rarity rarity = Rarity::Common;
 };
@@ -1683,6 +1688,7 @@ class NetClient : public net::TransportHandler {
     /// Get the shop outcome.
     /// Time O(1), space O(1).
     ShopOutcome& shopOutcome() { return shopOutcome_; }
+    KillCoinOutcome& killCoinOutcome() { return killCoinOutcome_; }
 
     /// The last change-password answer. The Account panel clears `pending`
     /// once it has put the line under its form.
@@ -2258,6 +2264,7 @@ class NetClient : public net::TransportHandler {
     /// The titan's answers, by petal: who holds it at universal.
     std::unordered_map<std::uint16_t, std::string> titanHolders_;
     ShopOutcome shopOutcome_;
+    KillCoinOutcome killCoinOutcome_;
     PasswordOutcome passwordOutcome_;
     UsernameOutcome usernameOutcome_;
     SwitchOutcome switchOutcome_;

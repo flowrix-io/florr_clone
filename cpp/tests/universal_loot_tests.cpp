@@ -146,46 +146,6 @@ std::vector<DropItem> rolledRewards(const ContentRegistry& registry, const std::
 
 } // namespace
 
-// Check that universal loot solo and squad floors include the exact boundary.
-// Time O(items + T), space O(items + S) (amortized).
-TEST(universal_loot_solo_and_squad_floors_include_the_exact_boundary) {
-    for (unsigned count = 1; count <= 4; ++count) {
-        UniversalDamageLedger ledger;
-        std::vector<UniversalParticipant> roster;
-        for (unsigned i = 1; i <= count; ++i) roster.push_back(participant(i));
-        const double threshold = 10000.0 * universalDamageFloorPercent(count) / 100.0;
-        recordUniversalDamage(ledger, roster.front(), roster, threshold - 1.0, 10000.0);
-        CHECK(selectUniversalRecipients(ledger).empty());
-        recordUniversalDamage(ledger, roster.front(), roster, 1.0, 10000.0);
-        CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{count});
-    }
-    CHECK_EQ(universalDamageFloorPercent(5), 86.25);
-    CHECK_EQ(universalDamageFloorPercent(6), 88.125);
-}
-
-// Check that universal loot squad changes merge history without lowering the floor.
-// Time O(T), space O(S) (including participant() and recordUniversalDamage()).
-TEST(universal_loot_squad_changes_merge_history_without_lowering_the_floor) {
-    UniversalDamageLedger ledger;
-    const auto a = participant(1), b = participant(2), c = participant(3), d = participant(4);
-    recordUniversalDamage(ledger, a, {a, b}, 4900, 10000);
-    // Leaving the squad and dealing another one percent still needs the
-    // original two-person floor, and cannot award a second solo copy.
-    recordUniversalDamage(ledger, a, {a}, 100, 10000);
-    CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{2});
-    recordUniversalDamage(ledger, c, {c, d}, 3200, 10000);
-    CHECK_EQ(ledger.cohorts.size(), std::size_t{2});
-    // Joining after all damage was dealt must still merge both historical
-    // squads; even their departed members count toward the new requirement.
-    refreshUniversalRoster(ledger, {a, c});
-    CHECK_EQ(ledger.cohorts.size(), std::size_t{1});
-    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t{4});
-    CHECK(selectUniversalRecipients(ledger).empty());
-    recordUniversalDamage(ledger, a, {a, c}, 50, 10000);
-    CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{4});
-    CHECK_EQ(universalCohortDamageFor(ledger, a.userId), 8250.0);
-}
-
 // Check that universal loot pays each account on its own damage at the exact boundary.
 // Time O(T), space O(S) (including participant() and recordUniversalDamage()).
 TEST(universal_loot_pays_each_account_on_its_own_damage_at_the_exact_boundary) {
@@ -232,7 +192,7 @@ TEST(universal_loot_accounts_survive_respawn_reconnect_and_splitter_without_dupl
     const auto recipients = selectUniversalRecipients(ledger);
     CHECK_EQ(recipients.size(), std::size_t{1});
     CHECK_EQ(recipients.front().owner, 88u);
-    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t{1});
+    CHECK_EQ(ledger.members.size(), std::size_t{1});
     CHECK_EQ(universalDamageFor(ledger, a.userId), 150.0);
 }
 
@@ -939,6 +899,11 @@ TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_c
     };
     CHECK(join(fighterClient, "uni_fighter"));
     CHECK(join(bystanderClient, "uni_bystander"));
+    CHECK(say(h, fighterClient, "/squad-create public"));
+    CHECK(say(h, bystanderClient, "/squad-join " + fighterClient.squad().id));
+    CHECK(h.stepUntil({&fighterClient, &bystanderClient}, [&] {
+        return bystanderClient.squad().inSquad && bystanderClient.squad().id == fighterClient.squad().id;
+    }));
     World& world = h.server.world();
     GameServerPeer::loot(h.server).universalEventCrownChance = 0.0;
     const Entity fighter = bodyNamed(world, "uni_fighter");
@@ -963,9 +928,8 @@ TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_c
     GameServerPeer::damageAndBankKills(h.server, segment, fighter, 100.0, h.clock + 2);
     CHECK(world.has<Dead>(helper));
     CHECK(world.has<Dead>(segment));
-    // One percent is below the solo floor, even though this flower is next
-    // to every drop. It hits first and finishes the kill, but the other
-    // flower's 99% earns the same top-dealer announcement as other bosses.
+    // The bystander hits first and finishes the kill. Its 1% is below the
+    // personal floor even with a squadmate dealing the other 99%.
     GameServerPeer::damageAndBankKills(h.server, root, bystander, 0.5, h.clock + 3);
     GameServerPeer::damageAndBankKills(h.server, root, fighter, 99.0, h.clock + 4);
     GameServerPeer::damageAndBankKills(h.server, root, bystander, 0.5, h.clock + 5);

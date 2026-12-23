@@ -4,6 +4,9 @@
 // setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
+#include "client/ui/menus.h"
+#include "client/ui/text_select.h"
+#include "render_rig.h"
 #include "server_harness.h"
 #include "server/systems/npcs.h"
 #include "shared/game/npc.h"
@@ -45,14 +48,14 @@ void seedCoins(const std::string& path, const std::string& username, double coin
     db.save();
 }
 
-// Wait for the shop answer.
+// Wait for the roll answer.
 // Time O(T), space O(S) (including stepUntil()).
-bool awaitShopAnswer(Harness& h, NetClient& client, ShopOutcome& out) {
-    // Check the shop transaction result.
+bool awaitRollAnswer(Harness& h, NetClient& client, KillCoinOutcome& out) {
+    // Check for a roll result.
     // Callback time O(1), space O(1).
-    if (!h.stepUntil({&client}, [&] { return client.shopOutcome().pending; }, 200)) return false;
-    out = client.shopOutcome();
-    client.shopOutcome().pending = false;
+    if (!h.stepUntil({&client}, [&] { return client.killCoinOutcome().pending; }, 200)) return false;
+    out = client.killCoinOutcome();
+    client.killCoinOutcome().pending = false;
     return true;
 }
 
@@ -225,6 +228,85 @@ TEST(the_shipped_bounty_keeper_rolls_kill_coins_at_the_garden_spawn) {
     CHECK_EQ(keepers, 1);
 }
 
+TEST(the_craft_key_shows_kill_coins_in_the_bottom_left_only_at_the_bounty_keeper) {
+    CHECK(ensureShippedContent());
+    CHECK(testsupport::fontsReady());
+    MenuSystem menus;
+    menus.setInGame(true);
+    CHECK(menus.settings().controlKey(ControlAction::Crafting) == Key::C);
+    Canvas canvas = Canvas::createVirtual(1280, 900);
+    Window window;
+    NetClient client;
+    SpriteCache sprites;
+    WorldRenderer renderer;
+    auto& selection = ui::TextSelect::instance();
+    const auto draw = [&](double time) {
+        selection.beginFrame();
+        menus.render(canvas, window, client, sprites, renderer, time, 0.5);
+    };
+    const auto shows = [&](const char* title, Rect bounds) {
+        for (const auto& run : selection.runs()) {
+            if (run.text == title && bounds.contains({run.penX, run.baselineY})) return true;
+        }
+        return false;
+    };
+
+    menus.setNearbyNpc({NpcService::KillCoins});
+    menus.toggle(MenuId::Crafting);
+    CHECK(menus.open() == MenuId::Crafting);
+    draw(0.0);
+    draw(0.5);
+    const Vec2 size = KillCoinsPanel::size();
+    const Rect card = slotCardBounds(size.x, size.y, canvas.width(), canvas.height());
+    CHECK(shows(kKillCoinNpcName, card));
+    CHECK(shows("Kill Coins", card));
+    // Preview tiles show petal art. The odds stay visible beneath each tier.
+    for (int i = 0; i < kLadderRarityCount; ++i) {
+        CHECK(!shows(rarityLabel(static_cast<Rarity>(i)), card));
+    }
+    CHECK(shows("28%", card));
+    CHECK(shows("0.2%", card));
+    CHECK(menus.capturesMouse({card.x + 10, card.bottom() - 10}));
+    CHECK(!menus.capturesMouse({card.x + 10, card.y - 10}));
+
+    menus.setNearbyNpc({});
+    draw(1.0);
+    CHECK(!shows(kKillCoinNpcName, card));
+    menus.setNearbyNpc({NpcService::KillCoins});
+    draw(1.5);
+    CHECK(shows(kKillCoinNpcName, card));
+
+    // A short view must keep the balance and the Roll button inside the card.
+    canvas = Canvas::createVirtual(1280, 600);
+    draw(2.0);
+    const Rect shortCard = menus.craftPanelBounds(canvas.width(), canvas.height());
+    CHECK(shows(kKillCoinNpcName, shortCard));
+    for (const auto& run : selection.runs()) {
+        CHECK(shortCard.contains({run.penX, run.baselineY}));
+    }
+    menus.toggle(MenuId::Crafting);
+    CHECK(!menus.anyOpen());
+
+    // A roll answered while the regular shop is open belongs to the Keeper.
+    auto& answer = client.killCoinOutcome();
+    answer.pending = answer.ok = true;
+    answer.petalIndex = content().petalIndex("basic");
+    auto& purchase = client.shopOutcome();
+    purchase.pending = purchase.ok = true;
+    menus.toggle(MenuId::Shop);
+    draw(2.5);
+    draw(3.0);
+    CHECK(shows("Shop", ShopPanel::bounds(canvas.width(), canvas.height())));
+    CHECK(!purchase.pending);
+    CHECK(answer.pending);
+    menus.toggle(MenuId::Crafting);
+    draw(3.5);
+    draw(4.0);
+    CHECK(!answer.pending);
+    CHECK(shows("Common Basic", shortCard));
+    selection.beginFrame();
+}
+
 // Check that a kill coin roll spends five and gives the petal it names.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_kill_coin_roll_spends_five_and_gives_the_petal_it_names) {
@@ -244,9 +326,9 @@ TEST(a_kill_coin_roll_spends_five_and_gives_the_petal_it_names) {
     for (const double left : {7.0, 2.0}) {
         standOff(h, client, 60.0);
         client.requestRollKillCoins();
-        ShopOutcome answer;
-        CHECK(awaitShopAnswer(h, client, answer));
-        CHECK(answer.killCoinRoll);
+        KillCoinOutcome answer;
+        CHECK(awaitRollAnswer(h, client, answer));
+        CHECK(!client.shopOutcome().pending);
         CHECK(answer.ok);
         CHECK(answer.petalIndex != kNoPetal);
         if (!answer.ok || answer.petalIndex == kNoPetal) return;
@@ -260,9 +342,9 @@ TEST(a_kill_coin_roll_spends_five_and_gives_the_petal_it_names) {
     // Two left: not enough for a third, and nothing is taken for asking.
     standOff(h, client, 60.0);
     client.requestRollKillCoins();
-    ShopOutcome refused;
-    CHECK(awaitShopAnswer(h, client, refused));
-    CHECK(refused.killCoinRoll);
+    KillCoinOutcome refused;
+    CHECK(awaitRollAnswer(h, client, refused));
+    CHECK(!client.shopOutcome().pending);
     CHECK(!refused.ok);
     CHECK_EQ(refused.message, std::string("Not enough Kill Coins."));
     h.step(10, {&client});
@@ -289,9 +371,9 @@ TEST(kill_coins_roll_only_for_a_flower_standing_at_the_bounty_keeper) {
 
     // On the title screen there is no body to be standing anywhere.
     client.requestRollKillCoins();
-    ShopOutcome answer;
-    CHECK(awaitShopAnswer(h, client, answer));
-    CHECK(answer.killCoinRoll);
+    KillCoinOutcome answer;
+    CHECK(awaitRollAnswer(h, client, answer));
+    CHECK(!client.shopOutcome().pending);
     CHECK(!answer.ok);
 
     client.joinGame(1920, 1080, {}, "roamer");
@@ -304,7 +386,7 @@ TEST(kill_coins_roll_only_for_a_flower_standing_at_the_bounty_keeper) {
     // Just past the reach and its slack: refused, and nothing spent...
     standOff(h, client, kNpcServiceReach + kNpcServiceSlack + 40.0);
     client.requestRollKillCoins();
-    CHECK(awaitShopAnswer(h, client, answer));
+    CHECK(awaitRollAnswer(h, client, answer));
     CHECK(!answer.ok);
     CHECK(answer.message.find("far") != std::string::npos);
     CHECK(answer.message.find(kKillCoinNpcName) != std::string::npos);
@@ -314,7 +396,7 @@ TEST(kill_coins_roll_only_for_a_flower_standing_at_the_bounty_keeper) {
     // ...and just inside, rolled.
     standOff(h, client, kNpcServiceReach + kNpcServiceSlack - 40.0);
     client.requestRollKillCoins();
-    CHECK(awaitShopAnswer(h, client, answer));
+    CHECK(awaitRollAnswer(h, client, answer));
     CHECK(answer.ok);
     // Check the updated player profile.
     // Callback time O(1), space O(1).

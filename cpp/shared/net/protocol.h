@@ -688,12 +688,12 @@ enum class ServerMessage : std::uint8_t {
                          ///< asker is told so in chat instead. (Version 99.)
     MobDamageBoard,      ///< u8 count, then { u32 mobNetId, u16 permille, u8
                          ///< flags }*count: one entry per mob this flower has
-                         ///< damaged and is still following. `permille` is the
-                         ///< damage this flower AND its squad have dealt, as
-                         ///< thousandths of the MOB'S MAX HEALTH (capped at
-                         ///< 1000). flags: 1 = the loot rule would pay this
-                         ///< flower or its squad right now. Only Eternal and
-                         ///< Apex mobs, and Super when the client has not
+                         ///< damaged and is still following. `permille` measures
+                         ///< personal damage for Universal events and squad
+                         ///< damage otherwise, in thousandths of the mob's max
+                         ///< health (capped at 1000). Flag 1 means this flower
+                         ///< currently qualifies for loot. Only Eternal, Apex,
+                         ///< Universal and Super when the client has not
                          ///< turned it off. Count 0 clears every share.
                          ///< Resent every quarter second. (Version 101.)
     Checkpoints,         ///< u8 ok, str reason, u32 cooldownMillis, u8 count,

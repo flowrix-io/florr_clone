@@ -308,18 +308,19 @@ void NetClient::handleTitanHolder(ByteReader& reader) {
 // Handle the shop result message.
 // Time O(bytes), space O(bytes).
 void NetClient::handleShopResult(ByteReader& reader) {
-    ShopOutcome outcome;
     const auto kind = static_cast<net::ShopResultKind>(reader.u8());
-    outcome.redeem = kind == net::ShopResultKind::Redeem;
-    outcome.killCoinRoll = kind == net::ShopResultKind::KillCoinRoll;
-    outcome.ok = reader.boolean();
-    outcome.stars = reader.f64();
-    outcome.message = reader.str();
-    outcome.petalIndex = reader.u16();
-    outcome.rarity = clampRarity(reader.u8());
+    const bool ok = reader.boolean();
+    const double stars = reader.f64();
+    std::string message = reader.str();
+    const auto petal = reader.u16();
+    const auto rarity = clampRarity(reader.u8());
     if (!reader.ok()) return;
-    outcome.pending = true;
-    shopOutcome_ = std::move(outcome);
+    // The two panels share a wire format, but each consumes its own replies.
+    if (kind == net::ShopResultKind::KillCoinRoll) {
+        killCoinOutcome_ = {true, ok, std::move(message), petal, rarity};
+    } else {
+        shopOutcome_ = {true, kind == net::ShopResultKind::Redeem, ok, stars, std::move(message)};
+    }
 }
 
 // Handle the request for the list of achievements.
