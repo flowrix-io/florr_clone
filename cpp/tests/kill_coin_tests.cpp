@@ -4,6 +4,9 @@
 // setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
+#include "client/ui/menus.h"
+#include "client/ui/text_select.h"
+#include "render_rig.h"
 #include "server_harness.h"
 #include "server/systems/npcs.h"
 #include "shared/game/npc.h"
@@ -223,6 +226,76 @@ TEST(the_shipped_bounty_keeper_rolls_kill_coins_at_the_garden_spawn) {
         CHECK(!terrain.blocked(site.position, site.realm));
     }
     CHECK_EQ(keepers, 1);
+}
+
+TEST(the_craft_key_shows_kill_coins_in_the_bottom_left_only_at_the_bounty_keeper) {
+    CHECK(ensureShippedContent());
+    CHECK(testsupport::fontsReady());
+    MenuSystem menus;
+    menus.setInGame(true);
+    CHECK(menus.settings().controlKey(ControlAction::Crafting) == Key::C);
+    Canvas canvas = Canvas::createVirtual(1280, 900);
+    Window window;
+    NetClient client;
+    SpriteCache sprites;
+    WorldRenderer renderer;
+    auto& selection = ui::TextSelect::instance();
+    const auto draw = [&](double time) {
+        selection.beginFrame();
+        menus.render(canvas, window, client, sprites, renderer, time, 0.5);
+    };
+    const auto shows = [&](const char* title, Rect bounds) {
+        for (const auto& run : selection.runs()) {
+            if (run.text == title && bounds.contains({run.penX, run.baselineY})) return true;
+        }
+        return false;
+    };
+
+    menus.setNearbyNpc({NpcService::KillCoins});
+    menus.toggle(MenuId::Crafting);
+    CHECK(menus.open() == MenuId::Crafting);
+    draw(0.0);
+    draw(0.5);
+    const Rect card = slotCardBounds(ShopPanel::preferredWidth(), ShopPanel::preferredHeight(),
+                                     canvas.width(), canvas.height());
+    CHECK(shows(kKillCoinNpcName, card));
+    CHECK(shows("Kill Coins", card));
+    CHECK(menus.capturesMouse({card.x + 10, card.bottom() - 10}));
+    CHECK(!menus.capturesMouse({card.x + 10, card.y - 10}));
+
+    menus.setNearbyNpc({});
+    draw(1.0);
+    CHECK(!shows(kKillCoinNpcName, card));
+    menus.setNearbyNpc({NpcService::KillCoins});
+    draw(1.5);
+    CHECK(shows(kKillCoinNpcName, card));
+
+    // A short view must keep the balance and the Roll button inside the card.
+    canvas = Canvas::createVirtual(1280, 600);
+    draw(2.0);
+    const Rect shortCard = menus.craftPanelBounds(canvas.width(), canvas.height());
+    CHECK(shows(kKillCoinNpcName, shortCard));
+    for (const auto& run : selection.runs()) {
+        CHECK(shortCard.contains({run.penX, run.baselineY}));
+    }
+    menus.toggle(MenuId::Crafting);
+    CHECK(!menus.anyOpen());
+
+    // A roll answered while the regular shop is open belongs to the Keeper.
+    auto& answer = client.shopOutcome();
+    answer.pending = answer.killCoinRoll = answer.ok = true;
+    answer.petalIndex = content().petalIndex("basic");
+    menus.toggle(MenuId::Shop);
+    draw(2.5);
+    draw(3.0);
+    CHECK(shows("Shop", ShopPanel::bounds(canvas.width(), canvas.height())));
+    CHECK(answer.pending);
+    menus.toggle(MenuId::Crafting);
+    draw(3.5);
+    draw(4.0);
+    CHECK(!answer.pending);
+    CHECK(shows("Common Basic", shortCard));
+    selection.beginFrame();
 }
 
 // Check that a kill coin roll spends five and gives the petal it names.

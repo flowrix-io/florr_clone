@@ -94,6 +94,16 @@ class TextSelect {
     // Time O(items * bytes), space O(bytes) (expected, amortized).
     void record(const std::string& text, double penX, double baselineY, double size);
 
+    /// Match a scaled panel's selection bands to its on-screen text.
+    void scaleRunsFrom(std::size_t first, Vec2 origin, double scale) {
+        for (std::size_t i = first; i < runs_.size(); ++i) {
+            auto& run = runs_[i];
+            run.penX = origin.x + (run.penX - origin.x) * scale;
+            run.baselineY = origin.y + (run.baselineY - origin.y) * scale;
+            run.size *= scale;
+        }
+    }
+
     // Set the focused field.
     // Time O(1), space O(1).
     void setFocusedField(const FocusedField&);

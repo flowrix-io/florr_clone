@@ -45,6 +45,7 @@
 #include "client/ui/market_ui.h"
 #include "client/ui/text.h"
 #include "client/ui/text_input.h"
+#include "client/ui/text_select.h"
 #include "shared/core/text.h"
 #include "shared/game/config.h"
 #include "shared/game/npc.h"
@@ -628,12 +629,18 @@ double ShopPanel::preferredHeight() {
     return kWindowHeight;
 }
 
+ShopPanel::Tab ShopPanel::initialTab() const {
+    if (mode_ == Mode::Market) return Tab::Market;
+    if (mode_ == Mode::KillCoins) return Tab::KillCoins;
+    return Tab::Offers;
+}
+
 // Reset the shop panel.
 // Time O(lines + items), space O(1).
-void ShopPanel::reset() {
-    mode_ = Mode::Shop;
-    tab_ = Tab::Offers;
-    refreshMarketUi();
+void ShopPanel::reset(Mode mode) {
+    mode_ = mode;
+    tab_ = initialTab();
+    if (mode == Mode::Market) refreshMarketUi();
     // Whatever was typed into the code field is kept for the panel's whole
     // lifetime; closing it drops only the focus and any open dialog.
     ShopState& state = stateFor(this);
@@ -662,13 +669,18 @@ void ShopPanel::reset() {
 bool ShopPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Profile& profile = ctx.net.profile();
-    const Rect panel = ctx.bounds;
+    const bool killCoins = mode_ == Mode::KillCoins;
+    const double fit = killCoins ? ctx.bounds.w / kWindowWidth : 1.0;
+    if (fit <= 0.0) return true;
+    const Rect panel = killCoins ? Rect{ctx.bounds.x, ctx.bounds.y, kWindowWidth, kWindowHeight}
+                                 : ctx.bounds;
     ShopState& state = stateFor(this);
 
     // florr's window takes no input until it is 0.9 of the way in, nor while
     // it leaves: the pointer is somewhere else entirely, as far as it knows.
     const bool live = open_ >= 0.9 && !closing_;
-    const Vec2 mouse = live ? ctx.mouse() : Vec2{-1e9, -1e9};
+    const Vec2 origin{panel.x, panel.y};
+    const Vec2 mouse = live ? origin + (ctx.mouse() - origin) / fit : Vec2{-1e9, -1e9};
     const bool held = live && ctx.window.mouseDown(MouseButton::Left);
     if (live && ctx.pressed()) state.pressedAt = mouse;
     /// A click on `r`: released over it, from a press that began on it.
@@ -687,7 +699,8 @@ bool ShopPanel::render(MenuContext& ctx) {
     // latched, so a refusal raises its box on the frame it arrived rather than
     // the one after.
     ShopOutcome& answer = ctx.net.shopOutcome();
-    if (answer.pending) {
+    // A late roll belongs to the craft window even if the shop opened in between.
+    if (answer.pending && answer.killCoinRoll == killCoins) {
         answer.pending = false;
         if (answer.killCoinRoll) state.rollPending = false;
         if (!answer.ok) {
@@ -740,6 +753,13 @@ bool ShopPanel::render(MenuContext& ctx) {
     const auto at = [&](double x, double y) { return Vec2{panel.x + x, panel.y + y}; };
 
     // --- window -------------------------------------------------------------
+    const auto firstRun = TextSelect::instance().runs().size();
+    if (fit < 1.0) {
+        canvas.save();
+        canvas.translate(static_cast<float>(origin.x), static_cast<float>(origin.y));
+        canvas.scale(static_cast<float>(fit), static_cast<float>(fit));
+        canvas.translate(static_cast<float>(-origin.x), static_cast<float>(-origin.y));
+    }
     drawFlorrPanel(canvas, panel, kWindowFill);
 
     const char* title = mode_ == Mode::Market      ? "Mr. Bee's Market"
@@ -759,10 +779,7 @@ bool ShopPanel::render(MenuContext& ctx) {
     static constexpr std::array<const char*, 7> kTabLabels{
         "Shop", "Challenge", "Bonus", "Redeem", "Market", "Orders", "Kill Coins"};
     // Which run of Tab this window shows: [firstTab, firstTab + tabCount).
-    const Tab firstOf = mode_ == Mode::Market      ? Tab::Market
-                        : mode_ == Mode::KillCoins ? Tab::KillCoins
-                                                   : Tab::Offers;
-    const int firstTab = static_cast<int>(firstOf);
+    const int firstTab = static_cast<int>(initialTab());
     const int tabCount = mode_ == Mode::Market      ? 2
                          : mode_ == Mode::KillCoins ? 1
                                                     : static_cast<int>(Tab::Market);
@@ -846,7 +863,7 @@ bool ShopPanel::render(MenuContext& ctx) {
         (lockReply["locked"].asBool() ||
          static_cast<std::int64_t>(lockReply["rotation"].asDouble(0)) != shopRotation(now)) &&
         ctx.timeSeconds - state.lockAskedAt >= 5.0;
-    if (live && (!state.lockAsked || lockStale) && ctx.net.haveSession()) {
+    if (!killCoins && live && (!state.lockAsked || lockStale) && ctx.net.haveSession()) {
         state.lockAsked = true;
         state.lockAskedAt = ctx.timeSeconds;
         sendShop("status");
@@ -864,7 +881,7 @@ bool ShopPanel::render(MenuContext& ctx) {
         }
         return false;
     };
-    if (lockAnswered && !lockReply["ok"].asBool() &&
+    if (!killCoins && lockAnswered && !lockReply["ok"].asBool() &&
         lockReply["revision"].asDouble(0) != state.lockRevisionSeen) {
         state.lockRevisionSeen = lockReply["revision"].asDouble(0);
         const std::string why = lockReply["message"].asString();
@@ -1414,6 +1431,10 @@ bool ShopPanel::render(MenuContext& ctx) {
 
     // Again over everything, as florr does, so nothing inside overruns it.
     drawFlorrRim(canvas, panel, kWindowRim);
+    if (fit < 1.0) {
+        canvas.restore();
+        TextSelect::instance().scaleRunsFrom(firstRun, origin, fit);
+    }
 
     // The whole window has now been laid out, so this is the last word on what
     // the pointer is over.

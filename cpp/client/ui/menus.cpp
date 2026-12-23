@@ -1068,20 +1068,7 @@ void MenuSystem::toggle(MenuId id) {
     if (marketNpc) {
         id = MenuId::Shop;
         if (open_ == id) {
-            shop_.reset();
-            shop_.openMarket();
-            return;
-        }
-    }
-    // At the Bounty Keeper the craft key is its kill-coin window, which is the
-    // shop's card showing the roll alone. Pressed again it closes; pressed
-    // over the ordinary shop it turns that into the Bounty Keeper's.
-    const bool killCoinNpc = id == MenuId::Crafting && nearbyNpc_ == NpcService::KillCoins;
-    if (killCoinNpc) {
-        id = MenuId::Shop;
-        if (open_ == id && !shop_.killCoinsOpen()) {
-            shop_.reset();
-            shop_.openKillCoins();
+            shop_.reset(ShopPanel::Mode::Market);
             return;
         }
     }
@@ -1112,6 +1099,7 @@ void MenuSystem::toggle(MenuId id) {
             trader_.reset();
             titan_.reset();
             assembler_.reset();
+            killCoins_.reset(ShopPanel::Mode::KillCoins);
             break;
         case MenuId::Talents:
             talents_.reset();
@@ -1120,9 +1108,7 @@ void MenuSystem::toggle(MenuId id) {
             gallery_.reset();
             break;
         case MenuId::Shop:
-            shop_.reset();
-            if (marketNpc) shop_.openMarket();
-            if (killCoinNpc) shop_.openKillCoins();
+            shop_.reset(marketNpc ? ShopPanel::Mode::Market : ShopPanel::Mode::Shop);
             break;
         case MenuId::Skins:
             skins_.reset();
@@ -1516,7 +1502,13 @@ Rect MenuSystem::panelBounds(MenuId id, int viewWidth, int viewHeight) {
 // Get the craft panel bounds.
 // Time O(1), space O(1).
 Rect MenuSystem::craftPanelBounds(int w, int h) const {
-    return slotCardBounds(craftSize_.x, craftSize_.y, w, h);
+    const Rect seat = slotCardBounds(craftSize_.x, craftSize_.y, w, h);
+    if (nearbyNpc_ != NpcService::KillCoins) return seat;
+
+    // The roll has a fixed layout, with no scrolling grid to absorb a shorter view.
+    const double availableWidth = std::max(0.0, w - seat.x - kMenuPadding);
+    const double fit = std::min(seat.h / craftSize_.y, availableWidth / seat.w);
+    return {seat.x, seat.bottom() - craftSize_.y * fit, seat.w * fit, craftSize_.y * fit};
 }
 
 // Get the icon.
@@ -3399,9 +3391,7 @@ bool slidesFromLeft(MenuId id) {
     }
 }
 
-/// The size of the craft key's window as the flower's ground has it this
-/// frame: the forge's (or its Absorb side's), or the oracle's, the trader's or
-/// the titan's.
+/// Size the craft window for the service currently in reach.
 /// Get the craft window size.
 /// Time O(1), space O(1).
 Vec2 craftWindowSize(NpcService npc, bool absorb, const Profile& profile) {
@@ -3493,13 +3483,11 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
             keepOpen = inventory_.render(ctx);
             break;
         case MenuId::Crafting:
-            // Standing at an oracle, the craft key opens the oracle, at a
-            // trader the trader, and at the titan its universal forge. It is
-            // the same menu -- one key, one card, one anchor -- showing what
-            // the ground under the flower offers.
-            keepOpen = nearbyNpc_ == NpcService::Oracle   ? oracle_.render(ctx)
-                       : nearbyNpc_ == NpcService::Trader ? trader_.render(ctx)
-                       : nearbyNpc_ == NpcService::Titan  ? titan_.render(ctx)
+            // The open card follows the nearest service as the player moves.
+            keepOpen = nearbyNpc_ == NpcService::KillCoins ? killCoins_.render(ctx)
+                       : nearbyNpc_ == NpcService::Oracle   ? oracle_.render(ctx)
+                       : nearbyNpc_ == NpcService::Trader   ? trader_.render(ctx)
+                       : nearbyNpc_ == NpcService::Titan    ? titan_.render(ctx)
                        : nearbyNpc_ == NpcService::Assembler
                            ? assembler_.render(ctx, nearbyMob_, nearbyTier_, nearbyRecipe_)
                        : absorbMode_ ? absorb_.render(ctx)
@@ -3746,6 +3734,7 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
         panelRect_ = craftPanelBounds(canvas.width(), canvas.height());
         const double below = static_cast<double>(canvas.height()) + kSlotCardClosedDrop;
         panelRect_.y += (1.0 - clamp(craftOpen_, 0.0, 1.0)) * (below - panelRect_.y);
+        killCoins_.setSlide(craftOpen_, open_ != MenuId::Crafting);
     } else if (slidesFromLeft(drawn_)) {
         // x = lerp(-50 - w, seat, open): florr's slide, in from the left.
         panelRect_ = panelBounds(drawn_, canvas.width(), canvas.height());
