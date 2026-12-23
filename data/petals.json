@@ -2761,6 +2761,22 @@
         "color": "#90EE90",
         "count": 1,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\"><path d=\"M16 3v26ZM3 16h26Zm22.192-9.192L6.808 25.192Zm-18.384 0 18.384 18.384Z\" stroke=\"#934700\" stroke-linejoin=\"round\" stroke-width=\"2\"/><circle r=\"8\" fill=\"#b85900\" cx=\"16\" cy=\"16\" stroke=\"#934700\" stroke-width=\"2\"/></svg>",
-        "tradable": false
+        "tradable": true
+    },
+    "poison_ivy": {
+        "element": "Toxo",
+        "name": "Ivy",
+        "damage": 0.0,
+        "health": 1,
+        "size": 0.7,
+        "cooldown": 350,
+        "price": 18,
+        "poison": 0.008,
+        "poisonDuration": 2000,
+        "description": "Not as deadly as an iris, but reloads faster",
+        "color": "#000000",
+        "count": 1,
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M16 29c-4-5-12-9-12-17 0-7 7-10 12-5 5-5 12-2 12 5 0 8-8 12-12 14Z\" fill=\"#39b54a\" stroke=\"#2e933c\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M16 29v1m0-1V7\" fill=\"none\" stroke=\"#2e933c\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "isAdminPetal": false
     }
 }
