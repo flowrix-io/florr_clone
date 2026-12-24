@@ -32,6 +32,9 @@ inline constexpr const char* kBestCraftKey = "bestCraft";
 /// Time O(log fields + bytes), space O(bytes).
 void recordCraft(PlayerRecord& record, Rarity made);
 
+/// Credit the player who discovered the first area of an Infinite zone.
+void recordInfiniteZone(PlayerRecord& record);
+
 /// Every figure an achievement goal reads, gathered in one pass over the
 /// record.
 struct AchievementStats {
@@ -50,6 +53,7 @@ struct AchievementStats {
     int dailyStreak = 0;
     int talentPointsSpent = 0;
     int trialFloorsCleared = 0;
+    double infiniteZones = 0;
     bool skinEquipped = false;
     int claimed = 0;
     /// The highest tier ever crafted, or -1 for none.

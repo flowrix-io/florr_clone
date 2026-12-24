@@ -88,6 +88,7 @@ enum class AchievementGoal : std::uint8_t {
     /// or an oracle). Kept on the record from the first craft after this
     /// goal existed (kBestCraftKey in server/achievements.h).
     CraftedAtRarity,
+    InfiniteZones,       ///< new zones explored in Infinite
 };
 
 struct AchievementDef {
@@ -206,7 +207,7 @@ inline constexpr AchievementDef kAchievements[] = {
     {"kill_apex", "Apex Predator", "Kill an Apex mob.", Rarity::Apex, AchievementDifficulty::Insane,
      AchievementGoal::KillsAtRarity, 1, Rarity::Apex},
     {"completionist", "Completionist", "Claim every other achievement.", Rarity::Apex,
-     AchievementDifficulty::Insane, AchievementGoal::AchievementsClaimed, 45},
+     AchievementDifficulty::Insane, AchievementGoal::AchievementsClaimed, 50},
 
     // --- Secret (Universal) ---------------------------------------------------
     {"apex_500", "Beyond the Apex", "Kill 500 Apex mobs.", Rarity::Universal,
@@ -223,6 +224,17 @@ inline constexpr AchievementDef kAchievements[] = {
      AchievementDifficulty::Insane, AchievementGoal::PetalAtRarity, 1, Rarity::Universal, "", true},
     {"apex_hoard", "Apex Hoarder", "Hold 5 Apex petals or better, of any kind.", Rarity::Universal,
      AchievementDifficulty::Insane, AchievementGoal::PetalAtRarity, 5, Rarity::Apex, "", true},
+    {"infinite_10", "First Footprints", "Be first to discover 10 zones in Infinite with Exploring on.",
+     Rarity::Uncommon, AchievementDifficulty::Easy, AchievementGoal::InfiniteZones, 10},
+    {"infinite_100", "Pathfinder", "Be first to discover 100 zones in Infinite with Exploring on.",
+     Rarity::Rare, AchievementDifficulty::Normal, AchievementGoal::InfiniteZones, 100},
+    {"infinite_500", "Cartographer", "Be first to discover 500 zones in Infinite with Exploring on.",
+     Rarity::Epic, AchievementDifficulty::Hard, AchievementGoal::InfiniteZones, 500},
+    {"infinite_1000", "Trailblazer", "Be first to discover 1,000 zones in Infinite with Exploring on.",
+     Rarity::Legendary, AchievementDifficulty::Expert, AchievementGoal::InfiniteZones, 1000},
+    {"infinite_5000", "Beyond the Horizon",
+     "Be first to discover 5,000 zones in Infinite with Exploring on.", Rarity::Super,
+     AchievementDifficulty::Insane, AchievementGoal::InfiniteZones, 5000},
 };
 
 inline constexpr int kAchievementCount =

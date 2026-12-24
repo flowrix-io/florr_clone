@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    131; // Cluster links carry Universal participation across biomes.
+    132; // Achievements includes five Infinite exploration milestones.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.

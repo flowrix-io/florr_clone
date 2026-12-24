@@ -21,8 +21,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <unordered_set>
 #include <utility>
 
+#include "server/achievements.h"
 #include "server/game_server_internal.h"
 #include "shared/game/discovery.h"
 #include "shared/game/generated_map.h"
@@ -32,6 +34,18 @@ namespace flix {
 namespace {
 
 constexpr const char* kDiscoveredAreasTable = "discoveredAreas";
+
+// The map tracks areas by biome. Check the other biomes against the same
+// saved set so only the first discovery of the whole zone earns credit.
+bool firstAreaInZone(const std::unordered_set<std::uint64_t>& keys, std::uint64_t key) {
+    int i, j;
+    sectionKeyZone(key, i, j);
+    for (int biome = 0; biome < worldgen::kBiomeCount; ++biome) {
+        const auto other = sectionKey(i, j, biome);
+        if (other != key && keys.count(other)) return false;
+    }
+    return true;
+}
 
 /// One key of the old list form.
 /// Parse the key.
@@ -113,6 +127,10 @@ void GameServer::serviceDiscoveredAreas(double nowMillis) {
             DiscoveredAreas& areas = discoveredAreas_[map->id()];
             if (!areas.keys.insert(section.key).second) continue;
             areas.dirty = true;
+            if (map->id() == "infinite" && firstAreaInZone(areas.keys, section.key)) {
+                recordInfiniteZone(database_.progress(session.userId));
+                database_.markDirty();
+            }
             if (net::Connection* connection = listener_.find(session.connection)) {
                 ByteWriter w;
                 w.u8(static_cast<std::uint8_t>(net::ServerMessage::AreaDiscovered));

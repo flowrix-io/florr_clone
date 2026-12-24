@@ -113,6 +113,28 @@ TEST(the_appended_achievements_read_off_the_record) {
     CHECK(!def("species_50").secret);
 }
 
+TEST(infinite_exploration_achievements_unlock_at_each_zone_milestone) {
+    PlayerRecord record;
+    int zones = 0;
+    for (const int target : {10, 100, 500, 1000, 5000}) {
+        const auto& milestone = def(("infinite_" + std::to_string(target)).c_str());
+        CHECK(!milestone.secret);
+        CHECK_EQ(milestone.target, target);
+        while (zones < target - 1) {
+            recordInfiniteZone(record);
+            ++zones;
+        }
+        CHECK_EQ(achievementProgress(milestone, achievementStats(record)), target - 1);
+        recordInfiniteZone(record);
+        ++zones;
+        CHECK(achievementComplete(milestone, achievementStats(record)));
+    }
+
+    const auto saved = achievementStats(parsePlayerRecord(playerRecordJson(record)));
+    CHECK_EQ(saved.infiniteZones, 5000);
+    CHECK_EQ(achievementProgress(def("infinite_10"), saved), 10);
+}
+
 // Check that achievement progress is read off the record.
 // Time O(log fields + T), space O(S) (amortized).
 TEST(achievement_progress_is_read_off_the_record) {

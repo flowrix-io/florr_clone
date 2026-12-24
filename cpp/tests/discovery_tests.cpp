@@ -8,6 +8,7 @@
 // setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 
+#include "server/achievements.h"
 #include "server_harness.h"
 #include "shared/game/discovery.h"
 #include "shared/game/generated_map.h"
@@ -186,14 +187,25 @@ TEST(the_discovered_areas_table_is_a_few_bytes_a_zone_and_reads_back_whole) {
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(only_exploring_flowers_discover_the_areas_they_stand_in_for_everybody) {
     std::uint64_t seededKey = 0;
+    GeneratedSection second;
     {
         // An area far from anywhere, stored the old way, as a list of hex
         // keys: still read, and rewritten as the string.
         WorldMaps maps;
         std::string error;
         CHECK(maps.load(dataDir(), nullptr, error));
-        for (const MapData& map : maps.maps())
-            if (map.endless() != nullptr) seededKey = map.endless()->zoneSections(-500, 700).front().key;
+        for (const MapData& map : maps.maps()) {
+            if (!map.endless()) continue;
+            // Leave a second area of this zone undiscovered.
+            for (int i = -500; i < -450; ++i) {
+                const auto& sections = map.endless()->zoneSections(i, 700);
+                if (sections.size() < 2) continue;
+                seededKey = sections.front().key;
+                second = sections[1];
+                break;
+            }
+        }
+        if (seededKey == 0) { CHECK(false); return; }
     }
     // Create the test accounts.
     // Callback time O(bytes + log fields + T), space O(bytes + S).
@@ -203,6 +215,10 @@ TEST(only_exploring_flowers_discover_the_areas_they_stand_in_for_everybody) {
         Database db;
         std::string error;
         db.load(path, error);
+        const Account* account = db.findUser("walker");
+        if (!account) { CHECK(false); return; }
+        PlayerRecord& walker = db.progress(account->id);
+        for (int i = 0; i < 9; ++i) recordInfiniteZone(walker);
         char hex[24];
         std::snprintf(hex, sizeof hex, "%llx", static_cast<unsigned long long>(seededKey));
         Json list = Json::array();
@@ -233,7 +249,8 @@ TEST(only_exploring_flowers_discover_the_areas_they_stand_in_for_everybody) {
     CHECK(body != nullptr && world != nullptr);
     if (body == nullptr || world == nullptr) return;
     const Realm realm = body->realm;
-    const GeneratedSection home = world->sectionAt(body->position);
+    const Vec2 start = body->position;
+    const GeneratedSection home = world->sectionAt(start);
     CHECK(home.key != 0);
     int hi = 0, hj = 0;
     sectionKeyZone(home.key, hi, hj);
@@ -244,6 +261,9 @@ TEST(only_exploring_flowers_discover_the_areas_they_stand_in_for_everybody) {
     CHECK(client.discoveredAreas().keys.count(home.key) == 0);
     CHECK_EQ(client.discoveredAreas().total, 1u);   // the seeded one
     CHECK(client.takeFreshDiscoveries().empty());
+    const int first = achievementIndex("infinite_10");
+    const int next = achievementIndex("infinite_100");
+    CHECK_EQ(client.achievements().at(first).progress, 9);
 
     // The seeded old-form area was read.
     int si = 0, sj = 0;
@@ -261,11 +281,14 @@ TEST(only_exploring_flowers_discover_the_areas_they_stand_in_for_everybody) {
     // ...once: standing on adds nothing.
     h.step(net::kTicksPerSecond, {&client});
     CHECK(client.takeFreshDiscoveries().empty());
+    client.claimAchievement(first);
+    CHECK(h.stepUntil({&client}, [&] { return client.achievements().at(first).claimed; }));
+    CHECK_EQ(client.achievements().at(next).progress, 10);
 
     // An area far off, to walk to.
     int tx = 0, ty = 0;
     CHECK(h.server.terrain().nearestOpenTile(
-        {body->position.x + 40.0 * kSectionZoneTiles * kTileSize, body->position.y}, tx, ty, realm));
+        {start.x + 40.0 * kSectionZoneTiles * kTileSize, start.y}, tx, ty, realm));
     const Vec2 far = Terrain::tileCenter(tx, ty);
     const GeneratedSection away = world->sectionAt(far);
     CHECK(away.key != 0 && away.key != home.key);
@@ -319,4 +342,28 @@ TEST(only_exploring_flowers_discover_the_areas_they_stand_in_for_everybody) {
     CHECK(has(away.key));
     CHECK(has(seededKey));
     CHECK_EQ(keys.size(), static_cast<std::size_t>(3));
+
+    // A second explorer cannot earn the first one's discovery again.
+    other.joinGame(1920, 1080, "infinite", "Watcher");
+    CHECK(h.stepUntil({&client, &other}, [&] { return other.status() == NetClient::Status::Playing; }));
+    const Session* watcher = GameServerPeer::sessionOf(h.server, "watcher");
+    if (!watcher || !watcher->playing()) { CHECK(false); return; }
+    h.server.world().get<Health>(watcher->entity).invulnerableUntilMillis = 1e300;
+    h.server.world().get<Transform>(watcher->entity).position = start;
+    other.setExploring(true);
+    h.step(net::kTicksPerSecond, {&client, &other});
+    CHECK(other.takeFreshDiscoveries().empty());
+
+    // A new area in the previously saved zone still lights up on the map,
+    // but only home and away were new zones for the achievement.
+    CHECK(h.server.terrain().nearestOpenTile(second.label, tx, ty, realm));
+    h.server.world().get<Transform>(watcher->entity).position = Terrain::tileCenter(tx, ty);
+    h.step(net::kTicksPerSecond, {&client, &other});
+    fresh = other.takeFreshDiscoveries();
+    CHECK(!fresh.empty() && fresh.back() == second.key);
+    client.requestAchievements();
+    other.requestAchievements();
+    h.step(net::kTicksPerSecond, {&client, &other});
+    CHECK_EQ(client.achievements().at(next).progress, 11);
+    CHECK_EQ(other.achievements().at(next).progress, 0);
 }

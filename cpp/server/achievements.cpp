@@ -29,6 +29,8 @@ namespace flix {
 
 namespace {
 
+constexpr const char* kInfiniteZonesKey = "infiniteZonesDiscovered";
+
 /// The rung a database tier key names, or -1. Takes the old "unique" key the
 /// file still files eternals under (kRaritySaveKeys).
 /// Get the tier of save key.
@@ -40,8 +42,7 @@ int tierOfSaveKey(const std::string& key) {
     return -1;
 }
 
-/// A kill or item count as the file holds it: anything that is not a positive
-/// number counts as nothing.
+/// Only positive numbers count toward a goal.
 /// Get the number of positives.
 /// Time O(1), space O(1).
 double positiveCount(const Json& value) {
@@ -81,6 +82,7 @@ AchievementStats achievementStats(const PlayerRecord& record) {
     stats.dailyStreak = record.dailyStreak;
     stats.talentPointsSpent = record.skills.spent();
     stats.trialFloorsCleared = trialFloorsCleared(record);
+    stats.infiniteZones = positiveCount(record.extra[kInfiniteZonesKey]);
     stats.skinEquipped = !record.equippedSkinId.empty();
 
     if (record.mobKills.isObject()) {
@@ -152,6 +154,11 @@ void recordCraft(PlayerRecord& record, Rarity made) {
     record.extra[kBestCraftKey] = std::string(kRaritySaveKeys[static_cast<std::size_t>(tier)]);
 }
 
+void recordInfiniteZone(PlayerRecord& record) {
+    Json& count = record.extra[kInfiniteZonesKey];
+    count = positiveCount(count) + 1;
+}
+
 // Get the achievement progress.
 // Time O(bytes), space O(1) (expected).
 double achievementProgress(const AchievementDef& def, const AchievementStats& stats) {
@@ -213,6 +220,9 @@ double achievementProgress(const AchievementDef& def, const AchievementStats& st
             break;
         case AchievementGoal::CraftedAtRarity:
             value = stats.bestCrafted >= rarityIndex(def.param) ? 1 : 0;
+            break;
+        case AchievementGoal::InfiniteZones:
+            value = stats.infiniteZones;
             break;
     }
     if (!(value > 0)) return 0; // NaN included

@@ -112,6 +112,11 @@ inline constexpr NameStyle kNameStyles[] = {
     {"craft_ultra", NameEffect::Pulse, 0xFF2B75u, 0xFFD0E0u, 0x5A0A28u},
     {"petal_universal", NameEffect::Shimmer, 0x777777u, 0xFFFFFFu, 0x111111u},
     {"apex_hoard", NameEffect::Shimmer, 0xFF00FFu, 0xFFB0FFu, 0x3A003Au},
+    {"infinite_10", NameEffect::Solid, 0x76E3B5u},
+    {"infinite_100", NameEffect::Duo, 0x76E3B5u, 0x54B8FFu},
+    {"infinite_500", NameEffect::Pulse, 0x54B8FFu, 0xC3A0FFu},
+    {"infinite_1000", NameEffect::Shimmer, 0x986FFFu, 0xAEFFEAu},
+    {"infinite_5000", NameEffect::Rainbow, 0xAEFFEAu, 0xFFFFFFu, 0x352064u},
 };
 
 inline constexpr int kNameStyleCount = static_cast<int>(sizeof(kNameStyles) / sizeof(kNameStyles[0]));
