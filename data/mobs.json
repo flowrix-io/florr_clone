@@ -3162,5 +3162,32 @@
             "squareEyes": false,
             "leaves": 8
         }
+    },
+    "bounty_keeper": {
+        "name": "Bounty Keeper",
+        "damage": 0,
+        "health": 150,
+        "size": 1.5,
+        "speed": 0,
+        "cooldown": 2000,
+        "color": "#FFE763",
+        "image": "$trader",
+        "ai_type": "passive",
+        "npc": {
+            "service": "kill_coins",
+            "still": true
+        },
+        "xp": {
+            "common": 0,
+            "uncommon": 0,
+            "rare": 0,
+            "epic": 0,
+            "legendary": 0,
+            "mythic": 0,
+            "ultra": 0,
+            "super": 0,
+            "eternal": 0
+        },
+        "noEggDrop": true
     }
 }

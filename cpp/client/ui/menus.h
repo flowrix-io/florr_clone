@@ -27,7 +27,6 @@
 #include "client/interpolation.h"
 #include "client/render/world_renderer.h"
 #include "client/ui/menu_widgets.h"
-#include "client/ui/store_window.h"
 #include "client/ui/touch_scroll.h"
 #include "client/ui/item_tile.h"
 #include "shared/core/types.h"
@@ -1507,9 +1506,7 @@ class KillCoinsPanel {
     Rarity rolledRarity_ = Rarity::Common;
     double rolledAt_ = 0;
     Vec2 pressedAt_{-1e9, -1e9};
-    bool alertOpen_ = false;
-    std::vector<std::string> alertLines_;
-    ui::store::Dialog alert_;
+    std::string rollError_;
 };
 
 /// The body diameter the bestiary draws mob `mobIndex` at in its 60-unit

@@ -8,55 +8,56 @@
 #include <string>
 
 #include "client/ui/item_tile.h"
-#include "client/ui/store_window.h"
+#include "client/ui/menu_style.h"
 #include "client/ui/text.h"
 #include "client/ui/text_select.h"
 #include "shared/game/config.h"
+#include "shared/game/kill_coins.h"
 #include "shared/game/npc.h"
-#include "shared/game/shop.h"
 
 namespace flix {
 
 using namespace flix::ui;
-using namespace flix::ui::store;
 
 namespace {
 
 constexpr Vec2 kOffscreen{-1e9, -1e9};
-constexpr std::uint32_t kCoinFace = kKillCoinsSkin.fill;
+constexpr int kColumns = 5;
+constexpr int kRows = (kLadderRarityCount + kColumns - 1) / kColumns;
+constexpr double kInset = kMenuPadding + kMenuBorder;
 constexpr double kOddsSide = 66.0;
-constexpr double kOddsGap = 6.0;
-constexpr double kOddsPercentSize = 14.0;
-constexpr double kRollCardWidth = 260.0;
-constexpr double kRollCardHeight = 130.0;
-constexpr double kRollButtonWidth = 180.0;
-constexpr double kRollButtonHeight = 40.0;
-constexpr double kRollButtonSize = 18.0;
+constexpr double kOddsGap = 12.0;
+constexpr double kRowHeight = kOddsSide + 28.0;
+constexpr double kGridWidth = kColumns * kOddsSide + (kColumns - 1) * kOddsGap;
+constexpr double kPanelWidth = kGridWidth + 2.0 * kInset;
+constexpr double kRollTop = 58.0;
+constexpr double kRollHeight = 146.0;
+constexpr double kResultWidth = 124.0;
+constexpr double kOddsTop = kRollTop + kRollHeight + 44.0;
+constexpr double kPanelHeight = kOddsTop + kRows * kRowHeight + 42.0;
+constexpr double kResultSide = 78.0;
 /// A rolled card pops in: it starts this much larger and settles at this rate
 /// (per second).
 constexpr double kRollPop = 0.35;
 constexpr double kRollPopRate = 9.0;
 
-/// The kill coin, in a `size` square whose top-left corner is (x, y): a copper
-/// disc on its own border shade with a K on it.
-/// Render the coin icon.
-/// Time O(bytes + pixels), space O(bytes + pixels).
-void drawCoinIcon(Canvas& canvas, double x, double y, double size) {
-    const Vec2 centre{x + size * 0.5, y + size * 0.5};
-    disc(canvas, centre, size * 0.5 - 1.0, kCoinFace, borderOf(kCoinFace), std::max(1.5, size * 0.1));
-    text(canvas, "K", centre.x, centre.y, windowText(size * 0.55));
-}
-
-/// Render the coin row.
-/// Time O(bytes + pixels), space O(bytes + pixels).
-void drawCoinRow(Canvas& canvas, Rect button, const std::string& label, double iconBox, double coin,
-                 double size) {
-    const double row = iconBox + measure(label, size) + textPad(size);
-    const double x = button.x + (button.w - row) * 0.5;
-    const double inset = (iconBox - coin) * 0.5;
-    drawCoinIcon(canvas, x + inset, button.y + (button.h - coin) * 0.5, coin);
-    text(canvas, label, x + iconBox + textPad(size) * 0.5, button.y + button.h * 0.5,
-         windowText(size, Align::Left));
+void drawCoinBalance(Canvas& canvas, Rect row, double coins) {
+    constexpr double size = 18.0;
+    constexpr double icon = 24.0;
+    constexpr double gap = 6.0;
+    const double y = row.y + row.h * 0.5;
+    const auto style = panelLabel(size, Align::Left, Baseline::Middle);
+    const double labelWidth = measure("Kill Coins", size);
+    std::string amount = withSeparators(coins);
+    if (labelWidth + icon + 2.0 * gap + measure(amount, size) > row.w)
+        amount = abbreviate(coins);
+    const double width = labelWidth + icon + 2.0 * gap + measure(amount, size);
+    const double x = row.x + (row.w - width) * 0.5;
+    text(canvas, "Kill Coins", x, y, style);
+    const Vec2 centre{x + labelWidth + gap + icon * 0.5, y};
+    disc(canvas, centre, icon * 0.5, kKillCoinsSkin.fill, kKillCoinsSkin.border, 2.5);
+    text(canvas, "K", centre.x, centre.y, panelLabel(14, Align::Centre, Baseline::Middle));
+    text(canvas, amount, centre.x + icon * 0.5 + gap, y, style);
 }
 
 using PreviewPetals = std::array<std::uint16_t, kLadderRarityCount>;
@@ -87,17 +88,12 @@ PreviewPetals pickPreviews() {
 
 void drawOdds(MenuContext& ctx, Rect panel, const PreviewPetals& previews, bool interactive) {
     Canvas& canvas = ctx.canvas;
-    text(canvas, "Roll a Random Petal", panel.x + panel.w * 0.5, panel.y + kHeadingMiddle,
-         windowText(kOffersHeadingSize));
-    const std::string earn = "Kill Coins: +" + std::to_string(killCoinsForKill(Rarity::Eternal)) +
-                             " Eternal, +" + std::to_string(killCoinsForKill(Rarity::Apex)) +
-                             " Apex, +" + std::to_string(killCoinsForKill(Rarity::Universal)) +
-                             " Universal kill. Odds are per tier. Petals are examples.";
-    text(canvas, earn, panel.x + panel.w * 0.5, panel.y + kSubMiddle, windowText(kSubSize));
+    const double left = panel.x + kInset;
+    const double top = panel.y + kOddsTop;
+    text(canvas, "Odds by rarity", left, top - 22, panelLabel(17, Align::Left, Baseline::Middle));
+    text(canvas, "Example petals", left + kGridWidth, top - 22,
+         panelLabel(14, Align::Right, Baseline::Middle));
 
-    const double rowWidth = kLadderRarityCount * kOddsSide + (kLadderRarityCount - 1) * kOddsGap;
-    const double rowLeft = panel.x + (panel.w - rowWidth) * 0.5;
-    const double rowTop = panel.y + kGridTop;
     ItemTile slot;
     slot.nameOverride = "Random";
     slot.tooltip = interactive;
@@ -105,29 +101,40 @@ void drawOdds(MenuContext& ctx, Rect panel, const PreviewPetals& previews, bool 
     for (int i = 0; i < kLadderRarityCount; ++i) {
         slot.rarity = static_cast<Rarity>(i);
         slot.petalIndex = previews[i];
-        const Rect swatch{rowLeft + i * (kOddsSide + kOddsGap), rowTop, kOddsSide, kOddsSide};
+        const Rect swatch{left + (i % kColumns) * (kOddsSide + kOddsGap),
+                          top + (i / kColumns) * kRowHeight, kOddsSide, kOddsSide};
         const double centre = swatch.x + kOddsSide * 0.5;
         drawItemTile(canvas, ctx.sprites, swatch, slot);
         char percent[16];
         const double odds = kKillCoinRollOdds[static_cast<std::size_t>(i)];
         std::snprintf(percent, sizeof percent, odds < 1.0 ? "%.1f%%" : "%.0f%%", odds);
-        text(canvas, percent, centre, swatch.bottom() + kOddsPercentSize * kLineHeight * 0.5,
-             windowText(kOddsPercentSize));
+        text(canvas, percent, centre, swatch.bottom() + 12.0,
+             panelLabel(14, Align::Centre, Baseline::Middle));
+    }
+
+    const double y = panel.bottom() - 25.0;
+    text(canvas, "Per kill", left, y, panelLabel(15, Align::Left, Baseline::Middle));
+    double right = left + kGridWidth;
+    for (const auto tier : {Rarity::Universal, Rarity::Apex, Rarity::Eternal}) {
+        const std::string amount = std::string(rarityLabel(tier)) + " +" +
+                                   std::to_string(killCoinsForKill(tier));
+        text(canvas, amount, right, y, panelLabel(15, Align::Right, Baseline::Middle));
+        right -= measure(amount, 15) + 18.0;
     }
 }
 
 } // namespace
 
 Vec2 KillCoinsPanel::size() {
-    return {kWindowWidth, kWindowHeight};
+    return {kPanelWidth, kPanelHeight};
 }
 
 Rect KillCoinsPanel::bounds(int w, int h) {
-    const Rect seat = slotCardBounds(kWindowWidth, kWindowHeight, w, h);
+    const Rect seat = slotCardBounds(kPanelWidth, kPanelHeight, w, h);
     // The odds and result have a fixed layout. Shrink them together on small screens.
     const double availableWidth = std::max(0.0, w - seat.x - kMenuPadding);
-    const double fit = std::min(seat.h / kWindowHeight, availableWidth / kWindowWidth);
-    return {seat.x, seat.bottom() - kWindowHeight * fit, kWindowWidth * fit, kWindowHeight * fit};
+    const double fit = std::min(seat.h / kPanelHeight, availableWidth / kPanelWidth);
+    return {seat.x, seat.bottom() - kPanelHeight * fit, kPanelWidth * fit, kPanelHeight * fit};
 }
 
 void KillCoinsPanel::reset() {
@@ -135,16 +142,14 @@ void KillCoinsPanel::reset() {
     // Keep the last petal across openings. A lost reply must not disable Roll forever.
     rollPending_ = false;
     pressedAt_ = kOffscreen;
-    alertOpen_ = false;
-    alertLines_.clear();
-    alert_ = {};
+    rollError_.clear();
 }
 
 bool KillCoinsPanel::render(MenuContext& ctx, bool live) {
     Canvas& canvas = ctx.canvas;
-    const double fit = ctx.bounds.w / kWindowWidth;
+    const double fit = ctx.bounds.w / kPanelWidth;
     if (fit <= 0.0) return true;
-    const Rect panel{ctx.bounds.x, ctx.bounds.y, kWindowWidth, kWindowHeight};
+    const Rect panel{ctx.bounds.x, ctx.bounds.y, kPanelWidth, kPanelHeight};
     const Vec2 origin{panel.x, panel.y};
     const Vec2 mouse = live ? origin + (ctx.mouse() - origin) / fit : kOffscreen;
     const bool held = live && ctx.window.mouseDown(MouseButton::Left);
@@ -154,20 +159,18 @@ bool KillCoinsPanel::render(MenuContext& ctx, bool live) {
     };
 
     KillCoinOutcome& answer = ctx.net.killCoinOutcome();
-    if (answer.pending) {
+    // A reply during the closing slide belongs to the next opening.
+    if (live && answer.pending) {
         answer.pending = false;
         rollPending_ = false;
+        rollError_ = answer.ok ? std::string{} : answer.message;
         if (answer.ok) {
             rolledPetal_ = answer.petalIndex;
             rolledRarity_ = answer.rarity;
             rolledAt_ = ctx.timeSeconds;
-        } else {
-            alertOpen_ = true;
-            alertLines_ = wrapMessage("Roll failed: " + answer.message, kDialogLineSize, 260.0);
         }
     }
 
-    const Vec2 under = alertOpen_ ? kOffscreen : mouse;
     const auto firstRun = TextSelect::instance().runs().size();
     if (fit < 1.0) {
         canvas.save();
@@ -175,77 +178,63 @@ bool KillCoinsPanel::render(MenuContext& ctx, bool live) {
         canvas.scale(static_cast<float>(fit), static_cast<float>(fit));
         canvas.translate(static_cast<float>(-origin.x), static_cast<float>(-origin.y));
     }
-    const Rect close = drawHeader(canvas, panel, kKillCoinNpcName, under, pressedAt_, held);
-    const double centre = panel.x + panel.w * 0.5;
-    const Rect label{centre - kTabWidth * 0.5, panel.y + kStripTop + 10.0, kTabWidth, kTabHeight};
-    drawFlorrButton(canvas, label, kWindowRim, kButtonBorder, kButtonRadius, false, true);
-    text(canvas, "Kill Coins", centre, label.y + label.h * 0.5, windowText(kTabSize));
-    const Rect icon = drawBalance(canvas, panel, withSeparators(ctx.net.profile().killCoins),
-                                  "You gain Kill Coins by defeating Eternal, Apex", "and Universal mobs.");
-    drawCoinIcon(canvas, icon.x, icon.y, icon.w);
-    if (!previews_) previews_ = pickPreviews();
-    drawOdds(ctx, panel, *previews_, live && !alertOpen_);
+    drawFlorrPanel(canvas, panel, {kRarityColors[7]});
+    panelTitle(canvas, panel, kKillCoinNpcName);
+    const Rect close = closeButtonHit(panel, ctx.window);
+    panelClose(canvas, closeButtonRect(panel), close.contains(mouse));
 
-    const double rowTop = panel.y + kGridTop;
-    // The last roll's card: the petal, popping in as it lands, and its name.
-    const double cardTop = rowTop + kOddsSide + kOddsPercentSize * kLineHeight + 16.0;
-    const Rect card{panel.x + (panel.w - kRollCardWidth) * 0.5, cardTop, kRollCardWidth,
-                    kRollCardHeight};
-    fillQuadRound(canvas, card, kPlateRadius, kWindowRim);
-    const Vec2 middle{centre, card.y + 10.0 + kTile * 0.5};
-    const double captionY = middle.y + kTile * 0.5 + 20.0;
+    const Rect card{panel.x + kInset, panel.y + kRollTop, kGridWidth, kRollHeight};
+    const Vec2 middle{card.x + kResultWidth * 0.5, card.y + 58.0};
+    auto caption = panelLabel(kMenuSubtitleSize, Align::Centre, Baseline::Middle);
+    std::string label = "Roll a random petal";
     ItemTile tile;
+    tile.tooltip = live;
     if (knownPetal(rolledPetal_)) {
         const double since = std::max(0.0, ctx.timeSeconds - rolledAt_);
         const double scale = 1.0 + kRollPop * std::exp(-kRollPopRate * since);
         tile.petalIndex = rolledPetal_;
         tile.rarity = rolledRarity_;
         tile.timeSeconds = ctx.timeSeconds;
-        drawSlotTile(canvas, ctx.sprites, middle, kTile * scale, 0.0, tile);
-        const std::string name = std::string(rarityLabel(rolledRarity_)) + " " +
-                                 content().petal(rolledPetal_).name;
-        text(canvas, name, centre, captionY,
-             windowText(kTabSize, Align::Centre, rarityColor(rolledRarity_)));
+        drawSlotTile(canvas, ctx.sprites, middle, kResultSide * scale, 0.0, tile);
+        label = std::string(rarityLabel(rolledRarity_)) + " " + content().petal(rolledPetal_).name;
+        caption.fill = rarityColor(rolledRarity_);
     } else {
         tile.empty = true;
-        tile.emptyFill = kDialogGrey;
-        tile.emptyBorder = hsvScale(tile.emptyFill, kItemTilePlateShade);
-        drawSlotTile(canvas, ctx.sprites, middle, kTile, 0.0, tile);
-        text(canvas, "?", middle.x, middle.y, windowText(40.0));
-        text(canvas, "Your roll shows up here", centre, captionY, windowText(kSubSize));
+        tile.emptyFill = kControlMid;
+        tile.emptyBorder = borderOf(tile.emptyFill);
+        drawSlotTile(canvas, ctx.sprites, middle, kResultSide, 0.0, tile);
+        text(canvas, "?", middle.x, middle.y, panelLabel(40, Align::Centre, Baseline::Middle));
     }
-
-    const Rect roll{centre - kRollButtonWidth * 0.5, card.bottom() + 14.0,
-                    kRollButtonWidth, kRollButtonHeight};
-    const bool hot = !rollPending_ && roll.contains(under);
-    drawFlorrButton(canvas, roll, rollPending_ ? kControlMid : kCoinFace, kButtonBorder,
-                    kButtonRadius, hot, hot && held && roll.contains(pressedAt_));
-    drawCoinRow(canvas, roll, "Roll  " + std::to_string(kKillCoinRollCost), 30.0, 24.0,
-                kRollButtonSize);
-
-    Rect dismiss{};
-    if (alert_.advance(alertOpen_, ctx.dt)) {
-        alert_.dim(canvas, panel);
-        dismiss = alert_.drawMessage(canvas, panel, alertLines_, alertOpen_ ? mouse : kOffscreen,
-                                     pressedAt_, held);
+    if (!rollError_.empty()) {
+        label = rollError_;
+        caption.fill = kPaper;
     }
-    drawFlorrRim(canvas, panel, kWindowRim);
+    text(canvas, ellipsize(label, caption.size, card.w - 2 * kMenuPadding),
+         card.x + card.w * 0.5, card.bottom() - 21.0, caption);
+
+    const Rect roll{card.x + kResultWidth, middle.y, card.w - kResultWidth - kInset, 44.0};
+    drawCoinBalance(canvas, {roll.x, card.y + 10.0, roll.w, 42.0}, ctx.net.profile().killCoins);
+    const bool hot = !rollPending_ && roll.contains(mouse);
+    ButtonStyle style;
+    style.fill = rollPending_ ? kControlMid : kContinue;
+    style.textSize = 18.0;
+    style.enabled = !rollPending_;
+    const std::string action =
+        rollPending_ ? "Rolling..." : "Roll for " + std::to_string(kKillCoinRollCost) + " coins";
+    button(canvas, roll, action, hot, hot && held && roll.contains(pressedAt_), style);
+
+    if (!previews_) previews_ = pickPreviews();
+    drawOdds(ctx, panel, *previews_, live);
     if (fit < 1.0) {
         canvas.restore();
         TextSelect::instance().scaleRunsFrom(firstRun, origin, fit);
     }
 
     if (!live) return true;
-    const bool hand = alertOpen_ ? dismiss.contains(mouse) : hot || close.contains(mouse);
-    ctx.window.setCursorShape(hand ? CursorShape::Hand : CursorShape::Arrow);
-    if (alertOpen_) {
-        ctx.wantsText = true;
-        if (clicked(dismiss) || ctx.window.keyPressed(Key::Enter) || ctx.window.keyPressed(Key::Escape))
-            alertOpen_ = false;
-        return true;
-    }
+    ctx.window.setCursorShape(hot || close.contains(mouse) ? CursorShape::Hand : CursorShape::Arrow);
     if (clicked(close)) return false;
     if (!rollPending_ && clicked(roll)) {
+        rollError_.clear();
         rollPending_ = true;
         ctx.net.requestRollKillCoins();
     }

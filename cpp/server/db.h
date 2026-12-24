@@ -100,9 +100,8 @@ struct PlayerRecord {
     double totalXp = 0;
     double stars = 0; ///< see PlayerProgress::stars for why it is not an int
     double casinoChips = 0;
-    /// The shop's second currency (shared/game/shop.h killCoinsForKill), paid
-    /// for eternal-and-above kills and spent on rolls. On the record only:
-    /// unlike stars it never rides on the body.
+    /// Earned on Eternal and higher kills and spent at the Bounty Keeper.
+    /// This balance lives on the account record alone.
     double killCoins = 0;
     /// Wall-clock deadline for the shop boost, including time spent offline.
     std::int64_t farmBoostUntilMillis = 0;

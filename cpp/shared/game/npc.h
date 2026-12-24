@@ -65,9 +65,7 @@ enum class NpcService : std::uint8_t {
     Assembler,
     Casino,
     Market,
-    /// The kill-coin roll: kKillCoinRollCost kill coins for one random petal
-    /// (shared/game/shop.h rollKillCoinPetal). Once a tab of the star shop;
-    /// now only to be had standing at this NPC.
+    /// The Bounty Keeper offers random petal rolls (shared/game/kill_coins.h).
     KillCoins,
 };
 

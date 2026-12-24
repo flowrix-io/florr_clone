@@ -28,6 +28,7 @@
 #include "shared/game/config.h"
 #include "shared/game/generated_map.h"
 #include "shared/game/map_elements.h"
+#include "shared/game/kill_coins.h"
 #include "shared/game/shop.h"
 
 namespace flix {

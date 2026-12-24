@@ -16,6 +16,7 @@
 
 #include "server/game_server_internal.h"
 #include "shared/game/config.h"
+#include "shared/game/kill_coins.h"
 #include "shared/game/shop.h"
 
 namespace flix {
@@ -343,7 +344,7 @@ void GameServer::handleRollKillCoins(Session& session, net::Connection& connecti
     const cluster::ClientState& there = session.elsewhere.state;
     if ((session.playing() && (session.realm == Realm::Arena || session.eventKit)) ||
         (there.playing && (there.arena || there.eventKit))) {
-        refuse("The shop is closed in the arena.");
+        refuse("You cannot roll for petals in the arena.");
         return;
     }
     // Rolled at the Bounty Keeper and nowhere else. On a sharded game the

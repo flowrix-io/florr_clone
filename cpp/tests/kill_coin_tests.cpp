@@ -9,8 +9,8 @@
 #include "render_rig.h"
 #include "server_harness.h"
 #include "server/systems/npcs.h"
+#include "shared/game/kill_coins.h"
 #include "shared/game/npc.h"
-#include "shared/game/shop.h"
 
 #include <cstdio>
 
@@ -69,7 +69,19 @@ std::string keeperWorld(const std::string& name) {
         24, 24, fixtureDoor("meadow", "Meadow", cell * 2, cell * 2, cell, cell, true, 0.0),
         std::string(), std::string(), {}, {}, {},
         fixtureNpc(cell * 3.5, cell * 2.5, "bounty_keeper", "common"));
-    return stageDataDir(name, {{"meadow", map}});
+    const std::string dir = stageDataDir(name, {{"meadow", map}});
+    if (dir.empty()) return {};
+    // This fixture needs a Keeper even when the live maps don't offer rolls.
+    Json mobs = testsupport::shippedJson("mobs.json");
+    auto& keeper = mobs["bounty_keeper"];
+    keeper["name"] = kKillCoinNpcName;
+    keeper["health"] = 150;
+    keeper["xp"] = test::neutralXp();
+    keeper["noEggDrop"] = true;
+    keeper["npc"]["service"] = "kill_coins";
+    keeper["npc"]["still"] = true;
+    CHECK(mobs.writeFile(dir + "/mobs.json"));
+    return dir;
 }
 
 /// The Bounty Keeper standing in `world`, or NULL_ENTITY.
@@ -240,9 +252,9 @@ TEST(the_craft_key_shows_kill_coins_in_the_bottom_left_only_at_the_bounty_keeper
     SpriteCache sprites;
     WorldRenderer renderer;
     auto& selection = ui::TextSelect::instance();
-    const auto draw = [&](double time) {
+    const auto draw = [&](double time, double dt = 0.5) {
         selection.beginFrame();
-        menus.render(canvas, window, client, sprites, renderer, time, 0.5);
+        menus.render(canvas, window, client, sprites, renderer, time, dt);
     };
     const auto shows = [&](const char* title, Rect bounds) {
         for (const auto& run : selection.runs()) {
@@ -258,8 +270,18 @@ TEST(the_craft_key_shows_kill_coins_in_the_bottom_left_only_at_the_bounty_keeper
     draw(0.5);
     const Vec2 size = KillCoinsPanel::size();
     const Rect card = slotCardBounds(size.x, size.y, canvas.width(), canvas.height());
+    const auto face = canvas.getImageData(static_cast<int>(card.x + 10),
+                                          static_cast<int>(card.y + 10), 1, 1);
+    CHECK_EQ(face.size(), std::size_t(4));
+    if (face.size() == 4) {
+        const auto rgb = (std::uint32_t(face[0]) << 16) | (std::uint32_t(face[1]) << 8) | face[2];
+        CHECK_EQ(rgb, ui::kKillCoinsSkin.fill);
+    }
     CHECK(shows(kKillCoinNpcName, card));
     CHECK(shows("Kill Coins", card));
+    CHECK(shows("Odds by rarity", card));
+    CHECK(!shows("Shop", card));
+    CHECK(!shows("Redeem", card));
     // Preview tiles show petal art. The odds stay visible beneath each tier.
     for (int i = 0; i < kLadderRarityCount; ++i) {
         CHECK(!shows(rarityLabel(static_cast<Rarity>(i)), card));
@@ -284,19 +306,33 @@ TEST(the_craft_key_shows_kill_coins_in_the_bottom_left_only_at_the_bounty_keeper
     for (const auto& run : selection.runs()) {
         CHECK(shortCard.contains({run.penX, run.baselineY}));
     }
+    canvas = Canvas::createVirtual(420, 600);
+    draw(2.1);
+    const Rect narrowCard = menus.craftPanelBounds(canvas.width(), canvas.height());
+    CHECK(narrowCard.right() <= canvas.width());
+    CHECK(shows("0.2%", narrowCard));
+    CHECK(shows("Kill Coins", narrowCard));
+    canvas = Canvas::createVirtual(1280, 600);
     menus.toggle(MenuId::Crafting);
     CHECK(!menus.anyOpen());
 
-    // A roll answered while the regular shop is open belongs to the Keeper.
+    // A roll that lands while the Keeper is closing must wait through a
+    // visit to the shop and appear when the Keeper reopens.
     auto& answer = client.killCoinOutcome();
     answer.pending = answer.ok = true;
     answer.petalIndex = content().petalIndex("basic");
+    draw(2.11, 0.01);
+    CHECK(answer.pending);
     auto& purchase = client.shopOutcome();
     purchase.pending = purchase.ok = true;
     menus.toggle(MenuId::Shop);
     draw(2.5);
     draw(3.0);
-    CHECK(shows("Shop", ShopPanel::bounds(canvas.width(), canvas.height())));
+    const Rect shop = ShopPanel::bounds(canvas.width(), canvas.height());
+    CHECK(shows("Shop", shop));
+    CHECK(shows("Redeem", shop));
+    CHECK(!shows("Kill Coins", shop));
+    CHECK(!shows(kKillCoinNpcName, shop));
     CHECK(!purchase.pending);
     CHECK(answer.pending);
     menus.toggle(MenuId::Crafting);
@@ -304,6 +340,20 @@ TEST(the_craft_key_shows_kill_coins_in_the_bottom_left_only_at_the_bounty_keeper
     draw(4.0);
     CHECK(!answer.pending);
     CHECK(shows("Common Basic", shortCard));
+
+    // A failed roll is local feedback. It cannot consume a purchase reply
+    // or put a shop dialog in charge of the craft key.
+    purchase.pending = true;
+    answer = {true, false, "Not enough Kill Coins."};
+    draw(4.5);
+    CHECK(shows("Not enough Kill Coins.", shortCard));
+    CHECK(!menus.wantsText());
+    CHECK(purchase.pending);
+    menus.toggle(MenuId::Shop);
+    draw(5.0);
+    draw(5.5);
+    CHECK(!purchase.pending);
+    CHECK(!shows("Not enough Kill Coins.", shop));
     selection.beginFrame();
 }
 

@@ -351,7 +351,7 @@ enum class ClientMessage : std::uint8_t {
                             ///< worn style off. Answered with Achievements.
                             ///< (Version 120.)
     RollKillCoins,          ///< (empty) -- spends kKillCoinRollCost kill coins on
-                            ///< one random petal (shared/game/shop.h
+                            ///< one random petal (shared/game/kill_coins.h
                             ///< rollKillCoinPetal). Answered with a ShopResult of
                             ///< kind KillCoinRoll naming the petal. (Version 124.)
     SetTitlePick,           ///< str spawnChoice -- what the title screen's picker

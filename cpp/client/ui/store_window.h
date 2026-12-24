@@ -1,6 +1,5 @@
 #pragma once
-// Shared layout and drawing for the green store windows. Each panel owns
-// its actions, currency, network replies and input.
+// Window layout and dialogs for the star shop and Mr. Bee's market.
 #include <functional>
 #include <string>
 #include <vector>

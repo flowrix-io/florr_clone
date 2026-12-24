@@ -21,7 +21,7 @@
 #include "server/routine_log_policy.h"
 #include "server/text.h"
 #include "shared/game/config.h"
-#include "shared/game/shop.h"
+#include "shared/game/kill_coins.h"
 
 namespace flix {
 

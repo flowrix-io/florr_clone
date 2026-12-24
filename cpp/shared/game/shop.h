@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "shared/game/config.h"
+#include "shared/game/petal_pool.h"
 #include "shared/game/rarity.h"
 
 namespace flix {
@@ -52,30 +53,6 @@ inline double shopPrice(const std::string& petalId, Rarity rarity) {
 /// Time O(1), space O(1).
 inline bool shopSellsRarity(Rarity rarity) {
     return rarityIndex(rarity) < rarityIndex(Rarity::Eternal);
-}
-
-/// Whether a petal may be sold at all, by stars or kill coins. Admin-only
-/// petals never appear in the shop, whatever their price says -- and neither
-/// does the egg of a mob its config forbids eggs for. Both filters
-/// are the browser's (src/shop.ts:466-469): dropping either one lands the
-/// catalogue on the wrong number of cards.
-/// Check the petal sellable.
-/// Time O(bytes), space O(bytes).
-inline bool petalSellable(std::uint16_t petalIndex) {
-    if (petalIndex >= content().filePetalCount()) return false;
-    const PetalConfig& petal = content().petal(petalIndex);
-    if (petal.isAdminPetal) return false;
-    // Handed out by a rule of their own: the sacrifice, the crown.
-    if (petalHasOwnSource(petal)) return false;
-    constexpr char kEggSuffix[] = "_egg";
-    constexpr std::size_t kEggSuffixLen = sizeof(kEggSuffix) - 1;
-    if (petal.id.size() > kEggSuffixLen &&
-        petal.id.compare(petal.id.size() - kEggSuffixLen, kEggSuffixLen, kEggSuffix) == 0) {
-        const std::uint16_t mob =
-            content().mobIndex(petal.id.substr(0, petal.id.size() - kEggSuffixLen));
-        if (mob != kInvalidIndex && content().mob(mob).noEggDrop) return false;
-    }
-    return true;
 }
 
 /// The store's catalogue: petalSellable, less one that only comes from a
@@ -346,78 +323,6 @@ inline int starsForKill(Rarity mobRarity) {
         default:
             return 0;
     }
-}
-
-// ---------------------------------------------------------------------------
-// Kill coins
-// ---------------------------------------------------------------------------
-//
-// The shop's second currency. Stars buy what the store happens to show; kill
-// coins buy a ROLL -- one random petal, at a tier drawn from kKillCoinRollOdds
-// -- and they come only from the top of the ladder: eternal and above. Kept
-// on the account's record alone (PlayerRecord::killCoins), never on the body,
-// so nothing has to level them between a flower and its row each tick.
-
-/// Kill coins for one kill of a mob of this tier, paid to each player with
-/// loot rights on it, as starsForKill is. Universal is the event boss.
-/// Kill the coins for kill.
-/// Time O(1), space O(1).
-inline int killCoinsForKill(Rarity mobRarity) {
-    switch (mobRarity) {
-        case Rarity::Eternal:
-            return 1;
-        case Rarity::Apex:
-            return 4;
-        case Rarity::Universal:
-            return 10;
-        default:
-            return 0;
-    }
-}
-
-/// What one roll costs.
-inline constexpr int kKillCoinRollCost = 5;
-
-/// The chance of each ladder tier on a roll, in percent, common to apex. Each
-/// is rarer than the one below it; they sum to 100. The panel prints these.
-inline constexpr std::array<double, kLadderRarityCount> kKillCoinRollOdds = {
-    28.0, 22.0, 17.0, 12.0, 8.0, // common .. legendary
-    6.0,  4.0,  2.0,  0.8,  0.2, // mythic .. apex
-};
-
-struct KillCoinRoll {
-    std::uint16_t petalIndex = kNoPetal;
-    Rarity rarity = Rarity::Common;
-};
-
-/// One roll: a tier by kKillCoinRollOdds, then a petal that comes at that
-/// tier, uniformly. A tier no petal comes at falls to the next one down.
-/// kNoPetal only when no petal may be rolled at all.
-/// Roll for the kill coin petal.
-/// Time O(items * bytes), space O(items + bytes) (amortized).
-inline KillCoinRoll rollKillCoinPetal(Rng& rng) {
-    double total = 0.0;
-    for (const double odds : kKillCoinRollOdds)
-        total += odds;
-    double pick = rng.unit() * total;
-    int tier = 0;
-    for (; tier < kLadderRarityCount - 1; ++tier) {
-        pick -= kKillCoinRollOdds[static_cast<std::size_t>(tier)];
-        if (pick < 0.0) break;
-    }
-    std::vector<std::uint16_t> pool;
-    for (; tier >= 0; --tier) {
-        const Rarity rarity = static_cast<Rarity>(tier);
-        pool.clear();
-        for (const std::uint16_t index : content().petalDisplayOrder()) {
-            if (petalSellable(index) && petalComesAt(content().petal(index), rarity)) {
-                pool.push_back(index);
-            }
-        }
-        if (pool.empty()) continue;
-        return {pool[rng.below(static_cast<std::uint32_t>(pool.size()))], rarity};
-    }
-    return {};
 }
 
 } // namespace flix
