@@ -2058,6 +2058,20 @@ TEST(holding_alt_shows_a_petals_exact_reload) {
     CHECK_EQ(quick.shown(true), std::string("0.07s + 0.1s"));
 }
 
+TEST(monstera_card_shows_peak_healing_and_radius) {
+    CHECK(ensureShippedContent());
+    const auto index = content().petalIndex("monstera");
+    CHECK(index != kInvalidIndex);
+    if (index == kInvalidIndex) return;
+    const auto lines = ui::petalTooltip(index, Rarity::Legendary, SkillSet{}, 1.0, 100.0);
+    const auto shows = [&](const char* text) {
+        return std::any_of(lines.begin(), lines.end(),
+                           [text](const auto& line) { return line.text == text; });
+    };
+    CHECK(shows("Max Heal: 113.4/s"));
+    CHECK(shows("Heal Radius: 300"));
+}
+
 TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
     CHECK(ensureShippedContent());
     // Check the contents of the menu.

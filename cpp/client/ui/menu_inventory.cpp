@@ -759,7 +759,8 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         };
         if (stats.heal > 0.0) healLine("Heal: ", stats.heal * talent, "");
         if (stats.passiveHealPerSecond > 0.0) {
-            healLine("Passive Heal: ", stats.passiveHealPerSecond * talent, "/s");
+            healLine(config.passiveHealRadius > 0.0 ? "Max Heal: " : "Passive Heal: ",
+                     stats.passiveHealPerSecond * talent, "/s");
         }
     }
 
@@ -1088,6 +1089,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         }
         if (stats.webRadius > 0.0) {
             statLine("Web Radius: " + abbreviate(stats.webRadius), kStatGeneric);
+        }
+        if (config.passiveHealRadius > 0.0 && stats.passiveHealPerSecond > 0.0) {
+            statLine("Heal Radius: " + abbreviate(config.passiveHealRadius), kStatHeal);
         }
         // Only where the petal sets its own: every petal shoves a little, and
         // a line on every card saying so would bury the ones built for it.

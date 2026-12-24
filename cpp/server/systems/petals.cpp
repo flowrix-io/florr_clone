@@ -593,6 +593,24 @@ void healPlayer(World& world, Entity player, double amount, double nowMillis) {
     CombatSystem::landHeal(world, player, *health, amount);
 }
 
+// Monstera's wearer is in range by the same rule as every other flower.
+// Time O(players), space O(1).
+void healNearbyFlowers(World& world, const std::vector<Entity>& players, Entity owner,
+                       const Transform& petal, double radius, double amount, double nowMillis) {
+    if (const auto* tree = world.tryGet<PlayerSkillTree>(owner)) {
+        amount *= tree->skills.effectScale(SkillId::Healing);
+    }
+    for (const Entity flower : players) {
+        if (!world.has<PlayerTag>(flower) || !isStanding(world, flower)) continue;
+        const Transform& at = world.get<Transform>(flower);
+        if (at.realm != petal.realm) continue;
+        const double gapSq = distanceSq(at.position, petal.position);
+        if (gapSq >= radius * radius || CombatSystem::burrowed(world, flower) ||
+            CombatSystem::canDamage(world, owner, flower)) continue;
+        healPlayer(world, flower, amount * (1.0 - std::sqrt(gapSq) / radius), nowMillis);
+    }
+}
+
 /// The velocity a bubble drops into the flower to carry it `distance`.
 ///
 /// gardn's bubble is an IMPULSE, not a displacement: it adds to the flower's
@@ -1961,7 +1979,10 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
             const PetalConfig& healer = registry.petal(equipped.configIndex);
             const bool underLine =
                 !(healer.passiveHealBelow > 0.0) || healthFraction < healer.passiveHealBelow;
-            if ((!healer.passiveHealDefendOnly || blocking) && underLine) {
+            // A radius delivers the heal from the live petal in runActions,
+            // including the wearer's share. Never grant it again here.
+            if (healer.passiveHealRadius == 0.0 && (!healer.passiveHealDefendOnly || blocking) &&
+                underLine) {
                 aggregate.modifiers.passiveHealPerSecond += stats.passiveHealPerSecond;
             }
             // Totem, worn like the leaf above and summed like it: a second
@@ -2765,6 +2786,11 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
 
         const PetalConfig& config = registry.petal(instance->configIndex);
         const PetalStats stats = instanceStats(registry, *instance);
+
+        if (config.passiveHealRadius > 0.0 && stats.passiveHealPerSecond > 0.0) {
+            healNearbyFlowers(world, playerList_, player, *transform, config.passiveHealRadius,
+                              stats.passiveHealPerSecond * dt, nowMillis);
+        }
 
         // Scripted behaviour comes first: a petal that parks until it touches
         // something is armed by contact rather than by a timer, and lightning

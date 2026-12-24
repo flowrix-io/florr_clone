@@ -729,6 +729,15 @@
         "probability": 0.2,
         "minQuantity": 1,
         "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "monstera",
+        "rarity": "common",
+        "probability": 0.25,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "minMobRarity": "legendary"
       }
     ]
   },

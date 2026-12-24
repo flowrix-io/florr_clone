@@ -4861,6 +4861,23 @@ TEST(the_queen_ant_drops_florrs_basil) {
     CHECK(found);
 }
 
+TEST(bushes_can_drop_monstera_from_legendary_up) {
+    const auto tables = shippedTables();
+    const auto bush = shipped().mobIndex("bush");
+    const auto monstera = shipped().petalIndex("monstera");
+    CHECK(bush != kInvalidIndex && monstera != kInvalidIndex);
+    if (bush == kInvalidIndex || monstera == kInvalidIndex) return;
+    CHECK_EQ(shipped().petal(monstera).minRarity, Rarity::Legendary);
+    for (Rarity tier : {Rarity::Epic, Rarity::Legendary, Rarity::Ultra}) {
+        const auto& rows = tables.guaranteedForMob(bush, tier);
+        const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto& entry) {
+            return entry.petalIndex == monstera;
+        });
+        CHECK_EQ(row != rows.end(), tier != Rarity::Epic);
+        if (row != rows.end()) CHECK_NEAR(row->probability, 0.25, 1e-12);
+    }
+}
+
 // Check that the tomb drops florrs totem.
 // Time O(entries + T), space O(S).
 TEST(the_tomb_drops_florrs_totem) {

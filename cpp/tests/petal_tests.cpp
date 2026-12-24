@@ -96,6 +96,7 @@ const char* const kPetalsJson = R"JSON({
   "orb":      {"name":"Orb","damage":1,"health":5,"size":1,"cooldown":3500,"count":1,"burstMana":10,"burstManaChargeMs":1000,"color":"#42E3F5"},
   "magicleaf":{"name":"Magic Leaf","damage":1,"health":5,"size":1,"cooldown":1000,"count":1,"passiveMana":5,"color":"#42E3F5"},
   "leafy":    {"name":"Leafy","damage":1,"health":5,"size":1,"cooldown":1000,"count":1,"passiveHeal":1,"color":"#39B54A"},
+  "monstera": {"name":"Monstera","damage":0,"health":5,"size":1,"cooldown":1000,"count":1,"passiveHeal":4,"passiveHealRadius":200,"defendOnly":true,"color":"#319E40"},
   "yuccaish": {"name":"Yuccaish","damage":1,"health":5,"size":1,"cooldown":1000,"count":1,"passiveHeal":1,"passiveHealDefendOnly":true,"color":"#74B53F"},
   "totem":    {"name":"Totem","damage":10,"health":10,"size":1.3,"cooldown":2500,"count":1,"killHeal":1,"killHealDuration":10000,"color":"#A88642"},
   "magicmissile":{"name":"Magic Missile","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"requiredMana":30,"projectile":{"count":1,"spreadAngle":0,"speed":800,"distance":1000},"color":"#42E3F5"},
@@ -8863,6 +8864,64 @@ TEST(a_starfish_stops_once_the_flower_is_back_over_three_quarters) {
     rig.world.get<Health>(rig.player).current = rig.max() * 0.74;
     const auto [regained, _] = rig.gainOver(ticksFor(2.0));
     CHECK_NEAR(regained, 2.0 * (kBaseRegenPerSecond + 2.25), 0.01);
+}
+
+TEST(monstera_healing_falls_off_from_the_live_petal_and_stops_during_reload) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.freezeRing();
+    rig.equip(0, "monstera", Rarity::Rare);
+    rig.world.add<PlayerSkillTree>(rig.player).skills.set(SkillId::Healing, 2);
+    rig.settleRing();
+    const Entity petal = rig.petalWithSub(0, 0);
+    CHECK(petal != NULL_ENTITY);
+    if (petal == NULL_ENTITY) return;
+    const Vec2 at = rig.position(petal);
+    const Entity centre = addFlower(rig, at);
+    const Entity halfway = addFlower(rig, at + Vec2{100, 0});
+    const Entity edge = addFlower(rig, at + Vec2{200, 0});
+    for (Entity flower : {rig.player, centre, halfway, edge}) {
+        rig.world.get<Health>(flower).current = 10.0;
+    }
+    const double talent =
+        rig.world.get<PlayerSkillTree>(rig.player).skills.effectScale(SkillId::Healing);
+    const double peak = 4.0 * petalHealScale(Rarity::Rare) * talent;
+    rig.tick();
+    const auto rate = [&](Entity flower) {
+        return (rig.healthOf(flower) - 10.0) / net::kTickSeconds - kBaseRegenPerSecond;
+    };
+    CHECK_NEAR(rate(centre), peak, 1e-6);
+    CHECK_NEAR(rate(halfway), peak / 2, 1e-6);
+    CHECK_NEAR(rate(edge), 0.0, 1e-6);
+    CHECK_NEAR(rate(rig.player), peak * (1.0 - rig.radiusOf(petal) / 200.0), 1e-6);
+
+    rig.damage(petal, rig.healthOf(petal));
+    const double before = rig.healthOf(centre);
+    rig.tick();
+    CHECK(rig.slot(0).broken);
+    CHECK_NEAR(rig.modifiers().passiveHealPerSecond, kBaseRegenPerSecond, 1e-9);
+    CHECK_NEAR(rig.healthOf(centre) - before, kBaseRegenPerSecond * net::kTickSeconds, 1e-9);
+}
+
+TEST(monstera_respects_hostility_realms_and_healing_blocks) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "monstera");
+    rig.settleEquips();
+    const Vec2 at = rig.position(rig.player);
+    const Entity enemy = addFlower(rig, at);
+    const Entity elsewhere = addFlower(rig, at, Realm::Maze);
+    const Entity blocked = addFlower(rig, at);
+    const Entity fallen = addFlower(rig, at);
+    rig.world.get<Faction>(enemy).friendlyFireEnabled = true;
+    rig.world.get<Afflictions>(blocked).noHealUntilMillis = rig.now + 1000.0;
+    rig.world.get<Health>(fallen).current = 0.0;
+    for (Entity flower : {enemy, elsewhere, blocked}) rig.world.get<Health>(flower).current = 10.0;
+    rig.tick();
+    CHECK_NEAR(rig.healthOf(enemy), 10.0 + kBaseRegenPerSecond * net::kTickSeconds, 1e-9);
+    CHECK_NEAR(rig.healthOf(elsewhere), 10.0 + kBaseRegenPerSecond * net::kTickSeconds, 1e-9);
+    CHECK_NEAR(rig.healthOf(blocked), 10.0, 1e-9);
+    CHECK_NEAR(rig.healthOf(fallen), 0.0, 1e-9);
 }
 
 // A mob standing on the flower sits in every puff the grains lay, and used to

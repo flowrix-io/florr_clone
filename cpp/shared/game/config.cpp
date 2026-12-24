@@ -1699,6 +1699,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.burstHeal = ctx.range(src, "burstHeal", 0.0, 0.0, kMaxBaseStat);
     p.burstHealChargeMillis = ctx.range(src, "burstHealChargeMs", 0.0, 0.0, kMaxDurationMillis);
     p.passiveHeal = ctx.range(src, "passiveHeal", 0.0, 0.0, kMaxBaseStat);
+    p.passiveHealRadius = ctx.range(src, "passiveHealRadius", 0.0, 0.0, kWorldSize);
     p.passiveHealDefendOnly = ctx.boolean(src, "passiveHealDefendOnly");
     p.passiveHealBelow = ctx.range(src, "passiveHealBelow", 0.0, 0.0, 1.0);
     p.killHeal = ctx.range(src, "killHeal", 0.0, 0.0, kMaxBaseStat);
