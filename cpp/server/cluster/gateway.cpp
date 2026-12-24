@@ -682,6 +682,17 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
         case ToGateway::UniversalSpawnResult:
             gwUniversalSpawnResult(slot, reader);
             break;
+        case ToGateway::UniversalDamage: {
+            const Entity root = reader.u64();
+            const std::string user = reader.str();
+            if (!reader.ok() || root == NULL_ENTITY) break;
+            auto& contributors = found->second.universalContributors;
+            if (user.empty())
+                contributors.erase(root);
+            else
+                contributors[root].insert(user);
+            break;
+        }
         case ToGateway::Notification: {
             const std::string type = reader.str();
             const std::string text = reader.str();
@@ -951,7 +962,7 @@ void GameServer::gwServerLost(int slot, const std::string& name) {
 // ---------------------------------------------------------------------------
 
 // Get the client info on the gateway.
-// Time O(bytes), space O(bytes) (expected).
+// Time O(servers + (encounters + 1) * bytes), space O(bytes) (expected).
 ClientInfo GameServer::gwClientInfo(const Session& session, int slot) const {
     ClientInfo info;
     info.userId = session.userId;
@@ -968,6 +979,14 @@ ClientInfo GameServer::gwClientInfo(const Session& session, int slot) const {
     }
     const Session::Elsewhere& e = session.elsewhere;
     if (e.slot != 0 && e.slot != slot) info.elsewhere = biomeOfRealm(e.state.realm);
+    // The host reads its own live ledger. Other servers need the account's
+    // status even after a transfer, logout or change of connection.
+    for (const auto& [link, server] : gateway_->servers) {
+        if (!server.slot || server.slot == slot) continue;
+        for (const auto& [root, users] : server.universalContributors) {
+            if (users.count(session.userId)) info.universalDamageElsewhere = true;
+        }
+    }
     return info;
 }
 

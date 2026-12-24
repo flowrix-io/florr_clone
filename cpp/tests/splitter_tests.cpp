@@ -28,6 +28,7 @@
 #include "server/loot_eligibility.h"
 #include "server_harness.h"
 #include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
 #include "shared/game/config.h"
 #include "shared/game/shop.h"
 
@@ -543,6 +544,19 @@ TEST(a_split_flower_may_not_join_a_squad) {
     alice.sendChat("/squad-join " + std::string("squad_nonexistent"));
     h.step(5, {&alice, &bob});
     CHECK_EQ(alice.squad().members.size(), std::size_t{2});
+
+    // Damage from the parked half removes the private squad without
+    // unequipping the splitter or removing either body.
+    const Entity boss = world.create();
+    auto& hp = world.add<Health>(boss);
+    hp.current = hp.max = 1000;
+    world.add<UniversalEvent>(boss, UniversalEvent{boss});
+    const auto* session = GameServerPeer::sessionOf(h.server, "alice");
+    if (!session || !session->split()) { CHECK(false); return; }
+    GameServerPeer::creditUniversal(h.server, boss, session->splitOther, 1);
+    CHECK(h.stepUntil({&alice, &bob}, [&] { return !alice.squad().inSquad; }));
+    CHECK_EQ(bodiesNamed(world, "alice").size(), std::size_t{2});
+    CHECK(bob.squad().inSquad);
 }
 
 // Check that losing a half ends the split and the splitter reloads.

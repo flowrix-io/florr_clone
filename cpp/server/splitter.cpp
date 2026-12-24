@@ -3,7 +3,7 @@
 // control and starts its cooldown.
 //
 // Both flowers share an account and loadout. They can't damage each other,
-// occupy one reward slot together and form a private squad until they merge.
+// occupy one reward slot together and normally form a private squad until they merge.
 
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
@@ -326,13 +326,13 @@ bool GameServer::splitSession(Session& session) {
     // in is left on the way in -- one person steering two bodies through
     // somebody else's four-flower cap is not a party -- and a private squad of
     // its own takes its place, so the client's party HUD carries the other
-    // half's bar and the minimap its dot. Every door back into a squad is
-    // refused while it is split (splitSquadRefusal).
+    // half's bar and the minimap its dot. Universal contributors stay solo
+    // even when splitting, with both halves still counted as one for rewards.
     net::Connection* connection = listener_.find(session.connection);
     if (squads_.forMember(squadIdOf(session)) != nullptr) {
         departSquad(session, connection, squadDisplayName(squadIdOf(session)));
     }
-    if (connection != nullptr) {
+    if (connection != nullptr && !hasUniversalDamage(squadIdOf(session))) {
         if (Squad* own = squads_.create(squadIdOf(session), false, rng_)) {
             sendSquadUpdate(*connection, own);
         }
@@ -554,16 +554,6 @@ void GameServer::handleUsePetal(Session& session, ByteReader& reader) {
     // nothing to switch to and must not spend the slot for it.
     if (!session.split()) return;
     switchSplitHalf(session, clockMillis_);
-}
-
-// Split the squad refusal.
-// Time O(bytes), space O(bytes) (expected).
-std::string GameServer::splitSquadRefusal(SquadMemberId who, const std::string& whoLabel) const {
-    if (who.bot()) return {};
-    const auto it = sessions_.find(who.connection);
-    if (it == sessions_.end() || !it->second.split()) return {};
-    return whoLabel + " split in two. A split flower squads with itself until the splitter "
-                      "comes off the bar.";
 }
 
 } // namespace flix

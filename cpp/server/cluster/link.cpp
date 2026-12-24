@@ -260,6 +260,7 @@ void ClientInfo::write(ByteWriter& w) const {
     w.i32(grantTier);
     w.str(grantedBy);
     w.str(elsewhere);
+    w.boolean(universalDamageElsewhere);
 }
 
 // Read the client info.
@@ -276,6 +277,7 @@ ClientInfo ClientInfo::read(ByteReader& r) {
     c.grantTier = r.i32();
     c.grantedBy = r.str();
     c.elsewhere = r.str();
+    c.universalDamageElsewhere = r.boolean();
     return c;
 }
 

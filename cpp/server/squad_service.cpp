@@ -14,6 +14,37 @@
 
 namespace flix {
 
+std::string GameServer::squadRefusal(SquadMemberId who, const std::string& whoLabel) {
+    if (hasUniversalDamage(who)) {
+        return whoLabel + " credited with damage to a Universal mob. Squads are unavailable "
+                          "until the fight ends.";
+    }
+    const Session* session = who.bot() ? nullptr : sessionFor(who.connection);
+    if (!session || !session->split()) return {};
+    return whoLabel + " split in two. A split flower squads with itself until the splitter "
+                      "comes off the bar.";
+}
+
+void GameServer::enforceUniversalSolo(SquadMemberId member) {
+    const bool invited = squads_.decline(member);
+    const auto departure = squads_.leave(member);
+    if (!invited && !departure.wasMember) return;
+    if (net::Connection* peer = squadConnection(member)) {
+        sendSquadUpdate(*peer, nullptr);
+        sendNotice(*peer, net::NoticeSeverity::Warning,
+                   departure.wasMember
+                       ? "You were removed from your squad for damaging a Universal mob. "
+                         "You can squad up again when the fight ends."
+                       : "Squad invite canceled. You can't squad up while you have damage "
+                         "credited to a Universal mob.");
+    }
+    if (!departure.wasMember) return;
+    tellSquadOfDeparture(departure, squadDisplayName(member));
+    // Later hits and drops in this same tick must see the departure too.
+    if (auto* badge = world_.tryGet<SquadBadge>(squadEntityOf(member))) badge->squad = 0;
+    rebuildSquadIndex();
+}
+
 // Get the squad account name.
 // Time O(bytes), space O(bytes).
 std::string GameServer::squadAccountName(SquadMemberId member) {
@@ -327,10 +358,9 @@ void GameServer::enforceSquadBiome(SquadMemberId member) {
 }
 
 // Rebuild the lookup from bodies to squads.
-// Time O(squads + members + T), space O(members + S) (including body lookup).
+// Time O(sessions + squads + members + T), space O(members + splits + S).
 void GameServer::rebuildSquadIndex() {
     squadIndex_.clear();
-    if (squads_.empty()) return;
     for (const auto& entry : squads_.all()) {
         std::vector<SquadBody> bodies;
         for (const SquadMemberId& member : entry.second.members) {
@@ -388,6 +418,14 @@ void GameServer::rebuildSquadIndex() {
         for (const SquadBody& member : bodies)
             squadIndex_.group[member.body] = group;
         squadIndex_.groups.push_back(std::move(bodies));
+    }
+    // A splitter's two bodies still earn one share when Universal damage
+    // removes their private squad. Never give one account two reward slots.
+    for (const auto& [id, session] : sessions_) {
+        if (!session.split() || !session.playing() || squadIndex_.membersOf(session.entity)) continue;
+        const auto group = squadIndex_.groups.size();
+        squadIndex_.group[session.entity] = squadIndex_.group[session.splitOther] = group;
+        squadIndex_.groups.push_back({{session.entity, id}, {session.splitOther, id}});
     }
 }
 

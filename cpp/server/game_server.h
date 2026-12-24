@@ -2102,12 +2102,6 @@ class GameServer : public net::TransportHandler {
     /// List the bodies controlled by the player.
     /// Time O(1), space O(1).
     std::array<Entity, 2> bodiesOf(const Session&) const;
-    /// The line refusing a squad door to a split flower, or empty. `whoLabel`
-    /// is how it names them ("You are", "bob is"), exactly as the biome
-    /// refusal beside it does.
-    /// Split the squad refusal.
-    /// Time O(bytes), space O(bytes) (expected).
-    std::string splitSquadRefusal(SquadMemberId, const std::string& whoLabel) const;
 
     /// Appends one row to the global notification feed.
     ///
@@ -2238,6 +2232,12 @@ class GameServer : public net::TransportHandler {
     static SquadMemberId squadIdOf(const Session& session) {
         return SquadMemberId::ofSession(session.connection);
     }
+    /// Restrictions on the member, independent of which squad they want to join.
+    /// `whoLabel` is "You are" or "bob is", as for squadBiomeRefusal.
+    std::string squadRefusal(SquadMemberId, const std::string& whoLabel);
+    bool hasUniversalDamage(SquadMemberId);
+    void enforceUniversalSolo(SquadMemberId);
+    void shReportUniversalDamage(Entity root, const std::string& userId);
     /// The account name a member answers to. A bot has no account, so it
     /// answers to its nameplate -- which is what `/squad-invite` matches on.
     /// Get the squad account name.
@@ -2302,12 +2302,8 @@ class GameServer : public net::TransportHandler {
     /// Update the tell squad of departure.
     /// Time O(bytes + T), space O(bytes + S).
     void tellSquadOfDeparture(const SquadRoster::Departure& departure, const std::string& leaverName);
-    /// Rebuilds the loot ranking's table of who fights together. Once a tick
-    /// rather than on membership change: a member's BODY changes on every
-    /// death, so a table cached against the roster goes stale without the
-    /// roster ever moving.
-    /// Rebuild the lookup from bodies to squads.
-    /// Time O(squads + members + T), space O(members + S) (including body lookup).
+    /// Rebuilt each tick for body changes and immediately on a mid-combat departure.
+    /// Time O(sessions + squads + members + T), space O(members + splits + S).
     void rebuildSquadIndex();
     /// Resolve each Universal contributor's current body by account.
     /// Time O(members * sessions * idBytes), space O(idBytes).

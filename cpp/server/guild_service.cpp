@@ -633,9 +633,9 @@ void GameServer::handleGuildSquadAll(Session& session, net::Connection& connecti
     if (guildName.empty()) return;
     // Before squadOrCreate, which would otherwise mint a squad for a flower
     // that is about to be told it may not have one.
-    const std::string whileSplit = splitSquadRefusal(squadIdOf(session), "You are");
-    if (!whileSplit.empty()) {
-        sendNotice(connection, net::NoticeSeverity::Warning, whileSplit);
+    const std::string refusal = squadRefusal(squadIdOf(session), "You are");
+    if (!refusal.empty()) {
+        sendNotice(connection, net::NoticeSeverity::Warning, refusal);
         return;
     }
     Squad* squad = squadOrCreate(session, connection);
@@ -660,6 +660,7 @@ void GameServer::handleGuildSquadAll(Session& session, net::Connection& connecti
         // take, so they are passed over rather than sent an invitation they
         // would be refused on.
         if (!squadAcceptsBiome(*squad, squadIdOf(*target))) continue;
+        if (!squadRefusal(squadIdOf(*target), member + " is").empty()) continue;
         if (!squads_.invite(squadIdOf(session), squadIdOf(*target), now).empty()) {
             continue;
         }
@@ -704,10 +705,10 @@ void GameServer::guildInviteToSquad(Session& session, net::Connection& connectio
         sendNotice(connection, net::NoticeSeverity::Warning, target + " is offline.");
         return;
     }
-    const std::string whileSplit = splitSquadRefusal(squadIdOf(session), "You are") +
-                                   splitSquadRefusal(squadIdOf(*peerSession), target + " is");
-    if (!whileSplit.empty()) {
-        sendNotice(connection, net::NoticeSeverity::Warning, whileSplit);
+    std::string refusal = squadRefusal(squadIdOf(session), "You are");
+    if (refusal.empty()) refusal = squadRefusal(squadIdOf(*peerSession), target + " is");
+    if (!refusal.empty()) {
+        sendNotice(connection, net::NoticeSeverity::Warning, refusal);
         return;
     }
     Squad* squad = squadOrCreate(session, connection);

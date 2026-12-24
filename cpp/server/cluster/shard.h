@@ -15,6 +15,7 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "server/cluster/lease_journal.h"
@@ -110,6 +111,8 @@ struct GameServer::Shard : net::TransportHandler {
     std::array<bool, kMaxRealms> reachable{};
     /// userId -> the client whose body its row was lent for.
     std::unordered_map<std::string, net::ConnectionId> leased;
+    /// Encounters for which the gateway needs an end notification, even on despawn.
+    std::unordered_set<Entity> reportedUniversals;
     /// Refused by the gateway: an operator's mistake, not a passing fault.
     bool refused = false;
     double drainUntilMillis = -1;

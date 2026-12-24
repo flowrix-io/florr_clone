@@ -1370,6 +1370,35 @@ TEST(signing_in_twice_takes_the_flower_home_before_it_plays_again) {
     CHECK_EQ(c.gateway.leaseCount(), std::size_t{1});
 }
 
+TEST(universal_squad_restriction_follows_an_account_to_another_shard) {
+    Cluster c("cluster-universal-squad", 2, seedTwo);
+    CHECK(apart(c));
+    NetClient alice;
+    CHECK(c.signIn(alice, "alice"));
+    CHECK(c.join(alice, {}));
+    GameServer& garden = *c.serverFor("garden");
+    const Entity boss = garden.world().create();
+    auto& hp = garden.world().add<Health>(boss);
+    hp.current = hp.max = 1000;
+    garden.world().add<UniversalEvent>(boss, UniversalEvent{boss});
+    GameServerPeer::creditUniversal(garden, boss, GameServerPeer::bodyOf(garden, "alice"), 1);
+    CHECK(GameServerPeer::carry(garden, "alice", c.realm("desert"),
+                                c.gateway.terrain().spawnPoint(c.realm("desert"))));
+    CHECK(c.stepUntil({&alice}, [&] {
+        return GameServerPeer::bodyOf(*c.serverFor("desert"), "alice") != NULL_ENTITY;
+    }));
+    alice.sendChat("/squad-create");
+    CHECK(c.stepUntil({&alice}, [&] { return heard(alice, "credited with damage to a Universal mob"); }));
+    CHECK(!alice.squad().inSquad);
+    garden.world().destroy(boss);
+    CHECK(c.stepUntil({&alice}, [&] {
+        auto* session = GameServerPeer::sessionOf(*c.serverFor("desert"), "alice");
+        return session && !session->universalDamageElsewhere;
+    }));
+    alice.sendChat("/squad-create");
+    CHECK(c.stepUntil({&alice}, [&] { return alice.squad().inSquad; }));
+}
+
 // Check that a squad works one server and follows its only body.
 // Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
 TEST(a_squad_works_one_server_and_follows_its_only_body) {

@@ -107,6 +107,8 @@ struct GameServer::Gateway {
         /// Handing its biomes back on its way out: given no more.
         bool leaving = false;
         cluster::ServerStats stats;
+        /// Account IDs by live encounter. Dropped with this server's link.
+        std::unordered_map<Entity, std::unordered_set<std::string>> universalContributors;
         bool reported = false;
         /// Where clients that came through the proxy are sent to reach it, if
         /// no admin has given it a domain (`domains`): Greeting::publicHost,

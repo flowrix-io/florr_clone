@@ -1106,11 +1106,17 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     const auto& ledger = h.server.world().get<UniversalDamageLedger>(target);
     CHECK_EQ(ledger.members.size(), std::size_t(1));
     CHECK_EQ(ledger.creditedDamage, 17.0);
+    CHECK(say(h, reconnect, "/squad-create"));
+    CHECK(sawText(reconnect, "credited with damage to a Universal mob"));
+    CHECK(!reconnect.squad().inSquad);
+    h.server.world().destroy(target);
+    CHECK(say(h, reconnect, "/squad-create"));
+    CHECK(reconnect.squad().inSquad);
 }
 
-// Universal loot follows personal damage through squad changes.
+// Leaving on the first hit does not change the personal loot threshold.
 // Time O(setup + ticks * tickCost), space O(state).
-TEST(universal_real_squads_pay_each_member_on_their_own_damage) {
+TEST(universal_damage_removes_squad_members_but_preserves_individual_credit) {
     // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("universal-squad-credit", [](const std::string& path) {
@@ -1140,17 +1146,42 @@ TEST(universal_real_squads_pay_each_member_on_their_own_damage) {
     h.server.world().add<Transform>(target);
     h.server.world().add<MobType>(target).rarity = Rarity::Universal;
     h.server.world().add<Bounty>(target);
-    GameServerPeer::damageAndBankKills(h.server, target, leadBody, 15, h.clock);
-    CHECK_EQ(GameServerPeer::universalRecipients(h.server, target).size(), std::size_t(1));
     CHECK(say(h, lead, "/squad-create public"));
     CHECK(say(h, lead, "/squad-invite mate"));
     h.step(3, {&lead, &mate});
     CHECK(say(h, mate, "/squad-accept"));
     h.step(3, {&lead, &mate});
-    CHECK(mate.squad().inSquad);
+    CHECK_EQ(mate.squad().members.size(), std::size_t(2));
+    const std::string squadId = lead.squad().id;
+    // An ordinary mob and an encounter helper cannot earn boss credit.
+    const Entity helper = h.server.world().create();
+    h.server.world().add<Health>(helper, health);
+    GameServerPeer::damageAndBankKills(h.server, helper, leadBody, 1, h.clock);
+    h.server.world().add<UniversalEvent>(helper, UniversalEvent{target});
+    GameServerPeer::damageAndBankKills(h.server, helper, leadBody, 1, h.clock);
+    h.server.world().destroy(helper);
+    GameServerPeer::creditUniversal(h.server, target, leadBody, 0);
+    GameServerPeer::creditUniversal(h.server, target, leadBody, -1);
+    h.step(2, {&lead, &mate});
+    CHECK(lead.squad().inSquad);
 
-    // Joining keeps the lead's 1.5% credit. The other player qualifies at
-    // exactly 15 HP too, even though the pair together dealt only 3%.
+    GameServerPeer::damageAndBankKills(h.server, target, leadBody, 1, h.clock);
+    CHECK(h.stepUntil({&lead, &mate}, [&] {
+        return !lead.squad().inSquad && mate.squad().members.size() == 1 &&
+               mate.squad().members.front().leader;
+    }));
+    CHECK_EQ(mate.squad().id, squadId);
+    CHECK(sawText(lead, "removed from your squad"));
+    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
+    CHECK(say(h, lead, "/squad-join " + squadId));
+    CHECK(sawText(lead, "credited with damage to a Universal mob"));
+    CHECK(!lead.squad().inSquad);
+    CHECK(say(h, mate, "/squad-invite lead"));
+    CHECK(sawText(mate, "credited with damage to a Universal mob"));
+    h.step(2, {&lead, &mate});
+    CHECK(!lead.squadInvite().waiting);
+
+    GameServerPeer::damageAndBankKills(h.server, target, leadBody, 14, h.clock);
     CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
     GameServerPeer::damageAndBankKills(h.server, target, mateBody, 14, h.clock);
     CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
@@ -1160,12 +1191,9 @@ TEST(universal_real_squads_pay_each_member_on_their_own_damage) {
         return first && first->permille == 15 && first->eligible &&
                second && second->permille == 14 && !second->eligible;
     }));
-    CHECK(say(h, mate, "/squad-leave"));
-    h.step(3, {&lead, &mate});
-    CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
-    CHECK(say(h, mate, "/squad-join " + lead.squad().id));
-    h.step(3, {&lead, &mate});
-    CHECK(mate.squad().inSquad);
+    CHECK(!mate.squad().inSquad);
+    CHECK(say(h, mate, "/squad-create"));
+    CHECK(!mate.squad().inSquad);
     GameServerPeer::damageAndBankKills(h.server, target, mateBody, 1, h.clock);
     CHECK(h.stepUntil({&lead, &mate}, [&] {
         const auto* share = mate.mobDamageBoard().find(bossId);
@@ -1176,6 +1204,58 @@ TEST(universal_real_squads_pay_each_member_on_their_own_damage) {
     CHECK_EQ(paid.size(), std::size_t(2));
     CHECK(std::find(paid.begin(), paid.end(), leadBody) != paid.end());
     CHECK(std::find(paid.begin(), paid.end(), mateBody) != paid.end());
+}
+
+TEST(universal_damage_blocks_squad_invites_until_the_last_encounter_ends) {
+    Harness h("universal-squad-invites", [](const std::string& path) {
+        seedUser(path, "lead", "password7");
+        seedUser(path, "mate", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient lead, mate;
+    CHECK(loginAs(h, lead, "lead", "password7"));
+    CHECK(loginAs(h, mate, "mate", "password7"));
+    CHECK(say(h, lead, "/guild-create ABC12"));
+    CHECK(say(h, lead, "/guild-invite mate"));
+    CHECK(say(h, mate, "/guild-accept"));
+    mate.joinGame(1000, 800, "garden", "Mate");
+    CHECK(h.stepUntil({&lead, &mate}, [&] {
+        return mate.guild().joined && mate.status() == NetClient::Status::Playing;
+    }));
+    CHECK(say(h, lead, "/squad-create public"));
+    CHECK(say(h, lead, "/squad-invite mate"));
+    CHECK(h.stepUntil({&lead, &mate}, [&] { return mate.squadInvite().waiting; }));
+
+    World& world = h.server.world();
+    const Entity body = GameServerPeer::bodyOf(h.server, "mate");
+    const Entity first = world.create(), second = world.create();
+    for (const Entity boss : {first, second}) {
+        auto& health = world.add<Health>(boss);
+        health.current = health.max = 1000;
+        world.add<UniversalEvent>(boss, UniversalEvent{boss});
+        GameServerPeer::creditUniversal(h.server, boss, body, 0.25);
+    }
+    CHECK(h.stepUntil({&lead, &mate}, [&] { return !mate.squadInvite().waiting; }));
+    CHECK(say(h, mate, "/squad-accept"));
+    CHECK(sawText(mate, "credited with damage to a Universal mob"));
+    CHECK(!mate.squad().inSquad);
+    world.destroy(first);
+    const auto mark = lead.chatSequence();
+    lead.requestGuildInviteToSquad("mate");
+    lead.requestGuildSquadAll();
+    mate.requestGuildSquadAll();
+    mate.requestGuildInviteToSquad("lead");
+    h.step(10, {&lead, &mate});
+    CHECK(sawTextSince(lead, mark, "credited with damage to a Universal mob"));
+    CHECK(sawTextSince(lead, mark, "No online guildmates available"));
+    CHECK(!mate.squadInvite().waiting);
+    CHECK(!mate.squad().inSquad);
+    CHECK(say(h, mate, "/squad-join " + lead.squad().id));
+    CHECK(!mate.squad().inSquad);
+
+    world.add<Dead>(second);
+    CHECK(say(h, mate, "/squad-join " + lead.squad().id));
+    CHECK_EQ(mate.squad().members.size(), std::size_t(2));
 }
 
 // Check that admin apex lists apex mobs alive and players in the trial grounds.

@@ -2,6 +2,8 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/game_server.h"
 #include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
+#include "shared/ecs/query.h"
 
 #include <algorithm>
 
@@ -42,7 +44,23 @@ void GameServer::refreshUniversalParticipation(UniversalDamageLedger& ledger) {
     }
 }
 
-// Time O((sessions + members) * idBytes), space O(idBytes) (amortized).
+// Check the live ledgers so respawning and reconnecting cannot reset credit.
+// Time O(archetypes + members * idBytes), space O(archetypes + idBytes).
+bool GameServer::hasUniversalDamage(SquadMemberId who) {
+    const Session* session = who.bot() ? nullptr : sessionFor(who.connection);
+    if (!who.bot() && !session) return false;
+    if (session && session->universalDamageElsewhere) return true;
+    const std::string userId = session ? session->userId : "bot:" + std::to_string(who.entity);
+    bool contributed = false;
+    Query<UniversalEvent, UniversalDamageLedger>{world_}.each(
+        [&](Entity mob, const UniversalEvent& event, const UniversalDamageLedger& ledger) {
+            if (!contributed && event.root == mob && isStanding(world_, mob))
+                contributed = universalDamageFor(ledger, userId) > 0.0;
+        });
+    return contributed;
+}
+
+// Time O((sessions + members) * idBytes + T), space O(idBytes + S) (amortized).
 void GameServer::creditUniversalDamage(Entity victim, Entity credited, double applied) {
     const auto* event = world_.tryGet<UniversalEvent>(victim);
     const auto* health = world_.tryGet<Health>(victim);
@@ -59,7 +77,14 @@ void GameServer::creditUniversalDamage(Entity victim, Entity credited, double ap
     }
     const double maxHealth = health->max;
     auto& ledger = world_.ensure<UniversalDamageLedger>(victim);
+    const auto previous = ledger.members.size();
     recordUniversalDamage(ledger, actor, applied, maxHealth);
+    // Only the first accepted hit per account needs to change squad state.
+    // This includes damage below the loot floor and the killing blow.
+    if (ledger.members.size() == previous) return;
+    if (shard_ && actor.owner != 0) shReportUniversalDamage(victim, actor.userId);
+    enforceUniversalSolo(actor.owner ? SquadMemberId::ofSession(actor.owner)
+                                     : SquadMemberId::ofBot(actor.body));
 }
 
 // Get the universal recipients.

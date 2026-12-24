@@ -171,8 +171,8 @@ void NetClient::handleSquadUpdate(ByteReader& reader) {
         }
     }
     if (!reader.ok()) return;
-    // In a squad, by whatever road: an invite still up is spent or moot.
-    if (next.inSquad) squadInvite_ = SquadInvite{};
+    // A roster update also dismisses an invitation canceled by the server.
+    squadInvite_ = SquadInvite{};
     squad_ = std::move(next);
 }
 

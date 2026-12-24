@@ -17,6 +17,8 @@
 #include "server/account_limits.h"
 #include "server/crypto.h"
 #include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
 #include "shared/net/websocket.h"
 #include "server/game_server_internal.h"
 #include "server/systems/dungeons.h"
@@ -197,6 +199,7 @@ void GameServer::shLinkLost(const std::string& reason) {
     if (s.door) s.door->listener.each([](net::Connection& c) { c.closeGracefully(); });
     if (s.door) s.door->sockets.clear();
     s.expected.clear();
+    s.reportedUniversals.clear();
     // Nothing here is ours any more. Every row went back over the link or is
     // in the lease journal, which goes back the moment the link is up again;
     // the biomes are about to be dealt out again.
@@ -603,6 +606,9 @@ void GameServer::shClient(net::ConnectionId id, ByteReader& reader) {
     session->userId = info.userId;
     session->username = info.username;
     session->elsewhereBiome = info.elsewhere;
+    if (info.universalDamageElsewhere && !session->universalDamageElsewhere)
+        enforceUniversalSolo(squadIdOf(*session));
+    session->universalDamageElsewhere = info.universalDamageElsewhere;
     if (session->lease == 0) {
         session->displayName = info.displayName;
         session->spawnChoice = info.spawnChoice;
@@ -1816,6 +1822,15 @@ void GameServer::shLeave() {
 // server's. What is left over is a squad whose only body walks to another
 // server: it goes along.
 
+// Report each new contributor once and an empty user when the root goes away.
+void GameServer::shReportUniversalDamage(Entity root, const std::string& userId) {
+    if (!userId.empty()) shard_->reportedUniversals.insert(root);
+    ByteWriter w = begin(ToGateway::UniversalDamage);
+    w.u64(root);
+    w.str(userId);
+    shSend(w);
+}
+
 // Prepare a squad to leave the shard.
 // Time O(members * bytes + T), space O(bytes + S) (amortized).
 void GameServer::shSquadLeaving(net::ConnectionId id, const std::string& toBiome) {
@@ -1864,6 +1879,10 @@ void GameServer::shSquadArrived(const cluster::SquadState& state) {
     for (const net::ConnectionId member : state.members) {
         const SquadMemberId who = SquadMemberId::ofSession(member);
         if (sessionFor(member) == nullptr || squads_.forMember(who) != nullptr) continue;
+        if (hasUniversalDamage(who)) {
+            if (auto* peer = squadConnection(who)) sendSquadUpdate(*peer, nullptr);
+            continue;
+        }
         squad.members.push_back(who);
         if (member == state.leader) squad.leader = who;
     }
@@ -1886,6 +1905,14 @@ void GameServer::shTick(double) {
         it = it->second.expiresMillis < now ? s.expected.erase(it) : std::next(it);
     }
     if (!s.welcomed) return;
+    for (auto it = s.reportedUniversals.begin(); it != s.reportedUniversals.end();) {
+        if (isStanding(world_, *it) && world_.has<UniversalDamageLedger>(*it)) {
+            ++it;
+        } else {
+            shReportUniversalDamage(*it, {});
+            it = s.reportedUniversals.erase(it);
+        }
+    }
     for (auto& entry : sessions_) {
         Session& session = entry.second;
         if (session.lease == 0 || !session.playing()) continue;

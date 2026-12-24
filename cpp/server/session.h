@@ -423,6 +423,8 @@ struct Session {
     std::uint32_t patchAck = 0;
     /// The biome this client's body is in, when another server has it.
     std::string elsewhereBiome;
+    /// A live Universal on another shard still has damage credited to this account.
+    bool universalDamageElsewhere = false;
     /// The ClientState the gateway was last told.
     std::vector<std::byte> toldState;
     /// On a simulation server: the client's socket at this server's own port,

@@ -35,7 +35,7 @@ namespace flix::cluster {
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
 inline constexpr std::uint32_t kLinkVersion =
-    14; // UniversalSpawn adds here plus authoritative client/lease; retains v13 chat recipients.
+    15; // Universal damage keeps contributors out of squads on every shard.
 
 /// Which NPCs a fence or a carried request found the body standing at: the
 /// gateway answers the requests those NPCs gate (the market, the kill-coin
@@ -110,6 +110,7 @@ enum class ToGateway : std::uint8_t {
                           ///< drops reserved here for somebody who no longer plays
                           ///< here, for the gateway to put in their bag
     UniversalSpawnResult, ///< str request id, u8 placed -- only the addressed host answers
+    UniversalDamage,      ///< u64 root, str user -- empty user retires the encounter
 };
 
 enum class ToServer : std::uint8_t {
@@ -214,6 +215,7 @@ struct ClientInfo {
     std::string grantedBy;
     /// The biome of the body this client has on ANOTHER server, if any.
     std::string elsewhere;
+    bool universalDamageElsewhere = false;
 
     // Write the client info.
     // Time O(bytes), space O(bytes).

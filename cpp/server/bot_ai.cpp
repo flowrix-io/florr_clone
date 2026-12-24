@@ -2038,7 +2038,7 @@ void GameServer::updateBotSquads(double nowMillis) {
         bot.ai.nextSquadMillis = nowMillis + kBotSquadTickMillis + botRng_.unit() * 4000.0;
 
         const SquadMemberId member = SquadMemberId::ofBot(bot.entity);
-        if (squads_.forMember(member) != nullptr) continue;
+        if (squads_.forMember(member) != nullptr || hasUniversalDamage(member)) continue;
 
         // Joining an existing public squad comes first: a bot that hosts is
         // only useful once somebody can find it. Only the squads in this
