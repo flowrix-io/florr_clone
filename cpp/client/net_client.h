@@ -2016,6 +2016,8 @@ class NetClient : public net::TransportHandler {
     // Handle the request for the notifications.
     // Time O(items * bytes), space O(items + bytes) (amortized).
     void handleNotifications(ByteReader&);
+    /// Drop the old world and retry after a socket close or missed pings.
+    void connectionLost(const std::string& reason);
     /// Schedules the next redial, lengthening the wait each time it is
     /// called without a handshake in between.
     /// Arm the reconnect.
@@ -2279,6 +2281,7 @@ class NetClient : public net::TransportHandler {
     /// When the last ping left, to the fraction: the wire carries whole
     /// milliseconds, which is most of a loopback round trip.
     double pingSentMillis_ = 0;
+    int unansweredPings_ = 0;
 
     /// Wire bytes since the last takeWireStats(), indexed by opcode. Two flat
     /// arrays rather than a map keyed by name: the counting happens on every

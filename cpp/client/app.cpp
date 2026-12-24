@@ -505,6 +505,7 @@ void App::pollNetwork() {
     }
     if (net_.authAnswered) {
         net_.authAnswered = false;
+        storedToken_.clear();
         autoAuthSentAt_ = -1;
         loginMessage_ = net_.authMessage;
         if (net_.authStatus == net::AuthStatus::Ok) {
@@ -764,9 +765,7 @@ void App::updateTextSelection(Canvas& canvas) {
 // Restore the client state after reconnecting.
 // Time O(bytes + T), space O(bytes + S).
 void App::onReconnected() {
-    // Whatever this client was holding about the last session is about a
-    // process that no longer exists. The death card especially: it is a card
-    // about a body that is not coming back.
+    // Only the server knows whether the previous flower is still alive.
     deathCardVisible_ = false;
     loginMessage_.clear();
 
@@ -782,7 +781,6 @@ void App::onReconnected() {
     } else {
         net_.addSystemMessage("Reconnected to the server. Please log in again.");
     }
-    storedToken_.clear();
 }
 
 // Return to the title screen.
@@ -1194,6 +1192,9 @@ void App::loadSession() {
 // Save the session.
 // Time O(1), space O(1).
 void App::saveSession() const {
+    // A page hide during the initial resume must not overwrite the saved
+    // token with an empty first line just because the flower has a name.
+    if (!storedToken_.empty()) return;
     if (net_.sessionToken().empty() && playerName_.empty()) return;
     std::ofstream out(config_.sessionFile, std::ios::trunc);
     if (out) out << net_.sessionToken() << "\n" << playerName_ << "\n";

@@ -106,7 +106,7 @@ void GameServer::signInAs(Session& session, const std::string& userId, const std
         gwRelease(session);
     }
     releaseOnAccountChange(session, userId);
-    replaceOtherSessions(session, userId);
+    replaceOtherSessions(session, userId, token);
     if (session.userId != userId) session.receivedChat.clear();
     session.userId = userId;
     session.username = username;
@@ -631,7 +631,8 @@ void GameServer::handleLogout(Session& session) {
 
 // Replace other sessions.
 // Time O(sessions * bytes + T), space O(bytes + S).
-void GameServer::replaceOtherSessions(const Session& incoming, const std::string& userId) {
+void GameServer::replaceOtherSessions(const Session& incoming, const std::string& userId,
+                                      const std::string& resumeToken) {
     // Two live connections on one account are two bodies playing one record:
     // each carries its own XP and stars and the later save wins, and one
     // person farming with several flowers at once is the multiboxing this
@@ -654,15 +655,14 @@ void GameServer::replaceOtherSessions(const Session& incoming, const std::string
                     other.username.c_str(), static_cast<unsigned>(incoming.connection),
                     static_cast<unsigned>(id));
 
-        // What a disconnect does, and while the session still has a name: the
-        // squad is told who left, and the body is saved into the record BEFORE
-        // the incoming connection reads it back, so it starts from where this
-        // one stopped rather than from the last periodic save.
-        departSquad(other, nullptr, squadDisplayName(squadIdOf(other)));
-        // Anonymous from here on, so the close that follows has no account left
-        // to persist into -- a late save from this side would overwrite
-        // whatever the new session does in the meantime.
-        signOut(other);
+        // A browser can resume before the proxy reports the old socket's
+        // close. Park the same session now so welcomeSignedIn can adopt its
+        // flower just as if the close had arrived first. A separate login
+        // still saves and removes the old body before reading the account.
+        if (resumeToken.empty() || other.token != resumeToken || !parkSession(id)) {
+            departSquad(other, nullptr, squadDisplayName(squadIdOf(other)));
+            signOut(other);
+        }
 
         if (connection) {
             ByteWriter w;

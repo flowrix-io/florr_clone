@@ -1258,13 +1258,12 @@ class GameServer : public net::TransportHandler {
     /// Release on account change.
     /// Time O(bytes + T), space O(S).
     void releaseOnAccountChange(Session&, const std::string& incomingUserId);
-    /// One account, one live session: signs out and closes every OTHER
-    /// connection already holding `userId`, telling each one why. Called by a
-    /// login or a resume once the credential has checked out, and before the
-    /// account is read back for the incoming connection.
+    /// Close any other connection for this account after authentication.
+    /// A resume of the same token can take over its still-live flower.
     /// Replace other sessions.
     /// Time O(sessions * bytes + T), space O(bytes + S).
-    void replaceOtherSessions(const Session& incoming, const std::string& userId);
+    void replaceOtherSessions(const Session& incoming, const std::string& userId,
+                              const std::string& resumeToken);
     // Bring a player into the world.
     // Time O(items + bytes + T), space O(bytes + S) (expected).
     void handleJoin(Session&, net::Connection&, ByteReader&);

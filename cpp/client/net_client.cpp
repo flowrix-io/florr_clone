@@ -33,6 +33,9 @@ namespace {
 constexpr double kReconnectDelayMillis = 1000.0;
 constexpr double kMaxReconnectDelayMillis = 10000.0;
 constexpr double kReconnectBackoff = 1.5;
+// App sends one ping a second. Count attempts so time spent in a suspended
+// tab doesn't by itself cost a healthy connection.
+constexpr int kMaxUnansweredPings = 5;
 // Allow extra time for a server restart after a client update.
 constexpr double kServerRestartRetryMillis = 5000.0;
 
@@ -846,6 +849,15 @@ void NetClient::requestRespawn() {
 // Ping the server.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::sendPing() {
+    if (attaching_ || !dialer_.connected()) return;
+    // A broken network path can leave a browser socket apparently open
+    // indefinitely. Give the next dial time to land within the 10 s grace.
+    if (unansweredPings_ >= kMaxUnansweredPings) {
+        dialer_.disconnect();
+        connectionLost("Server stopped answering pings.");
+        return;
+    }
+    ++unansweredPings_;
     ByteWriter w;
     beginMessage(w, net::ClientMessage::Ping);
     pingSentMillis_ = renderClockMillis();
@@ -1162,6 +1174,10 @@ void NetClient::onDisconnect(net::Connection&, const std::string& reason) {
         // of a sharded game came straight back.
         return;
     }
+    connectionLost(reason);
+}
+
+void NetClient::connectionLost(const std::string& reason) {
     clientLog(LogLevel::Warning, "[net] disconnected: %s",
               reason.empty() ? "the connection closed" : reason.c_str());
     status_ = Status::Failed;
@@ -1610,6 +1626,7 @@ void NetClient::handlePong(ByteReader& reader, double arrivedMillis) {
     const std::uint64_t sentAt = reader.u64();
     reader.u64(); // server time
     if (!reader.ok()) return;
+    unansweredPings_ = 0;
 
     // The answer to the last ping is timed from when that one left exactly;
     // any older one, from the whole millisecond it carried.
@@ -1628,6 +1645,7 @@ void NetClient::handlePong(ByteReader& reader, double arrivedMillis) {
 // Time O(1), space O(1).
 void NetClient::beginServerSession() {
     ++serverEpoch_;
+    unansweredPings_ = 0;
     // The last host's round trips say nothing about this one's: a shard on
     // another machine can be 20 ms or 200 ms away. "--" until the first Pong,
     // as at sign-in, rather than ten stale samples averaged in.

@@ -175,11 +175,9 @@ void App::updateConnecting() {
         autoLogin_ = AutoLogin::Registering;
         net_.requestRegister(config_.autoUsername, config_.autoPassword);
     } else if (!storedToken_.empty()) {
-        // A returning player skips the form entirely. If the server rejects
-        // the token, handleAuthResult clears its own copy and the login form
-        // is already the screen we are on, so there is nothing to unwind.
+        // Keep the token until the answer. If this socket drops first,
+        // onReconnected needs it to retry the resume on the next socket.
         net_.resumeSession(storedToken_);
-        storedToken_.clear();
         autoAuthSentAt_ = timeSeconds_;
     } else if (!config_.forceLogin) {
         // A first visit -- nothing stored -- plays straight away on a guest
@@ -408,6 +406,7 @@ bool App::retargetServer() {
 
     config_.host = host;
     config_.port = port;
+    storedToken_.clear();
     loginMessage_.clear();
     net_.connect(host, port);
     return true;

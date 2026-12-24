@@ -1045,6 +1045,55 @@ TEST(a_player_who_reconnects_within_ten_seconds_is_back_in_the_same_flower) {
     CHECK_EQ(back.status(), NetClient::Status::Playing);
 }
 
+// A browser can reconnect through a proxy before the server sees the old
+// socket close. The resume must take the same flower in either order.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_reconnect_that_beats_the_old_socket_close_keeps_the_same_flower) {
+    Harness h("reconnect-overlap", {}, flix::testsupport::dataDir(), 0,
+              [](ServerConfig& c) { c.reconnectGraceMillis = 10000.0; });
+    if (!h.ready) { CHECK(false); return; }
+    World& world = h.server.world();
+    NetClient first;
+    const std::string token = registerAndJoin(h, first, "roamer");
+    CHECK(!token.empty());
+    const Entity body = flix::testsupport::bodyNamed(world, "roamer");
+    CHECK(body != NULL_ENTITY);
+    if (body == NULL_ENTITY) return;
+    const auto originalId = world.get<NetId>(body).value;
+
+    NetClient back;
+    CHECK(connectClient(h, back));
+    back.resumeSession(token);
+    CHECK(h.stepUntil({&first, &back}, [&] { return first.sessionReplaced && back.authAnswered; }));
+    CHECK(!first.reconnecting());
+    h.step(5, {&back});
+    CHECK_EQ(back.status(), NetClient::Status::Playing);
+    CHECK_EQ(back.view().self().netId, originalId);
+    CHECK_EQ(bodiesNamed(world, "roamer"), 1);
+    CHECK_EQ(flix::testsupport::bodyNamed(world, "roamer"), body);
+    CHECK_EQ(h.server.playerCount(), std::size_t(1));
+}
+
+// A silent browser socket never reports a close. Stop servicing the server
+// to simulate lost replies without waiting for an OS network timeout.
+TEST(unanswered_pings_trigger_a_reconnect_but_replies_reset_the_count) {
+    Harness h("reconnect-pings", {}, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    const std::string token = registerAndJoin(h, client, "pingtest");
+    CHECK(!token.empty());
+    for (int i = 0; i < 5; ++i) client.sendPing();
+    CHECK_EQ(client.status(), NetClient::Status::Playing);
+    CHECK(h.stepUntil({&client}, [&] { return client.averagePingMillis() > 0; }));
+    for (int i = 0; i < 5; ++i) client.sendPing();
+    CHECK_EQ(client.status(), NetClient::Status::Playing);
+    client.sendPing();
+    CHECK_EQ(client.status(), NetClient::Status::Failed);
+    CHECK(client.reconnecting());
+    CHECK_EQ(client.sessionToken(), token);
+    CHECK(!client.dialer().connected());
+}
+
 // Check that a dropped players flower is taken out once ten seconds pass.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_dropped_players_flower_is_taken_out_once_ten_seconds_pass) {
@@ -1512,7 +1561,8 @@ TEST(logging_out_ends_every_session_the_account_has) {
 // Check that signing in elsewhere replaces the session and the first tab can take it back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(signing_in_elsewhere_replaces_the_session_and_the_first_tab_can_take_it_back) {
-    Harness h("replaced", {}, flix::testsupport::dataDir(), 0);
+    Harness h("replaced", {}, flix::testsupport::dataDir(), 0,
+              [](ServerConfig& c) { c.reconnectGraceMillis = 10000.0; });
     if (!h.ready) { CHECK(false); return; }
 
     // The first tab, playing.

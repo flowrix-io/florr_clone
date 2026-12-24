@@ -492,11 +492,8 @@ class App {
     NearbyNpc nearbyNpc(Vec2 self) const;
     /// Puts the session back together after the socket came back.
     ///
-    /// A reconnection is always to a NEW server process -- that is what a
-    /// restart is -- so the body, the world and the server's idea of this
-    /// connection are all gone. The account is not: the session token outlives
-    /// the socket, so it is presented again and the player lands back on the
-    /// title screen ready to play rather than on a dead world.
+    /// Resume the account on the new socket. A server holding the player's
+    /// flower sends JoinAccepted after sign-in. Otherwise we stay in the lobby.
     /// Restore the client state after reconnecting.
     /// Time O(bytes + T), space O(bytes + S).
     void onReconnected();
