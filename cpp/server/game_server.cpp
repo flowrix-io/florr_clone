@@ -1341,6 +1341,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // after its own movement: a seat is a rigid offset from the body, and a
     // ring carried before the body moves trails it by a tick.
     mobAi_->tickPetalRings(world_, commands_, nowMillis);
+    petals_->placeBrambles(world_);
 
     // Combat exact-tests current transforms, but its candidate set comes from
     // this grid. Rebuild after mob/projectile flight so a cell crossing cannot

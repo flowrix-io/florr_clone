@@ -89,6 +89,7 @@ const char* const kPetalsJson = R"JSON({
   "capacitor":{"name":"Capacitor","damage":0,"health":null,"size":1.25,"cooldown":2500,"count":1,"color":"#000000"},
   "wing":     {"name":"Wing","damage":15,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#FFFFFF"},
   "pearl":    {"name":"Pearl","damage":20,"health":50,"size":1.25,"cooldown":4000,"count":1,"color":"#FFFFFF"},
+  "bramble":  {"name":"Bramble","damage":5,"health":250,"size":1,"cooldown":3000,"knockback":0,"slowFactor":0.5,"slowDuration":250,"color":"#90EE90"},
   "wax":      {"name":"Wax","damage":0,"health":1000,"size":1,"cooldown":30000,"count":1,"color":"#FFFF00"},
   "moon":     {"name":"Moon","damage":1,"health":1000,"size":2.6,"cooldown":10000,"count":1,"color":"#878787"},
   "heaviest": {"name":"Heaviest","damage":10,"health":600,"size":1.3,"cooldown":1000,"count":1,"color":"#333333"},
@@ -7082,6 +7083,123 @@ TEST(a_spawned_bone_wears_its_armor_and_a_spawned_cotton_soaks) {
     CHECK(rig.world.get<PetalInstance>(cotton).soaksOwnerDamage);
     CHECK(!rig.world.get<PetalInstance>(bone).soaksOwnerDamage);
     CHECK(!rig.world.get<PetalInstance>(basic).soaksOwnerDamage);
+}
+
+// ---------------------------------------------------------------------------
+// Bramble
+// ---------------------------------------------------------------------------
+
+TEST(bramble_drops_behind_the_flower_and_leaves_the_ring_free) {
+    if (!contentLoaded()) return;
+    const auto& shipped = testsupport::shippedContent();
+    const auto id = shipped.petalIndex("bramble");
+    CHECK(id != kNoPetal);
+    if (id == kNoPetal) return;
+    const auto& stats = shipped.petalStats(id, Rarity::Common);
+    CHECK(stats.slowFactor < 1.0 && stats.slowDurationMillis > net::kTickMillis);
+    CHECK_EQ(stats.knockback, 0.0);
+    CHECK_EQ(shipped.petalStats(id, Rarity::Apex).radius, stats.radius);
+
+    Rig rig;
+    rig.equip(0, "bramble");
+    rig.equip(1, "basic");
+    rig.freezeRing();
+    rig.settleEquips();
+    const Entity trap = rig.petals(0).front();
+    const Vec2 dropped = rig.position(trap);
+    CHECK(rig.world.get<Replicated>(trap).spawnFlags & net::SpawnLoosePetal);
+    CHECK(dropped.x < rig.position(rig.player).x - kPlayerBaseRadius);
+    rig.settleRing();
+    CHECK_NEAR(angularGap(rig.angleOf(rig.petals(1).front()),
+                          rig.angleOf(rig.petals(Rig::kAnchorSlot).front())), kPi, 1e-6);
+    rig.world.get<Transform>(rig.player).position.x += 500;
+    rig.setFlags(net::InputAttack);
+    rig.tick(20);
+    CHECK(rig.position(trap) == dropped);
+}
+
+TEST(bramble_catches_one_mob_follows_it_and_refreshes_its_slow) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "bramble");
+    rig.settleEquips();
+    CombatSystem combat;
+    const Entity trap = rig.petals(0).front();
+    const Vec2 dropped = rig.position(trap);
+    const Entity pet = addMob(rig, dropped);
+    rig.world.add<Pet>(pet, Pet{rig.player});
+    const Entity first = addMob(rig, dropped + Vec2{40, 0});
+    rig.tick();
+    ricochetCombatTick(rig, combat);
+    CHECK_EQ(rig.world.get<BrambleLatch>(trap).mob, NULL_ENTITY);
+    CHECK(rig.position(trap) == dropped);
+
+    // Both overlap on the first hit. The order of grid candidates doesn't matter.
+    rig.world.get<Transform>(first).position = dropped + Vec2{15, 0};
+    const Entity second = addMob(rig, dropped + Vec2{15, 0});
+    rig.tick();
+    ricochetCombatTick(rig, combat);
+    const Entity caught = rig.world.get<BrambleLatch>(trap).mob;
+    CHECK(caught == first || caught == second);
+    if (caught != first && caught != second) return;
+    const Entity other = caught == first ? second : first;
+    const double afterHit = rig.world.get<Health>(caught).current;
+    CHECK(afterHit < 10000);
+    CHECK_NEAR(rig.world.get<Afflictions>(caught).slowFactor, 0.5, 1e-9);
+    const double firstExpiry = rig.world.get<Afflictions>(caught).slowUntilMillis;
+
+    // Move farther than a hitbox in a single step, as a dashing mob can.
+    const Vec2 moved = dropped + Vec2{350, 80};
+    rig.world.get<Transform>(caught).position = moved;
+    rig.world.get<Transform>(other).position = moved;
+    rig.system.placeBrambles(rig.world);
+    CHECK_NEAR(distance(rig.position(trap), moved - Vec2{10, 0}), 0.0, 1e-9);
+    for (int i = 0; i < ticksFor(0.5); ++i) {
+        rig.tick();
+        ricochetCombatTick(rig, combat);
+    }
+    CHECK(rig.now > firstExpiry);
+    CHECK(rig.world.get<Health>(caught).current < afterHit);
+    CHECK(rig.world.get<Afflictions>(caught).slowed(rig.now));
+    CHECK_EQ(rig.world.get<Health>(other).current, 10000);
+    CHECK_EQ(rig.world.get<Health>(pet).current, 10000);
+
+    rig.world.destroy(caught);
+    rig.tick();
+    ricochetCombatTick(rig, combat);
+    CHECK_EQ(rig.world.get<BrambleLatch>(trap).mob, other);
+    rig.world.get<Transform>(rig.player).realm = Realm::Maze;
+    rig.tick();
+    CHECK_EQ(rig.world.get<BrambleLatch>(trap).mob, NULL_ENTITY);
+    CHECK_EQ(rig.world.get<Transform>(trap).realm, Realm::Maze);
+    CHECK(rig.radiusOf(trap) < 100);
+}
+
+TEST(bramble_breaks_reloads_and_stops_slowing_its_former_target) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "bramble");
+    rig.settleEquips();
+    CombatSystem combat;
+    const Entity trap = rig.petals(0).front();
+    const Entity mob = addMob(rig, rig.position(trap));
+    ricochetCombatTick(rig, combat);
+    CHECK_EQ(rig.world.get<BrambleLatch>(trap).mob, mob);
+    rig.world.add<ContactDamage>(mob, ContactDamage{300, kMobHitIntervalMillis});
+    rig.tick();
+    ricochetCombatTick(rig, combat);
+    CHECK(rig.world.has<Dead>(trap));
+    rig.reap();
+    rig.world.get<Transform>(rig.player).position.x += 500;
+    rig.tick(ticksFor(0.5));
+    ricochetCombatTick(rig, combat);
+    CHECK(rig.slot(0).broken);
+    CHECK(!rig.world.get<Afflictions>(mob).slowed(rig.now));
+    CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }));
+    const Entity fresh = rig.petals(0).front();
+    CHECK(fresh != trap);
+    CHECK_EQ(rig.world.get<BrambleLatch>(fresh).mob, NULL_ENTITY);
+    CHECK(rig.radiusOf(fresh) < 100);
 }
 
 // ---------------------------------------------------------------------------

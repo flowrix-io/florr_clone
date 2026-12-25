@@ -103,7 +103,9 @@ void applyUtility(PetalStats& stats, const PetalConfig& petal, Rarity tier, doub
     stats.spongeDamageDurationMillis = petal.spongeDamageDurationMillis * (1.0 + rarityIndex(tier));
     stats.attractionForce = petal.attractionForce;
     stats.radius = petal.size * kPetalRadiusPerSize;
-    if (petalIsLooseBody(petal)) stats.radius = kLoosePetalRadiusPerTier * (rarityIndex(tier) + 1);
+    if (petal.id == kWaxPetalId || petal.id == kMoonPetalId) {
+        stats.radius = kLoosePetalRadiusPerTier * (rarityIndex(tier) + 1);
+    }
     stats.size = petal.size;
     stats.visualScale = petal.visualScale;
     stats.damageIntervalMillis = petal.damageIntervalMillis;

@@ -3701,7 +3701,7 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         // the enemy at all, so it cannot top a wild mob up either.
         if (stats.healsOwnPets) return;
         // A loose petal swings at mobs only if it has DAMAGE to swing with --
-        // the moon does, wax does not. Knockback alone is not enough: wax's
+        // the moon and Bramble do, wax does not. Knockback alone is not enough: wax's
         // default 5 would make it a "zero swing" against every mob pressed
         // flush against it, shoving each one on every tick of contact.
         const bool loose = world.has<LoosePetal>(e);
@@ -3835,9 +3835,16 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
         // once a shot turns up, for the same reason.
         std::array<std::uint8_t, kMaxShotGroups> groupVerdicts{};
         bool ricochetHit = false;
+        const auto* latch = source.isLoose ? world.tryGet<BrambleLatch>(source.attacker) : nullptr;
+        const bool bramble = latch != nullptr;
+        const Entity latchedTo = bramble ? latch->mob : NULL_ENTITY;
         for (const Entity victim : candidates_) {
             if (ricochetHit) break;
             if (victim == source.attacker) continue;
+            if (bramble) {
+                if (latchedTo != NULL_ENTITY && victim != latchedTo) continue;
+                if (!world.has<MobTag>(victim) || world.has<Pet>(victim)) continue;
+            }
             // A shot is judged off the filing table before anything is looked
             // up, because a cloud of them is most of what a body standing in
             // one finds. Both tests are the ones below, reached sooner: nothing
@@ -4075,7 +4082,7 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
             // A throttled source is paced in milliseconds already, and swings
             // once a tick at most.
             const int bites = interval > 0.0 ? 1 : contactClock_.bites();
-            bool bodyLanded = false;
+            bool finishAfterVictim = false;
             for (int bite = 0; bite < bites; ++bite) {
                 // Where in the tick this bite fell. It times the hit itself --
                 // the victim's shield, the window the hit opens, the dodge --
@@ -4270,6 +4277,19 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
                     stealLife(world, source.owner, hit.applied * source.lifesteal, nowMillis);
                 }
 
+                // Keep all of this tick's bites on the first mob Bramble actually
+                // hit. A dodge leaves the trap free to catch another. Damage may
+                // have moved the petal's row, so fetch the latch again.
+                if (bramble && landed) {
+                    finishAfterVictim = true;
+                    if (!hit.killed && latchedTo == NULL_ENTITY) {
+                        auto& caught = world.get<BrambleLatch>(source.attacker);
+                        caught.mob = victim;
+                        caught.direction = offset.lengthSq() > 1e-12 ? (-offset).normalized()
+                                                                     : Vec2{1.0, 0.0};
+                    }
+                }
+
                 // Record the bounce only after a real hit, and re-fetch after damage
                 // may have moved an ECS row. Clearing the target prevents a second
                 // hit in this same candidate loop (or on a previously visited mob).
@@ -4382,11 +4402,11 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
                 // a bite. A corpse it is also touching costs it nothing,
                 // because that candidate is skipped rather than ending the
                 // loop, which is what canHit() refusing above does.
-                if (source.isPlayerBody && !hit.refused) bodyLanded = true;
+                if (source.isPlayerBody && !hit.refused) finishAfterVictim = true;
                 // A ricochet waits a tick for movement before its next bounce.
                 if (ricochetHit) break;
             }
-            if (bodyLanded) break;
+            if (finishAfterVictim) break;
         }
     }
 }

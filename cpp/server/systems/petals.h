@@ -192,6 +192,10 @@ class PetalSystem {
     /// Time O(deaths), space O(1).
     void creditKills(World& world, const CombatSystem& combat, double nowMillis);
 
+    /// Keep latched Brambles against their mobs both for contact and after
+    /// the mobs move, before the new positions are replicated.
+    void placeBrambles(World& world);
+
     /// Lands what the ring charged its own flowers this tick -- a blood
     /// stinger growing back -- through combat's damage path, so it is taken
     /// exactly as a mob's hit is, and never kills. Call once a tick, after
@@ -731,6 +735,7 @@ class PetalSystem {
 
     World* bound_ = nullptr;
     std::unique_ptr<Query<PlayerTag, Transform, Loadout, PetalRing>> players_;
+    std::unique_ptr<Query<BrambleLatch, Transform>> brambles_;
     /// NPCs that wear a ring (the titan, from its `npc.petals`). The ring pass
     /// runs them exactly as it runs a flower: nothing in it needs the owner to
     /// be a player, only to have a body, a loadout and a ring -- the player's

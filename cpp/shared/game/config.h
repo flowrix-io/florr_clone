@@ -1631,27 +1631,28 @@ inline constexpr const char* kWaxPetalId = "wax";
 /// The petal the rest of the ring orbits instead of the flower, by id.
 inline constexpr const char* kMoonPetalId = "moon";
 
+/// Bramble waits on the ground until it lands a hit, then rides that mob.
+inline bool petalLatchesOntoMobs(const PetalConfig& config) {
+    return config.id == "bramble";
+}
+
 /// Whether this petal is a LOOSE BODY rather than a place on the ring.
 ///
 /// A loose petal is spawned beside its flower and left there: it takes no
 /// place on the ring, and is never sprung toward an orbit point or bent toward
-/// a mob. Wax swings at nothing; the moon, which has damage, hits the mobs
-/// pressed against it as a ring petal would (never flowers). It is a BODY -- flowers, mobs, NPCs and other
-/// loose petals cannot pass through it, though like two mobs they can lean a
-/// little way into it and are eased back out (kLoosePetalContactStiffness) --
-/// and it gives way to whatever pushes it, by mass (kLoosePetalMass). Mobs
-/// that touch it bite it, which is the only thing that wears its health down.
+/// a mob. Wax swings at nothing, the moon hits mobs pressed against it, and
+/// Bramble can catch one mob at a time. Mobs that touch a loose petal bite it
+/// on their own contact clock.
 ///
 /// By id for the reason petalIsClickToUse is: the server, the wire and the
 /// client's renderer all have to agree about it, and petals.json was shared
 /// verbatim with the TypeScript build when this was written.
 ///
-/// Wax and the moon are the two. Both grow 30 units a tier
-/// (kLoosePetalRadiusPerTier).
+/// Only wax and the moon grow 30 units a tier (kLoosePetalRadiusPerTier).
 /// Check the petal is loose body.
 /// Time O(bytes), space O(1).
 inline bool petalIsLooseBody(const PetalConfig& config) {
-    return config.id == kWaxPetalId || config.id == kMoonPetalId;
+    return config.id == kWaxPetalId || config.id == kMoonPetalId || petalLatchesOntoMobs(config);
 }
 
 /// Whether this petal is the body its flower's RING orbits -- the moon.

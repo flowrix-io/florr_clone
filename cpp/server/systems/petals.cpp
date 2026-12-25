@@ -816,6 +816,7 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
         strikeBatteries(world, registry, player, nowMillis);
         retireSpentNazars(world, registry, player, nowMillis);
     }
+    placeBrambles(world);
 
     // Not left dangling between ticks, for the reason CombatSystem states: the
     // queue is cleared once the snapshot has carried it, and a stray strike
@@ -845,6 +846,8 @@ void PetalSystem::bindTo(World& world) {
     if (bound_ == &world && players_) return;
     bound_ = &world;
     players_ = std::make_unique<Query<PlayerTag, Transform, Loadout, PetalRing>>(world);
+    brambles_ = std::make_unique<Query<BrambleLatch, Transform>>(world);
+    brambles_->without<Dead>();
     ringNpcs_ = std::make_unique<Query<NpcTag, Transform, Loadout, PetalRing>>(world);
     mobs_ = std::make_unique<Query<MobTag, Transform, Body>>(world);
     // Pets are excluded at the source rather than at each call site: no strike,
@@ -1745,6 +1748,7 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     // Only on a petal that has some, so every other petal keeps its archetype.
     if (stats.petalArmor > 0.0) world.add<Armor>(petal, Armor{stats.petalArmor});
     if (config.id == "chip") world.add<Evasion>(petal, Evasion{kChipEvasion, true});
+    if (petalLatchesOntoMobs(config)) world.add<BrambleLatch>(petal);
     // The moon: the ring's centre while it is out, and the only petal with
     // momentum -- a bubble popped on its ring throws it, and the movement pass
     // spends that the way it spends a flower's.
@@ -2466,8 +2470,7 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
         // wide, and nothing outside it was ever spawned -- but a lent petal.
         if (!lent && instance->slot >= kLoadoutActiveSlots) continue;
         const PetalConfig& config = registry.petal(instance->configIndex);
-        // Loose: its place is wherever it was last shoved to, which is the
-        // movement pass's to decide. No orbit, no ring step, no attraction.
+        // Ground petals have no orbit. A latched Bramble follows its mob separately.
         if (petalIsLooseBody(config)) continue;
         const int subCount = std::max<int>(1, instance->subCount);
         // Worn on the flower rather than carried on the ring, and so never
@@ -2594,6 +2597,24 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
             shoveMobsOffPetal(world, *terrain, registry, *instance, *transform);
         }
     }
+}
+
+// Time O(brambles), space O(1).
+void PetalSystem::placeBrambles(World& world) {
+    bindTo(world);
+    brambles_->each([&](Entity petal, BrambleLatch& latch, Transform& at) {
+        const Entity mob = latch.mob;
+        if (mob == NULL_ENTITY) return;
+        const auto [target, body] = world.tryGetPair<Transform, Body>(mob);
+        if (!target || !body || target->realm != at.realm || !isStanding(world, mob) ||
+            !world.has<MobTag>(mob) || world.has<Pet>(mob) || world.has<Intangible>(mob) ||
+            !CombatSystem::canDamage(world, petal, mob)) {
+            // Stay where the mob left it, ready to catch another.
+            latch.mob = NULL_ENTITY;
+            return;
+        }
+        at.position = target->position + latch.direction * body->radius;
+    });
 }
 
 // Shove the mobs off petal.
@@ -4463,6 +4484,7 @@ void PetalSystem::carryLoosePetalsAcrossRealms(World& world, Entity player) {
                               !std::isfinite(transform->position.y);
         if (!stranded) continue;
         const Body* body = world.tryGet<Body>(petal);
+        if (auto* latch = world.tryGet<BrambleLatch>(petal)) latch->mob = NULL_ENTITY;
         transform->realm = ownerTransform->realm;
         transform->position =
             loosePetalRestPoint(world, player, *ownerTransform, body != nullptr ? body->radius : 0.0);

@@ -645,13 +645,12 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     };
     // Render the live.
     // Callback time O(T), space O(S) (including drawEntity()).
-    // The moon is the loose petal that lies on nothing: it goes over every mob
-    // body, after the mob layer's own, and under the mobs' bars, the flowers,
-    // the petals orbiting it and the loot -- so none of those is lost behind
-    // something this wide.
-    const auto isMoon = [this](const RemoteEntity& entity) {
-        return entity.isLoosePetal() && content_ != nullptr &&
-               petalAnchorsRing(content_->petal(entity.typeIndex));
+    // Keep the moon and a Bramble riding a mob's edge visible over the mob's
+    // artwork, below bars, flowers and the rest of the ring.
+    const auto drawsOverMobs = [this](const RemoteEntity& entity) {
+        if (!entity.isLoosePetal() || !content_) return false;
+        const auto& petal = content_->petal(entity.typeIndex);
+        return petalAnchorsRing(petal) || petalLatchesOntoMobs(petal);
     };
     const auto drawLive = [&](const RemoteEntity& entity) {
         // Every entity draws at its own interpolated position, petals
@@ -767,7 +766,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         }
         for (const auto& entry : entities) {
             const RemoteEntity& entity = entry.second;
-            if (layerOf(entity) != kind || isMoon(entity)) continue;
+            if (layerOf(entity) != kind || drawsOverMobs(entity)) continue;
             if (foregroundNpc(entity)) {
                 foregroundNpcs.push_back(&entity);
                 continue;
@@ -785,7 +784,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
                 !sacrificed(entry.second)) drawLive(entry.second);
         }
         for (const DyingPetal& dying : dyingPetals_) {
-            if (layerOf(dying.entity) == kind && !isMoon(dying.entity)) drawDyingPetal(dying);
+            if (layerOf(dying.entity) == kind && !drawsOverMobs(dying.entity)) drawDyingPetal(dying);
         }
         if (kind == net::EntityKind::Effect) {
             drawWebs(canvas, camera);
@@ -875,10 +874,10 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
             drawLive(entity);
         }
         for (const auto& entry : entities) {
-            if (isMoon(entry.second)) drawLive(entry.second);
+            if (drawsOverMobs(entry.second)) drawLive(entry.second);
         }
         for (const DyingPetal& dying : dyingPetals_) {
-            if (isMoon(dying.entity)) drawDyingPetal(dying);
+            if (drawsOverMobs(dying.entity)) drawDyingPetal(dying);
         }
         chargeOps(ops_.mobs);
         for (const MobDraw& mob : mobLabels_)

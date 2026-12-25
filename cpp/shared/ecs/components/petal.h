@@ -225,6 +225,13 @@ struct PetalInstance {
 /// from the moment it spawns until it is destroyed.
 struct LoosePetal {};
 
+/// A grounded Bramble waits for the first successful hit. Keep the contact
+/// direction so it stays on the same side even if the mob changes size.
+struct BrambleLatch {
+    Entity mob = NULL_ENTITY;
+    Vec2 direction;
+};
+
 /// The loose petal its flower's ring is laid out around -- the moon. See
 /// petalAnchorsRing() in config.h.
 ///
@@ -240,4 +247,5 @@ struct RingAnchor {};
 FLIX_COMPONENT(flix::PetalTag);
 FLIX_COMPONENT(flix::PetalInstance);
 FLIX_COMPONENT(flix::LoosePetal);
+FLIX_COMPONENT(flix::BrambleLatch);
 FLIX_COMPONENT(flix::RingAnchor);
