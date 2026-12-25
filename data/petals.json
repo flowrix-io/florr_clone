@@ -143,8 +143,8 @@
     "bone": {
         "name": "Bone",
         "health": 10,
-        "damage": 30,
-        "petalArmor": 10,
+        "damage": 20,
+        "petalArmor": 5,
         "size": 1,
         "world_scale": 2,
         "cooldown": 1500,
