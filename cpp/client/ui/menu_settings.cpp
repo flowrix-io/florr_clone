@@ -56,7 +56,12 @@
 #include <cstdio>
 #include <string>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include "client/ui/menu_theme.h"
+#include "client/ui/menu_widgets.h"
 #include "client/ui/menus.h"
 #include "client/ui/text.h"
 #include "client/ui/text_input.h"
@@ -66,6 +71,21 @@ namespace flix {
 using namespace flix::ui;
 
 namespace {
+
+#ifdef __EMSCRIPTEN__
+// Only the hosted page installs webPush. Its subscription persists across
+// game sessions and is shared by tabs, independently of ClientSettings.
+EM_JS_DEPS(flix_push, "$stringToUTF8");
+EM_JS(int, flix_push_state, (char* hint, int capacity), {
+    const push = Module.webPush;
+    if (!push) return -1;
+    stringToUTF8(push.hint, hint, capacity);
+    const canToggle = push.toggle && !push.busy && Notification.permission !== "denied";
+    return (push.enabled ? 1 : 0) | (canToggle ? 2 : 0);
+});
+EM_JS(void, flix_toggle_push, (), { Module.webPush.toggle(); });
+EM_JS(void, flix_test_push, (), { Module.webPush.test(); });
+#endif
 
 // --- layout, straight from the browser panel's getLayout() ------------------
 
@@ -166,7 +186,7 @@ enum Toggle : int {
 
 enum Slider : int { kRenderScale, kMobFramerate, kInterpolation };
 
-enum Button : int { kSaveControls, kResetControls, kResetTutorial, kGrantAdmin };
+enum Button : int { kSaveControls, kResetControls, kResetTutorial, kGrantAdmin, kTestPush };
 
 enum Dropdown : int { kHideMobsBelow, kHideDropsBelow };
 
@@ -1003,6 +1023,29 @@ bool SettingsPanel::render(MenuContext& ctx) {
         }
 
         case Tab::Advanced: {
+#ifdef __EMSCRIPTEN__
+            char hint[128];
+            const int push = flix_push_state(hint, sizeof hint);
+            if (push >= 0) {
+                const Rect row{contentX, p.cy, contentW, 48.0};
+                const bool enabled = (push & 1) != 0;
+                const bool interactive = (push & 2) != 0;
+                ui::toggleBox(canvas, {row.x, row.y + 2.0, kCheckSize, kCheckSize}, enabled ? 1.0 : 0.0);
+                const double left = row.x + kCheckSize + 8.0;
+                text(canvas, "Push Notifications", left, row.y + 13.0,
+                     bodyStyle(13.0, interactive ? kPaper : kFooterGrey, kInk));
+                text(canvas, hint, left, row.y + 32.0, bodyStyle(12.0, kFooterGrey, kInk));
+                const Rect test{row.right() - 66.0, row.y, 66.0, 24.0};
+                const Rect toggle{row.x, row.y, enabled ? row.w - test.w - 8.0 : row.w, row.h};
+                if (interactive && p.over(toggle)) ctx.window.setCursorShape(CursorShape::Hand);
+                if (interactive && p.click(toggle)) flix_toggle_push();
+                if (enabled && p.button(test, "Test", interactive ? kContinue : kControlMid,
+                                        13.0, kTestPush) && interactive) {
+                    flix_test_push();
+                }
+                p.cy += row.h;
+            }
+#endif
             p.label("Server IP:", p.cy + 10.0, 13.0, kPaper, kInk);
             p.cy += 25.0;
 

@@ -33,6 +33,10 @@
 #include <utility>
 #include <vector>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include "client/render/sprites.h"
 #include "client/ui/item_tile.h"
 #include "client/ui/menu_theme.h"
@@ -570,6 +574,61 @@ FeedLayout layoutFeed(const std::vector<const NotificationEntry*>& shown, double
 }
 
 } // namespace
+
+#ifdef __EMSCRIPTEN__
+// Start the timer on the first visible frame. Once displayed, a banner
+// expires on the browser clock even if the game is later paused.
+EM_JS_DEPS(flix_push_notice, "$stringToUTF8");
+EM_JS(double, flix_push_notice, (char* body, int capacity), {
+    const push = Module.webPush;
+    if (!push || !push.enabled || !push.notice || document.hidden) return 0;
+    const now = performance.now();
+    if (!push.notice.until) push.notice.until = now + 6000;
+    const left = push.notice.until - now;
+    if (left <= 0) {
+        push.notice = null;
+        return 0;
+    }
+    if (push.notice.body) {
+        stringToUTF8(push.notice.body, body, capacity);
+        push.notice.body = null;
+    }
+    return left;
+});
+
+void drawPushNotice(Canvas& canvas, int viewWidth) {
+    static char message[2048];
+    const double left = flix_push_notice(message, sizeof message);
+    if (left <= 0.0 || viewWidth < 160) return;
+    const double width = std::min(380.0, viewWidth - 24.0);
+    const double textWidth = width - 64.0;
+    static std::vector<std::string> lines;
+    static std::string previous;
+    static double previousWidth = 0.0;
+    if (previous != message || previousWidth != textWidth) {
+        previous = message;
+        previousWidth = textWidth;
+        lines = wrapMessage(previous, textWidth);
+        if (lines.size() > 3) {
+            lines.resize(3);
+            lines.back() += "...";
+        }
+        for (auto& line : lines) line = ellipsize(line, kMessageSize, textWidth);
+    }
+    const Rect card{viewWidth - width - 12.0, 12.0, width, 38.0 + lines.size() * kLinePitch};
+    canvas.save();
+    canvas.setGlobalAlpha(static_cast<float>(std::min(1.0, left / 300.0)));
+    panelCard(canvas, card, kSkin);
+    fillBell(canvas, {card.x + 26.0, card.y + card.h * 0.5}, 11.0, kPaper);
+    const double x = card.x + 49.0;
+    text(canvas, "Flowrix", x, card.y + 18.0, labelStyle(15.0, kPaper));
+    const auto style = labelStyle(kMessageSize, kPaper);
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        messageText(canvas, lines[i], x, card.y + 37.0 + i * kLinePitch, style);
+    }
+    canvas.restore();
+}
+#endif
 
 // Get the preferred width.
 // Time O(1), space O(1).

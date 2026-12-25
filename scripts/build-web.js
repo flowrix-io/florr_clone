@@ -85,12 +85,12 @@ if (renderer !== 'canvas2d' && renderer !== 'skia') {
 const BUILD_DIR = path.join(CPP_DIR, renderer === 'skia' ? 'build-web-skia' : 'build-web');
 const DIST = path.join(ROOT, 'dist');
 
-// What the shell links for installing the page as an app: the manifest and
-// the icons it and the apple-touch-icon link name. Served by the listener
+// The install manifest, icons and Web Push worker. Served by the listener
 // (web_channel.cpp servedFiles) and carried by /admin update
 // (auto_update.cpp clientFiles), which list the same names.
 const PWA_FILES = [
     'manifest.webmanifest',
+    'push-worker.js',
     'icon-192.png',
     'icon-512.png',
     'icon-maskable-512.png',

@@ -15,7 +15,8 @@
     "build:dev": "FLIX_BUILD=dev node scripts/build-web.js all",
     "start_nobuild": "node dist/server.js --port ${PORT:-2096} --db dist/inventory.json --web-root dist",
     "start_cluster": "node scripts/run-cluster.js",
-    "test:ws": "node scripts/ws-conformance.js"
+    "test:ws": "node scripts/ws-conformance.js",
+    "test:push": "node --test scripts/push-tests.js"
   },
   "keywords": [],
   "author": "",

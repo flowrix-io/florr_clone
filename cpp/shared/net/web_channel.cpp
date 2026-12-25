@@ -492,10 +492,9 @@ EM_JS(int, flix_ch_listen,
     "bundle.js", "bundle.js.bin", "bundle.wasm", "bundle.wasm.bin",
     // The icon the shell links to (client/web/shell.html).
     "favicon.ico",
-    // The install manifest and the icons it names, which the shell links for
-    // installing the page as an app (scripts/build-web.js PWA_FILES).
+    // Install manifest, icons and Web Push worker (scripts/build-web.js PWA_FILES).
     "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png",
-    "apple-touch-icon.png",
+    "apple-touch-icon.png", "push-worker.js",
     // The single-file pages, where they have been built.
     "offline.html", "offline-asmjs.html",
   ]);
@@ -573,6 +572,10 @@ EM_JS(int, flix_ch_listen,
 
   const onRequest = (request, response) => {
     const url = (request.url || "/").split("?")[0];
+    if (Module.flixPush && url.startsWith("/push/")) {
+      Module.flixPush.handle(request, response, url);
+      return;
+    }
     const head = request.method === "HEAD";
     if (request.method !== "GET" && !head) {
       response.writeHead(405, { "Content-Type": "text/plain", "Allow": "GET, HEAD" });
@@ -950,16 +953,37 @@ EM_JS(int, flix_ch_listen,
   // The other servers of a sharded game dial this same port for their link,
   // plainly (flix_ch_connect's `link`), whatever certificate it has: so a
   // port that speaks https also takes plain connections, told apart by their
-  // first byte (a TLS handshake's is 0x16), and of those only a WebSocket at
-  // /link. Everything a person's browser asks for stays https.
+  // first byte (a TLS handshake's is 0x16). Normally only /link is plain.
   let front = server;
   if (tcpTls) {
+    // Service workers reject the self-signed development certificate even
+    // after a browser lets the player visit the page. HTTP on loopback is a
+    // secure context. Offer it only for the auto-detected development pair,
+    // never for configured TLS, remote peers or a forwarded request.
+    const dev = !certPath && credentials.name === "dev-cert.crt";
+    if (dev) console.log("[net] for local Web Push open http://localhost:" + port);
+    const localDevRequest = (request) => {
+      if (!dev) return false;
+      const peer = request.socket.remoteAddress;
+      if (peer !== "::1" && peer !== "127.0.0.1" && peer !== "::ffff:127.0.0.1") return false;
+      const headers = request.headers;
+      if (headers.forwarded || headers["x-forwarded-for"] || headers["x-real-ip"] ||
+          headers["cf-connecting-ip"] || headers["x-forwarded-host"]) return false;
+      const host = (headers.host || "").toLowerCase();
+      const suffix = port === 80 ? "" : ":" + port;
+      return host === "localhost" + suffix || host === "127.0.0.1" + suffix ||
+             host === "[::1]" + suffix;
+    };
     const plain = require("http").createServer((request, response) => {
+      if (localDevRequest(request)) return onRequest(request, response);
       response.writeHead(400, { "Content-Type": "text/plain" });
       response.end("this port speaks https\n");
     });
     plain.on("upgrade", (request, socket, head) => {
-      if ((request.url || "/").split("?")[0] !== "/link") {
+      const route = (request.url || "/").split("?")[0];
+      const localGame = route === "/ws" && localDevRequest(request) &&
+                        request.headers.origin === "http://" + request.headers.host;
+      if (route !== "/link" && !localGame) {
         socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
         socket.destroy();
         return;

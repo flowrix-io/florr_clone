@@ -1871,6 +1871,10 @@ class NotificationsPanel {
 /// Time O(n^2 log n), space O(1).
 int notificationsUnread(const NetClient&, const ClientSettings&);
 
+#ifdef __EMSCRIPTEN__
+void drawPushNotice(Canvas&, int viewWidth);
+#endif
+
 /// How many entries one page of the feed asks for. The browser's page size,
 /// and the number the server compares against to decide whether there is an
 /// older page -- so the panel and the badge's first fetch must both use it.

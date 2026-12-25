@@ -10,6 +10,7 @@
  * matter (an unmasked frame, a reserved bit, a 1 GiB length prefix).
  *
  * Run: npm run test:ws        (builds nothing -- tests the dist/ that exists)
+ *      npm run test:ws -- --dev-cert   (also exercises localhost with TLS installed)
  */
 const { spawnSync, spawn } = require('child_process');
 const os = require('os');
@@ -20,6 +21,8 @@ const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
 const PORT = Number(process.env.WS_TEST_PORT || 3991);
+const DEV_CERT = process.argv.includes('--dev-cert');
+const localHeaders = `Host: localhost:${PORT}\r\nOrigin: http://localhost:${PORT}\r\n`;
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 // Read out of protocol.h rather than written down here. Every check that the
@@ -124,7 +127,7 @@ function connect(trailing) {
     socket.on('close', () => { for (const waiter of waiters.splice(0)) waiter(); });
     socket.write(
       'GET /ws HTTP/1.1\r\n' +
-      'Host: 127.0.0.1\r\n' +
+      localHeaders +
       'Upgrade: websocket\r\n' +
       'Connection: Upgrade\r\n' +
       'Sec-WebSocket-Key: ' + key + '\r\n' +
@@ -158,6 +161,11 @@ function startServer() {
     process.exit(2);
   }
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-conformance-'));
+  if (DEV_CERT) {
+    const cert = spawnSync(process.execPath, [path.join(ROOT, 'scripts/gen-dev-cert.js'), scratch]);
+    if (cert.status !== 0) throw new Error(cert.stderr.toString());
+    fs.copyFileSync(path.join(ROOT, 'dist/push-worker.js'), path.join(scratch, 'push-worker.js'));
+  }
   fs.writeFileSync(path.join(scratch, 'inventory.json'), '{}');
   const child = spawn(process.execPath,
                       [server, '--port', String(PORT), '--db', path.join(scratch, 'inventory.json'),
@@ -180,6 +188,20 @@ function startServer() {
   const server = await startServer();
   process.on('exit', () => { try { server.child.kill(); } catch (e) { } });
 
+  if (DEV_CERT) {
+    const worker = headers => new Promise((resolve, reject) => {
+      require('http').get({ host: '127.0.0.1', port: PORT, path: '/push-worker.js', headers }, res => {
+        res.resume();
+        resolve(res.statusCode);
+      }).on('error', reject);
+    });
+    const host = 'localhost:' + PORT;
+    check('loopback can load the worker over HTTP', await worker({ host }) === 200);
+    check('a remote Host still needs TLS', await worker({ host: 'game.example' }) === 400);
+    check('a forwarded request still needs TLS',
+          await worker({ host, 'x-forwarded-for': '192.0.2.1' }) === 400);
+  }
+
   // 1. the handshake itself
   {
     const s = await connect();
@@ -199,7 +221,7 @@ function startServer() {
       let text = '';
       socket.on('data', (c) => { text += c; if (text.includes('\r\n\r\n')) resolve(text); });
       socket.on('close', () => resolve(text));
-      socket.write('GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+      socket.write('GET /ws HTTP/1.1\r\n' + localHeaders + 'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
                    'Sec-WebSocket-Key: ' + crypto.randomBytes(16).toString('base64') +
                    '\r\nSec-WebSocket-Version: 8\r\n\r\n');
     });

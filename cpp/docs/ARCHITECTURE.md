@@ -1275,9 +1275,9 @@ else.
 and a fresh clone runs the committed one with `npm run start_nobuild` and no
 toolchain. It holds exactly what `scripts/build-web.js` stages for `all` —
 `index.html`, `bundle.js`, `bundle.js.bin`, `bundle.wasm`, `bundle.wasm.bin`,
-`server.js`, `server.wasm` and `favicon.ico` (from `cpp/client/web/`) — and
-nothing else. The live database beside them (`dist/inventory.json`, and its
-`.tmp` while a save lands) and the offline pages are gitignored, which is also
+`server.js`, `server.wasm`, the favicon, the PWA manifest and icons, and
+`push-worker.js`. The live database beside them (`dist/inventory.json`, and its
+`.tmp` while a save lands), Web Push state and the offline pages are gitignored, which is also
 why the archive can never carry a database. README.md's "Shipping a change" is
 the checklist; the reasons behind it:
 
@@ -1385,6 +1385,33 @@ possible at all. `npm start` and `npm run start_nobuild` run the staged build
 from the repository root, as `node dist/server.js --port ${PORT:-2096}` with
 `--db dist/inventory.json --web-root dist`.
 
+* **Web Push** is off until the player enables **Settings → Advanced → Push
+  Notifications** in a supported browser on HTTPS or localhost. The browser
+  subscription is the setting for that device. The server that owns the
+  global feed sends each new entry from `GameServer::addNotification`.
+  Loading older entries does not send alerts. Each push requests a separate
+  system notification and shows a six-second banner in the game. A background
+  tab shows the latest message when it becomes visible again.
+  The **Test** button runs the same display code locally, only in the requesting
+  tab and its system notifications. It does not publish anything to the feed.
+  If the game banner appears alone, check the browser's notification permissions,
+  the operating system's alert settings for that browser and any active Focus mode.
+  For local development, open `http://localhost:2096` (or the configured
+  port). Browsers allow workers on HTTP loopback and reject the self-signed
+  development certificate for worker registration. With an auto-detected
+  `dev-cert.crt`, the same port accepts the local HTTP page and its WebSocket
+  only from loopback, with a matching local Host. Remote requests and
+  explicitly configured TLS keep their existing HTTPS behaviour.
+  HTTP and HTTPS have separate browser storage and notification permissions.
+  Serve `/push-worker.js` at the origin root. Forward `GET /push/key`,
+  `POST /push/subscription` and `DELETE /push/subscription` to the Node
+  server on that origin.
+  The server uses Node's built-in `fetch` and `crypto`. It creates the VAPID
+  key and stores subscriptions in `<db>.webpush/` on first use. Keep this
+  directory private and preserve it across deployments. Set
+  `FLIX_PUSH_SUBJECT` to an operator contact URL or `mailto:` URI when
+  hosting elsewhere. The default is `https://flowrix.sussybite.dev`.
+  Run `npm run test:push` to exercise delivery locally.
 * **HTTPS when there is a certificate.** `--cert`/`--key` name a pair; with
   neither, `cert.crt`/`cert.key` (a real certificate, installed by hand) and
   then `dev-cert.crt`/`dev-cert.key` (the localhost pair `npm run dev:cert`
@@ -1429,7 +1456,8 @@ from the repository root, as `node dist/server.js --port ${PORT:-2096}` with
   server module was loaded from — which is where the client build already is.
   **Only the web build's own files are served**, by name, from the top of the
   root: `index.html` and `bundle.html` (either answers `/`), `bundle.js`,
-  `bundle.wasm` and their `.bin` copies, `favicon.ico`, and the offline pages
+  `bundle.wasm` and their `.bin` copies, the favicon, PWA manifest and icons,
+  `push-worker.js`, and the offline pages
   where they have been built. Any other path gets the same 404 whether or not
   the file exists. The root is not a directory of web content: on a deployed
   box it is `dist/`, which is also the server's working directory, so the live

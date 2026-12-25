@@ -551,6 +551,9 @@ void App::drawGamePanels(Canvas& canvas, double dt) {
         tutorial_.draw(canvas, menus_.open() != MenuId::Crafting
                                    ? Rect{}
                                    : menus_.craftPanelBounds(window_.width(), window_.height()));
+#ifdef __EMSCRIPTEN__
+    if (!hudHidden_) drawPushNotice(canvas, window_.width());
+#endif
     // Over everything, the HUD hidden or not: it can be anywhere on the screen,
     // and a player who cannot see all of it is kicked for it.
     drawAfkCheck(canvas);
@@ -582,6 +585,9 @@ void App::drawTitlePanels(Canvas& canvas, double dt) {
         drawDisconnectBanner(canvas);
     }
     drawConsoleLogs(canvas, false);
+#ifdef __EMSCRIPTEN__
+    drawPushNotice(canvas, window_.width());
+#endif
 }
 
 // Send a ping when the timer expires.

@@ -5,6 +5,10 @@
 #include <algorithm>
 #include <cstdio>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include "server/crypto.h"
 
 namespace flix {
@@ -81,6 +85,13 @@ bool ServerHost::boot(std::string& errorOut) {
     server_ = std::move(server);
     simulation_ = std::move(simulation);
     if (simulation_) server_->setLocalSimulation(simulation_.get());
+#ifdef __EMSCRIPTEN__
+    // Only the server that owns the global feed accepts push subscriptions.
+    // A cluster role can change without restarting the Node process.
+    EM_ASM({
+        Module.flixPush = $1 ? null : Module.createWebPush(UTF8ToString($0));
+    }, config.databasePath.c_str(), config.role == ServerConfig::Role::Shard);
+#endif
     // Told to stop while there was nothing running to be told.
     if (stopping_) server_->stop();
     return true;

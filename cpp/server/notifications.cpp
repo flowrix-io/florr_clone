@@ -10,6 +10,10 @@
 #include <string>
 #include <vector>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include "shared/game/config.h"
 
 namespace flix {
@@ -143,6 +147,14 @@ void GameServer::addNotification(const std::string& type, const std::string& mes
                    rows.begin() + static_cast<std::ptrdiff_t>(rows.size() - kNotificationHistory));
     }
     database_.markDirty();
+#ifdef __EMSCRIPTEN__
+    // Push only new entries, once, at the feed owner. A page request, a
+    // journal replay or a shard forwarding this notice must never send it.
+    if (EM_ASM_INT({ return Module.flixPush && Module.flixPush.size ? 1 : 0; }) &&
+        database_.flushJournal()) {
+        EM_ASM({ Module.flixPush.publish(UTF8ToString($0)); }, message.c_str());
+    }
+#endif
 }
 
 // Handle the request for the notifications.

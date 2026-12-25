@@ -687,6 +687,10 @@ if(EMSCRIPTEN)
   set(FLIX_CLIENT_SHELL ${CMAKE_CURRENT_BINARY_DIR}/shells/client.html)
   set(FLIX_OFFLINE_SHELL ${CMAKE_CURRENT_BINARY_DIR}/shells/offline.html)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/client/web/shell.html ${FLIX_CLIENT_SHELL} @ONLY)
+  # A service worker must be available at its own URL even when serving
+  # cpp/build-web directly, before scripts/build-web.js stages dist/.
+  configure_file(client/web/push-worker.js push-worker.js COPYONLY)
+  configure_file(client/web/icon-192.png icon-192.png COPYONLY)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/offline/shell.html ${FLIX_OFFLINE_SHELL} @ONLY)
 
   # The page builds' glue defines createFlowrix(module) and nothing else, and
@@ -702,9 +706,11 @@ if(EMSCRIPTEN)
   # linked with. Naming the staged files as link dependencies is what makes a
   # data-only edit force a relink.
   set_property(TARGET flowrix_client APPEND PROPERTY LINK_DEPENDS
-               ${FLIX_DATA_STAGED} ${FLIX_BOOT_TOOLS})
+               ${FLIX_DATA_STAGED} ${FLIX_BOOT_TOOLS}
+               ${CMAKE_CURRENT_SOURCE_DIR}/client/web/push.js)
   set_property(TARGET flowrix_server APPEND PROPERTY LINK_DEPENDS ${FLIX_DATA_STAGED}
-               ${CMAKE_CURRENT_SOURCE_DIR}/server/node/pre_init.js)
+               ${CMAKE_CURRENT_SOURCE_DIR}/server/node/pre_init.js
+               ${CMAKE_CURRENT_SOURCE_DIR}/server/node/push.js)
 
   # Shared by every web target, the asm.js offline page included -- so neither
   # -msimd128 (which wasm2js cannot translate; each wasm target passes it
@@ -803,7 +809,8 @@ if(EMSCRIPTEN)
     # without starting main() and calls it when the script starts the game,
     # and the script's fetch reads data/, boot/ and persist/ through FS.
     "-sEXPORTED_RUNTIME_METHODS=['callMain','FS']"
-    "--pre-js" "${CMAKE_CURRENT_SOURCE_DIR}/client/web/pre_init.js"
+    "SHELL:--pre-js \"${CMAKE_CURRENT_SOURCE_DIR}/client/web/pre_init.js\""
+    "SHELL:--pre-js \"${CMAKE_CURRENT_SOURCE_DIR}/client/web/push.js\""
     ${FLIX_WEB_MODULARIZE}
     "--shell-file" "${FLIX_CLIENT_SHELL}")
   set_property(TARGET flowrix_client APPEND PROPERTY LINK_DEPENDS "${FLIX_CLIENT_SHELL}")
@@ -843,6 +850,7 @@ if(EMSCRIPTEN)
     # than wasm-function[1234]. It costs the size of the names, and nothing
     # per tick.
     "SHELL:--pre-js \"${CMAKE_CURRENT_SOURCE_DIR}/server/node/pre_init.js\""
+    "SHELL:--pre-js \"${CMAKE_CURRENT_SOURCE_DIR}/server/node/push.js\""
     "--profiling-funcs"
     "-flto"
     "-msimd128"

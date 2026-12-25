@@ -5,6 +5,8 @@ node_modules
 # be committed, though, nor the temporary file every save is written to first:
 dist/inventory.json
 dist/inventory.json.tmp
+# Per-database Web Push signing key and browser subscriptions.
+*.webpush/
 # The database's journal (every change since the last save; see cpp/server/db.h),
 # its staging file, and any journal a load had to set aside; and the second
 # names a background save keeps replaced files under until they are deleted.
