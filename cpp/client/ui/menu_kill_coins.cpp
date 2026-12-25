@@ -55,7 +55,7 @@ void drawCoinBalance(Canvas& canvas, Rect row, double coins) {
     const double x = row.x + (row.w - width) * 0.5;
     text(canvas, "Kill Coins", x, y, style);
     const Vec2 centre{x + labelWidth + gap + icon * 0.5, y};
-    disc(canvas, centre, icon * 0.5, kKillCoinsSkin.fill, kKillCoinsSkin.border, 2.5);
+    disc(canvas, centre, icon * 0.5, 0xD9822Bu, 0xAE6822u, 2.5);
     text(canvas, "K", centre.x, centre.y, panelLabel(14, Align::Centre, Baseline::Middle));
     text(canvas, amount, centre.x + icon * 0.5 + gap, y, style);
 }

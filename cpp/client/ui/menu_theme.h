@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "client/ui/theme.h"
+#include "shared/game/rarity.h"
 
 namespace flix::ui {
 
@@ -63,7 +64,7 @@ inline constexpr PanelSkin kTraderSkin{0xFFE763u};
 inline constexpr PanelSkin kTitanSkin{0x333333u};
 inline constexpr PanelSkin kAssemblerSkin{0x999999u};
 /// The Bounty Keeper's card, currency and nearby craft key.
-inline constexpr PanelSkin kKillCoinsSkin{0xD9822Bu};
+inline constexpr PanelSkin kKillCoinsSkin{kRarityColors[7]};
 /// The green frame of the star shop and Mr. Bee's market.
 inline constexpr PanelSkin kStoreWindowSkin{0x7EEF6Du};
 inline constexpr PanelSkin kGallerySkin{0xE6D64Cu};
