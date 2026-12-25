@@ -719,6 +719,23 @@ constexpr ChangelogEntry kChangelog[] = {
         "Added AFK checks",
         "Disabled images in chat"
      }},
+    {"December 24, 2026",
+     {
+        "Rebalanced mana petals, most of all at Eternal and Apex",
+        "Blueberries cost more mana, only hurt when shot, and 2 work per build",
+        "Magic Missiles deal 5% damage until shot, but come back faster",
+        "Magic petals need about 1.7 Magic Orbs each to use constantly at Eternal, half that at Apex",
+        "Elemental sticks need about 0.9 Magic Orbs each at Eternal, half that at Apex",
+        "Magic Stinger reloads 10x faster for half the mana, but deals 88% less damage",
+        "Magic Leaf and Orb make more mana from Eternal up",
+        "Magic Eye deals about 21% less damage per mana",
+        "Hold a petal in Crafting for 2 seconds to put its whole stack in",
+        "Pets push by mass now, so they can no longer shove a stronger mob backwards",
+        "Moon blocks mobs again and weighs more the rarer it is, and mobs slide around it",
+        "AFK checks only come at each 30 minutes, half the time, and never cover the chat",
+        "The AFK timer starts when you can see it, so it no longer runs out early",
+        "Guest accounts cannot chat until they pick a username",
+     }},
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));

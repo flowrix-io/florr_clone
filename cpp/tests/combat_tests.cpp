@@ -299,6 +299,9 @@ const Fixture& fixture() {
               "sting":{"name":"Sting","damage":10,"health":5,"size":1,"knockback":2,"damageCooldown":500},
               "plain":{"name":"Plain","damage":10,"health":5,"size":1},
               "jelly":{"name":"Jelly","damage":1,"health":5,"size":1,"knockback":15},
+              "dart":{"name":"Dart","damage":100,"health":10,"size":1,"unshotDamage":0.05},
+              "full":{"name":"Full","damage":100,"health":10,"size":1},
+              "dud":{"name":"Dud","damage":100,"health":10,"size":1,"unshotDamage":0},
               "honey":{"name":"Honey","damage":10,"health":10,"size":1},
               "venom":{"name":"Venom","damage":1,"health":5,"size":1,"poison":0.01,"poisonDuration":2000},
               "spore":{"name":"Spore","damage":0,"health":6,"size":1,"knockback":3,"poison":0.01,"poisonDuration":2000},
@@ -357,6 +360,40 @@ const Fixture& fixture() {
 }
 
 } // namespace
+
+// Check that a shooter's petal deals only its unshot share by touch.
+// Time O(T), space O(S) (including step()).
+TEST(a_petal_not_yet_shot_deals_only_its_unshot_share) {
+    const Fixture& f = fixture();
+    Arena a;
+    const Entity player = a.player({5000, 5000});
+    const Entity weak = a.mob({1000, 1000}, 1000.0);
+    const Entity none = a.mob({2000, 1000}, 1000.0);
+    const Entity whole = a.mob({3000, 1000}, 1000.0);
+    // Put one of the player's petals on a mob.
+    // Callback time O(1), space O(1).
+    const auto touch = [&](const char* id, Vec2 at) {
+        const Entity petal = a.world.create();
+        a.world.add<PetalTag>(petal);
+        PetalInstance instance;
+        instance.owner = player;
+        instance.configIndex = f.registry.petalIndex(id);
+        a.world.add<PetalInstance>(petal, instance);
+        a.world.add<Transform>(petal, Transform{at, 0.0});
+        a.world.add<Body>(petal, Body{10.0, 1.0});
+        a.world.add<Health>(petal, Health{10.0, 10.0, 0.0, 0.0});
+        a.world.add<HitCooldowns>(petal);
+        a.world.add<Faction>(petal, Faction{Team::Players, false});
+    };
+    touch("dart", {1000, 1000});
+    touch("dud", {2000, 1000});
+    touch("full", {3000, 1000});
+    a.step(1000.0, f.registry);
+    const double full = 1000.0 - a.world.get<Health>(whole).current;
+    CHECK(full >= 100.0);
+    CHECK_NEAR(1000.0 - a.world.get<Health>(weak).current, full * 0.05, 1e-6);
+    CHECK_NEAR(a.world.get<Health>(none).current, 1000.0, 1e-6);
+}
 
 // ---------------------------------------------------------------------------
 // Honey

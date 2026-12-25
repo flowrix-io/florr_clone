@@ -84,6 +84,13 @@ constexpr double kPulseRate = 0.01;
 /// and eternal, a tier our ladder crafts out of and florr's does not, takes
 /// the top figure too.
 constexpr std::array<double, 5> kRollBaseMillis = {250.0, 750.0, 1500.0, 3000.0, 5000.0};
+/// How long a pressed petal is held before its whole stack goes in. A finger on
+/// a list is pressed 0.3 seconds after it lands (TouchScrollGesture), so on a
+/// phone this makes two seconds.
+constexpr double kHoldAllSeconds = 1.7;
+/// A finger that wanders this far off where it pressed is not holding.
+constexpr double kHoldSlack = 24.0;
+
 /// Holding this many of the next tier already cuts the roll to nothing; each
 /// one held takes a tenth off.
 constexpr double kRollHeldCut = 10.0;
@@ -197,6 +204,7 @@ void CraftingPanel::reset() {
     // Deliberately not the grid's scroll: the window reopens where the player
     // left it, rather than back at the top of a long bag (user, 2026-12-07).
     holdingBag_ = false;
+    holding_ = false;
     stagedPetal_ = kNoPetal;
     stagedCount_ = 0;
     phase_ = Phase::Idle;
@@ -532,6 +540,18 @@ bool CraftingPanel::render(MenuContext& ctx) {
     // On press, not release: the browser hit-tests in mousedown, so a press
     // that starts on a cell and drifts off must not still fire.
     const bool rightPressed = panel.contains(mouse) && ctx.window.mousePressed(MouseButton::Right);
+    // Held long enough, the petal's whole stack goes in: that petal at that
+    // tier, and nothing else. Checked on every frame, as nothing is pressed
+    // while a finger rests.
+    if (holding_ && (!ctx.window.mouseDown(MouseButton::Left) || phase_ != Phase::Idle ||
+                     stagedPetal_ != holdPetal_ || stagedRarity_ != holdRarity_ ||
+                     (mouse - holdAt_).length() > kHoldSlack)) {
+        holding_ = false;
+    }
+    if (holding_ && ctx.timeSeconds - holdSince_ >= kHoldAllSeconds) {
+        stage(profile, holdPetal_, holdRarity_, true);
+        holding_ = false;
+    }
     if (phase_ == Phase::Idle && rightPressed) {
         removeBatch();
         return true;
@@ -583,7 +603,15 @@ bool CraftingPanel::render(MenuContext& ctx) {
     // Callback time O(bytes + frames + stacks), space O(bytes).
     const auto pick = [&](const SlotGrid::Pick& at) {
         stage(profile, at.petalIndex, at.rarity, ctx.window.shiftHeld());
-        if (ctx.window.altHeld()) startCraft();
+        if (ctx.window.altHeld()) {
+            startCraft();
+            return;
+        }
+        holding_ = true;
+        holdPetal_ = at.petalIndex;
+        holdRarity_ = at.rarity;
+        holdSince_ = ctx.timeSeconds;
+        holdAt_ = mouse;
     };
 
     if (phase_ == Phase::Result) {

@@ -30,6 +30,7 @@ namespace {
 const char* const kPetalsJson = R"JSON({
   "magic_orb": {"name":"Orb","damage":1,"health":5,"size":1,"cooldown":3500,"count":1,"burstMana":10,"burstManaChargeMs":1000,"color":"#42E3F5"},
   "sparkle": {"name":"Sparkle","damage":9999999999,"health":99999,"size":1,"cooldown":500,"count":1,"color":"#FFD700"},
+  "pair":     {"name":"Pair","damage":1,"health":10,"size":1,"cooldown":500,"count":1,"maxEquipped":2,"color":"#90EE90"},
   "basic":    {"name":"Basic","damage":10,"health":10,"size":2,"cooldown":1200,"count":1,"color":"#90EE90"},
   "prism_mirror":{"name":"Prism Mirror Petal","damage":0,"damageFromMobBody":true,"health":null,"size":1.25,"cooldown":3000,"knockback":0,"damageCooldown":1000,"count":1,"projectileReflection":{"speedMultiplier":1.5,"speedMultiplierPerRarity":0.25,"damageMultiplier":0.1,"damageMultiplierPerRarity":0.1,"reloadDivisorPerRarity":1.35,"reloadReductionMillisByRarity":{"super":100,"eternal":100,"apex":100}},"color":"#B8F4FF"},
   "icosahedron":{"name":"Icosahedron","damage":10,"health":10,"petalArmor":10,"size":2,"cooldown":2500,"count":1,"color":"#8B5CF6"},
@@ -7237,7 +7238,8 @@ TEST(a_moon_is_a_loose_body_thirty_units_a_tier_like_wax) {
     if (body == NULL_ENTITY) return;
     CHECK(rig.world.has<LoosePetal>(body));
     CHECK_NEAR(rig.world.get<Body>(body).radius, 150.0, 1e-12);
-    CHECK_NEAR(rig.world.get<Body>(body).mass, kLoosePetalMass, 1e-12);
+    // As heavy as a mob of its tier, so a mob pushing on it splits by rarity.
+    CHECK_NEAR(rig.world.get<Body>(body).mass, rarityMass(Rarity::Legendary), 1e-12);
     // The one petal with momentum, for a bubble to throw.
     CHECK(rig.world.has<Motion>(body));
     CHECK(rig.world.get<Replicated>(body).spawnFlags & net::SpawnLoosePetal);
@@ -9056,6 +9058,31 @@ TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     CHECK_NEAR(ReloadScale(1.0, 0.5).apply(basic, 1000.0), 500.0, 1e-9);
 }
 
+// Check that only as many copies of a limited petal come out as its limit allows.
+// Time O(T), space O(S).
+TEST(copies_past_a_petals_limit_never_come_out) {
+    Rig rig;
+    for (const int slot : {0, 1, 2, 4}) rig.equip(slot, "pair");
+    // Get the slots with a petal on the ring.
+    // Callback time O(petals), space O(slots).
+    const auto out = [&] {
+        std::vector<int> slots;
+        for (const Entity petal : rig.world.get<Loadout>(rig.player).spawned) {
+            const auto* instance = rig.world.tryGet<PetalInstance>(petal);
+            if (instance != nullptr && !rig.world.has<Dead>(petal)) slots.push_back(instance->slot);
+        }
+        std::sort(slots.begin(), slots.end());
+        return slots;
+    };
+    rig.settleEquips();
+    rig.tick(100);
+    CHECK(out() == (std::vector<int>{0, 1}));
+    // The first one taken off: the next in line comes out in its place.
+    rig.unequip(0);
+    rig.tick(100);
+    CHECK(out() == (std::vector<int>{1, 2}));
+}
+
 // Check that the only shipped tier buffs are the glitch and egg abilities.
 // Time O(items * bytes + T), space O(S).
 TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
@@ -9074,6 +9101,12 @@ TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
         const PetalConfig& petal = content.petal(i);
         // Disguise: a shorter reload per tier, its ability rather than a stat.
         if (petal.id == "egg" || petal.id == "glitch" || petal.id == "disguise") continue;
+        // The mana makers: more of it from eternal up, never damage or health.
+        if (petal.id == "magic_leaf" || petal.id == "magic_orb") {
+            for (const auto& buff : petal.rarityBuffs)
+                CHECK(buff.mana > 1.0 && buff.damage == 1.0 && buff.health == 1.0);
+            continue;
+        }
         if (!petal.rarityBuffs.empty()) {
             std::printf("    %s still has a tier buff\n", petal.id.c_str());
             CHECK(false);

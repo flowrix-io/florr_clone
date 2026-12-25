@@ -1793,7 +1793,7 @@ TEST(a_magic_form_is_found_by_its_id_and_runs_on_the_mana_ladder) {
     // On the one mana ladder, as every other mana figure is.
     for (int t = 0; t < kLadderRarityCount; ++t) {
         const Rarity tier = static_cast<Rarity>(t);
-        CHECK_NEAR(r.petalStats(berries, tier).requiredMana, 1.2 * petalManaScale(tier), 1e-9);
+        CHECK_NEAR(r.petalStats(berries, tier).requiredMana, 1.2 * petalManaScale(tier) * petalManaCostScale(tier), 1e-9);
     }
 }
 

@@ -40,7 +40,7 @@ inline constexpr int kMagicEyeTargets = 7;
 inline double magicEyeDamagePerMana(Rarity rarity) {
     // Mana doubles per tier; this half of the scaling makes a matching
     // orb/eye pair grow on Flowrix's ordinary threefold damage ladder.
-    return 3.3 * std::pow(1.5, ladderIndex(rarity));
+    return 2.6 * std::pow(1.5, ladderIndex(rarity));
 }
 
 } // namespace flix

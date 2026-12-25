@@ -1034,6 +1034,9 @@ void GameServer::tick(double nowMillis) {
     }
     // Above the idle gate: a muted player waiting on the title screen can chat.
     stepMutes(nowMillis);
+    // Here for the same reason: a check left open goes with its player, even
+    // when they were the last one in the world.
+    stepAfkChecks(nowMillis);
     tickPhaseCount_ = 0;
     if (!bossClocksRestored_) restoreBossClocks(nowMillis);
     tickStartedMillis_ = monotonicMillis();
@@ -1407,7 +1410,6 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // tally. Runs before the reaper, while MobType is still readable.
     bankKills();
     stepFarmingBoost(nowMillis);
-    stepAfkChecks(nowMillis);
     // After every death of the tick is in, the dungeons' and the Undead's
     // included: each mob a flower or its pet killed is a totem stack.
     petals_->creditKills(world_, *combat_, nowMillis);
@@ -1706,78 +1708,94 @@ namespace flix {
 // -- AFK check (shared/game/afk_check.h) ---------------------------------------
 
 namespace {
-/// Every this much played time a coin is tossed for a check, so nobody can
-/// tell which mark will ask.
+/// Every this much played time a coin is tossed for a check, whatever the
+/// player is doing, and at no other time.
 constexpr double kAfkMarkMillis = 30.0 * 60.0 * 1000.0;
 constexpr double kAfkMarkChance = 0.5;
-/// A flower that has not touched its movement for this long gets one now.
-constexpr double kAfkIdleMillis = 5.0 * 60.0 * 1000.0;
-/// ...but not again sooner than this after the last.
-constexpr double kAfkIdleGapMillis = 5.0 * 60.0 * 1000.0;
+/// Somebody gone this long starts over.
+constexpr double kAfkForgetMillis = 60.0 * 60.0 * 1000.0;
 }  // namespace
 
 void GameServer::stepAfkChecks(double nowMillis) {
     for (auto& entry : sessions_) {
         Session& session = entry.second;
-        if (session.connection == 0) continue;
-        AfkWatch& watch = afkWatch_[session.connection];
-        const double dt = watch.lastSeenMillis > 0 ? std::max(0.0, nowMillis - watch.lastSeenMillis) : 0.0;
-        watch.lastSeenMillis = nowMillis;
+        if (session.connection == 0 || session.userId.empty()) continue;
         net::Connection* peer = listener_.find(session.connection);
-        if (!session.playing() || peer == nullptr) {
-            // Off the field: nothing is due, and an open check is dropped.
-            watch.id = 0;
-            continue;
-        }
-        if (watch.id != 0) {
-            if (nowMillis >= watch.deadlineMillis) {
-                // Out of time: back to the title screen, as an admin's kick.
+        const bool here = session.playing() && peer != nullptr;
+        const auto known = afkWatch_.find(session.userId);
+        if (!here) {
+            if (known == afkWatch_.end() || known->second.connection != session.connection) continue;
+            // Off the field with a check open: it is asked again on the way
+            // back in, so dying or leaving does not get out of it.
+            AfkWatch& watch = known->second;
+            if (watch.id != 0) {
                 watch.id = 0;
-                watch.playedMillis = 0;
-                leaveWorld(session);
-                ByteWriter w;
-                w.u8(static_cast<std::uint8_t>(net::ServerMessage::LeftWorld));
-                peer->send(w);
-                sendProfile(session, *peer);
-                sendNotice(*peer, net::NoticeSeverity::Info,
-                           std::string(afk_check::kTag) + "done");
-                sendNotice(*peer, net::NoticeSeverity::Warning,
-                           "You were sent back to the title screen for failing the AFK check.");
+                watch.owed = true;
+                if (peer != nullptr) {
+                    sendNotice(*peer, net::NoticeSeverity::Info,
+                               std::string(afk_check::kTag) + "done");
+                }
             }
             continue;
         }
-        watch.playedMillis += dt;
-        const PlayerInput* input = world_.tryGet<PlayerInput>(session.entity);
-        const bool idle = input != nullptr && input->stillMillis >= kAfkIdleMillis &&
-                          watch.playedMillis >= kAfkIdleGapMillis;
-        if (!idle) {
-            if (watch.playedMillis < kAfkMarkMillis) continue;
-            // At the mark, either way the next one is thirty minutes off.
-            watch.playedMillis = 0;
-            if (rng_.range(0.0, 1.0) >= kAfkMarkChance) continue;
+        AfkWatch& watch = known != afkWatch_.end() ? known->second : afkWatch_[session.userId];
+        if (watch.connection != session.connection) {
+            // Back on a new connection, whose client has no card up.
+            watch.connection = session.connection;
+            if (watch.id != 0) {
+                watch.id = 0;
+                watch.owed = true;
+            }
+            watch.lastSeenMillis = 0;
         }
+        // Capped, so time spent off the field does not count.
+        if (watch.lastSeenMillis > 0) {
+            watch.playedMillis += std::clamp(nowMillis - watch.lastSeenMillis, 0.0, 1000.0);
+        }
+        watch.lastSeenMillis = nowMillis;
 
-        openAfkCheck(session, *peer, nowMillis);
+        if (watch.id != 0 && nowMillis >= watch.deadlineMillis) {
+            // Out of time: back to the title screen, as an admin's kick.
+            watch.id = 0;
+            leaveWorld(session);
+            ByteWriter w;
+            w.u8(static_cast<std::uint8_t>(net::ServerMessage::LeftWorld));
+            peer->send(w);
+            sendProfile(session, *peer);
+            sendNotice(*peer, net::NoticeSeverity::Info, std::string(afk_check::kTag) + "done");
+            sendNotice(*peer, net::NoticeSeverity::Warning,
+                       "You were sent back to the title screen for failing the AFK check.");
+            continue;
+        }
+        bool ask = watch.owed;
+        if (watch.playedMillis >= kAfkMarkMillis) {
+            // At the mark, either way the next one is thirty minutes off.
+            watch.playedMillis -= kAfkMarkMillis;
+            ask = ask || rng_.range(0.0, 1.0) < kAfkMarkChance;
+        }
+        if (ask && watch.id == 0) openAfkCheck(session, *peer, nowMillis);
     }
-    // Forget connections that have gone.
+    // Forget the players who have been gone a while.
     for (auto it = afkWatch_.begin(); it != afkWatch_.end();) {
-        bool live = false;
-        for (const auto& entry : sessions_) live = live || entry.second.connection == it->first;
-        it = live ? std::next(it) : afkWatch_.erase(it);
+        it = nowMillis - it->second.lastSeenMillis > kAfkForgetMillis ? afkWatch_.erase(it)
+                                                                     : std::next(it);
     }
 }
 
 void GameServer::openAfkCheck(Session& session, net::Connection& peer, double nowMillis) {
-    AfkWatch& watch = afkWatch_[session.connection];
+    AfkWatch& watch = afkWatch_[session.userId];
+    watch.connection = session.connection;
     watch.lastSeenMillis = nowMillis;
+    watch.owed = false;
+    watch.shown = false;
     watch.id = nextAfkId_++;
     if (nextAfkId_ == 0) nextAfkId_ = 1;
     watch.path = afk_check::makePath([&](int n) {
         return static_cast<int>(rng_.next() % static_cast<std::uint64_t>(n));
     });
     watch.sentMillis = nowMillis;
-    watch.deadlineMillis = nowMillis + afk_check::kAnswerSeconds * 1000.0;
-    watch.playedMillis = 0;
+    // Until the client says the card is on the screen; see handleAfkAnswer.
+    watch.deadlineMillis = nowMillis + afk_check::kUnseenSeconds * 1000.0;
     sendNotice(peer, net::NoticeSeverity::Info,
                std::string(afk_check::kTag) + std::to_string(watch.id) + ":" +
                    afk_check::encodePath(watch.path) + ":" +
@@ -1823,7 +1841,7 @@ bool GameServer::handleModAfk(Session& session, net::Connection& connection,
                                    " is not in the world right now, so there is nothing to check.");
         return true;
     }
-    if (const auto open = afkWatch_.find(target->connection);
+    if (const auto open = afkWatch_.find(target->userId);
         open != afkWatch_.end() && open->second.id != 0) {
         sendSystem(connection, escapedMarkup(target->username) + " already has an AFK check open.");
         return true;
@@ -1840,13 +1858,26 @@ bool GameServer::handleAfkAnswer(Session& session, net::Connection& connection,
                                  const std::string& text) {
     const std::string verb = std::string(afk_check::kAnswerVerb) + " ";
     if (text.compare(0, verb.size(), verb) != 0) return false;
-    auto found = afkWatch_.find(session.connection);
-    if (found == afkWatch_.end() || found->second.id == 0) return true;
+    auto found = afkWatch_.find(session.userId);
+    if (found == afkWatch_.end() || found->second.id == 0) {
+        // Nothing is open any more, so neither should the card be.
+        sendNotice(connection, net::NoticeSeverity::Info, std::string(afk_check::kTag) + "done");
+        return true;
+    }
     AfkWatch& watch = found->second;
     const std::string rest = text.substr(verb.size());
     const std::size_t space = rest.find(' ');
     if (space == std::string::npos) return true;
     const std::string id = rest.substr(0, space);
+    if (rest.compare(space + 1, std::string::npos, afk_check::kShownWord) == 0) {
+        // The countdown the player is reading starts now, so this one does too.
+        if (id == std::to_string(watch.id) && !watch.shown) {
+            watch.shown = true;
+            watch.deadlineMillis =
+                clockMillis_ + (afk_check::kAnswerSeconds + afk_check::kGraceSeconds) * 1000.0;
+        }
+        return true;
+    }
     const std::vector<afk_check::Point> points = afk_check::decodePoints(rest.substr(space + 1));
     const bool inTime = clockMillis_ - watch.sentMillis >= afk_check::kFastestMillis;
     if (id == std::to_string(watch.id) && inTime && afk_check::judge(watch.path, points)) {

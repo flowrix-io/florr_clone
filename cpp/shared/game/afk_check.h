@@ -34,16 +34,24 @@ inline constexpr double kHalfWidth = 0.32;
 inline constexpr double kJudgeSlack = 0.14;
 /// Points the answer may carry (the chat line is capped at 200 characters).
 inline constexpr int kMaxPoints = 90;
-/// Seconds to finish it.
+/// Seconds to finish it, from when the card is first on the player's screen.
 inline constexpr double kAnswerSeconds = 60.0;
+/// What the server allows past that for the messages each way, so the card's
+/// own countdown always reaches zero first.
+inline constexpr double kGraceSeconds = 5.0;
+/// A client that has not said the card is up has this long in all: a tab in
+/// the background draws nothing, so it cannot say so.
+inline constexpr double kUnseenSeconds = 120.0;
 /// Faster than this, nobody dragged it by hand.
 inline constexpr double kFastestMillis = 900.0;
 
 /// Notice tag the server prompts with: "afk-check:<id>:<cells>:<seconds>",
 /// "afk-check:done" when passed, "afk-check:retry" when an answer was refused.
 inline constexpr const char* kTag = "\x01" "afk-check:";
-/// Chat command the client answers with: "/afkcheck <id> <points>".
+/// Chat command the client answers with: "/afkcheck <id> <points>". It says
+/// "/afkcheck <id> shown" first, on the frame the card appears.
 inline constexpr const char* kAnswerVerb = "/afkcheck";
+inline constexpr const char* kShownWord = "shown";
 
 struct Point {
     double x = 0;
@@ -208,6 +216,15 @@ inline void slideDot(const std::vector<int>& path, Point& dot, double& reached, 
         dot = next;
         reached = along;
         if (samples != nullptr && !samples->empty()) {
+            // Backing up takes back the points it goes past, so the answer is
+            // the way there and never outgrows kMaxPoints, however much the
+            // dot is wiggled about.
+            while (samples->size() > 1) {
+                double distance = 0, past = 0;
+                nearest(path, samples->back(), distance, past);
+                if (past <= reached + 1e-9) break;
+                samples->pop_back();
+            }
             const Point& last = samples->back();
             const double mx = dot.x - last.x, my = dot.y - last.y;
             if (std::sqrt(mx * mx + my * my) >= 0.3) samples->push_back(dot);

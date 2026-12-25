@@ -426,6 +426,19 @@ inline double petalManaScale(Rarity r) {
     return std::pow(2.0, ladderIndex(r));
 }
 
+/// What a cast costs over the ladder above. Magic Orb makes 45% more from
+/// eternal up (its rarityBuffs in petals.json), so an eternal cast asks 45%
+/// more: about 1.7 eternal orbs keep an eternal petal going. An apex cast costs
+/// what an eternal one does, so the same eternal orbs, or half as many apex
+/// ones, feed it too.
+/// Get the mana cost scale.
+/// Time O(1), space O(1).
+inline double petalManaCostScale(Rarity r) {
+    const int tier = ladderIndex(r);
+    if (tier >= rarityIndex(Rarity::Apex)) return 1.45 / 2.0;
+    return tier >= rarityIndex(Rarity::Eternal) ? 1.45 : 1.0;
+}
+
 /// Camera zoom: the authored figure's distance from 1 multiplies by 4/3 per
 /// tier.
 ///

@@ -347,10 +347,6 @@ class MovementSystem {
         double radius = 0;
         double mass = 1;
         Realm realm = Realm::Overworld;
-        /// A moon. Flowers walk through it (it is the thing their ring orbits,
-        /// and getting shoved by your own moon only got in the way), and it is
-        /// SOLID to wild mobs rather than soft: see collideLooseBodies.
-        bool ringAnchor = false;
     };
 
     /// A homing candidate, flattened out of the ECS once per tick. Projectiles
@@ -403,6 +399,9 @@ class MovementSystem {
         bool pet = false;
         /// The pet-against-wild share of the push: uncapped, on top of `push`.
         Vec2 hardPush;
+        /// The same from the side of the heavier of the two, which gives way no
+        /// further than kLighterLeanShare of its own stride.
+        Vec2 leanPush;
     };
 
     /// Not an index into the set. Fills the slot table for every entity that
@@ -450,31 +449,14 @@ class MovementSystem {
     /// Collect the NPC discs.
     /// Time O(bodies), space O(bodies).
     void collectNpcDiscs();
-    /// Rebuilds looseDiscs_ from the live transforms, and writes it back.
-    /// Collect the loose discs.
-    /// Time O(bodies), space O(bodies).
-    void collectLooseDiscs(World& world);
-    // Store the loose discs.
-    // Time O(bodies), space O(1).
+    /// Writes looseDiscs_ back to the live transforms.
+    /// Time O(bodies), space O(1).
     void storeLooseDiscs(World& world) const;
-    /// A flower walking into a loose petal: half the overlap is taken back
-    /// this tick (softLooseContact in movement.cpp), the petal giving way by
-    /// the flower's mass over both and no further than the walls let it, and
-    /// the flower by the rest. Soft like a mob, not flush like an NPC.
-    /// Shove the loose bodies.
-    /// Time O(items + T), space O(S) (including softLooseContact()).
-    void shoveLooseBodies(const Terrain& terrain, Transform& transform, const Body& body,
-                          bool phase = false);
-    /// The loose petals against everything the world phase moved, just as
-    /// softly: mobs (by mass, a stationary one never giving way), NPCs (which
-    /// never do), and each other (by mass). Runs after separation, so it sees
-    /// the mobs where they finally stand this tick.
-    /// Resolve collisions for the loose bodies.
-    /// Time O(items * candidates + items^2 + T), space O(S).
-    /// never do), and each other (by mass). A moon and a wild mob are not
-    /// soft: half the overlap each, whole, every tick, as a pet's is. Runs
+    /// The moons against the wild mobs: solid, split by rarity mass, and a mob
+    /// walking into one slides round it. Flowers and pets walk through. Runs
     /// after separation, so it sees the mobs where they finally stand.
-    void collideLooseBodies(World& world, const Terrain& terrain);
+    /// Time O(moons * candidates + T), space O(moons + candidates).
+    void collideMoons(World& world, const Terrain& terrain, double dt);
     // Move the mobs.
     // Time O(mobs + T), space O(S).
     void moveMobs(World& world, const Terrain& terrain, double nowMillis, double dt);
@@ -493,7 +475,7 @@ class MovementSystem {
     /// Push overlapping mobs apart.
     /// Time O(mobs + cells + candidates), space O(mobs + candidates).
     /// Quadratic time if every mob overlaps.
-    void separateMobs(World& world, const Terrain& terrain);
+    void separateMobs(World& world, const Terrain& terrain, double dt);
     /// Flattens the eligible mobs into `separationSet_` and files them in
     /// `separationGrid_`.
     /// Build the separation set.

@@ -763,12 +763,14 @@
     "magic_peas": {
         "element": "Electro",
         "name": "Blueberries",
-        "damage": 32,
+        "damage": 40,
         "health": 10,
         "size": 1,
         "cooldown": 50,
         "price": 20,
-        "requiredMana": 1.2,
+        "requiredMana": 2.2,
+        "unshotDamage": 0,
+        "maxEquipped": 2,
         "lightningDamage": true,
         "description": "It goes poof. Now with the extra secret ingredient: lightning.",
         "color": "#000000",
@@ -1417,6 +1419,11 @@
         "color": "#90EE90",
         "count": 1,
         "burstMana": 33,
+        "rarityBuffs": {
+            "eternal": {
+                "mana": 1.45
+            }
+        },
         "element": "Electro",
         "burstManaChargeMs": 1500,
         "baseMaxMana": 57.75,
@@ -1435,6 +1442,14 @@
         "element": "Electro",
         "count": 1,
         "passiveMana": 10.2,
+        "rarityBuffs": {
+            "eternal": {
+                "mana": 1.25
+            },
+            "apex": {
+                "mana": 1.5
+            }
+        },
         "baseMaxMana": 57.75,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-21.5 -10.5 38 21\" xmlns=\"http://www.w3.org/2000/svg\">   <path d=\"M -20 0 L -15 0 C -10 -12, 5 -12, 15 0 C 5 12, -10 12, -15 0\" fill=\"#42E3F5\"  stroke=\"#35B8C6\"  stroke-width=\"3\"  stroke-linecap=\"round\"  stroke-linejoin=\"round\"/>   <path d=\"M -9 0 Q 0 -1.5, 7.5 0\"  fill=\"none\"  stroke=\"#35B8C6\"  stroke-width=\"3\"  stroke-linecap=\"round\"  stroke-linejoin=\"round\"/></svg>",
         "isAdminPetal": false
@@ -1472,7 +1487,7 @@
         "petMobRarity": "common",
         "petCount": 1,
         "petLifetimeMs": 20000,
-        "petManaCost": 40,
+        "petManaCost": 52,
         "petSummonIntervalScale": 1.0,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-9.5 -13.5 17 27\" xmlns=\"http://www.w3.org/2000/svg\"><g fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M 0 10 L 0 0 L 4 -7 M 0 0 L -6 -10\" stroke=\"#35B8C6\" stroke-width=\"7\" /><path d=\"M 0 10 L 0 0 L 4 -7 M 0 0 L -6 -10\" stroke=\"#42E3F5\" stroke-width=\"3\" /></g></svg>",
         "isAdminPetal": false
@@ -1487,7 +1502,7 @@
         "size": 1.3,
         "cooldown": 900,
         "price": 25,
-        "requiredMana": 6,
+        "requiredMana": 11,
         "count": 1,
         "description": "Fires a powerful elemental bolt. Mix elements to trigger reactions.",
         "color": "#FF8A20",
@@ -1509,7 +1524,7 @@
         "size": 1.3,
         "cooldown": 900,
         "price": 25,
-        "requiredMana": 6,
+        "requiredMana": 11,
         "count": 1,
         "description": "Fires a powerful elemental bolt. Mix elements to trigger reactions.",
         "color": "#5099FF",
@@ -1531,7 +1546,7 @@
         "size": 1.3,
         "cooldown": 900,
         "price": 25,
-        "requiredMana": 6,
+        "requiredMana": 11,
         "count": 1,
         "description": "Fires a powerful elemental bolt. Mix elements to trigger reactions.",
         "color": "#A8EDFF",
@@ -1553,7 +1568,7 @@
         "size": 1.3,
         "cooldown": 900,
         "price": 25,
-        "requiredMana": 6,
+        "requiredMana": 11,
         "count": 1,
         "description": "Fires a powerful elemental bolt. Mix elements to trigger reactions.",
         "color": "#C4E550",
@@ -1575,7 +1590,7 @@
         "size": 1.3,
         "cooldown": 900,
         "price": 25,
-        "requiredMana": 6,
+        "requiredMana": 11,
         "count": 1,
         "description": "Fires a powerful elemental bolt. Mix elements to trigger reactions.",
         "color": "#BD88FF",
@@ -1597,7 +1612,7 @@
         "size": 1.3,
         "cooldown": 900,
         "price": 25,
-        "requiredMana": 6,
+        "requiredMana": 11,
         "count": 1,
         "description": "Fires a mana-powered bolt that upgrades active reactions.",
         "color": "#35F1B9",
@@ -1614,7 +1629,7 @@
         "damage": 35,
         "health": 2,
         "size": 1,
-        "cooldown": 200,
+        "cooldown": 1,
         "price": 10,
         "description": "You can actually shoot this one... with magic.",
         "color": "#222222",
@@ -1622,6 +1637,7 @@
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-13.5 -8.5 27 17\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M 11 0 L -11 -6 L -11 6 Z\" fill=\"#42E3F5\" stroke=\"#42E3F5\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></svg>",
         "isAdminPetal": false,
         "requiredMana": 6,
+        "unshotDamage": 0.05,
         "projectile": {
             "count": 1,
             "distance": 500,
@@ -1632,17 +1648,17 @@
     "magic_stinger": {
         "element": "Toxo",
         "name": "Magic Stinger",
-        "damage": 100,
+        "damage": 12,
         "health": 2,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 200,
         "price": 10,
         "description": "It really hurts, but it's very fragile.",
         "color": "#222222",
         "count": 1,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-5 -7.75 13.5 15.5\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M7 0-3.5 6.062V-6.062Z\" fill=\"#42E3F5\" stroke=\"#35B8C6\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
         "isAdminPetal": false,
-        "requiredMana": 10
+        "requiredMana": 5
     },
     "magic_bubble": {
         "name": "Magic Bubble",
@@ -1656,7 +1672,8 @@
         "description": "Physics are for the magicless.",
         "color": "rgba(255, 255, 255, 0)",
         "count": 1,
-        "requiredMana": 5,
+        "requiredMana": 20,
+        "manaCostGrowth": 1.6,
         "defendOnly": true,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\"><circle cx=\"16\" cy=\"16\" r=\"16\" fill=\"rgba(66, 227, 245, 0.349)\"/><circle cx=\"16\" cy=\"16\" r=\"14.5\" stroke=\"rgba(66, 227, 245, 0.698)\" stroke-width=\"3\"/><circle cx=\"10\" cy=\"10\" r=\"1\" stroke=\"rgba(66, 227, 245, 0.349)\" stroke-width=\"3\"/></svg>",
         "isAdminPetal": false

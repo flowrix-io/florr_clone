@@ -61,7 +61,14 @@ bool GameServer::adminMay(const Session& session, AdminPower power) const {
 bool GameServer::speakerMuted(const Session& session, net::Connection& connection) {
     // The mutable lookup would invalidate the cached account on every message.
     const Account* account = std::as_const(database_).findUser(session.username);
-    if (account == nullptr || !account->muted) return false;
+    if (account == nullptr) return false;
+    // Every way of talking to another player asks here, so a guest has none.
+    if (account->guest) {
+        sendSystem(connection, "<span style=\"color: #ff8866;\">Guest accounts cannot chat. Pick a "
+                               "username in the Account menu to talk.</span>");
+        return true;
+    }
+    if (!account->muted) return false;
     const std::int64_t now = database_.nowMillis();
     if (account->muteExpired(now)) {
         liftExpiredMute(session.username);
