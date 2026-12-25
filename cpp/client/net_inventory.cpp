@@ -174,6 +174,14 @@ void NetClient::requestUpgradeSkill(SkillId skill, int tier) {
     send(w);
 }
 
+void NetClient::requestRefundSkill(SkillId skill, int tier) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RefundSkill);
+    w.u8(static_cast<std::uint8_t>(skill));
+    w.u8(static_cast<std::uint8_t>(tier));
+    send(w);
+}
+
 // Request a skill reset.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestResetSkills() {

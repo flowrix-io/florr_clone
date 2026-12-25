@@ -1426,9 +1426,9 @@ class GameServer : public net::TransportHandler {
     // Handle the request for a skill upgrade.
     // Time O(bytes + T), space O(bytes + S).
     void handleUpgradeSkill(Session&, net::Connection&, ByteReader&);
-    // Handle the request for a skill reset.
+    // Refund one node and its dependents, or the whole tree for ResetSkills.
     // Time O(T), space O(S) (including sendNotice() and leaveWorld()).
-    void handleResetSkills(Session&, net::Connection&);
+    void handleRefundSkills(Session&, net::Connection&, std::optional<SkillStep> from = std::nullopt);
     // Handle the request for a petal purchase.
     // Time O(T), space O(S) (including shopSellsPetal() and sendShopResult()).
     void handleBuyPetal(Session&, net::Connection&, ByteReader&);

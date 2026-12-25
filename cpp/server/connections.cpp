@@ -436,6 +436,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::ClaimTrialReward:
         case net::ClientMessage::ClaimAchievement:
         case net::ClientMessage::UpgradeSkill:
+        case net::ClientMessage::RefundSkill:
         case net::ClientMessage::ResetSkills:
         case net::ClientMessage::RedeemCode:
             if (!session->authenticated() || !spend(session->inventoryAllowance)) return;
@@ -614,8 +615,13 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::UpgradeSkill:
             handleUpgradeSkill(*session, connection, reader);
             break;
+        case net::ClientMessage::RefundSkill: {
+            const SkillStep from{static_cast<SkillId>(reader.u8()), reader.u8()};
+            if (reader.ok()) handleRefundSkills(*session, connection, from);
+            break;
+        }
         case net::ClientMessage::ResetSkills:
-            handleResetSkills(*session, connection);
+            handleRefundSkills(*session, connection);
             break;
         case net::ClientMessage::BuyPetal:
             handleBuyPetal(*session, connection, reader);

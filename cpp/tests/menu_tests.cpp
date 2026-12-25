@@ -405,11 +405,14 @@ TEST(magnetism_hangs_off_legendary_absorption_and_is_priced_on_its_own) {
     CHECK_NEAR(skills.magnetismBonus(), 0.0, 1e-12);
     skills.set(SkillId::Magnetism, 0);
     CHECK_EQ(skills.spent() - absorption, 2);
-    CHECK_NEAR(skills.magnetismBonus(), 150.0, 1e-12);
+    CHECK_NEAR(skills.magnetismBonus(), 500.0, 1e-12);
     skills.set(SkillId::Magnetism, 2);
     CHECK_EQ(skills.spent() - absorption, 2 + 4 + 6);
     // Each tier replaces the one below rather than stacking on it.
-    CHECK_NEAR(skills.magnetismBonus(), 400.0, 1e-12);
+    CHECK_NEAR(skills.magnetismBonus(), 1500.0, 1e-12);
+    CHECK(refundSkill(skills, SkillId::Magnetism, 1));
+    CHECK_EQ(skills.spent() - absorption, 2);
+    CHECK_NEAR(skills.magnetismBonus(), 500.0, 1e-12);
     CHECK(skillFromKey("magnetism") == SkillId::Magnetism);
 }
 
@@ -558,6 +561,68 @@ TEST(a_held_node_buys_its_whole_path_in_one_burst_of_requests) {
     }));
     CHECK_EQ(client.profile().skills.level(SkillId::Absorbing), rarityIndex(Rarity::Mythic));
     CHECK_EQ(client.profile().talentPoints(), before - cost);
+}
+
+TEST(a_talent_refund_only_removes_forks_that_lose_their_prerequisite) {
+    SkillSet skills;
+    skills.set(SkillId::Absorbing, rarityIndex(Rarity::Ultra));
+    skills.set(SkillId::Duplicator, 1);
+    skills.set(SkillId::Magnetism, 2);
+    const int before = skills.spent();
+
+    CHECK(refundSkill(skills, SkillId::Absorbing, rarityIndex(Rarity::Mythic)));
+    CHECK_EQ(skills.level(SkillId::Absorbing), rarityIndex(Rarity::Legendary));
+    CHECK_EQ(skills.level(SkillId::Duplicator), -1);
+    CHECK_EQ(skills.level(SkillId::Magnetism), 2);
+    CHECK_EQ(before - skills.spent(), 10 + 7 + 15 + 20);
+
+    const int remaining = skills.spent();
+    CHECK(!refundSkill(skills, SkillId::Absorbing, rarityIndex(Rarity::Mythic)));
+    CHECK(!refundSkill(skills, SkillId::Count, 0));
+    CHECK(!refundSkill(skills, SkillId::Magnetism, -1));
+    CHECK(!refundSkill(skills, SkillId::Magnetism, 3));
+    CHECK_EQ(skills.spent(), remaining);
+
+    CHECK(refundSkill(skills, SkillId::Absorbing, rarityIndex(Rarity::Legendary)));
+    CHECK_EQ(skills.level(SkillId::Magnetism), -1);
+    CHECK_EQ(remaining - skills.spent(), 5 + 2 + 4 + 6);
+}
+
+TEST(refunding_a_talent_returns_its_points_and_preserves_unrelated_purchases) {
+    Harness h("talent-refund", [](const std::string& path) {
+        seedAccount(path, "gardener", "password7", 0, 1e15);
+    });
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(testsupport::loginAs(h, client, "gardener", "password7"));
+    CHECK(awaitProfile(h, client, [](const Profile& p) { return p.level > 100; }));
+    const int before = client.profile().talentPoints();
+    client.requestUpgradeSkill(SkillId::Damage, 0);
+    for (const SkillStep& step : skillPurchasePath(client.profile().skills, SkillId::SecondChance, 1))
+        client.requestUpgradeSkill(step.id, step.tier);
+    CHECK(awaitProfile(h, client, [](const Profile& p) {
+        return p.skills.level(SkillId::SecondChance) == 1;
+    }));
+    CHECK_EQ(client.profile().talentPoints(), before - 8);
+
+    client.requestRefundSkill(SkillId::PlayerHealth, rarityIndex(Rarity::Rare));
+    CHECK(awaitProfile(h, client, [](const Profile& p) {
+        return p.skills.level(SkillId::PlayerHealth) == rarityIndex(Rarity::Uncommon);
+    }));
+    CHECK_EQ(client.profile().skills.level(SkillId::SecondChance), -1);
+    CHECK_EQ(client.profile().skills.level(SkillId::Damage), 0);
+    CHECK_EQ(client.profile().talentPoints(), before - 3);
+
+    // Stale and invalid requests must neither buy a tier nor reset the tree.
+    client.requestRefundSkill(SkillId::PlayerHealth, rarityIndex(Rarity::Rare));
+    client.requestRefundSkill(SkillId::Count, 0);
+    client.requestRefundSkill(SkillId::Damage, 255);
+    client.requestRefundSkill(SkillId::Damage, 0);
+    CHECK(awaitProfile(h, client, [](const Profile& p) {
+        return p.skills.level(SkillId::Damage) == -1;
+    }));
+    CHECK_EQ(client.profile().skills.level(SkillId::PlayerHealth), rarityIndex(Rarity::Uncommon));
+    CHECK_EQ(client.profile().talentPoints(), before - 2);
 }
 
 // Check that resetting talents hands every point back.

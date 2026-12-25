@@ -562,6 +562,35 @@ TEST(a_reset_in_a_prestige_biome_sends_the_flower_home) {
     CHECK(bodyNamed(world, "walker") != NULL_ENTITY);
 }
 
+TEST(only_refunding_prestige_itself_sends_a_player_out_of_a_prestige_biome) {
+    Harness h("prestige-refund", [](const std::string& path) {
+        seedUser(path, "climber", "password7");
+        seedProgress(path, "climber", true, kPrestigeCost + 1);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(logIn(h, client, "climber"));
+    CHECK(join(h, client, "climber", true));
+    client.requestUpgradeSkill(SkillId::Damage, 0);
+    CHECK(awaitProfile(h, client, [](const Profile& p) {
+        return p.skills.level(SkillId::Damage) == 0 && p.talentPoints() == 0;
+    }));
+    client.requestRefundSkill(SkillId::Damage, 0);
+    CHECK(awaitProfile(h, client, [](const Profile& p) {
+        return p.skills.prestigeUnlocked() && p.talentPoints() == 1;
+    }));
+    CHECK(!client.leftWorld);
+    World& world = h.server.world();
+    CHECK(h.server.worldMaps().isPrestige(realmOf(world, bodyNamed(world, "climber"))));
+
+    client.requestRefundSkill(SkillId::Prestige, 0);
+    CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 60));
+    CHECK(awaitProfile(h, client, [](const Profile& p) {
+        return !p.skills.prestigeUnlocked() && p.talentPoints() == kPrestigeCost + 1;
+    }));
+    CHECK(bodyNamed(world, "climber") == NULL_ENTITY);
+}
+
 // Check that a prestige super is neither announced nor mourned.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_prestige_super_is_neither_announced_nor_mourned) {

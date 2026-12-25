@@ -144,6 +144,7 @@ Where whereHandled(net::ClientMessage id) {
         case net::ClientMessage::Assemble:
         case net::ClientMessage::Absorb:
         case net::ClientMessage::UpgradeSkill:
+        case net::ClientMessage::RefundSkill:
         case net::ClientMessage::ResetSkills:
         case net::ClientMessage::ClaimTrialReward:
         case net::ClientMessage::StartTrialChamber:

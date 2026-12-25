@@ -451,11 +451,25 @@ inline int skillTierCount(SkillId id) {
     return i < kSkillTiers.size() ? kSkillTiers[i] : kLadderRarityCount;
 }
 
-/// One tier to buy: a branch and the tier on it.
+/// One node in the tree: a branch and the tier on it.
 struct SkillStep {
     SkillId id = SkillId::Damage;
     int tier = 0;
 };
+
+/// Remove this tier and everything that depends on it. Each branch stores
+/// only its highest tier, so the next lower tier keeps all earlier purchases.
+/// The panel previews this on a copy of the same tree the server edits.
+inline bool refundSkill(SkillSet& skills, SkillId id, int tier) {
+    if (id >= SkillId::Count || tier < 0 || tier >= skillTierCount(id) || tier > skills.level(id))
+        return false;
+    skills.set(id, tier - 1);
+    for (const SkillFork& fork : kSkillForks) {
+        if (fork.parent == id && !skills.prerequisiteMet(fork.child))
+            refundSkill(skills, fork.child, 0);
+    }
+    return true;
+}
 
 /// Every tier still missing on the way to `tier` of `id`, in the order the
 /// server accepts them: a fork's parent up to the tier the fork hangs off

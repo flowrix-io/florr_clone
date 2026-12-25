@@ -1,4 +1,4 @@
-// Buying talent tiers and resetting the tree, on whichever track -- the
+// Buying and refunding talent tiers, on whichever track -- the
 // account's or the maze's -- the flower is playing.
 
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
@@ -66,11 +66,11 @@ void GameServer::handleUpgradeSkill(Session& session, net::Connection& connectio
     recordEdited(session, connection);
 }
 
-// Handle the request for a skill reset.
+// Refund a talent or reset the whole tree.
 // Time O(T), space O(S) (including sendNotice() and leaveWorld()).
-void GameServer::handleResetSkills(Session& session, net::Connection& connection) {
+void GameServer::handleRefundSkills(Session& session, net::Connection& connection,
+                                    std::optional<SkillStep> from) {
     if (!session.authenticated()) return;
-    PlayerRecord& record = liveRecord(session);
     if (session.playingIn(Realm::Arena)) {
         sendNotice(connection, net::NoticeSeverity::Warning, "Talents are disabled in the arena.");
         return;
@@ -80,39 +80,48 @@ void GameServer::handleResetSkills(Session& session, net::Connection& connection
                    "Talents are disabled in the Custom mode.");
         return;
     }
-    if (session.playingIn(Realm::Maze)) {
-        record.mazeSkills.clear();
-    } else {
-        record.skills.clear();
-        // Prestige went with the rest of the tree, and a flower may not stay
-        // in a prestige biome without it: one there -- either half of a split
-        // -- is taken out of the world and its client sent back to the title
-        // screen, whose next join starts in the ordinary biome.
-        if (!session.eventKit) {
-            session.prestige = false;
-            bool inPrestige = false;
-            if (session.playing()) {
-                for (const Entity body : bodiesOf(session)) {
-                    if (body == NULL_ENTITY || !world_.isAlive(body)) continue;
-                    const Transform* at = world_.tryGet<Transform>(body);
-                    if (at != nullptr && worldMaps_.isPrestige(at->realm)) inPrestige = true;
-                }
-            }
-            if (inPrestige) {
+    const bool maze = session.playingIn(Realm::Maze);
+    // A full reset installs an empty tree. Validate a partial refund on a
+    // copy so a stale request never dirties the account's journal.
+    SkillSet next;
+    if (from) {
+        const PlayerRecord& record = viewRecord(session);
+        next = maze ? record.mazeSkills : record.skills;
+        if (!refundSkill(next, from->id, from->tier)) return;
+    }
+    if (maze)
+        liveRecord(session).mazeSkills = next;
+    else
+        liveRecord(session).skills = next;
+
+    // Neither half of a split flower can stay in a prestige biome after
+    // losing Prestige. An unrelated refund leaves its current world alone.
+    bool leftWorld = false;
+    if (!maze && !session.eventKit && (!from || from->id == SkillId::Prestige)) {
+        session.prestige = false;
+        if (session.playing()) {
+            for (const Entity body : bodiesOf(session)) {
+                if (body == NULL_ENTITY || !world_.isAlive(body)) continue;
+                const Transform* at = world_.tryGet<Transform>(body);
+                if (at == nullptr || !worldMaps_.isPrestige(at->realm)) continue;
                 leaveWorld(session);
                 ByteWriter w;
                 w.u8(static_cast<std::uint8_t>(net::ServerMessage::LeftWorld));
                 connection.send(w);
-                recordEdited(session, connection);
-                sendNotice(connection, net::NoticeSeverity::Info,
-                           "Talents reset; every point refunded. Without Prestige you are back "
-                           "on the title screen.");
-                return;
+                leftWorld = true;
+                break;
             }
         }
     }
     recordEdited(session, connection);
-    sendNotice(connection, net::NoticeSeverity::Info, "Talents reset; every point refunded.");
+    if (leftWorld) {
+        sendNotice(connection, net::NoticeSeverity::Info,
+                   from ? "Prestige refunded. You are back on the title screen."
+                        : "Talents reset; every point refunded. Without Prestige you are back "
+                          "on the title screen.");
+    } else if (!from) {
+        sendNotice(connection, net::NoticeSeverity::Info, "Talents reset; every point refunded.");
+    }
 }
 
 } // namespace flix

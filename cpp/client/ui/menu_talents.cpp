@@ -18,6 +18,7 @@
 //
 // A node is bought by HOLDING it: 250 ms down on one the account can afford
 // buys it and every tier still missing below it, the cost its badge shows.
+// Holding an owned node refunds it and any tiers that require it.
 //
 // What is ours: the talents; how they are arranged -- the long branches wear
 // florr's zig-zag and spiral, but which branch stands where and everything
@@ -125,8 +126,8 @@ constexpr double kLinkInset = 10.0;
 constexpr double kDash = 10.0;
 constexpr double kDashPitch = 20.0;
 
-/// Holding a node: it buys after 250 ms and wobbles 10% in size, sin(0.03 t)
-/// with t in ms, until the purchase lands. A purchase the server never
+/// Holding a node: it acts after 250 ms and wobbles 10% in size, sin(0.03 t)
+/// with t in ms, until the reply lands. A request the server never
 /// confirms stops wobbling after a few seconds.
 constexpr double kHoldMs = 250.0;
 constexpr double kWobbleRate = 0.03;
@@ -543,6 +544,18 @@ std::vector<TipRow> tooltipRows(SkillId skill, int tier) {
     if (!body.empty()) body.front().gapBefore = kTipGap;
     rows.insert(rows.end(), body.begin(), body.end());
     return rows;
+}
+
+std::string refundHint(const Profile& profile, SkillId id, int tier) {
+    SkillSet after = profile.skills;
+    refundSkill(after, id, tier);
+    const int points = availableTalentPoints(profile.level, after) - profile.talentPoints();
+    int removed = 0;
+    for (std::size_t i = 0; i < after.tier.size(); ++i)
+        removed += profile.skills.tier[i] - after.tier[i];
+    std::string hint = "HOLD to refund " + std::to_string(points) + " TP";
+    if (removed > 1) hint += " (" + std::to_string(removed) + " tiers)";
+    return hint;
 }
 
 // -- icons --------------------------------------------------------------------
@@ -1036,7 +1049,7 @@ void TalentsPanel::reset() {
     pressedNode_ = -1;
     hoveredNode_ = -1;
     holdMs_ = 0;
-    holdBought_ = false;
+    pressedAction_ = Action::None;
     badgeTip_ = 0;
     flash_ = 0;
     closeHeld_ = false;
@@ -1044,7 +1057,7 @@ void TalentsPanel::reset() {
     confirmingReset_ = false;
     for (Node& node : nodes_) {
         node.hover = node.tooltip = node.hint = node.wobble = node.pulse = 0;
-        node.requested = false;
+        node.pending = Action::None;
     }
     grains_.clear();
     // The scroll is kept from one opening to the next, as florr keeps it.
@@ -1148,9 +1161,11 @@ bool TalentsPanel::render(MenuContext& ctx) {
     const auto costOf = [&](const Node& node) {
         return skillPurchaseCost(skills, node.skill, node.tier);
     };
-    // Get the affordable.
-    // Callback time O(tiers + items), space O(items + tiers).
-    const auto affordable = [&](const Node& node) { return !owned(node) && costOf(node) <= points; };
+    const auto actionFor = [&](const Node& node) {
+        if (node.pending != Action::None) return Action::None;
+        if (owned(node)) return Action::Refund;
+        return costOf(node) <= points ? Action::Upgrade : Action::None;
+    };
 
     // Exactly one node answers the cursor: the last drawn, which is the one
     // on top, and never through the chrome drawn over the tree.
@@ -1177,28 +1192,35 @@ bool TalentsPanel::render(MenuContext& ctx) {
             resetHeld_ = true;
         } else if (hovered >= 0) {
             pressedNode_ = hovered;
+            pressedAction_ = actionFor(nodes_[static_cast<std::size_t>(hovered)]);
             holdMs_ = 0;
-            holdBought_ = false;
         } else if (inner.contains(mouse)) {
             dragging_ = true;
             dragLastX_ = mouse.x;
         }
     }
     const bool down = ctx.window.mouseDown(MouseButton::Left);
-    // A hold lasts while the press stays on its node and the node can still
-    // be bought; it buys once.
-    const bool holding = down && pressedNode_ >= 0 && pressedNode_ == hovered &&
-                         affordable(nodes_[static_cast<std::size_t>(pressedNode_)]);
-    if (holding) {
-        holdMs_ += dtMs;
+    // Consume the press once, even if the updated profile arrives before
+    // release. A hold must never buy a node and then immediately refund it.
+    if (pressedNode_ >= 0) {
         Node& node = nodes_[static_cast<std::size_t>(pressedNode_)];
-        if (holdMs_ > kHoldMs && !holdBought_) {
-            holdBought_ = true;
-            for (const SkillStep& step : skillPurchasePath(skills, node.skill, node.tier)) {
-                ctx.net.requestUpgradeSkill(step.id, step.tier);
+        if (!down || hovered != pressedNode_ || pressedAction_ == Action::None ||
+            actionFor(node) != pressedAction_) {
+            pressedNode_ = -1;
+        } else {
+            holdMs_ += dtMs;
+            if (holdMs_ >= kHoldMs) {
+                if (pressedAction_ == Action::Refund) {
+                    ctx.net.requestRefundSkill(node.skill, node.tier);
+                } else {
+                    for (const SkillStep& step : skillPurchasePath(skills, node.skill, node.tier))
+                        ctx.net.requestUpgradeSkill(step.id, step.tier);
+                }
+                node.pending = pressedAction_;
+                node.requestedMs = holdMs_;
+                node.hint = 0;
+                pressedNode_ = -1;
             }
-            node.requested = true;
-            node.requestedMs = holdMs_;
         }
     }
     if (!down) {
@@ -1215,7 +1237,6 @@ bool TalentsPanel::render(MenuContext& ctx) {
         }
         closeHeld_ = resetHeld_ = false;
         dragging_ = false;
-        pressedNode_ = -1;
     }
 
     // -- the nodes' eases -----------------------------------------------------
@@ -1224,28 +1245,29 @@ bool TalentsPanel::render(MenuContext& ctx) {
     for (std::size_t i = 0; i < nodes_.size(); ++i) {
         Node& node = nodes_[i];
         const bool isHovered = static_cast<int>(i) == hovered;
-        const bool isHeld = holding && static_cast<int>(i) == pressedNode_;
-        const bool canBuy = affordable(node);
-        if (node.requested && owned(node)) {
-            // The purchase landed: a pulse, the flower's bulge and a burst.
-            node.requested = false;
+        const bool isHeld = static_cast<int>(i) == pressedNode_;
+        if ((node.pending == Action::Upgrade && owned(node)) ||
+            (node.pending == Action::Refund && !owned(node))) {
+            // The server confirmed the change.
+            node.pending = Action::None;
             node.pulse = 1.0;
             flash_ = 1.0;
             grains_.burst(node.at, tierColor(node.skill, node.tier), kBurstGrains, kBurstShape);
         }
-        if (node.requested && !isHeld) {
+        if (node.pending != Action::None) {
             node.requestedMs += dtMs;
-            if (node.requestedMs > kRequestTimeoutMs) node.requested = false;
+            if (node.requestedMs > kRequestTimeoutMs) node.pending = Action::None;
         }
-        if (isHeld || node.requested) {
+        if (isHeld || node.pending != Action::None) {
             node.wobble = std::sin(kWobbleRate * (isHeld ? holdMs_ : node.requestedMs));
         } else {
             node.wobble -= node.wobble * hoverStep;
         }
         node.pulse -= node.pulse * hoverStep;
-        node.hover += ((isHovered && canBuy && !isHeld ? 1.0 : 0.0) - node.hover) * hoverStep;
+        const bool showHint = isHovered && (!down || isHeld) && actionFor(node) != Action::None;
+        node.hover += ((showHint && !isHeld ? 1.0 : 0.0) - node.hover) * hoverStep;
         node.tooltip += ((isHovered && !isHeld ? 1.0 : 0.0) - node.tooltip) * tipStep;
-        node.hint += ((isHovered && canBuy ? 1.0 : 0.0) - node.hint) * tipStep;
+        node.hint += ((showHint ? 1.0 : 0.0) - node.hint) * tipStep;
     }
     flash_ -= flash_ * ease(dtMs, kFlashRate);
     badgeTip_ += ((live && badgeHit.contains(mouse) ? 1.0 : 0.0) - badgeTip_) * tipStep;
@@ -1396,7 +1418,9 @@ bool TalentsPanel::render(MenuContext& ctx) {
                      rows, node.tooltip);
         }
         if (node.hint > 1e-3) {
-            const std::vector<TipRow> rows = {{kTipBodySize, {{"HOLD to upgrade"}}}};
+            const std::string hint =
+                owned(node) ? refundHint(profile, node.skill, node.tier) : "HOLD to upgrade";
+            const std::vector<TipRow> rows = {{kTipBodySize, {{hint}}}};
             const Vec2 size = tipSize(rows);
             paintTip(canvas, {tipLeft(node.at.x, size.x, viewWidth), node.at.y + kTipBelow}, rows,
                      node.hint);

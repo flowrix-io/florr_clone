@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    133; // A slot report can carry Terminal's current form.
+    134; // RefundSkill removes an owned talent and its dependents.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.
@@ -361,6 +361,7 @@ enum class ClientMessage : std::uint8_t {
                             ///< picked. Unanswered. (Version 127.)
     DeleteChat,             ///< u64 messageId -- remove a received player message
                             ///< as an admin or chat moderator. (Version 130.)
+    RefundSkill,            ///< u8 skillId, u8 tier -- refund this tier and its dependents
 };
 
 enum class ServerMessage : std::uint8_t {

@@ -1584,8 +1584,7 @@ class GalleryPanel {
 /// The talent tree: florr's Talents window (menu_talents.cpp), read out of
 /// its client. A 650-square window at x = 95, its bottom 20 above the view's,
 /// rising from below and fading in on florr's open ease; inside, the tree on
-/// florr's grid, dragged sideways to scroll, and a node is bought by holding
-/// it down.
+/// florr's grid, dragged sideways to scroll. Holding a node buys or refunds it.
 class TalentsPanel {
   public:
     // Render the talents panel.
@@ -1608,6 +1607,7 @@ class TalentsPanel {
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
+    enum class Action { None, Upgrade, Refund };
     struct Node {
         SkillId skill = SkillId::Damage;
         int tier = 0;
@@ -1615,17 +1615,16 @@ class TalentsPanel {
         Vec2 grid;
         /// Where it was drawn this frame, in the view.
         Vec2 at;
-        /// Eased 0..1: grown under the cursor, the tooltip, the "HOLD to
-        /// upgrade" hint.
+        /// Eased 0..1: grown under the cursor, the tooltip and the hold hint.
         double hover = 0;
         double tooltip = 0;
         double hint = 0;
-        /// The size wobble while it is held (and until its purchase lands),
+        /// The size wobble while it is held (and until its request lands),
         /// and the pulse once it has.
         double wobble = 0;
         double pulse = 0;
-        /// Bought by a hold and not yet confirmed by the server.
-        bool requested = false;
+        /// The action awaiting confirmation in the server's profile.
+        Action pending = Action::None;
         double requestedMs = 0;
     };
 
@@ -1644,12 +1643,11 @@ class TalentsPanel {
     bool scrollSet_ = false;
     bool dragging_ = false;
     double dragLastX_ = 0;
-    /// The node a press landed on, how long it has been held, and whether
-    /// this hold already bought it.
+    /// A press can only perform the action offered when it began.
     int pressedNode_ = -1;
     int hoveredNode_ = -1;
     double holdMs_ = 0;
-    bool holdBought_ = false;
+    Action pressedAction_ = Action::None;
     /// The TP badge's tooltip, and the flower's bulge after a purchase.
     double badgeTip_ = 0;
     double flash_ = 0;

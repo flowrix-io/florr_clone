@@ -78,6 +78,8 @@ const char* clientMessageName(std::uint8_t id) {
             return "ping";
         case net::ClientMessage::UpgradeSkill:
             return "upgradeSkill";
+        case net::ClientMessage::RefundSkill:
+            return "refundSkill";
         case net::ClientMessage::ResetSkills:
             return "resetSkills";
         case net::ClientMessage::BuyPetal:

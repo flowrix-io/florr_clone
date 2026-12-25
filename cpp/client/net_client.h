@@ -1029,6 +1029,8 @@ class NetClient : public net::TransportHandler {
     /// Request a skill upgrade.
     /// Time O(bytes + frames), space O(bytes).
     void requestUpgradeSkill(SkillId skill, int tier);
+    /// Refunds an owned tier and any tiers that require it.
+    void requestRefundSkill(SkillId skill, int tier);
     // Request a skill reset.
     // Time O(bytes + frames), space O(bytes).
     void requestResetSkills();
