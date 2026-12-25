@@ -1579,6 +1579,19 @@ TEST(the_console_cannot_spawn_an_eternal_while_its_biome_clock_cools_down) {
     CHECK(say(h, client, "/admin spawn bee super"));
     CHECK(sawText(client, "Spawned super bee"));
     CHECK(liveOfRarity(Rarity::Super) > supers);
+
+    // The same cooling clocks let a whole batch of dummies through. They
+    // must still be unchanged after the population pass records live bosses.
+    const std::string clocksBefore = h.server.database().storedTable("bossClocks").dump();
+    CHECK(say(h, client, "/admin spawn target_dummy unique 1000 1000"));
+    CHECK(sawText(client, "Spawned unique target_dummy"));
+    CHECK(say(h, client, "/admin spawn target_dummy apex 1000 1000 2"));
+    CHECK(sawText(client, "Spawned 2x apex target_dummy"));
+    h.clock += kPopulationIntervalMillis;
+    h.step(1, {&client});
+    CHECK_EQ(liveOfRarity(Rarity::Eternal), 1);
+    CHECK_EQ(liveOfRarity(Rarity::Apex), 2);
+    CHECK_EQ(h.server.database().storedTable("bossClocks").dump(), clocksBefore);
 }
 
 // Check that a full admin named a19kisme is held to the boss clock.

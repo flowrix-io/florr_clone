@@ -414,13 +414,13 @@ bool zoneInView(const Rect& bounds, Realm realm, const std::vector<SpawnSystem::
     return false;
 }
 
-/// True when `e` is a whole animal rather than a piece of one: anything
-/// without a body chain, or the head a chain was built from. A centipede's
-/// segments carry its tier, and counting them as more of it would make one
-/// eternal centipede a crowd of them.
-/// Check for a whole animal.
+/// Only independent mobs occupy the biome's boss slots. Fixtures are always
+/// available, and queens, Universal helpers and segments belong to their parent.
 /// Time O(1), space O(1).
-bool isWholeAnimal(World& world, Entity e) {
+bool countsAsBiomeBoss(const World& world, Entity e) {
+    if (world.has<PermanentFixture>(e) || world.has<NestQueen>(e) || world.has<UniversalEvent>(e)) {
+        return false;
+    }
     const BodySegment* link = world.tryGet<BodySegment>(e);
     return link == nullptr || link->chainHead == e;
 }
@@ -1485,7 +1485,8 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // because that is the tier the mob would actually stand at; roots only,
     // as with the announcement, because a centipede's segments carry the
     // head's tier and the head was already let in.
-    if (depth == 0 && clockGated && bossCooldownLeft(rarity, realm, nowMillis) > 0.0) {
+    if (depth == 0 && clockGated && !config.neverAmbient &&
+        bossCooldownLeft(rarity, realm, nowMillis) > 0.0) {
         return NULL_ENTITY;
     }
 
@@ -1582,6 +1583,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     world.add<Bounty>(e, std::move(bounty));
 
     world.add<AmbientMob>(e, AmbientMob{nowMillis, zone, nextSpawnOrder_++});
+    if (config.neverAmbient) world.add<PermanentFixture>(e);
     if (netIds != nullptr) world.add<NetId>(e, NetId{netIds->next()});
 
     // The census is the population of the authored MAPS, every one of them --
@@ -3122,8 +3124,7 @@ bool SpawnSystem::topBossTaken(World& world, Rarity rarity, Realm realm) {
     // Process each mob.
     // Callback time O(1), space O(1).
     ambient_->each([&](Entity e, MobTag&, Transform& transform, Body&, MobType& type, AmbientMob&) {
-        if (taken || type.rarity != rarity || !isWholeAnimal(world, e)) return;
-        if (world.has<NestQueen>(e) || world.has<UniversalEvent>(e)) return;
+        if (taken || type.rarity != rarity || !countsAsBiomeBoss(world, e)) return;
         taken = isWorldRealm(transform.realm) && biomeKey(transform.realm) == key;
     });
     return taken;
@@ -3144,10 +3145,7 @@ void SpawnSystem::noteStandingBosses(World& world, const CommandBuffer& commands
     ambient_->each([&](Entity e, MobTag&, Transform& transform, Body&, MobType& type,
                        AmbientMob& ambient) {
         if (type.rarity != Rarity::Eternal && type.rarity != Rarity::Apex) return;
-        if (!isWorldRealm(transform.realm) || !isWholeAnimal(world, e)) return;
-        // Queens and Universal helpers belong to their encounter, not to
-        // the biome's one ordinary Eternal/Apex slot.
-        if (world.has<NestQueen>(e) || world.has<UniversalEvent>(e)) return;
+        if (!isWorldRealm(transform.realm) || !countsAsBiomeBoss(world, e)) return;
         topBosses_.push_back(TopBoss{biomeKey(transform.realm), type.rarity, ambient.spawnOrder, e});
     });
     for (BiomeBossClock& clock : bossClocks_)

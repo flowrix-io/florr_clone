@@ -355,8 +355,10 @@ inline constexpr double kQuietBossChance = 0.03;
 /// spawnMob itself charges nothing; the operator's console, alone among the
 /// other paths, spends the clock for a boss it places (chargeBossClock), so an
 /// admin's eternal counts as that biome's eternal for the next cooldown.
+/// Target dummies are permanent fixtures at every tier. They bypass the
+/// cooldown, leave it unchanged and never occupy a biome's boss slot.
 ///
-/// A biome holds at most ONE live eternal and ONE live apex, however they got
+/// A biome holds at most ONE live eternal boss and ONE live apex boss, however they got
 /// there. A clock whose tier is already standing in its biome does not roll
 /// at all (it stays ready for when that one dies), and if two ever do stand
 /// in one biome -- an operator's spawn on top of a wild one, say -- the one
@@ -560,8 +562,8 @@ class SpawnSystem {
                       CommandBuffer& commands);
 
     /// Places one mob, with its nest escorts if it has any, and returns it.
-    /// NULL_ENTITY when `mobIndex` names nothing, or when it is an eternal or an
-    /// apex its biome's clock is not ready for (bossCooldownLeft).
+    /// NULL_ENTITY when `mobIndex` names nothing, or when it is an eternal or
+    /// apex boss its biome's clock is not ready for (bossCooldownLeft).
     ///
     /// `position` is a request, not a promise: it is pushed out of the terrain
     /// before use, so a caller may hand over a point in a wall and still get a
@@ -863,8 +865,8 @@ class SpawnSystem {
     /// `realm`'s biome: what is left on that biome's clock for an eternal or an
     /// apex. Zero for every other tier, for a ready clock, and for a realm no
     /// staged map claims -- the arena, the maze, a harness with no maps --
-    /// which is not a biome and keeps no clock. Anything above zero is a spawn
-    /// spawnMobAt refuses.
+    /// which is not a biome and keeps no clock. A positive wait applies to
+    /// clock-gated bosses only.
     /// Get the boss cooldown left.
     /// Time O(1), space O(1).
     double bossCooldownLeft(Rarity rarity, Realm realm, double nowMillis) const;

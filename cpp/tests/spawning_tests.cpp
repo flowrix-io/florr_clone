@@ -3424,6 +3424,26 @@ TEST(an_eternal_or_apex_asked_for_during_its_cooldown_never_appears) {
     CHECK_EQ(onlyClock(world.sim).eternalReadyMillis, world.sim.now);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_target_dummy_bypasses_the_boss_clock_and_leaves_the_boss_slot_free) {
+    SuperBand band;
+    band.deal();
+    Sim& sim = band.sim;
+    const auto dummy = shipped().mobIndex("target_dummy");
+    for (const Rarity tier : {Rarity::Eternal, Rarity::Apex}) {
+        CHECK(sim.spawner.bossCooldownLeft(tier, Realm::Overworld, sim.now) > 0.0);
+        const Entity post = sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), dummy, tier,
+                                                 kCentre, Realm::Overworld, sim.now, sim.rng);
+        CHECK(post != NULL_ENTITY);
+        const auto boss = sim.spawner.triggerSpawn(sim.world, sim.terrain, shipped(),
+                                                   {Realm::Overworld}, tier, sim.rng, sim.now);
+        CHECK_EQ(boss.outcome, SpawnSystem::TriggeredSpawn::Outcome::Placed);
+        sim.jump(kPopulationIntervalMillis, {});
+        CHECK(sim.world.isAlive(post));
+        CHECK(sim.world.isAlive(boss.entity));
+    }
+}
+
 // Check that charging a clock restarts only that tier in that biome.
 // Time O(T), space O(S) (including SuperBand() and deal()).
 TEST(charging_a_clock_restarts_only_that_tier_in_that_biome) {

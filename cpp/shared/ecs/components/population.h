@@ -67,6 +67,10 @@ struct NestWaves {
     std::vector<Entity> children;
 };
 
+/// A target dummy placed as a mob. It belongs to the population but never
+/// occupies the biome's Eternal or Apex slot.
+struct PermanentFixture {};
+
 /// A boss whose spawn was not announced (kQuietBossChance), so its defeat is
 /// not either: chat never mourns a boss nobody was told about. Set once at the
 /// spawn and carried to whatever the mob turns or divides into, so the answer
@@ -77,4 +81,5 @@ struct QuietBoss {};
 
 FLIX_COMPONENT(flix::AmbientMob);
 FLIX_COMPONENT(flix::NestWaves);
+FLIX_COMPONENT(flix::PermanentFixture);
 FLIX_COMPONENT(flix::QuietBoss);

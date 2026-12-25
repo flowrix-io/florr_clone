@@ -199,21 +199,20 @@ void GameServer::AdminCommand::spawn() {
     }
 
     if (mobIndex != kInvalidIndex && knownRarity) {
-        // The console is held to the biome's boss clocks like every other
-        // path: while one is cooling down, spawnMob refuses its tier
-        // outright. Asked here only so the operator is told why nothing
-        // appeared -- at the tier the mob would really stand at, its own
-        // floor included.
-        const Rarity standing = clampLadderRarity(
-            std::max(rarityIndex(rarity), rarityIndex(content().mob(mobIndex).minRarity)));
+        // Check the same tier and fixture exemption as spawnMob so the
+        // operator sees why a boss was refused. Dummies never spend a clock.
+        const MobConfig& config = content().mob(mobIndex);
+        const Rarity standing =
+            clampLadderRarity(std::max(rarityIndex(rarity), rarityIndex(config.minRarity)));
         if (barredFromPrestige(standing) && server.spawning_->prestigeRealm(spawnRealm)) {
             out(std::string("Refused: no ") + adminRarityName(standing) +
                 " can stand in a prestige biome");
             return;
         }
+        const bool usesBossClock = !config.neverAmbient;
         const double cooling =
             server.spawning_->bossCooldownLeft(standing, spawnRealm, server.clockMillis_);
-        if (cooling > 0.0) {
+        if (usesBossClock && cooling > 0.0) {
             const std::string biome = server.biomeOfRealm(spawnRealm);
             out(std::string("Refused: ") + (biome.empty() ? "this biome" : server.biomeLabel(biome)) +
                 "'s " + adminRarityName(standing) + " clock is cooling down (ready in " +
@@ -250,7 +249,7 @@ void GameServer::AdminCommand::spawn() {
         // full cooldown. Charged once, after the whole batch: charging on
         // the first would have spawnMob refuse the rest of `amount`, and
         // the extras of a batch are the population pass's to cull anyway.
-        if (placedAny) {
+        if (placedAny && usesBossClock) {
             server.spawning_->chargeBossClock(standing, spawnRealm, server.clockMillis_);
             server.persistBossClocks();
         }
