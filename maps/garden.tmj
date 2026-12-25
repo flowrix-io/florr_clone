@@ -942,6 +942,21 @@
     "visible": true,
     "properties": [
     ]
+}, {
+    "id": 71,
+    "name": "Bounty Keeper",
+    "point": true,
+    "x": 12032,
+    "y": 30890,
+    "width": 0,
+    "height": 0,
+    "rotation": 0,
+    "type": "npc",
+    "visible": true,
+    "properties": [
+        { "name": "npc", "type": "string", "value": "bounty_keeper" },
+        { "name": "rarity", "type": "string", "value": "common" }
+    ]
 }],
          "opacity":1,
          "type":"objectgroup",
