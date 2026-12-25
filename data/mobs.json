@@ -3170,12 +3170,12 @@
         "size": 1.5,
         "speed": 0,
         "cooldown": 2000,
-        "color": "#FFE763",
+        "color": "#2BFFA3",
         "image": "$trader",
         "ai_type": "passive",
         "npc": {
             "service": "kill_coins",
-            "still": true
+            "still": false
         },
         "xp": {
             "common": 0,
