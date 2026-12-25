@@ -1556,7 +1556,7 @@ std::vector<PetalConfig::RarityBuff> parseRarityBuffs(Ctx& ctx, const Json& src)
     }
     static const char* const kFields[] = {
         "damage",          "health",   "critDamage", "heal",         "poisonArmor",
-        "attractionRange", "reloadMs", "extraPets",  "healsOwnPets",
+        "attractionRange", "reloadMs", "extraPets",  "healsOwnPets", "mana",
     };
     for (const std::string& key : node.keys()) {
         Rarity tier = Rarity::Common;
@@ -1583,6 +1583,7 @@ std::vector<PetalConfig::RarityBuff> parseRarityBuffs(Ctx& ctx, const Json& src)
         buff.health = ctx.range(entry, "health", 1.0, 0.0, 1000.0);
         buff.critDamage = ctx.range(entry, "critDamage", 1.0, 0.0, 1000.0);
         buff.heal = ctx.range(entry, "heal", 1.0, 0.0, 1000.0);
+        buff.mana = ctx.range(entry, "mana", 1.0, 0.0, 1000.0);
         buff.poisonArmor = ctx.range(entry, "poisonArmor", 1.0, 0.0, 1000.0);
         buff.attractionRange = ctx.range(entry, "attractionRange", 1.0, 0.0, 1000.0);
         buff.reloadMillis = ctx.range(entry, "reloadMs", 0.0, 0.0, kMaxDurationMillis);
@@ -1711,6 +1712,9 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.burstManaChargeMillis = ctx.range(src, "burstManaChargeMs", 0.0, 0.0, kMaxDurationMillis);
     p.passiveMana = ctx.range(src, "passiveMana", 0.0, 0.0, kMaxBaseStat);
     p.requiredMana = ctx.range(src, "requiredMana", 0.0, 0.0, kMaxBaseStat);
+    p.manaCostGrowth = ctx.range(src, "manaCostGrowth", 0.0, 0.0, 10.0);
+    p.unshotDamage = ctx.range(src, "unshotDamage", 1.0, 0.0, 1.0);
+    p.maxEquipped = ctx.integer(src, "maxEquipped", 0, 0, kLoadoutActiveSlots);
     p.lightningDamage = ctx.boolean(src, "lightningDamage");
     if (src.contains("element")) {
         const std::string name = ctx.text(src, "element");

@@ -1557,6 +1557,12 @@ bool App::handleClientCommand(const std::string& message) {
 // Drawing
 // ---------------------------------------------------------------------------
 
+// Get the chat area.
+// Time O(1), space O(1).
+Rect App::chatArea() const {
+    return {kChatX, window_.height() - kChatTabsUp, kChatPanelWidth, kChatTabsUp};
+}
+
 // Render the chat.
 // Time O(n^2 + T), space O(bytes + S) (amortized).
 void App::drawChat(Canvas& canvas, double time) {

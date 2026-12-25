@@ -535,6 +535,9 @@ class App {
     void drawSquadInvite(Canvas&);
     /// The AFK check card (client/afk_view.h), drawn and stepped together.
     void drawAfkCheck(Canvas&);
+    /// All the ground the chat can take, open or closed: the transcript, the
+    /// channel strip over it and the line under it.
+    Rect chatArea() const;
     /// Answers a press on the card's buttons. True when the press landed on
     /// the card at all, so it is not also a swing.
     /// Respond to a squad invitation.

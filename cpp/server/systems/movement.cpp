@@ -31,6 +31,18 @@ constexpr double kMinEnvScale = 1e-4;
 /// homes nor updates its facing.
 constexpr double kMinProjectileSpeed = 1e-3;
 
+// Get the dot product.
+// Time O(1), space O(1).
+double dotOf(Vec2 a, Vec2 b) { return a.x * b.x + a.y * b.y; }
+
+/// How much of its own stride a mob can lose to everything lighter leaning on
+/// it. See separateMobs.
+constexpr double kLighterLeanShare = 0.25;
+
+/// How many times a tick the mobs on a moon are put back out of it. More than
+/// once, because each mob that moves the moon moves it into the others.
+constexpr int kMoonContactPasses = 3;
+
 /// A coasting moon slower than this, in units a second, has stopped.
 constexpr double kMinCoastSpeed = 1e-3;
 
@@ -352,7 +364,10 @@ void MovementSystem::runWorldPhase(World& world, const Terrain& terrain, double 
     // Separation last, once everything has moved -- the reference resolves
     // mob-vs-mob overlap in its combat phase for the same reason. A pass run
     // before the movers would have its work undone the same tick.
-    separateMobs(world, terrain);
+    separateMobs(world, terrain, dt);
+    // And the moons after that, off the separation pass's own grid, so what
+    // they are solid against is where the mobs finally stand.
+    collideMoons(world, terrain, dt);
 }
 
 // Collect the NPC discs.
@@ -486,7 +501,6 @@ void MovementSystem::movePlayers(World& world, const Terrain& terrain, double no
         // displacement changes both acceleration and the wall trajectory.
         motion.velocity = velocity;
     });
-    storeLooseDiscs(world);
 }
 
 // Push out of NPCs.
@@ -1002,7 +1016,7 @@ void MovementSystem::buildSeparationSet(World& world) {
 
 // Push overlapping mobs apart.
 // Time O(mobs + cells + candidates), space O(mobs + candidates) (quadratic time if every mob overlaps).
-void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
+void MovementSystem::separateMobs(World& world, const Terrain& terrain, double dt) {
     buildSeparationSet(world);
     if (separationSet_.empty()) return;
 
@@ -1059,14 +1073,23 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
             if (other.emergingFrom == self.entity) continue;
             if (!(distance > 0.0)) continue;
 
-            // A pet and a wild mob: each takes half the overlap, whole -- out
-            // to half the buffer, so the pair still TOUCHES for the contact
-            // pass (whose reach is the radii plus the whole buffer) and a pet
-            // held off a mob still bites it.
+            // A pet and a wild mob: the overlap goes whole -- out to half the
+            // buffer, so the pair still TOUCHES for the contact pass (whose
+            // reach is the radii plus the whole buffer) and a pet held off a
+            // mob still bites it. By rarity mass: two of one tier take half
+            // each, and otherwise the lighter takes all of it, so it never
+            // sinks in, while the heavier is only leaned on (leanPush).
             if (self.pet != other.pet) {
                 const double solid = self.radius + other.radius + kMobCollisionBuffer * 0.5;
                 if (distance < solid) {
-                    self.hardPush -= toOther * ((solid - distance) * 0.5 / distance);
+                    const Vec2 away = toOther * (-(solid - distance) / distance);
+                    if (self.mass == other.mass) {
+                        self.hardPush += away * 0.5;
+                    } else if (self.mass < other.mass) {
+                        self.hardPush += away;
+                    } else {
+                        self.leanPush += away * (other.mass / (self.mass + other.mass));
+                    }
                 }
                 continue;
             }
@@ -1091,9 +1114,13 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
                 tether->emerging = false;
             }
         }
-        if (entry.push.x == 0.0 && entry.push.y == 0.0 && entry.hardPush.x == 0.0 &&
-            entry.hardPush.y == 0.0)
-            continue;
+        // Everything lighter leaning on it, together, slows a mob by no more
+        // than this much of its own stride: a pack of eternal pets does not
+        // walk an apex boss backwards.
+        const Motion* motion = world.tryGet<Motion>(entry.entity);
+        const double stride = motion != nullptr ? motion->velocity.length() * dt : 0.0;
+        const Vec2 hard = entry.hardPush + entry.leanPush.clampedLength(stride * kLighterLeanShare);
+        if (entry.push.x == 0.0 && entry.push.y == 0.0 && hard.x == 0.0 && hard.y == 0.0) continue;
         Transform* transform = world.tryGet<Transform>(entry.entity);
         if (!transform) continue;
         // Separation must not shove a mob into a wall. This runs after the
@@ -1101,7 +1128,7 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
         // push is stepped, not resolved in one go: it can be longer than a
         // point is allowed to plunge into a thin wall in one substep.
         Vec2 position = entry.position;
-        stepCollide(terrain, entry.realm, position, entry.push.clampedLength(cap) + entry.hardPush,
+        stepCollide(terrain, entry.realm, position, entry.push.clampedLength(cap) + hard,
                     kMobWallRadius, 1.0);
         transform->position = position;
     }
@@ -1129,6 +1156,95 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
             transform->position = position;
         }
     }
+}
+
+// Collide the moons with the wild mobs.
+// Time O(moons * candidates + T), space O(moons + candidates).
+void MovementSystem::collideMoons(World& world, const Terrain& terrain, double dt) {
+    looseDiscs_.clear();
+    // Collect matching moons.
+    // Callback time O(1), space O(1) (amortized).
+    queries_->ringAnchors.each([&](Entity e, RingAnchor&, Transform& transform, Motion&, Body& body) {
+        const Vec2 p = transform.position;
+        if (!std::isfinite(p.x) || !std::isfinite(p.y)) return;
+        if (std::fabs(p.x) > kMaxSaneWorldCoord || std::fabs(p.y) > kMaxSaneWorldCoord) return;
+        looseDiscs_.push_back(
+            {e, p, sanitizeCollisionRadius(body.radius), bodyMass(&body), transform.realm});
+    });
+    if (looseDiscs_.empty()) return;
+    const ContentRegistry& registry = content();
+
+    for (LooseDisc& moon : looseDiscs_) {
+        // The grid holds where the mobs stood before separation moved them, and
+        // the moon itself is pushed about below, so it looks a little wider.
+        separationGrid_.query(moon.realm, moon.position, moon.radius + 2.0 * kMoonMaxPushPerTick,
+                              separationCandidates_);
+        for (int pass = 0; pass < kMoonContactPasses; ++pass) {
+            bool touched = false;
+            for (const Entity mob : separationCandidates_) {
+                const std::uint32_t index = entityIndex(mob);
+                const std::uint32_t slot =
+                    index < separationSlot_.size() ? separationSlot_[index] : kNoSeparationEntry;
+                if (slot == kNoSeparationEntry) continue;
+                const SeparationEntry& entry = separationSet_[slot];
+                // Its own side's pets walk through it as the flowers do.
+                if (entry.entity != mob || entry.noCollision || entry.pet) continue;
+                Transform* transform = world.tryGet<Transform>(mob);
+                if (transform == nullptr) continue;
+
+                const double reach = moon.radius + entry.radius;
+                const Vec2 offset = transform->position - moon.position;
+                const double gapSq = offset.lengthSq();
+                if (gapSq >= reach * reach) continue;
+                touched = true;
+                const double gap = std::sqrt(gapSq);
+                const Motion* motion = world.tryGet<Motion>(mob);
+                const Vec2 step = motion != nullptr ? motion->velocity * dt : Vec2{0, 0};
+
+                // A step long enough to carry the mob past the middle is put
+                // back on the side it came from, not helped out the far one.
+                Vec2 out = gap > 1e-9 ? offset * (1.0 / gap) : Vec2{1.0, 0.0};
+                double overlap = reach - gap;
+                const Vec2 before = offset - step;
+                if (dotOf(before, offset) < 0.0 && before.length() > 1e-9) {
+                    out = before.normalized();
+                    overlap = reach - dotOf(offset, out);
+                }
+                overlap = std::min(overlap, kMoonMaxPushPerTick);
+
+                // By rarity mass, and a mob that cannot walk never gives way.
+                // What a wall refuses the moon, the mob takes instead.
+                const bool anchored = anchoredAgainstKnockback(world, registry, mob);
+                const double moonShare = anchored ? 1.0 : entry.mass / (entry.mass + moon.mass);
+                const Vec2 stood = moon.position;
+                stepCollide(terrain, moon.realm, moon.position, out * (-overlap * moonShare),
+                            moon.radius, 1.0, true, true);
+                if (anchored) continue;
+                const double given = std::max(0.0, dotOf(stood - moon.position, out));
+                Vec2 shove = out * std::max(0.0, overlap - given);
+
+                // Round it rather than into it: the part of the mob's stride
+                // the moon stopped goes sideways instead, the way it was
+                // already leaning. Dead on, each mob keeps to a side of its own.
+                if (pass == 0) {
+                    const double into = -dotOf(step, out);
+                    if (into > 0.0) {
+                        const Vec2 side{-out.y, out.x};
+                        const double lean = dotOf(step, side);
+                        const double way = std::fabs(lean) > into * 0.02 ? (lean > 0.0 ? 1.0 : -1.0)
+                                           : (index & 1u) != 0           ? 1.0
+                                                                         : -1.0;
+                        shove += side * (way * into * (1.0 - moonShare));
+                    }
+                }
+                const bool walls = !universalPhasesWalls(world, terrain, mob, *transform);
+                stepCollide(terrain, moon.realm, transform->position, shove, kMobWallRadius, 1.0, walls,
+                            walls);
+            }
+            if (!touched) break;
+        }
+    }
+    storeLooseDiscs(world);
 }
 
 } // namespace flix

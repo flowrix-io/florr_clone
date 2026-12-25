@@ -3751,6 +3751,10 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         source.fromJelly = config.id == "jelly";
         source.fromHoney = config.id == "honey";
         source.elemental = config.elementalHit();
+        // A shooter touching with a petal it has not shot. One that deals
+        // nothing that way must not set off a reaction either.
+        source.damage *= config.unshotDamage;
+        if (config.unshotDamage <= 0.0) source.elemental = {};
         // A tomato hits harder the longer it has been out; a reload starts it
         // over, since the reload is a new petal.
         if (petalGrowsOverTime(config)) {

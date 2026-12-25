@@ -1217,6 +1217,15 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
                            std::to_string(dividerPieces(rarity)),
                        kStatGeneric);
         }
+        if (config.unshotDamage < 1.0) {
+            effectLine(config.unshotDamage <= 0.0
+                           ? std::string("No damage until shot")
+                           : "Damage before shot: " + exactNumber(config.unshotDamage * 100.0) + "%",
+                       kStatGeneric);
+        }
+        if (config.maxEquipped > 0) {
+            effectLine("Limit: " + std::to_string(config.maxEquipped) + " per build", kStatGeneric);
+        }
         if (config.projectile.present) {
             const int shots = rarity == Rarity::Admin
                                   ? std::min(32, std::max(1, config.projectile.count) * 3)

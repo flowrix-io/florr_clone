@@ -57,7 +57,7 @@ void applyDurabilityAndReload(PetalStats& stats, const PetalConfig& petal, Rarit
     } else if (petal.id == "glitch_lightning") {
         stats.health = 10.0;
     } else if (petal.id == "bubble" || petal.id == "magic_bubble") {
-        stats.reloadMillis *= std::pow(0.85, rarityIndex(tier));
+        stats.reloadMillis *= std::pow(petal.id == "bubble" ? 0.85 : 0.75, rarityIndex(tier));
         stats.reloadMillis = std::max(50.0, stats.reloadMillis);
     } else if (petalWardsHits(petal)) {
         stats.reloadMillis *= std::pow(0.7, std::min(rarityIndex(tier), 8));
@@ -240,6 +240,8 @@ void applyRarityBuffs(PetalStats& stats, const PetalConfig& petal, Rarity grade)
         stats.critDamage *= buff.critDamage;
         stats.heal *= buff.heal;
         stats.passiveHealPerSecond *= buff.heal;
+        stats.mana *= buff.mana;
+        stats.passiveManaPerSecond *= buff.mana;
         stats.modifiers.poisonArmor *= buff.poisonArmor;
         stats.modifiers.petalAttractionRadius *= buff.attractionRange;
         if (buff.reloadMillis > 0.0) stats.reloadMillis = buff.reloadMillis;
@@ -411,8 +413,15 @@ PetalStats buildPetalStats(const PetalConfig& petal, Rarity rarity, StatScaling 
     stats.mana = petal.burstMana * mana;
     stats.manaChargeMillis = petal.burstManaChargeMillis;
     stats.passiveManaPerSecond = petal.passiveMana * mana;
-    stats.requiredMana = petal.requiredMana * mana;
+    stats.requiredMana = petal.requiredMana * (petal.manaCostGrowth > 0.0 && !rift
+                                                   ? std::pow(petal.manaCostGrowth, ladderIndex(tier))
+                                                   : mana);
     stats.petManaCost = petal.petManaCost * mana;
+    if (!rift) {
+        stats.requiredMana *= petalManaCostScale(tier);
+        // The wand pays per squad, not per reload, and keeps the plain ladder.
+        if (!petal.petMobRandom) stats.petManaCost *= petalManaCostScale(tier);
+    }
 
     applyUtility(stats, petal, tier, heal);
     splitSlotStats(stats, petal, grade);

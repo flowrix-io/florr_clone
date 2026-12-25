@@ -1546,6 +1546,96 @@ TEST(a_moon_is_solid_to_a_wild_mob_however_fast_it_runs) {
     CHECK(charge(false) > 20.0);
 }
 
+// Check that a moon gives way by rarity and a mob walks round it.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_moon_gives_way_by_rarity_and_mobs_walk_round_it) {
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    if (!error.empty()) return;
+    const std::uint16_t ladybug = content().mobIndex("ladybug");
+    struct Run { double moonMoved; double mobAlong; double deepest; };
+    // Walk one mob at a target straight through a moon, from dead ahead.
+    const auto walk = [&](Rarity moonTier, Rarity mobTier, double speed) {
+        Fixture fx;
+        const Entity moon = fx.spawnLoose({5000, 5000}, 200.0);
+        fx.world.add<RingAnchor>(moon);
+        fx.world.add<Motion>(moon);
+        fx.world.get<Body>(moon).mass = rarityMass(moonTier);
+        const Entity mob = fx.spawnMob({4700, 5000}, 60.0, 4.0);
+        fx.world.add<MobType>(mob, MobType{ladybug, mobTier, 1.0});
+        const Vec2 target{6500, 5000};
+        double deepest = 0;
+        for (int i = 0; i < 8 * net::kTicksPerSecond; ++i) {
+            const Vec2 to = target - fx.positionOf(mob);
+            fx.world.get<Motion>(mob).velocity = to.length() > 20.0 ? to.normalized() * speed : Vec2{0, 0};
+            fx.step(1);
+            deepest = std::max(deepest, 260.0 - distance(fx.positionOf(moon), fx.positionOf(mob)));
+        }
+        return Run{distance(fx.positionOf(moon), {5000, 5000}), fx.positionOf(mob).x, deepest};
+    };
+    for (const double speed : {150.0, 400.0, 900.0}) {
+        const Run even = walk(Rarity::Apex, Rarity::Apex, speed);
+        const Run light = walk(Rarity::Apex, Rarity::Common, speed);
+        const Run heavy = walk(Rarity::Common, Rarity::Apex, speed);
+        for (const Run& run : {even, light, heavy}) CHECK(run.deepest < 1.0);
+        // The heavier the moon against the mob, the less it is moved.
+        CHECK(light.moonMoved < even.moonMoved);
+        CHECK(even.moonMoved < heavy.moonMoved);
+        // Not stuck behind it: the mob got round to its target.
+        if (speed >= 400.0) {
+            CHECK(light.mobAlong > 6400.0);
+            CHECK(even.mobAlong > 6400.0);
+        } else {
+            CHECK(light.mobAlong > 5300.0);
+        }
+    }
+}
+
+// Check that lighter pets do not walk a boss backwards.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(eternal_pets_only_slow_an_apex_mob_and_equal_ones_still_hold_it) {
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    if (!error.empty()) return;
+    const std::uint16_t ladybug = content().mobIndex("ladybug");
+    // Three pets charge a boss that is walking at them.
+    const auto advance = [&](Rarity petTier, int pets) {
+        Fixture fx;
+        const Entity boss = fx.spawnMob({5000, 5000}, 200.0, 9.0);
+        fx.world.add<MobType>(boss, MobType{ladybug, Rarity::Apex, 1.0});
+        const Entity owner = fx.world.create();
+        std::vector<Entity> pack;
+        for (int i = 0; i < pets; ++i) {
+            const Entity pet = fx.spawnMob({5300, 4900.0 + 100.0 * i}, 60.0, 3.0);
+            fx.world.add<MobType>(pet, MobType{ladybug, petTier, 1.0});
+            fx.world.add<Pet>(pet, Pet{owner});
+            pack.push_back(pet);
+        }
+        double furthestBack = 0, deepest = 0;
+        for (int i = 0; i < 3 * net::kTicksPerSecond; ++i) {
+            fx.world.get<Motion>(boss).velocity = {150.0, 0};
+            for (const Entity pet : pack) {
+                fx.world.get<Motion>(pet).velocity =
+                    (fx.positionOf(boss) - fx.positionOf(pet)).normalized() * 450.0;
+            }
+            fx.step(1);
+            furthestBack = std::min(furthestBack, fx.positionOf(boss).x - 5000.0);
+            if (i > 5) {
+                for (const Entity pet : pack)
+                    deepest = std::max(deepest, 260.0 - distance(fx.positionOf(boss), fx.positionOf(pet)));
+            }
+        }
+        // The pets stay on its skin instead of sinking into it.
+        CHECK(deepest < 60.0);
+        CHECK(furthestBack > -1.0 || petTier != Rarity::Eternal);
+        return fx.positionOf(boss).x - 5000.0;
+    };
+    // 450 is what it covers alone; a pack slows it by a quarter at most.
+    CHECK(advance(Rarity::Eternal, 3) > 450.0 * 0.74);
+    CHECK(advance(Rarity::Common, 8) > 450.0 * 0.74);
+    CHECK(advance(Rarity::Apex, 3) < 200.0);
+}
+
 TEST(an_npc_never_gives_way_to_a_loose_petal_and_two_slabs_split_evenly) {
     Fixture fx;
     // Look up the NPC.

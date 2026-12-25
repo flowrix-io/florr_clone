@@ -38,20 +38,41 @@ struct State {
     Rect card;                    ///< last drawn, for the input pass
     double spotX = 0.5;           ///< where on the screen the card is, 0 to 1
     double spotY = 0.5;
+    double spotSide = 0.5;        ///< which side of the chat it is on, 0 to 1
+    double scale = 1.0;           ///< drawn this much smaller to fit beside the chat
 };
 
 /// The least gap between the card and a side of the screen.
 inline constexpr double kEdge = 16.0;
 
 /// Where a card `w` by `h` goes on a screen `viewW` by `viewH`: at this check's
-/// own spot, whole on the screen. Asked every frame, so a window made smaller
-/// brings the card in with it. A screen too small for it has it centred.
-inline Rect placeCard(const State& s, double viewW, double viewH, double w, double h) {
-    const auto along = [](double spot, double view, double size) {
-        const double room = view - size - kEdge * 2;
-        return room <= 0 ? (view - size) * 0.5 : kEdge + room * std::clamp(spot, 0.0, 1.0);
+/// own spot, whole on the screen and clear of `chat`, which stands on the
+/// bottom edge. Above it or beside it, in proportion to the room there is, and
+/// drawn smaller (State::scale) where neither side takes it whole. Asked every
+/// frame, so a window made smaller brings the card in with it.
+inline Rect placeCard(State& s, double viewW, double viewH, double w, double h, const Rect& chat) {
+    const Rect all{kEdge, kEdge, viewW - kEdge * 2, viewH - kEdge * 2};
+    const double right = chat.x + chat.w + kEdge;
+    const Rect sides[2] = {{all.x, all.y, all.w, chat.y - kEdge * 2},
+                           {right, all.y, viewW - kEdge - right, all.h}};
+    const auto fit = [&](const Rect& r) {
+        return std::clamp(std::min(r.w / w, r.h / h), 0.0, 1.0);
     };
-    return {along(s.spotX, viewW, w), along(s.spotY, viewH, h), w, h};
+    const auto spare = [&](const Rect& r) {
+        return fit(r) < 1.0 ? 0.0 : (r.w - w + 1.0) * (r.h - h + 1.0);
+    };
+    Rect in = all;
+    if (chat.w > 0 && chat.h > 0) {
+        const double above = spare(sides[0]), beside = spare(sides[1]);
+        if (above + beside > 0) in = s.spotSide * (above + beside) < above ? sides[0] : sides[1];
+        else in = fit(sides[0]) >= fit(sides[1]) ? sides[0] : sides[1];
+    }
+    s.scale = std::max(0.3, fit(in));
+    const double cw = w * s.scale, ch = h * s.scale;
+    const auto along = [](double from, double room, double size, double spot) {
+        return from + std::max(0.0, room - size) * std::clamp(spot, 0.0, 1.0);
+    };
+    return {along(in.x, in.w, cw, s.spotX), along(in.y, in.h, ch, s.spotY), cw, ch};
 }
 
 inline State& state() {
@@ -96,6 +117,7 @@ inline bool take(const std::string& text) {
     std::uniform_real_distribution<double> anywhere(0.0, 1.0);
     fresh.spotX = anywhere(random);
     fresh.spotY = anywhere(random);
+    fresh.spotSide = anywhere(random);
     s = fresh;
     resetDot(s);
     return true;
@@ -116,6 +138,16 @@ inline double secondsLeft(double now) {
     return std::max(0.0, s.secondsGiven - (now - s.openedAt));
 }
 
+/// The line that tells the server the card is on the screen, once, on the first
+/// frame it is drawn: the time to finish it runs from there. Else "".
+inline std::string shownLine(double now) {
+    State& s = state();
+    if (!s.open || s.openedAt >= 0) return "";
+    s.openedAt = now;
+    return std::string(afk_check::kAnswerVerb) + " " + std::to_string(s.id) + " " +
+           afk_check::kShownWord;
+}
+
 /// One frame of input, the pointer in CELLS from the grid's top-left corner.
 /// Returns the chat line to send when the dot reaches the end, else "".
 ///
@@ -124,7 +156,6 @@ inline double secondsLeft(double now) {
 inline std::string step(afk_check::Point pointer, bool down, bool pressed, double now) {
     State& s = state();
     if (!s.open || s.path.size() < 2) return "";
-    if (s.openedAt < 0) s.openedAt = now;
     if (s.sent) return "";
     const afk_check::Point end = afk_check::centre(s.path.back());
     if (!s.dragging) {

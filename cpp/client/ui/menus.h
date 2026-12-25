@@ -1084,6 +1084,13 @@ class CraftingPanel {
     /// Time O(1), space O(1).
     void animate(double dtMs);
 
+    /// A petal pressed in the grid and still held: once it has been for
+    /// kHoldAllSeconds, its whole stack goes in -- shift, for a phone.
+    bool holding_ = false;
+    std::uint16_t holdPetal_ = kNoPetal;
+    Rarity holdRarity_ = Rarity::Common;
+    double holdSince_ = 0;
+    Vec2 holdAt_;
     SlotGrid grid_;
     /// The bag as it stood when Craft was pressed, less what went into the
     /// ring: what the grid shows until the outcome is revealed, so the

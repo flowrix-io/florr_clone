@@ -1053,6 +1053,7 @@ struct PetalConfig {
         double health = 1.0;
         double critDamage = 1.0;      ///< a claw's clawCritDamage
         double heal = 1.0;            ///< burst and passive heal
+        double mana = 1.0;            ///< burst and passive mana
         double poisonArmor = 1.0;     ///< the poisonArmor modifier (lotus)
         double attractionRange = 1.0; ///< the petalAttractionRadius modifier (lentil)
         double reloadMillis = 0.0;
@@ -1271,6 +1272,16 @@ struct PetalConfig {
     /// paid for stays off the ring until the pool can cover it, then returns
     /// at once. Charged per grain, so a clump of four is four payments.
     double requiredMana = 0;
+    /// What `requiredMana` multiplies by per tier, in place of the mana ladder's
+    /// doubling. 0 keeps the ladder.
+    double manaCostGrowth = 0;
+    /// The share of its damage a shooter deals by touch, still on the ring. The
+    /// shot itself always deals all of it.
+    double unshotDamage = 1.0;
+    /// The most copies on the active row that work at once, mimics of it
+    /// counted; the rest, from the right, put nothing on the ring
+    /// (petalPastLimit). 0 is no limit.
+    int maxEquipped = 0;
     /// Every hit this petal lands -- its body and its shots alike -- is
     /// lightning damage (DamageKind::Lightning), with no strike attached: the
     /// one victim touched, nothing chained. Blueberries.
@@ -2633,6 +2644,22 @@ inline EquippedPetal equippedPetal(const ContentRegistry& registry, const Loadou
         const LoadoutSlot& at = loadout.slots[static_cast<std::size_t>(i)];
         return EquippedPetal{at.configIndex, at.rarity, at.rarity, loadout.scaling};
     });
+}
+
+/// Whether active slot `slot` holds a copy past its petal's limit
+/// (PetalConfig::maxEquipped), counted from the left. Such a slot is worn like
+/// any other but puts nothing on the ring.
+/// Time O(items * items), space O(1).
+inline bool petalPastLimit(const ContentRegistry& registry, const Loadout& loadout, int slot) {
+    const EquippedPetal self = equippedPetal(registry, loadout, slot);
+    if (self.empty()) return false;
+    const int limit = registry.petal(self.configIndex).maxEquipped;
+    if (limit <= 0) return false;
+    int before = 0;
+    for (int i = 0; i < slot; ++i) {
+        if (equippedPetal(registry, loadout, i).configIndex == self.configIndex) ++before;
+    }
+    return before >= limit;
 }
 
 /// How many of the active row's slots field `configIndex`, as equipped -- a

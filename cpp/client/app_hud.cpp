@@ -399,11 +399,17 @@ void App::drawAfkCheck(Canvas& canvas) {
     constexpr double kCell = 34.0;
     const double gridW = afk_check::kCols * kCell;
     const double gridH = afk_check::kRows * kCell;
-    afk.card = afk_view::placeCard(afk, window_.width(), window_.height(), gridW + 40.0, gridH + 96.0);
-    const Rect card{afk.card.x, afk.card.y, afk.card.w, afk.card.h};
+    const std::string shown = afk_view::shownLine(timeSeconds_);
+    if (!shown.empty()) net_.sendChat(shown);
+    const Rect chat = chatArea();
+    afk.card = afk_view::placeCard(afk, window_.width(), window_.height(), gridW + 40.0, gridH + 96.0,
+                                   {chat.x, chat.y, chat.w, chat.h});
+    // Laid out from its own corner at full size, and scaled into place.
+    const Rect card{0, 0, gridW + 40.0, gridH + 96.0};
     const double gx = card.x + 20.0;
     const double gy = card.y + 66.0;
-    const Vec2 mouse{window_.mouseX(), window_.mouseY()};
+    const Vec2 mouse{(window_.mouseX() - afk.card.x) / afk.scale,
+                     (window_.mouseY() - afk.card.y) / afk.scale};
     const std::string answer = afk_view::step({(mouse.x - gx) / kCell, (mouse.y - gy) / kCell},
                                               window_.mouseDown(MouseButton::Left),
                                               window_.mousePressed(MouseButton::Left),
@@ -414,6 +420,8 @@ void App::drawAfkCheck(Canvas& canvas) {
         return Vec2{gx + p.x * kCell, gy + p.y * kCell};
     };
     canvas.save();
+    canvas.translate(static_cast<float>(afk.card.x), static_cast<float>(afk.card.y));
+    canvas.scale(static_cast<float>(afk.scale), static_cast<float>(afk.scale));
     panelCard(canvas, card, PanelSkin{}, 4.0);
     TextStyle title = labelStyle(18.0, kPaper);
     title.align = Align::Centre;

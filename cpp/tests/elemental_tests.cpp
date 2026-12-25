@@ -363,7 +363,7 @@ TEST(elemental_sticks_spend_mana_and_drop_only_through_the_elemental_stick_row) 
         CHECK_NEAR(data.petal(index).elementalHit().scale, 1.0, 1e-8);
         CHECK_NEAR(data.petalStats(index, Rarity::Common).damage, damage, 1e-8);
         CHECK_NEAR(data.petalStats(index, Rarity::Rare).damage, damage * petalStrengthScale(Rarity::Rare), 1e-8);
-        CHECK_NEAR(data.petalStats(index, Rarity::Common).requiredMana, 6.0, 1e-8);
+        CHECK_NEAR(data.petalStats(index, Rarity::Common).requiredMana, 11.0, 1e-8);
         CHECK_NEAR(data.petal(index).cooldownMillis, 900.0, 1e-8);
         CHECK(petalHasOwnSource(data.petal(index)));
         // Never a `random` row's pick and never named by a row: the
@@ -444,6 +444,45 @@ TEST(elemental_stick_of_glitch_upgrades_a_reaction_in_combat) {
     kit.run(ticksFor(25));
     CHECK(kit.times(Element::Glitch) > 0);
     CHECK(kit.times(Element::RapidVaporization) > 0);
+}
+
+// Check the mana petals' own rules: growth, buffs, the build limit and unshot damage.
+// Time O(T), space O(S).
+TEST(mana_petals_follow_their_own_balance_rules) {
+    const auto& data = testsupport::shippedContent();
+    // Get one petal's stats.
+    // Callback time O(1), space O(1).
+    const auto stats = [&](const char* id, Rarity r) { return data.petalStats(data.petalIndex(id), r); };
+    // A cast's cost keeps pace with the orb that feeds it, and halves at apex.
+    for (const Rarity r : {Rarity::Mythic, Rarity::Super, Rarity::Eternal, Rarity::Apex}) {
+        const double orb = stats("magic_orb", r).mana * (r == Rarity::Apex ? 0.5 : 1.0);
+        CHECK_NEAR(stats("magic_stinger", r).requiredMana / orb, 5.0 / 33.0, 1e-9);
+        CHECK_NEAR(stats("magic_missile", r).requiredMana / orb, 6.0 / 33.0, 1e-9);
+        CHECK_NEAR(stats("magic_peas", r).requiredMana / orb, 2.2 / 33.0, 1e-9);
+        CHECK_NEAR(stats("fire_stick", r).requiredMana / orb, 11.0 / 33.0, 1e-9);
+        CHECK_NEAR(stats("magic_stick", r).petManaCost / orb, 52.0 / 33.0, 1e-9);
+        CHECK_NEAR(stats("magic_wand", r).petManaCost, 5.555556 * petalManaScale(r), 1e-6);
+    }
+    CHECK_NEAR(stats("magic_leaf", Rarity::Super).passiveManaPerSecond, 10.2 * 128, 1e-6);
+    CHECK_NEAR(stats("magic_leaf", Rarity::Eternal).passiveManaPerSecond, 10.2 * 128 * 2.5, 1e-6);
+    CHECK_NEAR(stats("magic_leaf", Rarity::Apex).passiveManaPerSecond, 10.2 * 128 * 7.5, 1e-6);
+    CHECK_NEAR(stats("magic_orb", Rarity::Super).mana, 33.0 * 128, 1e-6);
+    CHECK_NEAR(stats("magic_orb", Rarity::Apex).mana, 33.0 * 512 * 1.45, 1e-6);
+    CHECK_NEAR(stats("magic_bubble", Rarity::Common).requiredMana, 20.0, 1e-9);
+    CHECK_NEAR(stats("magic_bubble", Rarity::Apex).requiredMana, 20.0 * std::pow(1.6, 9) * 1.45 / 2.0, 1e-6);
+    CHECK_NEAR(stats("magic_bubble", Rarity::Apex).reloadMillis, 1000.0 * std::pow(0.75, 9), 1e-6);
+
+    const std::uint16_t berry = data.petalIndex("magic_peas");
+    CHECK_EQ(data.petal(berry).unshotDamage, 0.0);
+    CHECK_NEAR(data.petal(data.petalIndex("magic_missile")).unshotDamage, 0.05, 1e-12);
+    Loadout bar;
+    for (const int slot : {1, 3, 4}) bar.slots[static_cast<std::size_t>(slot)].configIndex = berry;
+    CHECK(!petalPastLimit(data, bar, 0));
+    CHECK(!petalPastLimit(data, bar, 1));
+    CHECK(!petalPastLimit(data, bar, 3));
+    CHECK(petalPastLimit(data, bar, 4));
+    bar.slots[1].configIndex = kNoPetal;
+    CHECK(!petalPastLimit(data, bar, 4));
 }
 
 // Check that elemental mixed sticks beat same slot magic missiles on the bench.

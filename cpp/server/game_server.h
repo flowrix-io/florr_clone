@@ -3320,16 +3320,20 @@ class GameServer : public net::TransportHandler {
     bool handleModAfk(Session& session, net::Connection& connection, const std::string& text);
     /// Opens an AFK check for `session` on `peer`.
     void openAfkCheck(Session& session, net::Connection& peer, double nowMillis);
-    /// One player's AFK check, by connection.
+    /// One player's AFK check. By account, so leaving and coming back neither
+    /// restarts the thirty minutes nor gets out of a check.
     struct AfkWatch {
-        double playedMillis = 0;      ///< time in the world since the last mark or check
+        double playedMillis = 0;      ///< time in the world since the last mark
         double lastSeenMillis = 0;
+        net::ConnectionId connection = 0;
         std::uint32_t id = 0;         ///< nonzero while a check is open
         std::vector<int> path;
         double sentMillis = 0;
         double deadlineMillis = 0;
+        bool shown = false;           ///< the client has said the card is up
+        bool owed = false;            ///< left the world with one open
     };
-    std::unordered_map<net::ConnectionId, AfkWatch> afkWatch_;
+    std::unordered_map<std::string, AfkWatch> afkWatch_;
     std::uint32_t nextAfkId_ = 1;
     /// Broadcasts the "has been defeated by" line a super, eternal or apex kill
     /// earns, credited to the top damage dealer on the corpse. `ranked` is the

@@ -22,6 +22,8 @@
 #include <vector>
 
 #include "server_harness.h"
+
+#include "client/afk_view.h"
 #include "server/bot_identity.h"
 #include "server/chat_moderation.h"
 #include "server/db.h"
@@ -2254,6 +2256,196 @@ TEST(mute_stops_chat_but_not_commands) {
     // Callback time O(1), space O(1).
     CHECK(h.stepUntil({&boss, &loud}, [&] { return boss.chat().size() > after; }, 120));
     CHECK(sawText(boss, "and now"));
+}
+
+// Check that a guest cannot talk until it has a username.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_guest_cannot_chat_until_it_picks_a_username) {
+    // Create the test account.
+    // Callback time O(bytes * log records), space O(bytes).
+    Harness h("cmd-guest-chat", [](const std::string& path) { seedUser(path, "boss", "password7", true); });
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, guest;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(connectClient(h, guest));
+    guest.requestGuest();
+    // Check whether the guest is signed in.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil({&boss, &guest}, [&] {
+        return guest.status() == NetClient::Status::LoggedIn && !guest.profile().username.empty();
+    }));
+    const std::size_t lines = boss.chat().size();
+    for (const char* line : {"hello all", "/w boss psst", "/g hi", "/s hi"}) {
+        guest.sendChat(line);
+        h.step(30, {&boss, &guest});
+    }
+    CHECK_EQ(boss.chat().size(), lines);
+    CHECK(sawText(guest, "Guest accounts cannot chat"));
+    // Its commands still answer.
+    CHECK(say(h, guest, "/biome"));
+    CHECK(sawText(guest, "populated biome"));
+
+    guest.requestSetUsername("Newcomer");
+    // Check for the new username.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil({&boss, &guest}, [&] { return guest.profile().username == "Newcomer"; }));
+    guest.sendChat("hello as myself");
+    // Check for the expected chat message.
+    // Callback time O(bytes * pattern), space O(bytes).
+    CHECK(h.stepUntil({&boss, &guest}, [&] { return sawText(boss, "hello as myself"); }));
+}
+
+// Check when AFK checks come, and that the time to answer runs from the card.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(afk_checks_come_only_at_the_half_hour_and_time_from_when_they_are_seen) {
+    // Create the test accounts.
+    // Callback time O(bytes * log records), space O(bytes).
+    Harness h("cmd-afk", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "idler", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    afk_view::state() = {};
+    NetClient boss, idler;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, idler, "idler", "password7"));
+    World& world = h.server.world();
+    // Put the player in the world where nothing can kill them.
+    // Callback time O(T), space O(S).
+    const auto join = [&] {
+        idler.joinGame(1920, 1080, {}, "Idler");
+        CHECK(h.stepUntil({&boss, &idler},
+                          [&] { return idler.status() == NetClient::Status::Playing; }, 200));
+        Query<PlayerTag> players{world};
+        players.each([&](Entity e, PlayerTag&) { world.get<Health>(e).invulnerableUntilMillis = 1e18; });
+    };
+    // Let some seconds of play go by, a second a tick.
+    // Callback time O(seconds * T), space O(S).
+    const auto pass = [&](int seconds) {
+        for (int i = 0; i < seconds; ++i) {
+            h.clock += 1000.0 - net::kTickMillis;
+            h.step(1, {&boss, &idler});
+        }
+    };
+    // Drag the dot straight down the middle of the path.
+    // Callback time O(path), space O(path).
+    const auto answer = [&] {
+        const afk_view::State& card = afk_view::state();
+        std::vector<afk_check::Point> points;
+        for (const int cell : card.path) points.push_back(afk_check::centre(cell));
+        idler.sendChat(std::string(afk_check::kAnswerVerb) + " " + std::to_string(card.id) + " " +
+                       afk_check::encodePoints(points));
+    };
+    join();
+
+    // Standing still all the while: a check only ever opens at a mark, and
+    // about half the marks open one.
+    constexpr int kMarks = 16;
+    int asked = 0, elsewhere = 0;
+    bool wasOpen = false;
+    for (int second = 1; second <= kMarks * 1800 + 30; ++second) {
+        pass(1);
+        const bool open = afk_view::active();
+        if (open && !wasOpen) {
+            const int past = second % 1800;
+            if (past > 5 && past < 1795) ++elsewhere;
+            ++asked;
+        }
+        if (open && second % 1800 == 20) answer();
+        wasOpen = open;
+    }
+    CHECK_EQ(elsewhere, 0);
+    CHECK(asked >= 3 && asked <= 13);
+    CHECK(!afk_view::active());
+    CHECK(idler.status() == NetClient::Status::Playing);
+
+    // Seen late -- the tab was in the background for most of a minute -- the
+    // player still has the whole time the card shows.
+    CHECK(say(h, boss, "/mod afk idler"));
+    pass(50);
+    CHECK(afk_view::active());
+    const std::string shown = afk_view::shownLine(0.0);
+    CHECK(!shown.empty());
+    CHECK(afk_view::shownLine(1.0).empty());
+    idler.sendChat(shown);
+    pass(58);
+    CHECK(afk_view::active());
+    CHECK(idler.status() == NetClient::Status::Playing);
+    answer();
+    pass(3);
+    CHECK(!afk_view::active());
+    CHECK(idler.status() == NetClient::Status::Playing);
+
+    // Leaving does not get out of one.
+    CHECK(say(h, boss, "/mod afk idler"));
+    pass(2);
+    CHECK(afk_view::active());
+    idler.leaveGame();
+    pass(5);
+    CHECK(!afk_view::active());
+    join();
+    pass(2);
+    CHECK(afk_view::active());
+    // Never answered: out, once the time is up and not before.
+    idler.sendChat(afk_view::shownLine(0.0));
+    pass(61);
+    CHECK(idler.status() == NetClient::Status::Playing);
+    pass(8);
+    CHECK(idler.status() != NetClient::Status::Playing);
+    CHECK(!afk_view::active());
+}
+
+// Check that the AFK card never touches the chat, on any screen.
+// Time O(screens * spots), space O(1).
+TEST(the_afk_card_stays_on_the_screen_and_off_the_chat) {
+    Rng rng(5);
+    const double w = 278.0, height = 266.0;
+    const double screens[][2] = {{1920, 1080}, {1366, 768}, {1280, 720}, {1080, 1920},
+                                 {960, 600},   {2560, 1080}, {900, 500}};
+    for (const auto& screen : screens) {
+        const afk_view::Rect chat{96.0, screen[1] - 378.0, 558.0, 378.0};
+        for (int i = 0; i < 400; ++i) {
+            afk_view::State s;
+            s.spotX = rng.range(0.0, 1.0);
+            s.spotY = rng.range(0.0, 1.0);
+            s.spotSide = rng.range(0.0, 1.0);
+            const afk_view::Rect card = afk_view::placeCard(s, screen[0], screen[1], w, height, chat);
+            CHECK(card.x >= 0 && card.y >= 0);
+            CHECK(card.x + card.w <= screen[0] && card.y + card.h <= screen[1]);
+            CHECK(card.x >= chat.x + chat.w || card.y + card.h <= chat.y);
+            CHECK(s.scale > 0.7);
+        }
+    }
+}
+
+// Check that wiggling the dot about never spoils the answer.
+// Time O(paths * steps), space O(path).
+TEST(a_wiggled_afk_dot_still_passes) {
+    Rng rng(9);
+    for (int run = 0; run < 60; ++run) {
+        const std::vector<int> path =
+            afk_check::makePath([&](int n) { return static_cast<int>(rng.next() % static_cast<std::uint64_t>(n)); });
+        afk_view::State& s = afk_view::state();
+        s = {};
+        s.open = true;
+        s.id = 7;
+        s.path = path;
+        afk_view::resetDot(s);
+        afk_view::step(s.dot, true, true, 1.0);
+        std::string line;
+        // Two cells on, one and a bit back, all the way there.
+        for (std::size_t i = 1; i < path.size() && line.empty(); ++i) {
+            for (int k = 0; k < 12 && line.empty(); ++k) {
+                const bool back = k % 4 == 3 && i > 1;
+                line = afk_view::step(afk_check::centre(path[back ? i - 1 : i]), true, false, 1.0);
+            }
+        }
+        CHECK(!line.empty());
+        CHECK(line.size() < 200);
+        const std::size_t at = line.rfind(' ');
+        CHECK(afk_check::judge(path, afk_check::decodePoints(line.substr(at + 1))));
+    }
+    afk_view::state() = {};
 }
 
 // Check that mute takes several names or a search confirmed.

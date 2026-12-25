@@ -1181,7 +1181,9 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
         // A petal its flower's Undead switches off (a splitter while the
         // bandage is running, petalDisabledWhileUndead) is the same: zero
         // copies, for the same reasons.
-        const bool heldBack = undead && petalDisabledWhileUndead(config);
+        // And so is a copy past its petal's build limit.
+        const bool heldBack = (undead && petalDisabledWhileUndead(config)) ||
+                              petalPastLimit(registry, loadout, i);
         const int count = (petalAnchorsRing(config) && i != moonSlot) || heldBack
                               ? 0
                               : petalCopies(std::max(0, stats.count), skills);
@@ -1730,7 +1732,9 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     const Entity petal = prefab::petal(
         world, instance, Transform{position, restAngle, ownerTransform->realm}, faction, loose);
     if (!config.noPhysics) {
-        world.add<Body>(petal, Body{stats.radius, loose ? kLoosePetalMass : 1.0});
+        world.add<Body>(petal, Body{stats.radius, petalAnchorsRing(config) ? rarityMass(rarity)
+                                                 : loose               ? kLoosePetalMass
+                                                                       : 1.0});
         world.add<ContactDamage>(
             petal, ContactDamage{stats.damage, std::max(0.0, stats.damageIntervalMillis)});
         world.add<HitCooldowns>(petal);

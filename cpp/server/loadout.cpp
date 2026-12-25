@@ -105,6 +105,27 @@ void GameServer::recordEdited(Session& session, net::Connection& connection) {
     if (!session.eventKit) database_.markDirty();
     if (session.playing() && world_.isAlive(session.entity)) applyAccountToSession(session);
     sendProfile(session, connection);
+
+    // Copies past a petal's limit sit there doing nothing (petalPastLimit), so
+    // the player is told why.
+    const PlayerRecord& worn = editableLoadout(session);
+    for (std::size_t i = 0; i < kLoadoutActiveSlots; ++i) {
+        if (!worn.loadout[i]) continue;
+        const std::string& id = worn.loadout[i]->petalType;
+        const std::uint16_t index = content().petalIndex(id);
+        if (index == kInvalidIndex) continue;
+        const PetalConfig& config = content().petal(index);
+        if (config.maxEquipped <= 0) continue;
+        int copies = 0;
+        for (std::size_t j = 0; j <= i; ++j) {
+            if (worn.loadout[j] && worn.loadout[j]->petalType == id) ++copies;
+        }
+        if (copies == config.maxEquipped + 1) {
+            sendNotice(connection, net::NoticeSeverity::Warning,
+                       "Only " + std::to_string(config.maxEquipped) + " " + config.name +
+                           " work at once. The extra ones do nothing.");
+        }
+    }
 }
 
 // Check the loadout locked in maze.
