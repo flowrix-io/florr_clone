@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 #include "fixture_content.h"
+#include "pickup_fixture.h"
 #include "test_data.h"
 
 using namespace flix;
@@ -5680,34 +5681,38 @@ TEST(each_flower_paid_for_an_apex_rolls_the_universal_crown_on_its_own) {
     }
 }
 
-// Check that a flower that cannot see the corpse is paid straight into its bag.
+// Check both sides of the cutoff on a single offscreen boss kill.
 // Time O(loot + events + T), space O(S).
-TEST(a_flower_that_cannot_see_the_corpse_is_paid_straight_into_its_bag) {
-    // A poison tick or a pet finishing a mob after its flower walked off, or a
-    // boss falling at the far end of the fight: the flower has no reason to
-    // ever walk to where the loot lies, so a drop there would only expire.
+TEST(offscreen_pickup_credits_only_eternal_and_higher_petals) {
     World world;
     CommandBuffer commands{world};
     SpatialGrid grid;
-    ShippedLoot loot;
+    LootSystem loot;
+    CHECK(testsupport::loadPickupDrops(loot, shipped()));
     loot.creditOffScreen = true;
     EventQueue events;
     Rng rng(11);
     NetIdAllocator ids;
     loot.netIds = &ids;
 
-    const std::uint16_t starfish = shipped().mobIndex("starfish");
-    const std::size_t rows = shippedTables().guaranteedForMob(starfish).size();
     const Vec2 far = kCentre + Vec2{5000, 0};
     const Entity player = makePlayer(world, far, 0.0, 77);
-    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, player, {player});
+    makeCorpse(world, shipped().mobIndex("sponge"), Rarity::Apex, kCentre, player, {player});
     loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
     commands.flush();
 
-    // Nothing on the ground, and every row paid to it.
-    CHECK(liveDrops(world).empty());
-    CHECK_EQ(loot.pickups().size(), rows);
-    for (const LootSystem::Pickup& pickup : loot.pickups()) CHECK_EQ(pickup.player, player);
+    std::multiset<Rarity> ground, credited;
+    for (const Entity drop : liveDrops(world)) {
+        const DropItem& item = world.get<DropItem>(drop);
+        CHECK(LootSystem::mayPickUp(item, player, 0));
+        ground.insert(item.rarity);
+    }
+    for (const LootSystem::Pickup& pickup : loot.pickups()) {
+        CHECK_EQ(pickup.player, player);
+        credited.insert(pickup.rarity);
+    }
+    CHECK(ground == std::multiset<Rarity>({Rarity::Common, Rarity::Super}));
+    CHECK(credited == std::multiset<Rarity>({Rarity::Eternal, Rarity::Apex}));
     // Each with the cue its client counts and animates, played at the flower.
     std::size_t cues = 0;
     for (const WireEvent& event : events.events()) {
@@ -5718,60 +5723,60 @@ TEST(a_flower_that_cannot_see_the_corpse_is_paid_straight_into_its_bag) {
         CHECK_NEAR(event.position.x, far.x, 1e-9);
         CHECK_NEAR(event.position.y, far.y, 1e-9);
     }
-    CHECK_EQ(cues, rows);
+    CHECK_EQ(cues, credited.size());
 }
 
-// Check that only the flowers that can see the corpse find its loot on the ground.
+// Only the watcher still needs to collect the two higher tiers.
+static void checkSharedPickup(World& world, const LootSystem& loot, Entity watching, Entity first,
+                              Entity second) {
+    const auto drops = liveDrops(world);
+    CHECK_EQ(drops.size(), 4u);
+    for (const Entity drop : drops) {
+        const DropItem& item = world.get<DropItem>(drop);
+        CHECK(claimed(item.eligible, watching, 0));
+        CHECK_EQ(claimed(item.eligible, first, 0), item.rarity <= Rarity::Super);
+        CHECK_EQ(claimed(item.eligible, second, 0), item.rarity <= Rarity::Super);
+    }
+    std::map<Entity, std::multiset<Rarity>> credited;
+    for (const auto& pickup : loot.pickups()) credited[pickup.player].insert(pickup.rarity);
+    CHECK_EQ(credited.size(), 2u);
+    for (Entity player : {first, second}) {
+        CHECK(credited[player] == std::multiset<Rarity>({Rarity::Eternal, Rarity::Apex}));
+    }
+}
+
 // Time O(drops + loot + T), space O(S).
-TEST(only_the_flowers_that_can_see_the_corpse_find_its_loot_on_the_ground) {
+TEST(offscreen_pickup_keeps_lower_tier_claims_across_screens_and_maps) {
     World world;
     CommandBuffer commands{world};
     SpatialGrid grid;
-    ShippedLoot loot;
+    LootSystem loot;
+    CHECK(testsupport::loadPickupDrops(loot, shipped()));
     loot.creditOffScreen = true;
     EventQueue events;
     Rng rng(11);
 
-    const std::uint16_t starfish = shipped().mobIndex("starfish");
-    const std::size_t rows = shippedTables().guaranteedForMob(starfish).size();
     // On its screen, but well out of its reach.
     const Entity watching = makePlayer(world, kCentre + Vec2{400, 0});
     const Entity away = makePlayer(world, kCentre + Vec2{5000, 0});
     // The same spot on another map is not the corpse's spot.
     const Entity elsewhere = makePlayer(world, kCentre + Vec2{400, 0});
     world.get<Transform>(elsewhere).realm = Realm::Maze;
-    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, watching, {watching, away, elsewhere});
+    makeCorpse(world, shipped().mobIndex("sponge"), Rarity::Uncommon, kCentre, watching,
+               {watching, away, elsewhere});
     loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
     commands.flush();
 
-    // Every drop is the watcher's alone; the other two were paid in full.
-    CHECK(!liveDrops(world).empty());
-    for (const Entity drop : liveDrops(world)) {
-        const DropItem& item = world.get<DropItem>(drop);
-        CHECK_EQ(item.eligible.size(), std::size_t(1));
-        CHECK_EQ(item.eligible.front().body, watching);
-    }
-    std::size_t toAway = 0;
-    std::size_t toElsewhere = 0;
-    for (const LootSystem::Pickup& pickup : loot.pickups()) {
-        CHECK(pickup.player != watching);
-        toAway += pickup.player == away ? 1 : 0;
-        toElsewhere += pickup.player == elsewhere ? 1 : 0;
-    }
-    CHECK_EQ(toAway, rows);
-    CHECK_EQ(toElsewhere, rows);
+    checkSharedPickup(world, loot, watching, away, elsewhere);
 }
 
-// Check that a looter who is down when the mob falls is paid into its bag.
 // Time O(n + T), space O(S).
-TEST(a_looter_who_is_down_when_the_mob_falls_is_paid_into_its_bag) {
-    // A boss fight kills people. One on the death screen beside the corpse
-    // cannot race for a drop, and one already back on the title screen comes
-    // back far from where the boss fell: both are paid straight to the bag.
+TEST(downed_and_departed_players_auto_pick_up_only_eternal_and_higher_petals) {
     World world;
     CommandBuffer commands{world};
     SpatialGrid grid;
-    ShippedLoot loot;
+    LootSystem loot;
+    CHECK(testsupport::loadPickupDrops(loot, shipped()));
     loot.creditOffScreen = true;
     std::vector<Entity> asked;
     // Check whether to bank drops for a fallen player.
@@ -5783,32 +5788,17 @@ TEST(a_looter_who_is_down_when_the_mob_falls_is_paid_into_its_bag) {
     EventQueue events;
     Rng rng(11);
 
-    const std::uint16_t starfish = shipped().mobIndex("starfish");
-    const std::size_t rows = shippedTables().guaranteedForMob(starfish).size();
     const Entity watching = makePlayer(world, kCentre + Vec2{400, 0});
     const Entity dying = makePlayer(world, kCentre + Vec2{400, 0});
     world.add<Dead>(dying);
     const Entity gone = makePlayer(world, kCentre + Vec2{400, 0});
-    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, watching, {watching, dying, gone});
+    makeCorpse(world, shipped().mobIndex("sponge"), Rarity::Apex, kCentre, watching,
+               {watching, dying, gone});
     world.destroy(gone);
     loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
     commands.flush();
 
-    CHECK(!liveDrops(world).empty());
-    for (const Entity drop : liveDrops(world)) {
-        const DropItem& item = world.get<DropItem>(drop);
-        CHECK_EQ(item.eligible.size(), std::size_t(1));
-        CHECK_EQ(item.eligible.front().body, watching);
-    }
-    std::size_t toDying = 0;
-    std::size_t toGone = 0;
-    for (const LootSystem::Pickup& pickup : loot.pickups()) {
-        CHECK(pickup.player != watching);
-        toDying += pickup.player == dying ? 1 : 0;
-        toGone += pickup.player == gone ? 1 : 0;
-    }
-    CHECK_EQ(toDying, rows);
-    CHECK_EQ(toGone, rows);
+    checkSharedPickup(world, loot, watching, dying, gone);
     // Never asked about a flower that is up.
     CHECK(std::find(asked.begin(), asked.end(), watching) == asked.end());
 }
@@ -5819,7 +5809,8 @@ TEST(a_down_looter_the_server_will_not_bank_keeps_its_ground_drop) {
     World world;
     CommandBuffer commands{world};
     SpatialGrid grid;
-    ShippedLoot loot;
+    LootSystem loot;
+    CHECK(testsupport::loadPickupDrops(loot, shipped()));
     loot.creditOffScreen = true;
     // Check whether to bank drops for a fallen player.
     // Callback time O(1), space O(1).
@@ -5827,15 +5818,14 @@ TEST(a_down_looter_the_server_will_not_bank_keeps_its_ground_drop) {
     EventQueue events;
     Rng rng(11);
 
-    const std::uint16_t starfish = shipped().mobIndex("starfish");
     const Entity dying = makePlayer(world, kCentre + Vec2{400, 0});
     world.add<Dead>(dying);
-    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, dying, {dying});
+    makeCorpse(world, shipped().mobIndex("sponge"), Rarity::Apex, kCentre, dying, {dying});
     loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
     commands.flush();
 
     CHECK(loot.pickups().empty());
-    CHECK(!liveDrops(world).empty());
+    CHECK_EQ(liveDrops(world).size(), 4u);
 }
 
 // Check that a kill pays its looters when its top hitter has left.

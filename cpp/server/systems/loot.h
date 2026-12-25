@@ -355,15 +355,15 @@ class LootSystem {
     /// out, as the credited flower. Null, or false, keeps the reference's
     /// gate: a mob whose credit has left pays nothing. A server of a sharded
     /// game answers true for a player who has gone to another server, whose
-    /// share it then banks for them (GameServer::shBankAbsentLoot).
+    /// Eternal+ drops it then banks for them (GameServer::shBankAbsentLoot).
     std::function<bool(Entity)> creditsGoneBody;
     /// Whether a claimant that is DOWN when the mob falls -- dying this very
-    /// tick, or already between lives -- is paid straight into its bag. A
+    /// tick, or already between lives -- gets Eternal+ drops in its bag. A
     /// long boss fight kills people, and the body they come back in is
     /// usually a long walk from where the boss fell: their share left on the
     /// ground there mostly expires unseen. Null, or false, leaves it on the
     /// ground, reserved by connection (ownerOfGoneBody); a sharded server
-    /// answers false for a gone body, whose share shBankAbsentLoot banks.
+    /// answers false for a gone body, whose Eternal+ drops shBankAbsentLoot banks.
     /// The realm is the corpse's.
     std::function<bool(Entity, Realm)> banksDownedBody;
 
@@ -372,11 +372,8 @@ class LootSystem {
     /// a hosted kit, who does not hold it already. Null means every looter may,
     /// which is what a unit test wants.
     std::function<bool(Entity)> mayFindUniversalCrown;
-    /// Pays a flower that does not have the corpse on its screen when a mob
-    /// falls straight into its bag (see awardDeaths) instead of leaving its
-    /// share on the ground where it died. The server turns it on. Off, every
-    /// share is a ground drop, which is what a test of the drop pipeline
-    /// counts.
+    /// Credit Eternal+ drops directly to offscreen and eligible downed players.
+    /// When disabled, all drops land on the ground.
     bool creditOffScreen = false;
     /// kApexUniversalCrownChance, as a field so a test can make it certain.
     double universalCrownChance = kApexUniversalCrownChance;
@@ -445,6 +442,11 @@ class LootSystem {
     /// Get the chaff drop rarity.
     /// Time O(1), space O(1).
     static Rarity chaffDropRarity(Rarity mobRarity, Rng& rng);
+
+    /// Remote pickup uses the final petal tier, including any orb cap.
+    static constexpr bool canAutoPickUp(Rarity rarity) {
+        return rarityIndex(rarity) >= rarityIndex(Rarity::Eternal);
+    }
 
     /// Whether this flower may take a copy. `owner` is the connection behind
     /// the body (0 for a bot): a reservation follows the PLAYER, not the body

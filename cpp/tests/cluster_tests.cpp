@@ -5,6 +5,7 @@
 #include "test.h"
 
 #include "client/net_client.h"
+#include "pickup_fixture.h"
 #include "server/cluster/host.h"
 #include "server/cluster/lease_journal.h"
 #include "server/cluster/link.h"
@@ -2287,9 +2288,8 @@ TEST(a_hang_up_right_behind_a_redirect_is_not_a_lost_connection) {
     CHECK(client.lastError().empty());
 }
 
-// Check that loot left lying on a server follows its flower into the bag.
 // Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
-TEST(loot_left_lying_on_a_server_follows_its_flower_into_the_bag) {
+TEST(only_eternal_and_higher_loot_follows_a_player_leaving_a_server) {
     Cluster c("cluster-loot-left", 2, seedTwo);
     CHECK(apart(c));
     NetClient alice;
@@ -2301,38 +2301,43 @@ TEST(loot_left_lying_on_a_server_follows_its_flower_into_the_bag) {
     const Entity body = GameServerPeer::bodyOf(garden, "alice");
     const Vec2 at = garden.world().get<Transform>(body).position;
     const net::ConnectionId owner = garden.world().get<PlayerAccount>(body).connection;
-    // Hers, out of reach; and somebody else's, which stays where it is.
-    const Entity hers = GameServerPeer::loot(garden).spawnDrop(
-        garden.world(), content().petalIndex("bone"), Rarity::Epic, at + Vec2{3000.0, 0.0},
-        Realm::Overworld, {});
-    garden.world().get<DropItem>(hers).eligible.emplace_back(body, owner);
+    const auto reserve = [&](Rarity rarity) {
+        return GameServerPeer::loot(garden).spawnDrop(garden.world(), content().petalIndex("bone"),
+            rarity, at + Vec2{3000.0, 0.0}, Realm::Overworld, {body});
+    };
+    const Entity eternal = reserve(Rarity::Eternal);
+    const Entity super = reserve(Rarity::Super);
+    const Entity epic = reserve(Rarity::Epic);
     const Entity theirs = GameServerPeer::loot(garden).spawnDrop(
-        garden.world(), content().petalIndex("bone"), Rarity::Rare, at + Vec2{3000.0, 0.0},
+        garden.world(), content().petalIndex("bone"), Rarity::Eternal, at + Vec2{3000.0, 0.0},
         Realm::Overworld, {});
     garden.world().get<DropItem>(theirs).eligible.emplace_back(NULL_ENTITY, owner + 1000);
     c.step(2, {&alice});
-    CHECK_EQ(owned(c, "alice", "petal_bone", Rarity::Epic), 0);
+    CHECK_EQ(owned(c, "alice", "petal_bone", Rarity::Eternal), 0);
 
     const Realm to = c.realm("desert");
     CHECK(GameServerPeer::carry(garden, "alice", to, c.gateway.terrain().spawnPoint(to)));
     // Check whether the player has the expected body.
     // Callback time O(sessions * bytes), space O(1).
     CHECK(c.stepUntil({&alice}, [&] { return GameServerPeer::bodyOf(desert, "alice") != NULL_ENTITY; }));
-    // Check the expected epic.
-    // Callback time O(stacks + bytes), space O(bytes).
-    CHECK(c.stepUntil({&alice}, [&] { return stacked(alice, "bone", Rarity::Epic) == 1; }));
-    CHECK_EQ(owned(c, "alice", "petal_bone", Rarity::Epic), 1);
-    CHECK_EQ(GameServerPeer::record(desert, "alice").itemCount(Rarity::Epic, "petal_bone"), 1);
-    CHECK(!garden.world().isAlive(hers));
+    CHECK(c.stepUntil({&alice}, [&] { return stacked(alice, "bone", Rarity::Eternal) == 1; }));
+    CHECK_EQ(GameServerPeer::record(desert, "alice").itemCount(Rarity::Eternal, "petal_bone"), 1);
+    CHECK(!garden.world().isAlive(eternal));
     CHECK(garden.world().isAlive(theirs));
-    // Once: nothing is left on the garden's ground to be paid twice.
+    // A later sweep must neither pay twice nor take the lower tiers.
     c.step(60, {&alice});
-    CHECK_EQ(owned(c, "alice", "petal_bone", Rarity::Epic), 1);
+    CHECK_EQ(owned(c, "alice", "petal_bone", Rarity::Eternal), 1);
+    CHECK_EQ(owned(c, "alice", "petal_bone", Rarity::Super), 0);
+    CHECK_EQ(owned(c, "alice", "petal_bone", Rarity::Epic), 0);
+    for (Entity drop : {super, epic}) {
+        const auto* item = garden.world().tryGet<DropItem>(drop);
+        CHECK(item && LootSystem::mayPickUp(*item, NULL_ENTITY, owner));
+    }
 }
 
 // Check that a kill that lands after its flower crossed servers pays its bag.
 // Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
-TEST(a_kill_that_lands_after_its_flower_crossed_servers_pays_its_bag) {
+TEST(a_kill_after_crossing_servers_pays_only_eternal_and_higher_loot) {
     Cluster c("cluster-loot-late", 2, seedTwo);
     CHECK(apart(c));
     // Bobby stays in the garden: a server nobody is on simulates nothing.
@@ -2347,24 +2352,15 @@ TEST(a_kill_that_lands_after_its_flower_crossed_servers_pays_its_bag) {
     const Entity body = GameServerPeer::bodyOf(garden, "alice");
     const Vec2 at = garden.world().get<Transform>(body).position;
     Rng rng(7);
+    CHECK(testsupport::loadPickupDrops(GameServerPeer::loot(garden), content()));
     const Entity mob = GameServerPeer::spawning(garden).spawnMob(
-        garden.world(), garden.terrain(), content(), content().mobIndex("ladybug"),
+        garden.world(), garden.terrain(), content(), content().mobIndex("sponge"),
         Rarity::Legendary, at + Vec2{2500.0, 0.0}, Realm::Overworld, 0, rng, false);
     CHECK(mob != NULL_ENTITY);
     if (mob == NULL_ENTITY) return;
     garden.world().get<Bounty>(mob).credit(body, garden.world().get<Health>(mob).max);
 
-    // A legendary ladybug leaves one of everything it has: roses and lights.
-    // Check whether the reward was paid.
-    // Callback time O(bytes + log fields), space O(bytes).
-    const auto paid = [&] {
-        int total = 0;
-        for (const char* petal : {"petal_rose", "petal_light"}) {
-            for (int r = 0; r < kRarityCount; ++r) total += owned(c, "alice", petal, static_cast<Rarity>(r));
-        }
-        return total;
-    };
-    const int before = paid();
+    const int commonBefore = owned(c, "alice", "petal_rose", Rarity::Common);
 
     const Realm to = c.realm("desert");
     CHECK(GameServerPeer::carry(garden, "alice", to, c.gateway.terrain().spawnPoint(to)));
@@ -2378,25 +2374,19 @@ TEST(a_kill_that_lands_after_its_flower_crossed_servers_pays_its_bag) {
     // Check whether the player has the expected body.
     // Callback time O(sessions * bytes), space O(1).
     CHECK(c.stepUntil({&alice, &bobby}, [&] { return GameServerPeer::bodyOf(desert, "alice") != NULL_ENTITY; }));
-    // Check that both rewards were paid.
-    // Callback time O(bytes + log fields), space O(bytes).
-    CHECK(c.stepUntil({&alice, &bobby}, [&] { return paid() >= before + 2; }));
-    // On the body she is playing, too, and nothing more for the same kill.
+    CHECK(c.stepUntil({&alice, &bobby}, [&] { return stacked(alice, "rose", Rarity::Eternal) == 1; }));
     c.step(60, {&alice, &bobby});
-    CHECK_EQ(paid(), before + 2);
-    int onDesert = 0;
-    for (const char* petal : {"petal_rose", "petal_light"}) {
-        for (int r = 0; r < kRarityCount; ++r) {
-            onDesert += GameServerPeer::record(desert, "alice").itemCount(static_cast<Rarity>(r), petal);
-        }
+    for (Rarity rarity : {Rarity::Common, Rarity::Super, Rarity::Eternal, Rarity::Apex}) {
+        const int expected = rarity == Rarity::Common ? commonBefore : (rarity >= Rarity::Eternal ? 1 : 0);
+        CHECK_EQ(owned(c, "alice", "petal_rose", rarity), expected);
+        CHECK_EQ(GameServerPeer::record(desert, "alice").itemCount(rarity, "petal_rose"), expected);
     }
-    CHECK_EQ(onDesert, paid());
-    int lying = 0;
+    std::multiset<Rarity> lying;
     Query<DropItem> drops{garden.world()};
-    // Count matching drops.
-    // Callback time O(1), space O(1).
-    drops.each([&](Entity, DropItem&) { ++lying; });
-    CHECK_EQ(lying, 0);
+    drops.each([&](Entity, DropItem& item) {
+        if (claimed(item.eligible, body, 0)) lying.insert(item.rarity);
+    });
+    CHECK(lying == std::multiset<Rarity>({Rarity::Common, Rarity::Super}));
 }
 
 // A server that dies with a row the gateway has not taken hands over the

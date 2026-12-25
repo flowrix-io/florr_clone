@@ -16,6 +16,7 @@
 #include "test.h"
 
 #include "client/net_client.h"
+#include "pickup_fixture.h"
 #include "server/db.h"
 #include "server/game_server_internal.h"
 #include "server/systems/loot.h"
@@ -924,11 +925,12 @@ TEST(a_custom_apex_cannot_pay_the_regular_account_after_leaving) {
     if (!leaving || !waiting || !staying || !staying->arena) { CHECK(false); return; }
     CHECK(leaving->customRun && waiting->customRun && staying->customRun);
 
-    // A known table of ordinary petals, which are legal in either inventory.
+    // The same four rose tiers are legal in either inventory.
+    CHECK(testsupport::loadPickupDrops(GameServerPeer::loot(h.server), content()));
     World& world = h.server.world();
     const Vec2 at = world.get<Transform>(staying->entity).position;
     const Entity mob = GameServerPeer::spawning(h.server).spawnMob(
-        world, h.server.terrain(), content(), content().mobIndex("ladybug"), Rarity::Apex,
+        world, h.server.terrain(), content(), content().mobIndex("sponge"), Rarity::Apex,
         at + Vec2{3000.0, 0.0}, kCustomRealm, h.clock, h.probeRng, false);
     if (mob == NULL_ENTITY) { CHECK(false); return; }
     const double hp = world.get<Health>(mob).max;
@@ -972,9 +974,11 @@ TEST(a_custom_apex_cannot_pay_the_regular_account_after_leaving) {
     GameServerPeer::damageAndBankKills(h.server, mob, staying->entity, hp * 2, h.clock + 1);
     CHECK(world.has<Dead>(mob));
     h.step(2, clients);
-    CHECK_EQ(staying->arena->killCount("ladybug", Rarity::Apex), 1);
+    CHECK_EQ(staying->arena->killCount("sponge", Rarity::Apex), 1);
     CHECK(staying->arena->killCoins > 0);
-    CHECK(staying->arena->inventory.dump().find("petal_rose") != std::string::npos);
+    CHECK_EQ(staying->arena->itemCount(Rarity::Super, "petal_rose"), 0);
+    CHECK_EQ(staying->arena->itemCount(Rarity::Eternal, "petal_rose"), 1);
+    CHECK_EQ(staying->arena->itemCount(Rarity::Apex, "petal_rose"), 1);
     // Check whether the wave state stayed the same.
     // Callback time O(bytes + nodes * log fields), space O(depth + bytes).
     const auto unchanged = [](const PlayerRecord& after, const PlayerRecord& before) {

@@ -1446,9 +1446,8 @@ TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server
     // The magician itself pays out one of each, and takes the rest with it.
     // The flower steps away first: a drop that lands beside it is picked up
     // within the five ticks below, and which of the two lands nearest is the
-    // luck of the scatter roll. Not off its screen, though: a flower that
-    // cannot see the corpse is paid straight into its bag, and there would
-    // be nothing on the ground to count.
+    // luck of the scatter roll. Keep the kill on screen so even an Eternal+
+    // drop stays on the ground to count.
     world.get<Transform>(player).position = world.get<Transform>(magician).position +
                                             Vec2{600.0, 0.0};
     Health& health = world.get<Health>(magician);
@@ -4667,11 +4666,8 @@ TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
     CHECK(say(h, owner, "/admin squads"));
     CHECK(sawText(owner, "pooled: loot and XP are shared"));
 
-    // Near enough that the drop is on the player's screen -- a squadmate who
-    // cannot see the corpse is paid straight into its bag instead, and there
-    // would be no reservation on the ground to read -- but far enough that
-    // the player's own body cannot touch the mob. Everything the corpse is
-    // paid for has to be the BOT's doing.
+    // Keep the drop on screen but the player's body out of reach. The bot
+    // must do all the damage.
     const Vec2 at = world.get<Transform>(botBody).position;
     world.get<Transform>(ownerBody).position = at + Vec2{500, 0};
 
@@ -6023,9 +6019,6 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     world.get<Bounty>(mound).credit(body, handedCredit);
     double ledgerCredit = 0.0;
 
-    std::uint64_t bagBefore = 0;
-    for (const Profile::Stack& stack : client.profile().inventory) bagBefore += stack.count;
-
     // Clear it: every termite at a sliver and brought to the flower, so its
     // own body finishes them the ordinary way. Armour off too: this flower
     // carries no petals, and its bare body hits for less than a rare
@@ -6049,33 +6042,29 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     // The flower's swings in there reached the mound's ledger on top.
     CHECK(ledgerCredit > handedCredit);
 
-    // The mound fell in the overworld while the flower was down in its
-    // dungeon, where it could not see it: its share went straight into its
-    // bag, and nothing of it is left lying by the mound. The party is carried
-    // out beside it.
-    // Check the updated player profile.
-    // Callback time O(stacks), space O(1).
-    CHECK(awaitProfile(h, client, [&](const Profile& profile) {
-        std::uint64_t bag = 0;
-        for (const Profile::Stack& stack : profile.inventory) bag += stack.count;
-        return bag > bagBefore;
-    }));
-    bool dropped = false;
-    Query<DropItem, Transform> drops{world};
-    // Check the matching drop.
-    // Callback time O(claims), space O(1).
-    drops.each([&](Entity, DropItem& item, Transform& transform) {
-        if (transform.realm == home && distance(transform.position, moundAt) < 300 &&
-            claimed(item.eligible, body, 0)) {
-            dropped = true;
-        }
-    });
-    CHECK(!dropped);
-    // Check which realm the player reached.
-    // Callback time O(1), space O(1).
+    // The uncommon mound fell offscreen. Its drops wait outside the dungeon
+    // until the flower is carried back and walks over them.
     CHECK(h.stepUntil({&client}, [&] { return realmOf() == home; }, 300));
     CHECK(distance(world.get<Transform>(body).position, moundAt) < rim + 400);
     CHECK(dwellers(inside).empty());
+    Entity dropped = NULL_ENTITY;
+    Query<DropItem, Transform> drops{world};
+    drops.each([&](Entity e, DropItem& item, Transform& transform) {
+        if (transform.realm == home && distance(transform.position, moundAt) < 300 &&
+            claimed(item.eligible, body, 0)) {
+            CHECK(item.rarity <= Rarity::Super);
+            CHECK(LootSystem::mayPickUp(item, body, 0));
+            dropped = e;
+        }
+    });
+    if (dropped == NULL_ENTITY) { CHECK(false); return; }
+    const auto petal = world.get<DropItem>(dropped).configIndex;
+    const auto tier = world.get<DropItem>(dropped).rarity;
+    const auto before = client.profile().stackCount(petal, tier);
+    world.get<Transform>(body).position = world.get<Transform>(dropped).position;
+    CHECK(awaitProfile(h, client, [&](const Profile& profile) {
+        return profile.stackCount(petal, tier) > before;
+    }));
 }
 
 // Check that termites out in the open share a hit with the ones near them.

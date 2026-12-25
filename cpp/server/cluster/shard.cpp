@@ -924,7 +924,7 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
     }
     // Somebody this server knows by their connection, signed in, whose row is
     // not on loan here: they are playing somewhere else, or between lives.
-    // Their loot cannot be walked over here, so it goes to their bag instead.
+    // Only their Eternal+ drops follow them into their bag.
     // Get the absent.
     // Callback time O(1), space O(1).
     const auto absent = [&](net::ConnectionId owner) -> const Session* {
@@ -967,7 +967,7 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
     // Callback time O(loot + items + T), space O(S) (amortized).
     drops.each([&](Entity e, DropItem& item, Transform& at) {
         // A free-for-all is nobody's in particular.
-        if (item.eligible.empty()) return;
+        if (item.eligible.empty() || !LootSystem::canAutoPickUp(item.rarity)) return;
         // The ring's loot is the run's, and a run ends at the ring's edge:
         // left lying there, it is not the account's to bank whole.
         if (at.realm == Realm::Arena || at.realm == kAdminArenaRealm || at.realm == kCustomRealm ||
@@ -1164,7 +1164,7 @@ void GameServer::crossToServer(Session& session, Realm realm, Vec2 position) {
     state.position = position;
     despawnPlayer(session, false);
     shReturnLease(session, &state);
-    // What was still lying here for it goes with it, into its bag.
+    // Reserved Eternal+ drops go with the player.
     shBankAbsentLoot(&session, clockMillis_);
 }
 

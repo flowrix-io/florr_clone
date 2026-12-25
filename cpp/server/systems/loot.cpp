@@ -994,8 +994,6 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
         // the drops below relocate the row a pointer would be into.
         const DividedMob* divided = world.tryGet<DividedMob>(corpse);
         const double dropShare = divided != nullptr ? 1.0 / divided->pieces : 1.0;
-        const double tableChance = tables_.dropChanceForMob(mobIndex);
-
         rollMobRewards(world, content, mobIndex, mobRarity,
                        mobRarity == Rarity::Apex ? kApexDropCopies : 1, dropShare, universalCrownChance,
                        rng);
@@ -1216,35 +1214,26 @@ void LootSystem::placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, Eve
             const std::uint16_t petal = outcomes_[begin].petal;
             const Rarity rarity = outcomes_[begin].rarity;
             if (!tables_.allowsDrop(petal, realm)) break;
-            // A flower that could not see the corpse is paid straight into
-            // its bag; only those that could find it on the ground. The
-            // universal crown is the exception: there is one of it, so it
-            // is only credited directly when nobody can race for it, and
-            // then to the first who rolled it.
-            // A flower that is down -- dying this tick or between lives --
-            // is paid into its bag as well, when the server allows it: it
-            // can neither race for the drop nor usually walk back to it.
-            onScreen_.clear();
-            for (const Entity claimant : claimants_) {
-                const bool down = !world.isAlive(claimant) || world.has<Dead>(claimant);
-                const bool banked = down && banksDownedBody && banksDownedBody(claimant, realm);
-                if (!creditOffScreen || (!banked && corpseOnScreen(world, claimant, at, realm))) {
-                    onScreen_.push_back(claimant);
-                }
-            }
-            if (rarity == Rarity::Universal) {
-                if (onScreen_.empty()) {
-                    creditDirectly(world, claimants_.front(), petal, rarity, realm, events);
-                    continue;
-                }
-            } else {
+            // Lower tiers keep every claimant's reservation on the ground.
+            if (creditOffScreen && canAutoPickUp(rarity)) {
+                onScreen_.clear();
                 for (const Entity claimant : claimants_) {
-                    if (std::find(onScreen_.begin(), onScreen_.end(), claimant) == onScreen_.end()) {
+                    const bool down = !world.isAlive(claimant) || world.has<Dead>(claimant);
+                    const bool banked = down && banksDownedBody && banksDownedBody(claimant, realm);
+                    if (!banked && corpseOnScreen(world, claimant, at, realm)) {
+                        onScreen_.push_back(claimant);
+                    } else if (rarity != Rarity::Universal) {
                         creditDirectly(world, claimant, petal, rarity, realm, events);
                     }
                 }
-                if (onScreen_.empty()) continue;
-                claimants_.swap(onScreen_);
+                // A single Crown stays up for grabs if anyone can race for it.
+                if (onScreen_.empty()) {
+                    if (rarity == Rarity::Universal) {
+                        creditDirectly(world, claimants_.front(), petal, rarity, realm, events);
+                    }
+                    continue;
+                }
+                if (rarity != Rarity::Universal) claimants_.swap(onScreen_);
             }
             // Unresolved on purpose, as in the reference: the per-tick
             // pass is what pushes a drop out of the geometry it landed in.

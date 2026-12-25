@@ -407,8 +407,8 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     };
     // On a server of a sharded game, a flower that walked to another server
     // (or is between lives, its row gone home) is still playing: a mob it
-    // hurt that dies here after it left pays its share, which
-    // shBankAbsentLoot then sends to its bag. One server alone keeps the
+    // hurt that dies here after it left pays its share. shBankAbsentLoot
+    // sends the Eternal+ drops to its bag. One server alone keeps the
     // reference's gate -- the body is still in the world wherever it went.
     // Check whether a removed body still earns credit.
     // Callback time O(sessions * bytes), space O(1).
@@ -418,7 +418,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
         return session != nullptr && !session->userId.empty() && session->lease == 0 &&
                !session->playing();
     };
-    // A looter who is down when the mob falls is paid into their bag
+    // A looter who is down when the mob falls gets Eternal+ drops in their bag
     // (bankPickups finds them through creditedSession). A body still in the
     // world is dying this tick and its session still owns it. A gone body on
     // a server of a sharded game is left to shBankAbsentLoot, which knows
@@ -492,9 +492,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // Callback time O(bots), space O(1).
     movement_->takesTeleporters = [this](Entity entity) { return botForEntity(entity) == nullptr; };
     loot_->terrain = terrain_.get();
-    // A flower is paid for a kill it could not see: poison or a pet finished
-    // the mob after it walked away, or the boss fell at the far end of the
-    // fight. Left on the ground there, that loot would only expire.
+    // Auto-collect Eternal+ drops when the kill happens out of view.
     loot_->creditOffScreen = true;
     combat_->terrain = terrain_.get();
 

@@ -982,7 +982,7 @@ class GameServer : public net::TransportHandler {
     /// Credit the kill on the shard.
     /// Time O(bytes + frames + items), space O(bytes).
     void shCreditKill(const std::string& userId, const std::string& mob, Rarity, double stars);
-    /// Every drop on this server still reserved for a player who no longer
+    /// Eternal+ drops on this server still reserved for a player who no longer
     /// plays here -- walked to another server, respawned on one, or back on
     /// the title screen -- taken off the ground and sent to the gateway for
     /// their bag. `only`: that session's alone, now; null: everyone's, at most

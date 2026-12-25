@@ -5,7 +5,8 @@
 
 #include <sys/socket.h>
 
-#include "server/systems/loot.h"
+#include "pickup_fixture.h"
+#include "server/systems/spawning.h"
 #include "server_harness.h"
 
 using namespace flix;
@@ -130,14 +131,8 @@ TEST(a_pickup_made_while_the_connection_is_backed_up_still_reaches_the_client) {
     CHECK_EQ(client.profile().stackCount(rose, Rarity::Rare), before + 1);
 }
 
-// A mob that falls where its flower cannot see it -- finished by poison or a
-// pet after the flower walked off -- pays into the flower's bag, with the cue
-// "Collected this run" counts, rather than onto the ground where it died.
-// Check that a mob that dies off the flowers screen still pays it.
 // Time O(setup + ticks * tickCost), space O(state).
-TEST(a_mob_that_dies_off_the_flowers_screen_still_pays_it) {
-    // Create the test account.
-    // Callback time O(bytes * log records), space O(bytes).
+TEST(offscreen_pickup_sends_cues_only_for_eternal_and_higher_until_the_player_returns) {
     Harness h("offscreen-loot", [](const std::string& path) { seedUser(path, "picker", "password7"); },
               dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -148,62 +143,86 @@ TEST(a_mob_that_dies_off_the_flowers_screen_still_pays_it) {
     const Entity body = bodyNamed(world, "picker");
     if (body == NULL_ENTITY) { CHECK(false); return; }
 
-    // Any live mob on the flower's map, put down three screens away.
+    CHECK(loadPickupDrops(GameServerPeer::loot(h.server), content()));
     const Transform me = world.get<Transform>(body);
-    Entity mob = NULL_ENTITY;
-    Query<MobType, Transform, Health> mobs{world};
-    // Find the matching mob.
-    // Callback time O(1), space O(1).
-    mobs.each([&](Entity e, MobType& type, Transform& at, Health& health) {
-        if (mob == NULL_ENTITY && at.realm == me.realm && health.alive() && !world.has<Dead>(e) &&
-            !world.has<Pet>(e) && !isBossRarity(type.rarity)) {
-            mob = e;
-        }
-    });
-    CHECK(mob != NULL_ENTITY);
-    if (mob == NULL_ENTITY) return;
-    world.get<MobType>(mob).rarity = Rarity::Uncommon;
-    const Vec2 corpseAt = me.position + Vec2{6000.0, 0.0};
-    world.get<Transform>(mob).position = corpseAt;
-    if (!world.has<Bounty>(mob)) world.add<Bounty>(mob);
-    world.get<Bounty>(mob).credit(body, 1e12);
-    world.get<Health>(mob).current = 0.0;
-
-    std::uint64_t before = 0;
-    for (const Profile::Stack& stack : client.profile().inventory) before += stack.count;
+    const Entity mob = GameServerPeer::spawning(h.server).spawnMob(
+        world, h.server.terrain(), content(), content().mobIndex("sponge"), Rarity::Legendary,
+        me.position + Vec2{2500.0, 0.0}, me.realm, h.clock, h.probeRng, false);
+    if (mob == NULL_ENTITY) { CHECK(false); return; }
+    const auto rose = content().petalIndex("rose");
+    const auto commonBefore = client.profile().stackCount(rose, Rarity::Common);
     client.view().events().clear();
+    world.get<Bounty>(mob).credit(body, world.get<Health>(mob).max);
+    world.get<Health>(mob).current = 0.0;
     world.add<Dead>(mob, Dead{body});
 
     int cues = 0;
-    std::uint64_t bag = before;
-    // Check the updated inventory.
-    // Callback time O(events + stacks + items), space O(1).
     CHECK(h.stepUntil({&client}, [&] {
-        for (const ViewEvent& event : client.view().events()) {
-            if (event.kind == net::EventKind::PickedUp &&
-                event.otherNetId == client.view().self().netId) {
-                ++cues;
-            }
-        }
-        client.view().events().clear();
-        bag = 0;
-        for (const Profile::Stack& stack : client.profile().inventory) bag += stack.count;
-        return cues > 0 && bag > before;
+        cues += ownPickupCues(client, rose);
+        return client.profile().stackCount(rose, Rarity::Eternal) == 1 &&
+               client.profile().stackCount(rose, Rarity::Apex) == 1 && cues >= 2;
     }, 120));
     h.step(10, {&client});
-    for (const ViewEvent& event : client.view().events()) {
-        if (event.kind == net::EventKind::PickedUp && event.otherNetId == client.view().self().netId) {
-            ++cues;
-        }
-    }
-    bag = 0;
-    for (const Profile::Stack& stack : client.profile().inventory) bag += stack.count;
-    // One cue per item, and nothing left lying where it died for this flower.
-    CHECK_EQ(static_cast<std::uint64_t>(cues), bag - before);
+    cues += ownPickupCues(client, rose);
+    CHECK_EQ(cues, 2);
+    CHECK_EQ(client.profile().stackCount(rose, Rarity::Common), commonBefore);
+    CHECK_EQ(client.profile().stackCount(rose, Rarity::Super), 0u);
+
+    // Bring the two reserved drops within reach and check normal collection.
+    int onGround = 0;
     Query<DropItem, Transform> drops{world};
-    // Check each drop against the expected state.
-    // Callback time O(claims), space O(1).
     drops.each([&](Entity, DropItem& item, Transform& at) {
-        if (distance(at.position, corpseAt) < 200.0) CHECK(!claimed(item.eligible, body, 0));
+        if (item.configIndex != rose || !claimed(item.eligible, body, 0)) return;
+        CHECK(item.rarity == Rarity::Common || item.rarity == Rarity::Super);
+        ++onGround;
+        at = world.get<Transform>(body);
     });
+    CHECK_EQ(onGround, 2);
+    CHECK(h.stepUntil({&client}, [&] {
+        cues += ownPickupCues(client, rose);
+        return client.profile().stackCount(rose, Rarity::Common) == commonBefore + 1 &&
+               client.profile().stackCount(rose, Rarity::Super) == 1 && cues >= 4;
+    }, 120));
+    CHECK_EQ(cues, 4);
+}
+
+// A second player keeps the map running while the contributor is on the title screen.
+TEST(leaving_the_game_before_a_kill_auto_collects_only_eternal_and_higher_petals) {
+    Harness h("title-loot", [](const std::string& path) {
+        seedUser(path, "picker", "password7");
+        seedUser(path, "watcher", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient picker, watcher;
+    CHECK(joinAs(h, watcher, "watcher"));
+    CHECK(joinAs(h, picker, "picker"));
+    World& world = h.server.world();
+    const Entity body = bodyNamed(world, "picker");
+    if (body == NULL_ENTITY) { CHECK(false); return; }
+    CHECK(loadPickupDrops(GameServerPeer::loot(h.server), content()));
+    const Transform me = world.get<Transform>(body);
+    const auto owner = world.get<PlayerAccount>(body).connection;
+    const Entity mob = GameServerPeer::spawning(h.server).spawnMob(
+        world, h.server.terrain(), content(), content().mobIndex("sponge"), Rarity::Legendary,
+        me.position + Vec2{2500.0, 0.0}, me.realm, h.clock, h.probeRng, false);
+    if (mob == NULL_ENTITY) { CHECK(false); return; }
+    world.get<Bounty>(mob).credit(body, world.get<Health>(mob).max);
+    picker.leaveGame();
+    CHECK(h.stepUntil({&picker, &watcher}, [&] { return !world.isAlive(body); }));
+    if (!world.isAlive(mob)) { CHECK(false); return; }
+    world.get<Health>(mob).current = 0.0;
+    world.add<Dead>(mob, Dead{NULL_ENTITY});
+    h.step(2, {&picker, &watcher});
+    const auto& bag = GameServerPeer::record(h.server, "picker");
+    CHECK_EQ(bag.itemCount(Rarity::Super, "petal_rose"), 0);
+    CHECK_EQ(bag.itemCount(Rarity::Eternal, "petal_rose"), 1);
+    CHECK_EQ(bag.itemCount(Rarity::Apex, "petal_rose"), 1);
+    int reserved = 0;
+    Query<DropItem> drops{world};
+    drops.each([&](Entity, DropItem& item) {
+        if (!claimed(item.eligible, NULL_ENTITY, owner)) return;
+        CHECK(item.rarity == Rarity::Common || item.rarity == Rarity::Super);
+        ++reserved;
+    });
+    CHECK_EQ(reserved, 2);
 }
