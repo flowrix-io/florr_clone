@@ -1286,9 +1286,9 @@
       },
       {
         "type": "petal",
-        "itemType": "pollen",
-        "rarity": "uncommon",
-        "probability": 0.5,
+        "itemType": "stardust",
+        "rarity": "common",
+        "probability": 0.2,
         "minQuantity": 1,
         "maxQuantity": 1
       }
