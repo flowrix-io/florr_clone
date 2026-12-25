@@ -1901,10 +1901,10 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
     std::array<double, kLoadoutActiveSlots> manaBonuses{};
     std::size_t manaBonusCount = 0;
 
-    // Powder does not stack (user's rule, 2026-12-15): of the speed BOOSTS on
-    // the bar only the best one counts, where a row of them used to multiply
-    // into a flower too fast to steer. A slow (soil) still applies per slot.
+    // Add every Stardust bonus to the strongest Powder. Soil slows still
+    // multiply the combined speed once per equipped slot.
     double bestSpeedBoost = 1.0;
+    double stardustBonus = 0.0;
 
     if (const Loadout* loadout = world.tryGet<Loadout>(player)) {
         // Storage grants nothing: the browser breaks out of this same sum at
@@ -1932,8 +1932,13 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
             // Flower health ADDS across slots: seven +500% cacti are +3500%,
             // not 6^7 times the pool (which let a row of them reach trillions).
             aggregate.modifiers.maxHealthScale += mods.maxHealth - 1.0;
-            if (mods.speed > 1.0) bestSpeedBoost = std::max(bestSpeedBoost, mods.speed);
-            else aggregate.modifiers.speedScale *= mods.speed;
+            if (mods.speed <= 1.0) {
+                aggregate.modifiers.speedScale *= mods.speed;
+            } else if (registry.petal(equipped.configIndex).id == "stardust") {
+                stardustBonus += mods.speed - 1.0;
+            } else {
+                bestSpeedBoost = std::max(bestSpeedBoost, mods.speed);
+            }
             aggregate.modifiers.adminSpeed = aggregate.modifiers.adminSpeed ||
                                              (equipped.rarity == Rarity::Admin && mods.speed > 1.0);
             aggregate.modifiers.damageScale *= mods.damage;
@@ -1948,7 +1953,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
             // wire. The server works out the same figure only to bound the
             // viewport a client may report, which is not a modifier either.
 
-            // Rotation is the one additive multiplier in the reference:
+            // Rotation bonuses also stack additively:
             // `rotationSpeed += modifier - 1`.
             aggregate.spinScale += mods.rotationSpeed - 1.0;
             adminSpin = adminSpin || (equipped.rarity == Rarity::Admin && mods.rotationSpeed != 1.0);
@@ -2107,7 +2112,8 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
     // High angular frequencies collapse the spring-followed petals toward
     // the hub. Bound the finished Admin ring, including stacked Faster petals.
     if (adminSpin) aggregate.spinScale = std::clamp(aggregate.spinScale, -6.0, 6.0);
-    aggregate.modifiers.speedScale *= bestSpeedBoost;
+    aggregate.modifiers.hasStardust = stardustBonus > 0.0;
+    aggregate.modifiers.speedScale *= bestSpeedBoost + stardustBonus;
     aggregate.modifiers.aggroRangeScale = aggroCut * aggroBoost;
     // Basils stack harmonically (user's rule): best first, and the n-th best
     // adds 1/n of its bonus -- so each one more is worth having, and a bar

@@ -68,21 +68,6 @@ Vec2 sanitizePosition(const Terrain& terrain, Vec2 p, Realm realm) {
     return p;
 }
 
-/// Ceiling on a speed modifier, so one bad petal stat cannot make a player
-/// uncatchable -- or outrun the substep budget.
-constexpr double kMaxSpeedScale = 8.0;
-
-/// A speed modifier that is missing, zero or corrupt means UNMODIFIED, not
-/// rooted. Nothing in the game roots a player, and a PlayerModifiers that no
-/// phase has recomputed yet reads as all zeroes -- which must not come out as
-/// a flower frozen on its first tick.
-/// Sanitize the speed scale.
-/// Time O(1), space O(1).
-double sanitizeSpeedScale(double scale, bool adminSpeed = false) {
-    if (!(scale > 0.0)) return 1.0;
-    return std::min(scale, adminSpeed ? 20.0 : kMaxSpeedScale);
-}
-
 // Get the substep length.
 // Time O(1), space O(1).
 double substepLength(double sanitizedRadius) {
@@ -189,6 +174,23 @@ double sanitizeCollisionRadius(double radius) {
 Vec2 sanitizeMovementVelocity(Vec2 velocity) {
     if (!std::isfinite(velocity.x) || !std::isfinite(velocity.y)) return {0, 0};
     return velocity.clampedLength(kMaxMovementSpeed);
+}
+
+double playerSpeedScale(const PlayerModifiers& mods) {
+    const double scale = mods.speedScale;
+    if (!(scale > 0.0) || !std::isfinite(scale)) return 1.0;
+    constexpr double adminLimit = 20.0;
+    if (!mods.hasStardust) return std::min(scale, mods.adminSpeed ? adminLimit : 8.0);
+
+    // Ten Apex bonuses fit at full strength (19x). Admin equipment can exceed
+    // the collision budget in two slots. Convert the extra bonus above 20x
+    // at a fixed rate so every remaining slot still adds travel.
+    constexpr double safeScale =
+        kMinSubstepLength * kMaxSubstepCount / (kPlayerMaxSpeed * net::kTickSeconds);
+    if (!mods.adminSpeed || scale <= adminLimit) return std::min(scale, safeScale);
+    constexpr double maxBonus = (kLoadoutActiveSlots - 1) * (adminLimit - 1.0);
+    constexpr double rate = (safeScale - adminLimit) / maxBonus;
+    return adminLimit + std::min(scale - adminLimit, maxBonus) * rate;
 }
 
 // Move the body and resolve collisions along its path.
@@ -448,7 +450,7 @@ void MovementSystem::movePlayers(World& world, const Terrain& terrain, double no
         // rather than have it applied retroactively to momentum they had.
         double maxSpeed = kPlayerMaxSpeed;
         if (const PlayerModifiers* mods = world.tryGet<PlayerModifiers>(e)) {
-            maxSpeed *= sanitizeSpeedScale(mods->speedScale, mods->adminSpeed);
+            maxSpeed *= playerSpeedScale(*mods);
         }
         // Afflictions::slowFactor is deliberately NOT read. Slows are a mob
         // affliction in the reference -- its one writer refuses any victim

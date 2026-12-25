@@ -195,6 +195,11 @@ void applyPetalOverrides(PetalStats& stats, const PetalConfig& petal, Rarity tie
             1.1, 1.1, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8,
         };
         stats.modifiers.speed = values[ti];
+    } else if (petal.id == "stardust") {
+        static constexpr std::array<double, kLadderRarityCount> values = {
+            1.1, 1.1, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8,
+        };
+        stats.modifiers.speed = values[ti];
     } else if (petal.id == "soil") {
         static constexpr std::array<double, kLadderRarityCount> speed = {
             0.95, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.6,

@@ -229,6 +229,9 @@ double sanitizeCollisionRadius(double radius);
 // Time O(1), space O(1).
 Vec2 sanitizeMovementVelocity(Vec2 velocity);
 
+/// Effective equipment multiplier for player movement and bot steering.
+double playerSpeedScale(const PlayerModifiers& mods);
+
 /// Whether a shove leaves this mob where it stands.
 ///
 /// gardn weighs a stationary mob at ten thousand times its mass, which at any

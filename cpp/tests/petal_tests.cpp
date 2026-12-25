@@ -60,6 +60,7 @@ const char* const kPetalsJson = R"JSON({
   "reacher":  {"name":"Reacher","damage":1,"health":5,"size":1,"cooldown":2000,"count":1,"playerModifiers":{"attackRange":50},"color":"#00FFFF"},
   "faster": {"name":"Faster","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"noPhysics":true,"playerModifiers":{"rotationSpeed":1.1},"color":"#FFFFFF"},
   "powder": {"name":"Powder","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"speed":1.1},"color":"#000000"},
+  "stardust": {"name":"Stardust","damage":25,"health":10,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"speed":1.1},"color":"#000000"},
   "anchor":   {"name":"Anchor","damage":1,"health":5,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"rotationSpeed":0},"color":"#888888"},
   "yin_yang": {"name":"Yin Yang","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"color":"#000000"},
   "inflator": {"name":"Inflator","damage":1,"health":5,"size":1,"cooldown":2000,"count":1,"playerModifiers":{"playerRadius":1.5},"color":"#FF00FF"},
@@ -3062,8 +3063,7 @@ TEST(modifiers_are_summed_from_scratch_and_vanish_when_unequipped) {
     rig.equip(1, "lucky");
     rig.tick();
     CHECK_NEAR(rig.modifiers().luck, 5.0, 1e-9);
-    // Speed boosts do not stack: only the best one on the bar counts
-    // (only_the_best_speed_boost_on_the_bar_counts).
+    // Only Stardust stacks its speed boost.
     CHECK_NEAR(rig.modifiers().speedScale, 1.5, 1e-9);
     CHECK_NEAR(rig.modifiers().magnetism, 100.0, 1e-9);
 
@@ -5372,18 +5372,83 @@ TEST(an_egg_breaks_into_its_reload_when_it_hatches) {
     CHECK_EQ(rig.petCount(), std::size_t(2));
 }
 
-TEST(only_the_best_speed_boost_on_the_bar_counts) {
+TEST(only_the_strongest_powder_counts) {
     if (!contentLoaded()) return;
-    // Powder does not stack (user's rule, 2026-12-15).
     Rig rig;
-    rig.equip(0, "powder");
+    rig.equip(1, "powder", Rarity::Rare);
     rig.tick();
     const double one = rig.modifiers().speedScale;
     CHECK(one > 1.0);
-    rig.equip(1, "powder");
+    rig.equip(0, "powder");
     rig.equip(2, "powder");
     rig.tick();
     CHECK_NEAR(rig.modifiers().speedScale, one, 1e-12);
+}
+
+TEST(stardust_adds_its_bonus_to_other_stardust_and_the_strongest_powder) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "stardust");
+    rig.tick();
+    const double bonus = rig.modifiers().speedScale - 1.0;
+    CHECK(bonus > 0.0);
+    rig.equip(2, "stardust");
+    rig.tick();
+    CHECK_NEAR(rig.modifiers().speedScale, 1.0 + 2 * bonus, 1e-12);
+
+    rig.equip(1, "powder", Rarity::Rare);
+    rig.equip(3, "powder");
+    rig.tick();
+    const double powder =
+        fixture().registry.petalStats(petalId("powder"), Rarity::Rare).modifiers.speed;
+    CHECK_NEAR(rig.modifiers().speedScale, powder + 2 * bonus, 1e-12);
+    rig.unequip(0);
+    rig.tick();
+    CHECK_NEAR(rig.modifiers().speedScale, powder + bonus, 1e-12);
+}
+
+TEST(every_apex_stardust_adds_the_same_distance_per_tick) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.withMovement();
+    rig.setMove(0);
+    const double stride = kPlayerMaxSpeed * net::kTickSeconds;
+    const double apex =
+        fixture().registry.petalStats(petalId("stardust"), Rarity::Apex).modifiers.speed;
+    for (int slot = 0; slot < kLoadoutActiveSlots; ++slot) {
+        rig.equip(slot, "stardust", Rarity::Apex);
+        // Start each run away from the map edge and let the velocity settle.
+        rig.world.get<Transform>(rig.player).position = {1000.0, 1000.0};
+        rig.tick(60);
+        const double start = rig.position(rig.player).x;
+        rig.tick();
+        const double travel = rig.position(rig.player).x - start;
+        const double expected = 1.0 + (slot + 1) * (apex - 1.0);
+        CHECK_NEAR(rig.modifiers().speedScale, expected, 1e-12);
+        CHECK_NEAR(travel, stride * expected, 1e-6);
+        CHECK(travel <= kMinSubstepLength * kMaxSubstepCount);
+    }
+    for (int slot = 0; slot < kLoadoutActiveSlots; ++slot) rig.unequip(slot);
+    rig.tick(60);
+    CHECK(!rig.modifiers().hasStardust);
+    CHECK_NEAR(rig.world.get<Motion>(rig.player).velocity.length(), kPlayerMaxSpeed, 1e-5);
+}
+
+TEST(admin_stardust_bonuses_add_even_above_the_admin_speed_limit) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    const double bonus =
+        fixture().registry.petalStats(petalId("stardust"), Rarity::Admin).modifiers.speed - 1.0;
+    double previous = 1.0;
+    for (int slot = 0; slot < kLoadoutActiveSlots; ++slot) {
+        rig.equip(slot, "stardust", Rarity::Admin);
+        rig.tick();
+        CHECK_NEAR(rig.modifiers().speedScale, 1.0 + (slot + 1) * bonus, 1e-10);
+        const double speed = playerSpeedScale(rig.modifiers());
+        CHECK(speed > previous);
+        CHECK(speed * kPlayerMaxSpeed * net::kTickSeconds <= kMinSubstepLength * kMaxSubstepCount);
+        previous = speed;
+    }
 }
 
 TEST(a_pet_killed_in_the_field_is_resummoned) {

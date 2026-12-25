@@ -295,6 +295,8 @@ struct PlayerModifiers {
     Rarity petControlRarity = Rarity::Common;
     /// Set only by server-resolved Admin speed equipment, never client input.
     bool adminSpeed = false;
+    /// Stardust keeps adding speed beyond the usual movement limit.
+    bool hasStardust = false;
 };
 
 /// What a player's replication is cut to. Which space the player is in is

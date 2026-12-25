@@ -30,6 +30,7 @@
 #include <string>
 
 #include "server/bot_identity.h"
+#include "server/systems/movement.h"
 #include "server/systems/spawning.h"
 #include "server/text.h"
 #include "shared/ecs/components/drop.h"
@@ -2729,7 +2730,7 @@ void GameServer::botFight(Bot& bot, const BotSenses& senses, double nowMillis) {
     // instead of orbiting.
     double speedMod = 1.0;
     if (const PlayerModifiers* mods = world_.tryGet<PlayerModifiers>(bot.entity)) {
-        speedMod = mods->speedScale;
+        speedMod = playerSpeedScale(*mods);
     }
     const double effective = speedMod > 1.0 ? speedMultiplier / speedMod : speedMultiplier;
     botDrive(bot, move, effective, kBotAvoidStrengthFight, 1.0, senses.target);
