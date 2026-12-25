@@ -144,11 +144,8 @@ enum class DamageKind : std::uint8_t {
     Direct = 0,   ///< a landed hit: flashes, and so provokes a neutral mob
     Periodic = 1, ///< a drip, reported in the ordinary colour
     Poison = 2,   ///< a drip the client tints purple and offsets sideways
-    /// A lightning strike. A landed hit in every respect that the simulation
-    /// can see -- it flashes, it provokes, a shell absorbs it and it grants the
-    /// post-hit window -- and differs from Direct in exactly one place: the
-    /// floating number is cyan. Hence isDirectHit() rather than a widening
-    /// `!= Periodic && != Poison` test at each of applyDamage's branches.
+    /// A lightning strike. A direct hit with a cyan number that bypasses
+    /// mob and Poker Chip evasion.
     Lightning = 3,
     /// What a petal pays for a hit it landed: the struck mob's body damage,
     /// billed back to the petal. Silent like a drip -- the reference charges
@@ -157,9 +154,8 @@ enum class DamageKind : std::uint8_t {
     /// exactly this.
     Recoil = 4,
     /// The share of a hit a salt deals back to whoever landed it. Flashes like
-    /// the hit it answers, but is no hit of its own: nothing dodges, blunts or
-    /// soaks it, and above all nothing reflects it -- two salted duellists
-    /// would otherwise bounce one blow between them until it rounded to zero.
+    /// the hit it answers. A fly can dodge it, but it cannot trigger another
+    /// reflection between two salted duellists.
     Reflect = 5,
     /// A glitch petal's hit or shot. Like Lightning, a landed hit in every
     /// respect the simulation can see, whose floating number is green. The
@@ -509,11 +505,10 @@ class CombatSystem {
     /// Time O(1), space O(1).
     static double effectiveArmor(const World& world, Entity victim, double nowMillis);
 
-    /// The chance, 0..1, that a direct hit on `victim` misses: a mob's Evasion,
-    /// or what a flower's worn talismans add up to.
+    /// The chance, 0..1, that `victim` dodges this kind of damage.
     /// Get the evasion.
     /// Time O(1), space O(1).
-    static double evasionOf(const World& world, Entity victim);
+    static double evasionOf(const World& world, Entity victim, DamageKind kind = DamageKind::Direct);
 
     /// Who a salt on `victim` pays back for a hit from `source`: gardn's
     /// `base_entity` -- the mob behind a shot, the flower behind a petal, the
@@ -1132,13 +1127,13 @@ class CombatSystem {
     /// Time O(T), space O(1) (including universalDefenses() and storeUniversalDefenses()).
     bool tryUniversalDefense(World& world, Entity victim, Entity root, double nowMillis);
 
-    /// Rolls `victim`'s evasion against one direct hit. True means it missed;
+    /// Rolls `victim`'s evasion against one hit. True means it missed;
     /// a flower that dodges is given the post-hit window a landed hit buys.
     /// Behind applyDamage, and asked directly only for a swing of zero, which
     /// applyDamage refuses before it would roll.
     /// Roll for the dodge.
     /// Time O(1), space O(1).
-    bool rollDodge(World& world, Entity victim, double nowMillis);
+    bool rollDodge(World& world, Entity victim, double nowMillis, DamageKind kind);
     /// `amount` after a glitch petal's roll (glitchDamageScale). Rolled once per
     /// swing by whoever makes the swing, never inside applyDamage: a colony or a
     /// relic squad re-enters applyDamage once per share, and each share rolling

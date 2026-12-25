@@ -3016,6 +3016,10 @@ TEST(a_flower_that_dodges_takes_nothing_but_still_spends_the_attack) {
     CHECK_NEAR(a.health(player), 90.0, 1e-9);
     a.combat.applyDamage(a.world, player, mob, 10.0, 1200.0, DamageKind::Periodic);
     CHECK_NEAR(a.health(player), 80.0, 1e-9);
+
+    // Lightning is still a direct hit for a flower wearing a talisman.
+    CHECK(a.combat.applyDamage(a.world, player, mob, 10.0, 1300.0, DamageKind::Lightning).dodged);
+    CHECK_NEAR(a.health(player), 80.0, 1e-9);
 }
 
 // Check that a dodged petal lands no rider and costs the petal nothing.
@@ -3075,6 +3079,32 @@ TEST(a_dodged_swing_still_spends_a_damage_cooldown) {
     CHECK_NEAR(a.health(mob), 200.0, 1e-9);
     a.step(500.0, f.registry);
     CHECK_NEAR(a.health(mob), 190.0, 1e-9);
+}
+
+// Use guaranteed evasion to separate bypasses from unlucky rolls.
+// Time O(T), space O(S) (including applyDamage()).
+TEST(only_poison_and_lightning_bypass_fly_evasion) {
+    Arena a;
+    const Entity player = a.player({0, 0});
+    const Entity fly = a.mob({100, 0}, 100.0);
+    a.world.add<Evasion>(fly, Evasion{1.0});
+
+    for (const auto kind : {DamageKind::Direct, DamageKind::Periodic, DamageKind::Recoil,
+                            DamageKind::Reflect, DamageKind::Glitch, DamageKind::GlitchDrip,
+                            DamageKind::UniversalDomain, DamageKind::UniversalLaser}) {
+        const auto hit = a.combat.applyDamage(a.world, fly, player, 10.0, 1000.0, kind);
+        CHECK(hit.dodged);
+        CHECK(!hit.refused);
+        CHECK_EQ(hit.applied, 0.0);
+    }
+    CHECK_EQ(a.health(fly), 100.0);
+
+    for (const auto kind : {DamageKind::Poison, DamageKind::Lightning}) {
+        const auto hit = a.combat.applyDamage(a.world, fly, player, 10.0, 1000.0, kind);
+        CHECK(!hit.dodged);
+        CHECK_EQ(hit.applied, 10.0);
+    }
+    CHECK_EQ(a.health(fly), 80.0);
 }
 
 // Check that a fly dodges about nine hits in ten.

@@ -75,16 +75,13 @@ struct Armor {
     double amount = 0;
 };
 
-/// Chance, 0..1, that a DIRECT hit on this mob misses outright -- the fly's
-/// 0.9. Derived from the config at spawn like Armor, and added only to a mob
-/// that has some, so every other mob keeps the archetype it had.
+/// Mob dodge chance, 0..1, set at spawn. Only poison and lightning bypass it.
 ///
 /// A flower's chance is not here: it moves with the loadout, and lives on
 /// PlayerModifiers::evasion with the rest of what the petal pass folds.
 struct Evasion {
     double chance = 0;
-    /// Poker Chip can avoid its own contact recoil, but lightning pierces it.
-    /// Other evasion sources retain their ordinary direct-hit rules.
+    /// Poker Chip dodges only direct hits, glitch hits and contact recoil.
     bool chipRules = false;
 };
 

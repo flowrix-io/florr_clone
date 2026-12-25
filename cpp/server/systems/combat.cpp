@@ -1313,7 +1313,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
             // instead would let every termite's flat armour come off a
             // twentieth of the hit -- a colony of twenty with one point
             // each would shrug off anything under twenty.
-            if (isDirectHit(kind) && rollDodge(world, victim, nowMillis)) {
+            if (rollDodge(world, victim, nowMillis, kind)) {
                 result.dodged = true;
                 return result;
             }
@@ -1403,16 +1403,9 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
         return result;
     }
 
-    // Evasion: a talisman's wearer or a fly side-steps the hit whole. Ahead of
-    // armour, the shield and root's stacks, because a hit that never landed
-    // has nothing for any of them to blunt -- root would otherwise spend a
-    // stack on a blow that went wide. Direct only: a drip is not an attack.
-    const Evasion* evasion = world.tryGet<Evasion>(victim);
-    const bool chipDodge = evasion && evasion->chipRules;
-    const bool canEvade = chipDodge ? (kind == DamageKind::Direct || kind == DamageKind::Glitch ||
-                                       kind == DamageKind::Recoil)
-                                    : isDirectHit(kind);
-    if (!execution && canEvade && !sharingColonyHit_ && rollDodge(world, victim, nowMillis)) {
+    // Dodge before resolving elements or spending any defences. A colony
+    // already rolled once on the struck member before splitting the hit.
+    if (!execution && !sharingColonyHit_ && rollDodge(world, victim, nowMillis, kind)) {
         result.dodged = true;
         return result;
     }
@@ -2697,8 +2690,18 @@ double CombatSystem::effectiveArmor(const World& world, Entity victim, double no
 
 // Get the evasion.
 // Time O(1), space O(1).
-double CombatSystem::evasionOf(const World& world, Entity victim) {
-    if (const Evasion* evasion = world.tryGet<Evasion>(victim)) return evasion->chance;
+double CombatSystem::evasionOf(const World& world, Entity victim, DamageKind kind) {
+    if (const Evasion* evasion = world.tryGet<Evasion>(victim)) {
+        if (evasion->chipRules) {
+            const bool eligible = kind == DamageKind::Direct || kind == DamageKind::Glitch ||
+                                  kind == DamageKind::Recoil;
+            return eligible ? evasion->chance : 0.0;
+        }
+        // A fly can dodge even reflected and periodic damage.
+        if (kind == DamageKind::Poison || kind == DamageKind::Lightning) return 0.0;
+        return evasion->chance;
+    }
+    if (!isDirectHit(kind)) return 0.0;
     if (const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(victim)) {
         return modifiers->evasion;
     }
@@ -2736,8 +2739,8 @@ double CombatSystem::rollGlitchDamage(double amount) {
 
 // Roll for the dodge.
 // Time O(1), space O(1).
-bool CombatSystem::rollDodge(World& world, Entity victim, double nowMillis) {
-    const double evasion = evasionOf(world, victim);
+bool CombatSystem::rollDodge(World& world, Entity victim, double nowMillis, DamageKind kind) {
+    const double evasion = evasionOf(world, victim, kind);
     // Nothing is drawn for a victim that cannot dodge, so the stream only
     // moves when evasion is actually in the fight.
     if (!(evasion > 0.0) || !rng_.chance(evasion)) return false;
@@ -4168,7 +4171,7 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
                 // like any other, and a fly that could not side-step the one petal
                 // that needs no damage to kill it would not be evasive at all.
                 const bool zeroSwing = source.isPetal && swing == 0.0;
-                if (zeroSwing && hit.refused && rollDodge(world, victim, biteMillis)) {
+                if (zeroSwing && hit.refused && rollDodge(world, victim, biteMillis, source.hitKind)) {
                     hit.dodged = true;
                 }
                 // A miss lands nothing, costs the petal nothing -- it touched
@@ -4963,7 +4966,7 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
             // A shot of zero is refused before applyDamage rolls evasion, and
             // its riders below land regardless -- so it is rolled here, as a
             // zero-damage petal's swing is in resolveMelee.
-            if (hit.refused && damage == 0.0 && rollDodge(world, impact.victim, nowMillis)) {
+            if (hit.refused && damage == 0.0 && rollDodge(world, impact.victim, nowMillis, hitKind)) {
                 hit.dodged = true;
             }
 

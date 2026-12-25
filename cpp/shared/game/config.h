@@ -657,8 +657,8 @@ struct MobConfig {
     /// than zero -- every mob in the game is armoured, and mobs.json states
     /// only the exceptions (leafbug's 10).
     double armor = 1.0;
-    /// Chance, 0..1, that a direct hit on this mob misses. Flat across the
-    /// tiers: the fly's 0.9 dodges nine hits in ten at common and at apex.
+    /// Chance, 0..1, to dodge damage other than poison and lightning.
+    /// The fly's 0.9 stays the same at every tier.
     double evasion = 0.0;
     double size = 1;           ///< body diameter in "size units"; see mobStats()
     double speed = 0;          ///< config units; mobStats() converts to units/s
