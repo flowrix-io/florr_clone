@@ -3168,7 +3168,7 @@
         "damage": 0,
         "health": 150,
         "size": 1.5,
-        "speed": 0,
+        "speed": 1,
         "cooldown": 2000,
         "color": "#2BFFA3",
         "image": "$trader",
