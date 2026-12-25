@@ -679,6 +679,14 @@
         "probability": 0.5,
         "minQuantity": 1,
         "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "bramble",
+        "rarity": "common",
+        "probability": 0.3,
+        "minQuantity": 1,
+        "maxQuantity": 1
       }
     ]
   },
@@ -757,6 +765,14 @@
         "itemType": "bur",
         "rarity": "common",
         "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "poison_ivy",
+        "rarity": "common",
+        "probability": 0.5,
         "minQuantity": 1,
         "maxQuantity": 1
       }
