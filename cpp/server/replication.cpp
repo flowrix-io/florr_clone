@@ -821,6 +821,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         /// sponge still holding a sliver of a hit reads as 1 rather than
         /// dropping to 0 a moment early.
         std::uint32_t counter = net::kNoSlotCounter;
+        std::uint16_t terminalForm = kNoPetal;
         /// Not counting down: the flower is underground, where nothing on
         /// the bar reloads (PetalSystem::holdReloads).
         bool held = false;
@@ -833,6 +834,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         const auto index = static_cast<std::size_t>(i);
         const LoadoutSlot& slot = viewerLoadout->slots[index];
         if (slot.empty()) return false;
+        out.terminalForm = slot.terminalForm;
         const PetalSlotState::Slot* live =
             viewerSlots != nullptr ? &viewerSlots->slots[index] : nullptr;
 
@@ -862,7 +864,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         // A slot with a counter is reported every snapshot, even sitting at
         // zero with a whole petal: the number is a gauge, and a gauge that
         // vanishes while it reads empty is one the player learns to distrust.
-        return out.reloadRemaining > 0.0 || out.health < 1.0 || out.counter != net::kNoSlotCounter;
+        return out.reloadRemaining > 0.0 || out.health < 1.0 || out.counter != net::kNoSlotCounter ||
+               out.terminalForm != kNoPetal;
     };
     // Counted before it is written: the count leads the list, and ten slots is
     // cheaper to walk twice than a patch-back is to add to the writer.
@@ -875,12 +878,15 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
     for (int i = 0; i < kLoadoutActiveSlots; ++i) {
         SlotReport slotReport;
         if (!report(i, slotReport)) continue;
-        out.u8(static_cast<std::uint8_t>(i) | (slotReport.held ? net::kSlotReloadHeld : 0));
+        const bool terminal = slotReport.terminalForm != kNoPetal;
+        out.u8(static_cast<std::uint8_t>(i) | (slotReport.held ? net::kSlotReloadHeld : 0) |
+               (terminal ? net::kSlotTerminalForm : 0));
         // A reload past a minute is one the bar cannot show meaningfully
         // anyway; clamping keeps the field two bytes.
         out.u16(static_cast<std::uint16_t>(std::min(slotReport.reloadRemaining, 65535.0)));
         out.unitByte(slotReport.health);
         out.u32(slotReport.counter);
+        if (terminal) out.u16(slotReport.terminalForm);
     }
 
     // --- spawns and updates ----------------------------------------------

@@ -989,6 +989,115 @@ TEST(a_custom_apex_cannot_pay_the_regular_account_after_leaving) {
     unchanged(account(staying), rivalBefore);
 }
 
+TEST(terminal_follows_the_custom_universal_lead_across_equips_ties_departures_and_death) {
+    Harness h("custom-terminal", seedAccounts, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient artist, rival;
+    CHECK(loginAs(h, artist, "artist", "hunter2!"));
+    CHECK(loginAs(h, rival, "rival", "hunter2!"));
+    const std::vector<NetClient*> both{&artist, &rival};
+    for (auto* client : both) client->joinGame(1000, 800, kCustomSpawnChoice);
+    CHECK(h.stepUntil(both, [&] {
+        return artist.status() == NetClient::Status::Playing &&
+               rival.status() == NetClient::Status::Playing;
+    }));
+    Session* a = GameServerPeer::sessionOf(h.server, "artist");
+    Session* b = GameServerPeer::sessionOf(h.server, "rival");
+    if (!a || !b || !a->arena || !b->arena) { CHECK(false); return; }
+    World& world = h.server.world();
+    const auto terminal = content().petalIndex("terminal");
+    const auto rose = content().petalIndex("rose");
+    const auto leaf = content().petalIndex("leaf");
+    const auto rock = content().petalIndex("rock");
+    CHECK(terminal != kInvalidIndex);
+    CHECK(!petalSellable(terminal));
+    CHECK(!titanMayForge(content().petal(terminal)));
+    CHECK(!petalIsMobLoot(content(), terminal));
+    const auto collect = [&](Session& player, NetClient& client, std::uint16_t petal) {
+        const Vec2 at = world.get<Transform>(player.entity).position;
+        const auto drop = GameServerPeer::loot(h.server).spawnDrop(
+            world, petal, Rarity::Universal, at, kCustomRealm, {player.entity});
+        CHECK(drop != NULL_ENTITY);
+        CHECK(h.stepUntil(both, [&] {
+            return client.profile().stackCount(petal, Rarity::Universal) == 1;
+        }));
+    };
+    collect(*a, artist, rose);
+    CHECK_EQ(artist.profile().stackCount(terminal, Rarity::Universal), 1u);
+    artist.setLoadoutSlot(0, terminal, Rarity::Universal);
+    artist.setLoadoutSlot(1, rose, Rarity::Universal);
+    CHECK(h.stepUntil(both, [&] {
+        return artist.profile().terminalForms[0] && artist.profile().loadout[1].petalIndex == rose;
+    }));
+    const auto form = world.get<Loadout>(a->entity).slots[0].terminalForm;
+    CHECK(form != kNoPetal && form != terminal);
+    CHECK_EQ(artist.profile().loadout[0].petalIndex, terminal);
+    CHECK_EQ(artist.profile().equipped(content(), 0).configIndex, form);
+    CHECK_EQ(artist.profile().stackCount(terminal, Rarity::Universal), 0u);
+
+    // A full-health slot still reports the form. Break it on the field,
+    // then watch the client follow the new form without a loadout edit.
+    CHECK(h.stepUntil(both, [&] {
+        return !world.get<Loadout>(a->entity).slots[0].broken &&
+               artist.view().self().slotReloadRemainingMillis[0] <= 0;
+    }, 1200));
+    CHECK_EQ(artist.profile().equipped(content(), 0).configIndex, form);
+    int broken = 0;
+    for (const auto e : world.get<Loadout>(a->entity).spawned) {
+        const auto& instance = world.get<PetalInstance>(e);
+        if (instance.slot != 0) continue;
+        CHECK_EQ(instance.configIndex, form);
+        world.get<Health>(e).current = 0;
+        ++broken;
+    }
+    CHECK(broken > 0);
+    CHECK(h.stepUntil(both, [&] {
+        const auto next = world.get<Loadout>(a->entity).slots[0].terminalForm;
+        return next != kNoPetal && next != form && artist.profile().equipped(content(), 0).configIndex == next;
+    }, 1200));
+    CHECK_EQ(artist.profile().loadout[0].petalIndex, terminal);
+
+    // The equipped Rose counts. Terminal itself cannot turn a 1-2 deficit into a tie.
+    collect(*b, rival, leaf);
+    CHECK(holdsUniversal(*a->arena, terminal));
+    CHECK(!holdsUniversal(*b->arena, terminal));
+    collect(*b, rival, rock);
+    CHECK(h.stepUntil(both, [&] {
+        return artist.profile().loadout[0].empty() && !artist.profile().terminalForms[0] &&
+               rival.profile().stackCount(terminal, Rarity::Universal) == 1;
+    }));
+    CHECK(!holdsUniversal(*a->arena, terminal));
+    CHECK(world.get<Loadout>(a->entity).slots[0].empty());
+
+    rival.leaveGame();
+    CHECK(h.stepUntil(both, [&] { return !b->customRun; }));
+    const auto& waiting = GameServerPeer::customRuns(h.server).at(b->userId);
+    CHECK(holdsUniversal(*waiting, terminal));
+    collect(*a, artist, rock);
+    CHECK(!holdsUniversal(*waiting, terminal));
+    CHECK_EQ(artist.profile().stackCount(terminal, Rarity::Universal), 1u);
+
+    // Only the Rose and Rock can fall. The waiting run now leads with one Leaf.
+    world.get<Health>(a->entity).current = 0;
+    world.add<Dead>(a->entity, Dead{NULL_ENTITY});
+    CHECK(h.stepUntil(both, [&] { return holdsUniversal(*waiting, terminal); }));
+    CHECK(!holdsUniversal(*a->arena, terminal));
+    Query<DropTag, DropItem> drops{world};
+    drops.each([&](Entity, DropTag&, DropItem& item) { CHECK(item.configIndex != terminal); });
+
+    // No winner when the last ordinary Universal falls.
+    rival.joinGame(1000, 800, kCustomSpawnChoice);
+    CHECK(h.stepUntil(both, [&] { return b->playing() && b->customRun; }));
+    if (!b->arena) { CHECK(false); return; }
+    CHECK(holdsUniversal(*b->arena, terminal));
+    world.get<Health>(b->entity).current = 0;
+    world.add<Dead>(b->entity, Dead{NULL_ENTITY});
+    CHECK(h.stepUntil(both, [&] { return !holdsUniversal(*b->arena, terminal); }));
+    CHECK(!holdsUniversal(*a->arena, terminal));
+    CHECK(!holdsUniversal(GameServerPeer::record(h.server, "artist"), terminal));
+    CHECK(!holdsUniversal(GameServerPeer::record(h.server, "rival"), terminal));
+}
+
 // Check that the custom mode has its own titan and universals and plays without levels or talents.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_or_talents) {
@@ -1121,6 +1230,7 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
     CHECK(artist.titanForgeOutcome().success);
     PlayerRecord& run = *artistSession->arena;
     CHECK_EQ(run.itemCount(Rarity::Universal, roseKey), 1);
+    CHECK_EQ(run.itemCount(Rarity::Universal, "petal_terminal"), 1);
     CHECK_EQ(run.itemCount(Rarity::Apex, roseKey), 2);
     // Taken from the rival's run, refunded there -- and not from the rival's
     // account, which is the main game's, nor given to the artist's.

@@ -309,14 +309,17 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     std::array<bool, kLoadoutActiveSlots> slotHeld{};
     std::array<double, kLoadoutActiveSlots> slotHealth = fullSlotHealth();
     std::array<int, kLoadoutActiveSlots> slotCounter = noSlotCounters();
+    SelfState::TerminalForms terminalForms{};
     const std::uint8_t reportCount = reader.u8();
     for (std::uint8_t i = 0; i < reportCount && i < net::kMaxReportedSlots; ++i) {
         const std::uint8_t slotByte = reader.u8();
-        const std::uint8_t slot = slotByte & static_cast<std::uint8_t>(~net::kSlotReloadHeld);
+        const std::uint8_t slot = slotByte & ~(net::kSlotReloadHeld | net::kSlotTerminalForm);
         const double remaining = reader.u16();
         const double health = reader.unitByte();
         const std::uint32_t counter = reader.u32();
+        const auto form = (slotByte & net::kSlotTerminalForm) ? reader.u16() : kNoPetal;
         if (slot >= kLoadoutActiveSlots) continue;
+        if (form != kNoPetal) terminalForms[slot] = form;
         slotReload[slot] = remaining;
         slotHeld[slot] = (slotByte & net::kSlotReloadHeld) != 0;
         slotHealth[slot] = health;
@@ -541,6 +544,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     self_.slotReloadHeld = slotHeld;
     self_.slotHealthFraction = slotHealth;
     self_.slotCounter = slotCounter;
+    self_.terminalForms = terminalForms;
 
     // A petal pops in only when its owner was on screen before this snapshot:
     // that is a reload (or a petal put on), not a ring walking into view.

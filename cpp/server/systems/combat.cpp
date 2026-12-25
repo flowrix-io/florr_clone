@@ -3696,24 +3696,13 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         if (config.noPhysics) return; // a pure modifier has no body to hit with
         // On its flower's ladders: the Rift's in the Custom mode.
         const PetalStats& stats = content.petalStats(petal.configIndex, petal.rarity, petal.scaling);
-        // A glitch from eternal up has turned its heal on its own side
-        // (PetalSystem heals its wearer's pets with it): it no longer swings at
-        // the enemy at all, so it cannot top a wild mob up either.
-        if (stats.healsOwnPets) return;
+        if (!petalCanSwing(config, stats)) return;
         // A loose petal swings at mobs only if it has DAMAGE to swing with --
         // the moon and Bramble do, wax does not. Knockback alone is not enough: wax's
         // default 5 would make it a "zero swing" against every mob pressed
         // flush against it, shoving each one on every tick of contact.
         const bool loose = world.has<LoosePetal>(e);
         if (loose && stats.damage <= 0.0 && !config.damageFromMobBody) return;
-
-        const bool inert = stats.damage <= 0.0 && stats.critDamage <= 0.0 &&
-                           stats.poisonPerSecond <= 0.0 && stats.slowFactor >= 1.0 &&
-                           stats.knockback <= 0.0 && stats.armorReduction <= 0.0 &&
-                           stats.noHealDurationMillis <= 0.0 && stats.extraPoisonMillis <= 0.0 &&
-                           !petalDividesMobs(config) && !config.damageFromMobBody &&
-                           !(stats.reflectionSpeedMultiplier > 0.0);
-        if (inert) return;
 
         MeleeSource source;
         source.attacker = e;

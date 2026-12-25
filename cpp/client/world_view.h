@@ -11,6 +11,7 @@
 // n bounds the size of each input or loop range, including nested ranges.
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -358,6 +359,9 @@ struct SelfState {
     /// Whole numbers, drawn as given: the server decides what the figure
     /// means, the bar only prints it.
     std::array<int, kLoadoutActiveSlots> slotCounter = noSlotCounters();
+    /// Only Terminal has a form. The profile still owns the item itself.
+    using TerminalForms = std::array<std::optional<std::uint16_t>, kLoadoutActiveSlots>;
+    TerminalForms terminalForms{};
 };
 
 class WorldView {

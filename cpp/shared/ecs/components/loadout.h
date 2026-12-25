@@ -20,6 +20,10 @@ struct LoadoutSlot {
     double reloadReadyAtMillis = 0;
     bool broken = false;
 
+    /// Terminal keeps its identity in the inventory. Only the live ring
+    /// wears this randomly chosen petal, including while it reloads.
+    std::uint16_t terminalForm = kNoPetal;
+
     // Check whether the loadout slot is empty.
     // Time O(1), space O(1).
     bool empty() const { return configIndex == kNoPetal; }

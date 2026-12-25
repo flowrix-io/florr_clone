@@ -696,6 +696,8 @@ void GameServer::applyAccountToEntity(const PlayerRecord& record, Entity entity)
     loadout.scaling = scalingIn(realm);
     for (std::size_t i = 0; i < kLoadoutSlots; ++i) {
         const WornSlot worn = wornSlot(record, i, realm);
+        if (loadout.slots[i].configIndex != worn.petalIndex || loadout.slots[i].rarity != worn.rarity)
+            loadout.slots[i].terminalForm = kNoPetal;
         loadout.slots[i].configIndex = worn.petalIndex;
         loadout.slots[i].rarity = worn.rarity;
         // `broken` and `reloadReadyAtMillis` are deliberately NOT touched. They

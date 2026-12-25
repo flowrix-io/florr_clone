@@ -39,6 +39,11 @@ struct PetalSlotState {
         /// "the whole cluster was just destroyed" and break the slot instantly.
         bool populated = false;
 
+        /// A new Terminal must pay its equip cooldown even when it rolls
+        /// the previous occupant. Only a form that came out can reroll.
+        bool terminal = false;
+        bool terminalDeployed = false;
+
         /// What the pool was built for. A slot whose petal or rarity no longer
         /// matches is rebuilt, which is also what makes swapping a petal hand
         /// you a fresh one instead of the previous occupant's health bar.

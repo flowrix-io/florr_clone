@@ -6,6 +6,7 @@
 #include "shared/ecs/components/lifecycle.h"
 #include "shared/ecs/components/replication.h"
 
+#include "server/cluster/link.h"
 #include "server/replication.h"
 #include "server/systems/combat.h"
 #include "server/systems/movement.h"
@@ -106,6 +107,7 @@ const char* const kPetalsJson = R"JSON({
   "spade":    {"name":"Spade","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"burrowDuration":2000,"color":"#7D5B1F"},
   "magic_bubble":{"name":"Magic Bubble","damage":0,"health":1,"size":1,"cooldown":1000,"count":1,"requiredMana":40,"color":"#42E3F5"},
   "mimic":    {"name":"Mimic","damage":0,"health":0,"size":1,"cooldown":10000,"count":1,"color":"#FFA500"},
+  "terminal": {"name":"Terminal","damage":0,"health":null,"size":1,"cooldown":0,"count":0,"noPhysics":true,"minRarity":"universal","ownSource":true,"color":"#FFD700"},
   "berries":  {"name":"Berries","damage":8,"health":10,"size":1,"cooldown":50,"count":4,"clumped":true,"defendOnly":true,"requiredMana":10,"lightningDamage":true,"projectile":{"count":1,"spreadAngle":1.5708,"speed":800,"distance":1000},"color":"#42E3F5"},
   "compass":  {"name":"Compass","damage":1,"health":40,"size":1.4,"cooldown":2500,"count":1,"color":"#3498DB"},
   "glitch_compass":{"name":"Glitch Compass","damage":1,"health":40,"size":1.4,"cooldown":2500,"count":1,"color":"#3498DB"},
@@ -7735,6 +7737,118 @@ const PetalInstance& instanceOf(Rig& rig, Entity petal) {
 }
 
 } // namespace
+
+TEST(terminal_changes_form_once_per_completed_reload_and_keeps_its_identity) {
+    if (!contentLoaded()) return;
+    const auto& registry = fixture().registry;
+    Rig rig;
+    rig.world.get<Loadout>(rig.player).scaling = StatScaling::Rift;
+    rig.equip(0, "terminal", Rarity::Universal);
+    rig.equip(1, "mimic", Rarity::Rare);
+    rig.equip(kLoadoutActiveSlots, "terminal", Rarity::Universal);
+    rig.tick();
+    CHECK(rig.slot(0).broken);
+    CHECK_EQ(rig.slot(kLoadoutActiveSlots).terminalForm, kNoPetal);
+    const auto initial = rig.slot(0).terminalForm;
+    CHECK(initial != kNoPetal);
+    const auto loaded = [&] { return !rig.slot(0).broken; };
+    CHECK(rig.tickUntil(loaded));
+    CHECK_EQ(rig.slot(0).terminalForm, initial);
+    for (int roll = 0; roll < 12; ++roll) {
+        const auto form = rig.slot(0).terminalForm;
+        CHECK_EQ(rig.slot(0).configIndex, petalId("terminal"));
+        CHECK(petalIsMobLoot(registry, form));
+        CHECK(!petalMimicsLeft(registry.petal(form)));
+        CHECK(!registry.petal(form).hatchesPets());
+        CHECK_EQ(registry.petal(form).projectile.summonMobIndex, kInvalidIndex);
+        const auto& stats = registry.petalStats(form, Rarity::Universal, StatScaling::Rift);
+        CHECK(stats.breakable && stats.health > 0 && std::isfinite(stats.health));
+        CHECK(!registry.petal(form).ignoresMobs);
+        CHECK(!stats.healsOwnPets);
+        const auto pieces = rig.petals(0);
+        CHECK(!pieces.empty());
+        CHECK_EQ(pieces.size(), static_cast<std::size_t>(stats.count));
+        for (const auto e : pieces) {
+            CHECK_EQ(instanceOf(rig, e).configIndex, form);
+            CHECK(instanceOf(rig, e).rarity == Rarity::Universal);
+            CHECK(instanceOf(rig, e).scaling == StatScaling::Rift);
+            CHECK_EQ(rig.world.get<Replicated>(e).typeIndex, form);
+            CHECK(rig.world.has<Health>(e));
+        }
+        const auto mimic = equippedPetal(registry, rig.world.get<Loadout>(rig.player), 1);
+        CHECK_EQ(mimic.configIndex, form == petalId("ram") ? petalId("sawblade") : form);
+        CHECK(mimic.rarity == Rarity::Rare);
+        CHECK(rig.system.breakSlot(rig.world, registry, rig.player, 0, rig.now, rig.events));
+        const double due = rig.slot(0).reloadReadyAtMillis;
+        CHECK(due > rig.now);
+        while (rig.now + net::kTickMillis < due) {
+            rig.tick();
+            CHECK_EQ(rig.slot(0).terminalForm, form);
+            CHECK(rig.slot(0).broken);
+        }
+        rig.tick();
+        CHECK(!rig.slot(0).broken);
+        CHECK(rig.slot(0).terminalForm != form);
+        CHECK(!rig.petals(0).empty());
+    }
+    rig.equip(0, registry.petal(rig.slot(0).terminalForm).id.c_str(), Rarity::Universal);
+    rig.tick();
+    CHECK_EQ(rig.slot(0).terminalForm, kNoPetal);
+    CHECK(rig.slot(0).broken);
+}
+
+TEST(terminal_rerolls_when_a_broken_piece_returns_even_across_a_ring_transfer) {
+    if (!contentLoaded()) return;
+    const auto& registry = fixture().registry;
+    Rig rig;
+    rig.equip(0, "terminal", Rarity::Universal);
+    rig.world.get<Loadout>(rig.player).slots[0].terminalForm = petalId("sandy");
+    rig.settleEquips();
+    const auto pieces = rig.petals(0);
+    CHECK_EQ(pieces.size(), 4u);
+    if (pieces.empty()) return;
+    rig.damage(pieces.front(), 1e12);
+    rig.tick();
+    CHECK_EQ(rig.petals(0).size(), 3u);
+    const auto carried = rig.system.captureRing(rig.world, registry, rig.player, rig.now);
+    Rig next;
+    next.equip(0, "terminal", Rarity::Universal);
+    next.system.restoreRing(next.world, registry, next.player, carried, next.now);
+    next.tick();
+    CHECK_EQ(next.slot(0).terminalForm, petalId("sandy"));
+    CHECK_EQ(next.petals(0).size(), 3u);
+    CHECK(next.tickUntil([&] { return next.slot(0).terminalForm != petalId("sandy"); }, 20));
+    CHECK(!next.petals(0).empty());
+}
+
+TEST(terminal_rejects_mob_spawning_and_unbreakable_forms_even_when_restoring_a_ring) {
+    const auto& registry = testsupport::shippedContent();
+    const auto terminal = registry.petalIndex("terminal");
+    CHECK(terminal != kNoPetal);
+    // Supply each forbidden form directly so coverage does not depend on luck.
+    for (const char* id : {"bee_egg", "stick", "magic_stick", "magic_wand", "spaceship",
+                           "flower", "divider", "sacrifice", "air", "glass", "infinity", "sponge",
+                           "basil", "totem", "glitch", "dark_mark"}) {
+        Rig rig;
+        auto& bar = rig.world.get<Loadout>(rig.player);
+        bar.scaling = StatScaling::Rift;
+        bar.slots[0] = LoadoutSlot{terminal, Rarity::Universal};
+        cluster::RingSlot carried;
+        carried.petal = terminal;
+        carried.rarity = static_cast<std::uint8_t>(Rarity::Universal);
+        carried.terminalForm = registry.petalIndex(id);
+        carried.terminalDeployed = true;
+        CHECK(carried.terminalForm != kNoPetal);
+        rig.system.restoreRing(rig.world, registry, rig.player, {carried}, rig.now);
+        const auto form = rig.slot(0).terminalForm;
+        CHECK(form != kNoPetal && form != carried.terminalForm);
+        CHECK(!registry.petal(form).hatchesPets());
+        CHECK_EQ(registry.petal(form).projectile.summonMobIndex, kInvalidIndex);
+        CHECK(!registry.petal(form).ignoresMobs);
+        CHECK(registry.petalStats(form, Rarity::Universal, StatScaling::Rift).breakable);
+        CHECK(rig.slot(0).broken);
+    }
+}
 
 // Check that a mimic fields the petal to its left at its own tier.
 // Time O(T), space O(S) (including contentLoaded() and equip()).

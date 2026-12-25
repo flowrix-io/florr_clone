@@ -413,6 +413,8 @@ TEST(a_flower_state_survives_the_link) {
     s.health = 0.375;
     s.inputSequence = 77;
     s.ring.push_back({3, 4, true, 1250.0, 0.5, {10.f, 0.f}});
+    s.ring.back().terminalForm = 27;
+    s.ring.back().terminalDeployed = true;
     ByteWriter w;
     s.write(w);
     ByteReader r(w.buffer());
@@ -423,6 +425,8 @@ TEST(a_flower_state_survives_the_link) {
     CHECK_EQ(back.spawnChoice, s.spawnChoice);
     CHECK_EQ(back.ring.size(), std::size_t{1});
     CHECK_EQ(back.ring[0].reloadLeft, 1250.0);
+    CHECK_EQ(back.ring[0].terminalForm, 27u);
+    CHECK(back.ring[0].terminalDeployed);
     CHECK_EQ(back.ring[0].grainsLeft.size(), std::size_t{2});
     CHECK_EQ(back.disguiseMob, std::uint16_t{0xFFFF});
     CHECK(!back.corrupted && back.corruptionHarmlessLeft < 0.0);

@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    132; // Achievements includes five Infinite exploration milestones.
+    133; // A slot report can carry Terminal's current form.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.
@@ -987,7 +987,7 @@ struct InputFrame {
 /// How many of the viewer's own slots a snapshot can report on.
 ///
 /// The block is written as
-/// `u8 count, { u8 slot, u16 reloadRemainingMillis, u8 healthFraction, u32 counter }*`
+/// `u8 count, { u8 slot, u16 reloadRemainingMillis, u8 healthFraction, u32 counter, [u16 form] }*`
 /// rather than a fixed entry per slot, because a bar of untouched petals is by
 /// far the common case and costs one byte that way. A slot appears when it is
 /// reloading, when it is damaged, when it has a counter to print, or any
@@ -1014,6 +1014,9 @@ inline constexpr std::uint8_t kMaxReportedSlots = 10;
 /// client then leaves the wedge where the server
 /// put it instead of counting it down between snapshots. (Version 102.)
 inline constexpr std::uint8_t kSlotReloadHeld = 0x80;
+
+/// The slot is Terminal. Its current form follows the counter even at full health.
+inline constexpr std::uint8_t kSlotTerminalForm = 0x40;
 
 /// A slot entry's `counter` when the petal in it has no number to print.
 /// Sentinel rather than zero, because zero is a number a sponge really does

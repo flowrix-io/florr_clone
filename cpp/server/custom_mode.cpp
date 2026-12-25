@@ -505,7 +505,70 @@ int GameServer::takeCustomUniversals(std::uint16_t petalIndex, const std::string
         std::printf("[CUSTOM] took %lld universal %s from other Custom-mode runs\n",
                     static_cast<long long>(taken), content().petal(petalIndex).id.c_str());
     }
+    refreshCustomTerminal();
     return static_cast<int>(std::min<std::int64_t>(taken, kMaxStackCount));
+}
+
+// Count the actual possessions of every run, including those between visits.
+// Terminal itself never contributes to the score. Ties keep the incumbent
+// if still in first place, otherwise wait until there is a single leader.
+void GameServer::refreshCustomTerminal() {
+    const auto terminal = content().petalIndex(kTerminalPetalId);
+    if (terminal == kInvalidIndex) return;
+    struct Run {
+        PlayerRecord* record = nullptr;
+        Session* session = nullptr;
+    };
+    Run holder, leader;
+    std::int64_t best = 0;
+    bool tied = false;
+    const auto consider = [&](const std::string& id, PlayerRecord& record, Session* session) {
+        const bool owns = holdsUniversal(record, terminal);
+        if (owns) holder = {&record, session};
+        if (!tracksUniversals(id)) return;
+        std::int64_t count = 0;
+        forEachBagStack(record.inventory, [&](Rarity, const std::string& key, int copies) {
+            const auto petal = petalIndexFromInventoryKey(key);
+            if (petal != kInvalidIndex && petal != terminal) count += copies;
+        }, Rarity::Universal);
+        for (const auto& item : record.loadout) {
+            if (item && item->type == "petal" && item->rarity == Rarity::Universal &&
+                item->petalType != kTerminalPetalId)
+                ++count;
+        }
+        if (count <= 0 || count < best) return;
+        tied = count == best;
+        if (!tied || owns) leader = {&record, session};
+        best = count;
+    };
+    for (auto& [connection, session] : sessions_) {
+        if (session.customRun && session.arena)
+            consider(session.userId, *session.arena, &session);
+    }
+    for (auto& [id, run] : customRuns_) {
+        if (run) consider(id, *run, nullptr);
+    }
+    if (tied && leader.record != holder.record) leader = {};
+    if (holder.record == leader.record) return;
+
+    const auto update = [&](Session* session, bool gained) {
+        if (!session) return;
+        if (!gained && session->playing()) applyAccountToSession(*session);
+        if (auto* peer = listener_.find(session->connection)) {
+            sendProfile(*session, *peer);
+            sendNotice(*peer, gained ? net::NoticeSeverity::Good : net::NoticeSeverity::Warning,
+                       gained ? "You have the most Universals in Custom. You received Terminal!"
+                              : "You lost the lead in Custom and no longer have Terminal.");
+        }
+    };
+    if (holder.record) {
+        stripUniversal(*holder.record, terminal);
+        update(holder.session, false);
+    }
+    if (leader.record) {
+        giveToInventory(*leader.record, terminal, Rarity::Universal, 1);
+        update(leader.session, true);
+    }
 }
 
 // Get the custom universal holder name.
@@ -538,9 +601,9 @@ void GameServer::settleCustomDeath(Session& victim) {
     if (!victim.customRun || !victim.arena) return;
     PlayerRecord& run = *victim.arena;
 
-    // Every petal held, bag and ring, as candidates; the three best go. Basic
-    // is never one of them, so a death costs only what was won.
+    // Terminal follows the lead after the loss. It never falls as loot.
     const std::uint16_t basic = content().petalIndex(kNeverDroppedPetalId);
+    const std::uint16_t terminal = content().petalIndex(kTerminalPetalId);
     struct Held {
         std::uint16_t petal = kInvalidIndex;
         Rarity rarity = Rarity::Common;
@@ -551,7 +614,7 @@ void GameServer::settleCustomDeath(Session& victim) {
     // Callback time O(drops + bytes), space O(bytes) (amortized).
     forEachBagStack(run.inventory, [&](Rarity rarity, const std::string& key, int count) {
         const std::uint16_t petal = petalIndexFromInventoryKey(key);
-        if (petal == kInvalidIndex || petal == basic) return;
+        if (petal == kInvalidIndex || petal == basic || petal == terminal) return;
         for (int i = 0; i < std::min(count, kCustomDeathDrops); ++i) {
             held.push_back({petal, rarity, -1});
         }
@@ -560,7 +623,7 @@ void GameServer::settleCustomDeath(Session& victim) {
         const std::optional<StoredItem>& item = run.loadout[slot];
         if (!item || item->type != "petal") continue;
         const std::uint16_t petal = content().petalIndex(item->petalType);
-        if (petal == kInvalidIndex || petal == basic) continue;
+        if (petal == kInvalidIndex || petal == basic || petal == terminal) continue;
         held.push_back({petal, item->rarity, static_cast<int>(slot)});
     }
     // Highest rarity first; on a tie the bag goes before the ring, so a
@@ -599,6 +662,9 @@ void GameServer::settleCustomDeath(Session& victim) {
         if (!lost.empty()) lost += ", ";
         lost += std::string(rarityName(petal.rarity)) + " " + content().petal(petal.petal).name;
     }
+    if (std::any_of(held.begin(), held.end(), [](const Held& item) {
+            return item.rarity == Rarity::Universal;
+        })) refreshCustomTerminal();
     sendProfile(victim);
     if (net::Connection* connection = listener_.find(victim.connection); connection && !lost.empty()) {
         sendNotice(*connection, net::NoticeSeverity::Warning, "You dropped " + lost + ".");

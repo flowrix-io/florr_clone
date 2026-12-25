@@ -3226,6 +3226,9 @@ class GameServer : public net::TransportHandler {
     /// Take the custom universals.
     /// Time O(n^3 + T), space O(S).
     int takeCustomUniversals(std::uint16_t petalIndex, const std::string& keeperId, UniversalTaken how);
+
+    /// Award the single Terminal after a Custom Universal changes hands.
+    void refreshCustomTerminal();
     /// Who holds `petalIndex` at universal in the Custom mode, for its titan
     /// to name; empty when nobody does.
     /// Get the custom universal holder name.

@@ -189,6 +189,43 @@ double reloadMillisFor(const PetalStats& stats, const ReloadScale& scale) {
     return std::max(scale.apply(stats, base), kContactPaceMillis);
 }
 
+// Use the ordinary random loot pool. A form must be able to come out and
+// break on its own, even on a bar with no mana or another copy equipped.
+bool terminalCanBecome(const ContentRegistry& registry, std::uint16_t index, Rarity rarity,
+                       StatScaling scaling) {
+    if (!petalIsMobLoot(registry, index)) return false;
+    const PetalConfig& config = registry.petal(index);
+    // Eggs, sticks and wands summon directly. Spaceship summons on impact,
+    // Flower cracks open into a squad, and Divider creates extra mobs.
+    if (config.hatchesPets() || config.projectile.summonMobIndex != kInvalidIndex ||
+        config.id == "flower" || petalDividesMobs(config)) return false;
+    if (config.id == kTerminalPetalId || petalMimicsLeft(config) || !petalComesAt(config, rarity) ||
+        config.noPhysics || config.ignoresMobs || petalIsClickToUse(config) ||
+        petalOnlyBestCopyCounts(config) || config.maxEquipped > 0) return false;
+    const auto& stats = registry.petalStats(index, rarity, scaling);
+    if (!stats.breakable || !std::isfinite(stats.health) || std::round(stats.health) <= 0 ||
+        stats.count <= 0 || stats.reloadMillis <= 0 || stats.requiredMana > 0) return false;
+    // Mobs bite loose bodies directly. A ring petal loses health on its own
+    // swing, and a damage cooldown exempts it from that cost.
+    return petalIsLooseBody(config) ||
+           (stats.damageIntervalMillis <= 0.0 && petalCanSwing(config, stats));
+}
+
+// Reservoir sampling gives every eligible form the same chance without
+// allocating a list or retrying a roll that came up the same.
+std::uint16_t rollTerminal(const ContentRegistry& registry, const LoadoutSlot& slot,
+                           StatScaling scaling, Rng& rng) {
+    std::uint16_t choice = slot.terminalForm;
+    std::uint32_t candidates = 0;
+    for (std::size_t i = 0; i < registry.filePetalCount(); ++i) {
+        const auto index = static_cast<std::uint16_t>(i);
+        if (index == slot.terminalForm || !terminalCanBecome(registry, index, slot.rarity, scaling))
+            continue;
+        if (rng.below(++candidates) == 0) choice = index;
+    }
+    return choice;
+}
+
 /// What the golden leaves on `loadout`'s active row take off a reload.
 /// Get the bar reload cut.
 /// Time O(items * bytes), space O(bytes).
@@ -930,6 +967,8 @@ std::vector<cluster::RingSlot> PetalSystem::captureRing(World& world, const Cont
         carried.broken = slot.broken;
         carried.reloadLeft = std::max(0.0, slot.reloadReadyAtMillis - nowMillis);
         carried.gamblingRoll = held.gamblingRoll;
+        carried.terminalForm = slot.terminalForm;
+        carried.terminalDeployed = held.terminalDeployed;
         // The pool as the last fold left it, less what has landed since: the
         // instances hold the newer figure.
         double taken = 0.0;
@@ -958,6 +997,18 @@ std::vector<cluster::RingSlot> PetalSystem::captureRing(World& world, const Cont
 void PetalSystem::restoreRing(World& world, const ContentRegistry& registry, Entity player,
                               const std::vector<cluster::RingSlot>& ring, double nowMillis) {
     bindTo(world);
+    // Build the right pool and clump timers before restoring their values.
+    if (Loadout* loadout = world.tryGet<Loadout>(player)) {
+        for (std::size_t i = 0; i < ring.size() && i < kLoadoutActiveSlots; ++i) {
+            const auto& carried = ring[i];
+            auto& slot = loadout->slots[i];
+            if (carried.terminalForm != kNoPetal && slot.configIndex == carried.petal &&
+                static_cast<std::uint8_t>(slot.rarity) == carried.rarity &&
+                registry.petal(slot.configIndex).id == kTerminalPetalId &&
+                terminalCanBecome(registry, carried.terminalForm, slot.rarity, loadout->scaling))
+                slot.terminalForm = carried.terminalForm;
+        }
+    }
     // Every slot built, each owing its whole reload; then the ones that came
     // across as they were.
     reconcileSlots(world, registry, player, nowMillis);
@@ -968,11 +1019,12 @@ void PetalSystem::restoreRing(World& world, const ContentRegistry& registry, Ent
         const cluster::RingSlot& carried = ring[i];
         LoadoutSlot& slot = worn->slots[i];
         PetalSlotState::Slot& held = state->slots[i];
-        if (slot.empty() || slot.configIndex != carried.petal ||
+        if (slot.empty() || slot.configIndex != carried.petal || slot.terminalForm != carried.terminalForm ||
             static_cast<std::uint8_t>(slot.rarity) != carried.rarity) {
             continue;
         }
         const EquippedPetal equipped = equippedPetal(registry, *worn, static_cast<int>(i));
+        if (held.terminal) held.terminalDeployed = carried.terminalDeployed;
         const std::string& id = registry.petal(equipped.configIndex).id;
         if (validGamblingRoll(id, carried.gamblingRoll)) {
             held.gamblingRoll = carried.gamblingRoll;
@@ -981,9 +1033,10 @@ void PetalSystem::restoreRing(World& world, const ContentRegistry& registry, Ent
         if (held.independent) {
             for (std::size_t k = 0; k < held.instanceReadyAtMillis.size(); ++k) {
                 const double left = k < carried.grainsLeft.size() ? carried.grainsLeft[k] : 0.0;
-                // Due now rather than zero: zero is a grain already out, and
-                // none of these is until the next fold spawns it.
-                held.instanceReadyAtMillis[k] = nowMillis + left;
+                // Pieces already out at transfer spawn on the first fold.
+                // Preserve zero for those so Terminal sees no reload event.
+                held.instanceReadyAtMillis[k] =
+                    held.terminal && !carried.broken && left == 0 ? 0 : nowMillis + left;
             }
             continue;
         }
@@ -1077,8 +1130,32 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
     PetalSlotState& state = world.ensure<PetalSlotState>(player);
     Loadout& loadout = world.get<Loadout>(player);
     const Realm realm = world.get<Transform>(player).realm;
-    for (LoadoutSlot& slot : loadout.slots) {
+    // Resolve all Terminals before reading any bar-wide effects or Mimics.
+    // A form lasts through its cooldown. When it expires the new form has
+    // already paid for this reload, unlike a freshly equipped Terminal.
+    std::array<bool, kLoadoutActiveSlots> terminalReload{};
+    for (std::size_t i = 0; i < loadout.slots.size(); ++i) {
+        LoadoutSlot& slot = loadout.slots[i];
         if (!slot.empty() && !registry.petalAllowedIn(slot.configIndex, realm)) slot = {};
+        if (i >= kLoadoutActiveSlots || slot.empty() ||
+            registry.petal(slot.configIndex).id != kTerminalPetalId) {
+            slot.terminalForm = kNoPetal;
+            continue;
+        }
+        const auto& held = state.slots[i];
+        if (slot.terminalForm != kNoPetal && held.terminalDeployed) {
+            terminalReload[i] = slot.broken && nowMillis >= slot.reloadReadyAtMillis;
+            if (held.independent) {
+                // A cluster is one Terminal. The first returning piece changes
+                // the whole form, including any pieces still on the ring.
+                terminalReload[i] = std::any_of(held.instanceReadyAtMillis.begin(),
+                                                held.instanceReadyAtMillis.end(), [&](double due) {
+                                                    return due > 0 && nowMillis >= due;
+                                                });
+            }
+        }
+        if (slot.terminalForm == kNoPetal || terminalReload[i])
+            slot.terminalForm = rollTerminal(registry, slot, loadout.scaling, rng_);
     }
     const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(player);
     const bool undead = world.has<Undead>(player);
@@ -1192,12 +1269,15 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
                               : petalCopies(std::max(0, stats.count), skills);
         const double reload = reloadMillisFor(stats, reloadScale);
 
-        if (slotState.configIndex != equipped.configIndex || slotState.rarity != equipped.rarity ||
+        const bool terminal = slot.terminalForm != kNoPetal;
+        if (slotState.terminal != terminal || slotState.configIndex != equipped.configIndex ||
+            slotState.rarity != equipped.rarity ||
             slotState.reloadRarity != equipped.reloadRarity || slotState.count != count) {
             destroySlotPetals(world, loadout, slotId);
             recallPets(world, slotState);
             live.clear();
             slotState = PetalSlotState::Slot{};
+            slotState.terminal = terminal;
             slotState.configIndex = equipped.configIndex;
             slotState.rarity = equipped.rarity;
             slotState.reloadRarity = equipped.reloadRarity;
@@ -1227,10 +1307,11 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
             // swaps to reload (2026-10-04), so this deliberately departs from
             // it. The slot-level flag stays down: for a clump it is derived
             // from the grains further on.
+            const double readyAt = terminalReload[index] ? nowMillis : nowMillis + reload;
             slotState.instanceReadyAtMillis.assign(static_cast<std::size_t>(count),
-                                                   slotState.independent ? nowMillis + reload : 0.0);
+                                                   slotState.independent ? readyAt : 0.0);
             slot.broken = !slotState.independent;
-            slot.reloadReadyAtMillis = slot.broken ? nowMillis + reload : 0.0;
+            slot.reloadReadyAtMillis = slot.broken ? readyAt : 0.0;
         }
 
         // Pure modifiers and emitters have no health pool at all, so neither
@@ -1392,6 +1473,7 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
         // ring means "they are all down", never "they have not spawned yet".
         // Only a rebuild or a shared-pool break clears it.
         if (!live.empty()) slotState.populated = true;
+        if (terminal && !live.empty()) slotState.terminalDeployed = true;
 
         if (stats.breakable && count > 0 && slotState.independent) {
             // Derived, not stored: the slot is on cooldown exactly while none

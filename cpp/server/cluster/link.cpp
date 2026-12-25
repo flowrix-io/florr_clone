@@ -319,6 +319,8 @@ void FlowerState::write(ByteWriter& w) const {
         for (std::size_t i = 0; i < slot.grainsLeft.size() && i < 64; ++i)
             w.f32(slot.grainsLeft[i]);
         w.u8(slot.gamblingRoll);
+        w.u16(slot.terminalForm);
+        w.boolean(slot.terminalDeployed);
     }
     w.u16(disguiseMob);
     w.u8(disguiseRarity);
@@ -367,6 +369,8 @@ FlowerState FlowerState::read(ByteReader& r) {
         for (int g = 0; g < grains && r.ok(); ++g)
             slot.grainsLeft.push_back(r.f32());
         slot.gamblingRoll = r.u8();
+        slot.terminalForm = r.u16();
+        slot.terminalDeployed = r.boolean();
         s.ring.push_back(std::move(slot));
     }
     s.disguiseMob = r.u16();

@@ -35,7 +35,7 @@ namespace flix::cluster {
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
 inline constexpr std::uint32_t kLinkVersion =
-    15; // Universal damage keeps contributors out of squads on every shard.
+    16; // Terminal's rolled form and reload state travel with its ring.
 
 /// Which NPCs a fence or a carried request found the body standing at: the
 /// gateway answers the requests those NPCs gate (the market, the kill-coin
@@ -234,6 +234,8 @@ struct RingSlot {
     double health = 1;
     std::vector<float> grainsLeft;
     std::uint8_t gamblingRoll = 255;
+    std::uint16_t terminalForm = 0xFFFF;
+    bool terminalDeployed = false;
 };
 
 /// A flower on its way to a server.

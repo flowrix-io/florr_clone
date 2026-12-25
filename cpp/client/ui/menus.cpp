@@ -2282,6 +2282,10 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     // The petal in hand stays out of it and is painted opaque over the top: it
     // is on the cursor rather than on the bar, and it can be anywhere on the
     // screen, all of which the layer would then have to cover.
+    // Only the picture and tooltip change. Dragging still moves Terminal.
+    const auto shownPetal = [&](int slot, const LoadoutTileAnim& anim) {
+        return inGame_ ? profile.livePetalIndex(content(), slot, anim.petalIndex) : anim.petalIndex;
+    };
     // What one tile on the bar shows. Built ahead of the layer, because the
     // layer's key is made of it.
     // Create the tile.
@@ -2289,7 +2293,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     const auto makeTile = [&](const TileDraw& entry) {
         const LoadoutTileAnim& anim = loadoutTiles_[static_cast<std::size_t>(entry.slot)];
         ItemTile tile;
-        tile.petalIndex = anim.petalIndex;
+        tile.petalIndex = shownPetal(entry.slot, anim);
         tile.rarity = anim.rarity;
         tile.timeSeconds = timeSeconds;
         // An outranked petal wears the wedge whole, as a petal that has just
@@ -2315,7 +2319,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         const LoadoutTileAnim& anim = loadoutTiles_[static_cast<std::size_t>(entry.slot)];
         notePetalHoverAt({anim.cx - anim.w * 0.5,
                           anim.cy - anim.h * 0.5 + (1.0 - loadoutSlide_) * 120.0, anim.w, anim.h},
-                         anim.petalIndex, anim.rarity);
+                         shownPetal(entry.slot, anim), anim.rarity);
     };
 
     Canvas* layer = nullptr;

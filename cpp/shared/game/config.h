@@ -1694,6 +1694,9 @@ inline bool petalShovesMobs(const PetalConfig& config) {
 /// The petal that becomes whatever is equipped to its left, by id.
 inline constexpr const char* kMimicPetalId = "mimic";
 
+/// The Universal awarded to the leader in Custom mode.
+inline constexpr const char* kTerminalPetalId = "terminal";
+
 /// Whether this petal copies the slot to its left rather than being itself.
 /// By id for the reason petalIsClickToUse is.
 /// Check the petal mimics left.
@@ -2053,12 +2056,11 @@ inline Rarity crownLentRarity(Rarity crown) {
 }
 
 /// Whether the titan forges five apex of this petal into its universal.
-/// Every petal but the crown: the Universal crown only drops, off an apex
-/// (kApexUniversalCrownChance), and is never forged.
+/// The crown only drops and Terminal belongs to the Custom leader.
 /// Check the titan may forge.
 /// Time O(bytes), space O(1).
 inline bool titanMayForge(const PetalConfig& config) {
-    return !petalLendsBasic(config);
+    return !petalLendsBasic(config) && config.id != kTerminalPetalId;
 }
 
 /// How far a flower may stand from the crown's wearer, centre to centre, and
@@ -2566,8 +2568,8 @@ double petalCameraZoom(const ContentRegistry& registry, std::uint16_t petalIndex
 /// What one bar slot actually equips: the petal it puts on the field, the tier
 /// it is that petal at, and the tier whose reload it pays.
 ///
-/// For every petal but the mimic this is the slot itself, all three straight
-/// off it. A mimic is the petal to its LEFT at the mimic's own tier, reloading
+/// Terminal fields its current roll. A mimic is the petal to its LEFT
+/// (including a rolled Terminal) at the mimic's own tier, reloading
 /// on the left slot's reload -- so a legendary mimic beside a common rose is a
 /// legendary rose that comes back as often as the common one does. A mimic
 /// with nothing to its left (the row's first slot, or an empty neighbour) is
@@ -2643,7 +2645,8 @@ inline EquippedPetal equippedPetal(const ContentRegistry& registry, const Loadou
     return resolveEquippedPetal(registry, slot, [&](int i) {
         if (i < 0 || i >= kLoadoutSlots) return EquippedPetal{};
         const LoadoutSlot& at = loadout.slots[static_cast<std::size_t>(i)];
-        return EquippedPetal{at.configIndex, at.rarity, at.rarity, loadout.scaling};
+        const auto index = at.terminalForm != kNoPetal ? at.terminalForm : at.configIndex;
+        return EquippedPetal{index, at.rarity, at.rarity, loadout.scaling};
     });
 }
 

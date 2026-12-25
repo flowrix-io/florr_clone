@@ -70,6 +70,17 @@ struct Profile {
     };
     std::vector<Slot> loadout;
 
+    /// The snapshot can change the live form without editing the saved bar.
+    SelfState::TerminalForms terminalForms{};
+
+    std::uint16_t livePetalIndex(const ContentRegistry& registry, int slot, std::uint16_t item) const {
+        if (slot < 0 || slot >= kLoadoutActiveSlots) return item;
+        const auto form = terminalForms[slot];
+        return form && *form < registry.petalCount() && registry.petal(item).id == kTerminalPetalId
+                   ? *form
+                   : item;
+    }
+
     /// Bar slot `slot` as it is actually equipped -- a mimic resolved to the
     /// petal it copies, by the server's own rule (resolveEquippedPetal).
     /// Get the equipped.
@@ -80,7 +91,8 @@ struct Profile {
         return resolveEquippedPetal(registry, slot, [&](int i) {
             if (i < 0 || static_cast<std::size_t>(i) >= loadout.size()) return EquippedPetal{};
             const Slot& at = loadout[static_cast<std::size_t>(i)];
-            return at.empty() ? EquippedPetal{} : EquippedPetal{at.petalIndex, at.rarity, at.rarity};
+            if (at.empty()) return EquippedPetal{};
+            return EquippedPetal{livePetalIndex(registry, i, at.petalIndex), at.rarity, at.rarity};
         });
     }
 

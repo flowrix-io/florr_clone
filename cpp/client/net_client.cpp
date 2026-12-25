@@ -951,6 +951,7 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
             // Stamped from when the bytes arrived, as a Pong is: the wait for
             // this frame's read is the client's own and not lateness.
             view_.applySnapshot(reader, renderClockMillis() - connection.frameAgeMillis());
+            profile_.terminalForms = view_.self().terminalForms;
             requestMissingSkins();
             break;
         case net::ServerMessage::Chat:

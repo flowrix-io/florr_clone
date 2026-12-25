@@ -192,6 +192,16 @@ inline constexpr bool armorBlunts(DamageKind kind) {
     return isDirectHit(kind) || kind == DamageKind::Recoil;
 }
 
+/// A swing can spend the petal's health even when it only applies a status or
+/// knockback. A high-tier Glitch heals its own pets and never swings at mobs.
+inline bool petalCanSwing(const PetalConfig& config, const PetalStats& stats) {
+    if (stats.healsOwnPets) return false;
+    return stats.damage > 0.0 || stats.critDamage > 0.0 || stats.poisonPerSecond > 0.0 ||
+           stats.slowFactor < 1.0 || stats.knockback > 0.0 || stats.armorReduction > 0.0 ||
+           stats.noHealDurationMillis > 0.0 || stats.extraPoisonMillis > 0.0 ||
+           petalDividesMobs(config) || config.damageFromMobBody || stats.reflectionSpeedMultiplier > 0.0;
+}
+
 /// A glitch petal's hit is unreliable: a quarter land at half damage, 40% land
 /// at +76.25%, and the remaining 35% land at the petal's ordinary damage. That
 /// averages 118% of it (0.25 * 0.5 + 0.40 * 1.7625 + 0.35 = 1.18), which is the
