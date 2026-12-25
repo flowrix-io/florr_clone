@@ -2760,7 +2760,7 @@
         "price": 0,
         "fixedDirection": 0,
         "visualOffsetY": 0,
-        "description": "Can spawn up to 10 random computer mobs, and you can control them with your cursor. You get this petal when you have the most Universal petals in Custom.",
+        "description": "Becomes something else at random. You get this petal when you have the most Universal petals in Custom.",
         "color": "#FFD700",
         "count": 0,
         "noPhysics": true,
