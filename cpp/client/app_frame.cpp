@@ -245,8 +245,22 @@ Canvas& App::prepareCanvas() {
 #endif
     Canvas& canvas = window_.canvas();
     canvas.resetTransform();
-    const float uiScale = static_cast<float>(window_.uiScale());
+    const double density = window_.uiScale();
+    const float uiScale = static_cast<float>(density);
     canvas.scale(uiScale, uiScale);
+
+#ifdef __EMSCRIPTEN__
+    // Resize the view immediately, but reuse the terrain and minimap until
+    // the drag settles. Both already blit into the live screen rectangle.
+    if (density != lastUiScale_) {
+        lastUiScale_ = density;
+        lastScaleChange_ = timeSeconds_;
+    }
+    if (cacheDensity_ == 0.0 || timeSeconds_ - lastScaleChange_ >= 0.1) cacheDensity_ = density;
+    renderer_.setTerrainCacheDensity(static_cast<float>(cacheDensity_));
+#else
+    cacheDensity_ = density;
+#endif
 
     // Lift the focused field just above the phone keyboard. Snap to device
     // pixels so text stays sharp, and clear the strip exposed at the bottom.
@@ -501,7 +515,7 @@ void App::prepareZoomCache(double target) {
         if (target > 0.0 && owned < target) ahead = owned;
     }
     renderer_.setAnticipatedZoom(ahead > 0.0 ? camera_.userZoom * ahead : 0.0);
-    setArtCacheZoomEasing(easing);
+    setArtCacheZoomEasing(easing || cacheDensity_ != window_.uiScale());
 }
 
 // Render the world overlays.

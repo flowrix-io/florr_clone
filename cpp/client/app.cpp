@@ -6,6 +6,7 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten/heap.h>
 #include <emscripten/em_asm.h>
+#include <emscripten/html5.h>
 #endif
 #include "client/app.h"
 
@@ -39,8 +40,7 @@ using namespace flix::ui;
 
 namespace {
 
-// Cap the backing canvas on large screens. Rounding to 5% steps avoids
-// reallocating it after every pixel of a window resize.
+// Limit the backing canvas on large displays in 5% resolution steps.
 constexpr double kMaxBackingPixels = 4.0e6;
 /// JavaScript's `toFixed(2)`, for the stats overlay's frame time.
 /// Get two decimals.
@@ -78,12 +78,24 @@ std::string formatBytes(double bytes) {
 // Limit the render scale.
 // Time O(1), space O(1).
 double App::cappedRenderScale(const Window& window, double chosen) {
-    const double current = window.renderScale();
+#ifdef __EMSCRIPTEN__
+    // Read the same CSS box as Window::pump(). Undoing the scale on the
+    // rounded backing dimensions can alternate between two caps forever
+    // (e.g. 80% and 85% at 1680 x 824 on a 2x display).
+    double width = 0.0, height = 0.0;
+    if (emscripten_get_element_css_size("#canvas", &width, &height) != EMSCRIPTEN_RESULT_SUCCESS ||
+        !(width > 0.0 && height > 0.0)) {
+        return window.renderScale();
+    }
     const double dpr = window.devicePixelRatio();
+    const double full = width * dpr * height * dpr;
+#else
+    const double current = window.renderScale();
     const double backing =
         static_cast<double>(window.pixelWidth()) * static_cast<double>(window.pixelHeight());
-    if (!(current > 0.0) || !(dpr > 0.0) || !(backing > 0.0)) return chosen;
+    if (!(current > 0.0) || !(backing > 0.0)) return chosen;
     const double full = backing / (current * current);
+#endif
     if (full <= kMaxBackingPixels) return chosen;
     const double cap = std::floor(std::sqrt(kMaxBackingPixels / full) * 20.0) / 20.0;
     return std::clamp(std::min(chosen, cap), 0.25, 1.0);

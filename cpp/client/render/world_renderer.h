@@ -553,6 +553,8 @@ class WorldRenderer {
     /// Set the chunk bake time in milliseconds.
     /// Time O(1), space O(1).
     void setChunkBakeMillis(double millis) { chunkBakeMillis_ = millis; }
+    /// Pixels per design unit to bake at during a resize. Zero follows the live transform.
+    void setTerrainCacheDensity(float density) { terrainCacheDensity_ = density; }
     /// The web build's budget (its default).
     static constexpr double kChunkBakeMillisPerFrame = 6.0;
     /// The camera zoom an ease is heading for while one runs (antennae going
@@ -1365,6 +1367,7 @@ class WorldRenderer {
     }
     /// See setZoomEasingTarget.
     double zoomEasingTarget_ = 0.0;
+    float terrainCacheDensity_ = 0.0f;
     /// See setAnticipatedZoom.
     double anticipatedZoom_ = 0.0;
 

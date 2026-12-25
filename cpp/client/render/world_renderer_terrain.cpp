@@ -1251,8 +1251,11 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
     // so the middle of the screen, where the view was, stays sharp and only
     // the edges the ease is uncovering are softer, for a moment.
     const bool easing = zoomEasingTarget_ > 0.0;
-    const double want = easing ? zoomEasingTarget_ * toPixels : scale;
-    double aheadWant = anticipatedZoom_ > 0.0 ? anticipatedZoom_ * toPixels : 0.0;
+    // A window drag changes the blit scale every frame. Keep the chunk grids
+    // at the last settled density, as we do for intermediate zoom steps.
+    const double density = terrainCacheDensity_ > 0.0f ? terrainCacheDensity_ : toPixels;
+    const double want = (easing ? zoomEasingTarget_ : zoom) * density;
+    double aheadWant = anticipatedZoom_ > 0.0 ? anticipatedZoom_ * density : 0.0;
     if (sameScale(aheadWant, want)) aheadWant = 0.0;
 
     // Another map's chunks are no use to this one.

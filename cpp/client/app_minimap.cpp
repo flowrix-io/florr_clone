@@ -128,15 +128,14 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
     // this bake is the whole map's collision geometry -- tens of thousands of
     // points -- so doing the same made each ALT flip a visible hitch. Both
     // variants are baked together below and ALT only chooses between them.
-    // uiScale is the first key. See minimapDensity_: the bake is a bitmap and
-    // has to be rasterised at the density it will be shown at. The realm and
+    // Use the settled density so a resize only rebuilds the map once. The realm and
     // the grid's dimensions are the rest of it -- together they say WHICH MAP
     // this is, which is what the bake draws now that it draws all of one: a
     // teleport to another realm and the wire grid landing after the join both
     // change the picture and neither changes anything else in the key.
     const Realm realm = net_.view().realm();
     const Terrain& terrain = net_.terrain();
-    const double density = window_.uiScale();
+    const double density = cacheDensity_;
     const int cols = terrain.tileCols(realm);
     const int rows = terrain.tileRows(realm);
     if (minimapStatic_ && minimapStaticGlow_ && minimapRealm_ == realm && minimapCols_ == cols &&
@@ -155,7 +154,7 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
 // Time O(items + T), space O(S) (including bakeMinimap()).
 const Canvas* App::endlessMinimapChunk(int cx, int cy, bool rarityGlow, bool mayBake) {
     const Realm realm = net_.view().realm();
-    const double density = window_.uiScale();
+    const double density = cacheDensity_;
     if (endlessMinimapRealm_ != realm || endlessMinimapDensity_ != density) {
         endlessMinimap_.clear();
         endlessMinimapRealm_ = realm;
@@ -180,7 +179,7 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
                       std::unique_ptr<Canvas>& plainOut, std::unique_ptr<Canvas>& glowOut) {
     const Realm realm = net_.view().realm();
     const Terrain& terrain = net_.terrain();
-    const double density = window_.uiScale();
+    const double density = cacheDensity_;
     const Vec2 extent = terrain.realmExtent(realm);
     // The whole realm into the box; or an endless window at the scale the
     // box shows it (kEndlessMinimapShownChunks across), its own size.
@@ -1086,7 +1085,7 @@ void App::drawCheckpoints(Canvas& canvas) {
 // Time O(items^2), space O(1).
 const Canvas* App::mazeMinimapStatic() {
     const Maze& maze = activeMaze();
-    const double density = window_.uiScale();
+    const double density = cacheDensity_;
     if (mazeMinimapStatic_ && mazeMinimapDay_ == maze.day() && mazeMinimapDensity_ == density) {
         return mazeMinimapStatic_.get();
     }

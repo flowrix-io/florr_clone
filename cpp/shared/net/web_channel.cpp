@@ -553,7 +553,7 @@ EM_JS(int, flix_ch_listen,
         "Access-Control-Allow-Origin": "*",
         "Content-Security-Policy": [
           "default-src 'self'",
-          "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' blob:",
+          "script-src 'self' https://static.cloudflareinsights.com 'wasm-unsafe-eval' 'unsafe-inline' blob:",
           "connect-src 'self' blob:",
           "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
           "img-src *",

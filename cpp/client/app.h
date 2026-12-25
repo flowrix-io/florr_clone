@@ -966,6 +966,12 @@ class App {
 
     AppConfig config_;
     Window window_;
+    // Density for the terrain and minimap bitmaps while the window resizes.
+    double cacheDensity_ = 0.0;
+#ifdef __EMSCRIPTEN__
+    double lastUiScale_ = 0.0;
+    double lastScaleChange_ = 0.0;
+#endif
     NetClient net_;
     Camera camera_;
     SpriteCache sprites_;
