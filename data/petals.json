@@ -2791,7 +2791,7 @@
         "size": 0.7,
         "cooldown": 350,
         "price": 18,
-        "poison": 0.008,
+        "poison": 0.01,
         "poisonDuration": 2000,
         "description": "Not as deadly as an iris, but reloads faster",
         "color": "#000000",
