@@ -242,7 +242,8 @@ constexpr GardnIcon kGardnIcon[] = {
     {"glitch_stick", 27, 15, 0, 1, 1},
     {"monstera", 38.3, 10, 0, 1, 1},
     {"bramble", 33, 10, 0, 0, 1},
-    {"poison_ivy", 38.3, 10, 0, -1, 1}
+    {"poison_ivy", 38.3, 10, 0, -1, 1},
+    {"key", 33, 10, 0, 1, 1}
 };
 
 /// What gardn draws basic at, per unit of `size`: the picture a petal on the
