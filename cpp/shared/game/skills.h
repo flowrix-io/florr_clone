@@ -203,7 +203,7 @@ inline constexpr int kMaxPetalCopies = 64;
 /// the one below. Tripled on 2026-12-15 (was 50/100/150, a reach nobody could
 /// see): the top tier is still under a common magnet's 500, so the petal --
 /// which climbs with its rarity -- keeps its place.
-inline constexpr std::array<double, 3> kMagnetismBonus = {150.0, 275.0, 400.0};
+inline constexpr std::array<double, 3> kMagnetismBonus = {500.0, 775.0, 1500.0};
 
 /// What a Second Chance tier buys: the killing blow leaves the flower at 1 HP
 /// with this much invulnerability, then locks the talent out for the cooldown.
