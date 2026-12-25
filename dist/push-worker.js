@@ -2,17 +2,14 @@
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 
 async function display(body, testClient) {
-    // Each feed event deserves a separate alert. Reusing a tag can replace a
-    // previous notification silently. The OS still controls banner visibility.
     const windows = testClient ? Promise.resolve([testClient]) :
         self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const send = message => windows.then(windows => {
         for (const client of windows) client.postMessage(message);
     });
-    // Let an open game show the message even if system alerts are silenced.
     const inGame = send({ type: 'flowrix-notice', body, test: !!testClient });
     try {
-        await self.registration.showNotification('Flowrix', { body, icon: '/icon-192.png' });
+        await self.registration.showNotification('flowrix.sussybite.dev', { body, icon: '/icon-192.png' });
     } catch (error) {
         console.warn('Flowrix could not display the system notification', error);
         await send({ type: 'flowrix-display-error' });
@@ -31,8 +28,6 @@ self.addEventListener('message', event => {
     }
 });
 
-// Forward a replacement issued by the browser. Never recreate a subscription
-// that was removed by the player or by a change in permission.
 self.addEventListener('pushsubscriptionchange', (event) => {
     const update = (subscription, method) => fetch('/push/subscription', {
         method, mode: 'same-origin', redirect: 'error',

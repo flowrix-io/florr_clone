@@ -816,8 +816,6 @@ void App::drawLobby(Canvas& canvas, double time) {
     if (prestigeOn()) {
         label.fill = kPrestigeYellow;
         text(canvas, std::string("Spawn At (") + kPrestigeLabel + "):", centreX, labelY, label);
-    } else {
-        text(canvas, "Spawn At:", centreX, labelY, label);
     }
 
     // The picker: a row of biome tabs, and under it the doors of the open
@@ -862,12 +860,15 @@ void App::drawLobby(Canvas& canvas, double time) {
     // "Lvl 1".
     if (!net_.profile().loadout.empty()) drawTitleXpBar(canvas, layout.xp);
 
+    TextStyle hintTitle;
+    hintTitle.size = 20.0;
+    hintTitle.align = Align::Centre;
+
     TextStyle hint;
-    hint.size = 14.0;
+    hint.size = 15.0;
     hint.align = Align::Centre;
     hint.baseline = Baseline::Top;
     const char* lines[] = {
-        "Controls:",
         "Arrow keys to move",
         "Hold space to extend petals",
         "Press Z to open the inventory.",
@@ -886,6 +887,9 @@ void App::drawLobby(Canvas& canvas, double time) {
     // -- the modern metrics hang the number captions under the second row,
     // where the classic ones keep them above the first.
     double y = centreY + titleHintsOffsetY(menus_.settings().classicLoadoutBar);
+    y += 20.0;
+    text(canvas, "How to play", centreX, y, hintTitle);
+    y += 20.0;
     for (std::size_t i = 0; i < shown; ++i) {
         text(canvas, lines[i], centreX, y, hint);
         y += 20.0;

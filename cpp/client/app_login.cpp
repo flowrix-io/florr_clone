@@ -516,7 +516,7 @@ void App::drawLogin(Canvas& canvas, double time) {
     // The sign-in this client sent on its own is still out: the connecting
     // screen's line rather than a form that is about to vanish.
     if (authInFlight()) {
-        drawTitleStatus(canvas, "Connecting...");
+        drawTitleStatus(canvas, "Logging in...");
         return;
     }
     const AuthLayout layout = authLayout(canvas.width(), canvas.height(), registering_, advancedOpen_);
