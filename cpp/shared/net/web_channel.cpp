@@ -550,6 +550,19 @@ EM_JS(int, flix_ch_listen,
         "Cache-Control": "no-cache",
         "ETag": etag,
         "Last-Modified": stat.mtime.toUTCString(),
+        "Access-Control-Allow-Origin": "*",
+        "Content-Security-Policy": [
+          "default-src 'self'",
+          "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' blob:",
+          "connect-src 'self' blob:",
+          "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
+          "img-src *",
+          "font-src *",
+          "worker-src 'self' blob:",
+          "object-src 'none'",
+          "base-uri 'self'",
+          "frame-ancestors *",
+        ].join("; "),
       };
       if (notModified(request, etag, stat.mtime)) {
         // Before any read: the browser has these bytes, so neither the disk
