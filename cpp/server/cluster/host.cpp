@@ -69,6 +69,7 @@ bool ServerHost::boot(std::string& errorOut) {
             config.clusterSecret = m.key;
             config.gatewayHost = m.gatewayHost;
             config.gatewayPort = m.gatewayPort;
+            config.gatewaySecure = m.gatewaySecure;
             config.shardName = m.name;
             config.copyPath = cluster::copyPathFor(config.databasePath);
             config.leaseJournalPath = config.databasePath + ".leases";
@@ -111,6 +112,7 @@ bool ServerHost::startSimulation(std::unique_ptr<GameServer>& simulation, std::s
                 ? "127.0.0.1"
                 : config.bindHost;
         own.gatewayPort = config.port;
+        own.gatewaySecure = false;
         own.shardName = config.membership.name.empty() ? "main" : config.membership.name;
         own.membership = Membership{};
         own.membershipPath.clear();

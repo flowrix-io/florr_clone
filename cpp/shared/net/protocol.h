@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    134; // RefundSkill removes an owned talent and its dependents.
+    135; // Cluster links carry compact row updates and compressed batches.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.

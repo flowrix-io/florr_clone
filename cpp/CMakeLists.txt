@@ -257,6 +257,7 @@ add_library(flix_server STATIC
   server/cluster/linking.cpp
   server/cluster/membership.cpp
   server/cluster/placement.cpp
+  server/cluster/replication_codec.cpp
   server/cluster/row_merge.cpp
   server/cluster/shard.cpp
   server/trials.cpp
@@ -273,6 +274,13 @@ add_library(flix_server STATIC
   server/systems/dungeons.cpp
 )
 target_link_libraries(flix_server PUBLIC flix_shared)
+if(EMSCRIPTEN)
+  set_source_files_properties(server/cluster/replication_codec.cpp PROPERTIES COMPILE_OPTIONS "-sUSE_ZLIB=1")
+  target_link_options(flix_server INTERFACE "-sUSE_ZLIB=1")
+else()
+  find_package(ZLIB 1.2.9 REQUIRED) # uncompress2 checks the exact input length
+  target_link_libraries(flix_server PRIVATE ZLIB::ZLIB)
+endif()
 
 add_executable(flowrix_server server/main.cpp)
 target_link_libraries(flowrix_server PRIVATE flix_server)

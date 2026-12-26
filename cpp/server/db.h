@@ -500,6 +500,17 @@ class Database {
     template <class T>
     class Table {
       public:
+        // Loading a snapshot never changes a row from the journal's perspective.
+        void reserve(std::size_t n) {
+            order_.reserve(n);
+            byKey_.reserve(n);
+        }
+        T& loadRow(const std::string& key) {
+            const auto [it, inserted] = byKey_.try_emplace(key);
+            if (inserted) order_.push_back(key);
+            return it->second.value;
+        }
+
         // Find the matching entry in the table.
         // Time O(1), space O(1).
         T* find(const std::string& key) {
@@ -576,11 +587,8 @@ class Database {
         /// Insert the text.
         /// Time O(1), space O(1) (amortized).
         void insertText(const std::string& key, std::string text, bool touched = true) {
-            auto it = byKey_.find(key);
-            if (it == byKey_.end()) {
-                order_.push_back(key);
-                it = byKey_.try_emplace(key).first;
-            }
+            const auto [it, inserted] = byKey_.try_emplace(key);
+            if (inserted) order_.push_back(key);
             it->second.text = std::move(text);
             it->second.cached = true;
             it->second.frozen = true;
@@ -616,7 +624,7 @@ class Database {
                 auto it = byKey_.find(key);
                 if (it == byKey_.end() || !it->second.touched) continue;
                 it->second.touched = false;
-                fn(key, text(key, toText));
+                fn(key, cachedText(it->second, toText));
             }
         }
         // Check whether the table contains the requested value.
@@ -644,12 +652,12 @@ class Database {
         /// Time O(1), space O(1).
         template <class ToText>
         const std::string& text(const std::string& key, const ToText& toText) const {
-            const Row& row = byKey_.find(key)->second;
-            if (!row.cached) {
-                row.text = toText(row.value);
-                row.cached = true;
-            }
-            return row.text;
+            return cachedText(byKey_.find(key)->second, toText);
+        }
+        template <class ToText>
+        const std::string* findText(const std::string& key, const ToText& toText) const {
+            const auto it = byKey_.find(key);
+            return it == byKey_.end() ? nullptr : &cachedText(it->second, toText);
         }
         /// Files the row under `to` instead, in the same place in the order,
         /// keeping its value. False when `from` is absent or `to` is taken.
@@ -689,6 +697,28 @@ class Database {
                 }
             }
             return true;
+        }
+        // Compact the file order once, even when thousands of sessions have
+        // expired together. Keep a save's cursor on the same next surviving key.
+        template <class Predicate>
+        int eraseIf(const Predicate& remove) {
+            const std::size_t cursor = cursor_ ? *cursor_ : 0;
+            std::size_t kept = 0;
+            for (std::size_t i = 0; i < order_.size(); ++i) {
+                auto it = byKey_.find(order_[i]);
+                thaw(it->first, it->second);
+                if (remove(std::as_const(it->second.value))) {
+                    touched_.push_back(order_[i]);
+                    byKey_.erase(it);
+                    if (i < cursor) --*cursor_;
+                } else {
+                    if (kept != i) order_[kept] = std::move(order_[i]);
+                    ++kept;
+                }
+            }
+            const int erased = static_cast<int>(order_.size() - kept);
+            order_.resize(kept);
+            return erased;
         }
         /// Registers the index a save spread over several ticks is walking
         /// keys() with (null to stop), so an erase ahead of it moves it back.
@@ -739,10 +769,10 @@ class Database {
                 }
                 if (!first) out += ',';
                 first = false;
-                out += jsonEscape(key);
+                jsonEscapeTo(out, key);
                 out += ':';
                 if (it != byKey_.end())
-                    out += text(key, toText);
+                    out += cachedText(it->second, toText);
                 else
                     out += "null";
             }
@@ -772,6 +802,14 @@ class Database {
             /// Listed in touched_ and not yet written to the journal.
             bool touched = false;
         };
+        template <class ToText>
+        static const std::string& cachedText(const Row& row, const ToText& toText) {
+            if (!row.cached) {
+                row.text = toText(row.value);
+                row.cached = true;
+            }
+            return row.text;
+        }
         // Build the thaw.
         // Time O(1), space O(1).
         void thaw(const std::string& key, const Row& row) const {
@@ -963,6 +1001,7 @@ class Database {
     // Mark the database as changed.
     // Time O(1), space O(1).
     void markDirty() { dirty_ = true; }
+    bool snapshotDue() const { return dirty_ || journalPending() || wantsSaveNow(); }
 
     /// True when the file on disk could not be understood. Every save is
     /// refused while this holds.
@@ -1032,6 +1071,8 @@ class Database {
     /// Format the row text.
     /// Time O(bytes + nodes * log fields), space O(bytes + depth) (expected).
     bool rowText(Part part, const std::string& key, std::string& out) const;
+    /// Borrow for immediate serialization only, before another database change.
+    const std::string* rowTextView(Part part, const std::string& key) const;
 
     /// A COPY of another server's database, kept as text and never parsed:
     /// rows go in with putRow, and once copyComplete has been called it is

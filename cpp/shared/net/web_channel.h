@@ -60,10 +60,8 @@ enum class State : int {
 /// WebTransport is tried when everything allows it, and WebSocket is used
 /// otherwise or after any failure. A `path`: a WebSocket at it and nothing
 /// else, no /transport-info and no WebTransport -- /link, for a server of a
-/// sharded game dialling another's game port for the link between them, plain
-/// WebSocket, which that port takes even when it speaks https (see listen());
-/// /reach, the gateway's check of a server's domain, over TLS (`secure`) as a
-/// player's page would reach it.
+/// sharded game dialling another's game port, or /reach for the gateway's
+/// check of a server's domain. Both use wss when `secure` is set.
 /// Open a network channel.
 /// Time O(bytes), space O(bytes).
 int connect(const std::string& host, std::uint16_t port, const std::string& path = {},
@@ -96,6 +94,10 @@ int connect(const std::string& host, std::uint16_t port, const std::string& path
 /// Time O(bytes), space O(bytes).
 int listen(std::uint16_t port, const std::string& bindHost, const std::string& certPath,
            const std::string& keyPath, const std::string& webRoot);
+
+/// Space-separated public host:port pairs for browser handoffs. Replace the
+/// listener's connect-src additions when the cluster's destinations change.
+void setClusterHosts(int listener, const std::string& hosts);
 
 /// The next accepted channel, or kInvalid when none is waiting.
 /// Accept the next incoming connection.

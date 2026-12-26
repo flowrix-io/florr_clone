@@ -194,6 +194,7 @@ struct ServerConfig {
     /// takes its servers' links as well as its players -- and a name for logs.
     std::string gatewayHost = "127.0.0.1";
     std::uint16_t gatewayPort = 2096;
+    bool gatewaySecure = false;
     std::string shardName;
     /// What proves either end to the other. Both refuse an empty one.
     std::string clusterSecret;
@@ -208,9 +209,9 @@ struct ServerConfig {
     /// A shard: the gateway's own simulation, in its process (ServerHost).
     bool localShard = false;
     /// Where clients that come through the game's proxy (Cloudflare) reach
-    /// this server: its own hostname there. A port of 0 is whichever port the
-    /// client already uses (443 behind Cloudflare). With no host, only clients
-    /// that dial straight to the ports can be sent to it: a shard is reached at
+    /// this server: its own hostname there. A port of 0 means 443.
+    /// With no host, only clients that dial straight to the ports can be
+    /// sent to it. A shard is reached at
     /// the address its link comes from on `port`, a gateway at the one its
     /// servers dial. Behind Cloudflare, every server needs one.
     std::string publicHost;
@@ -721,7 +722,7 @@ class GameServer : public net::TransportHandler {
     void gwPlace(double nowMillis);
     // Start hosting the cluster.
     // Time O(items + bytes + T), space O(bytes + S).
-    void gwHost(std::size_t biome, int slot);
+    void gwHost(std::size_t biome, int slot, bool sendTables = true);
     // Transfer the player to another server.
     // Time O(bytes + T), space O(bytes + S) (including gwSend()).
     void gwHandOver(std::size_t biome, int toSlot);
@@ -2856,6 +2857,8 @@ class GameServer : public net::TransportHandler {
     /// Start the background save.
     /// Time O(T), space O(S) (including noteStandingBosses() and persistBossClocks()).
     bool startBackgroundSave();
+    void advanceBackgroundSave(double nowMillis);
+    bool storageWorkPending() const;
 
     // --- Universal events (server/universal_spawn.cpp) ---------------------
     /// The gateway (or a standalone server) alone owns the global 72-hour
@@ -4127,6 +4130,7 @@ class GameServer : public net::TransportHandler {
     /// rather than a local in run(), because the loop is no longer
     /// necessarily this object's.
     double nextTickMillis_ = 0;
+    double nextStorageMillis_ = 0;
     /// Simulation delta, low-pass filtered over the real elapsed time between
     /// ticks and clamped to three nominal steps.
     ///

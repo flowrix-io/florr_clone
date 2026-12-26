@@ -165,11 +165,8 @@ class Json {
             fields_.clear();
             order_.clear();
         }
-        auto it = fields_.find(key);
-        if (it == fields_.end()) {
-            order_.push_back(key);
-            it = fields_.emplace(key, Json{}).first;
-        }
+        const auto [it, inserted] = fields_.try_emplace(key);
+        if (inserted) order_.push_back(key);
         return it->second;
     }
 

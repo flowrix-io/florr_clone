@@ -42,8 +42,7 @@ struct GameServer::Probe : net::TransportHandler {
     // Initialize the probe.
     // Time O(1), space O(1).
     explicit Probe(GameServer& server) : owner(server) {
-        // A WebSocket at /link on the other server's game port, plainly
-        // whatever certificate it has.
+        // The probe uses the same /link endpoint as the subsequent shard.
         dialer.serverLink = true;
     }
     // Handle a new connection.

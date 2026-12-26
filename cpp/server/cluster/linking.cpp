@@ -349,7 +349,7 @@ void GameServer::runClusterCommand(Session& session, net::Connection& connection
         out("cluster key <key>                    set the key (the same on both servers)");
         out("cluster key new                      make one up, and show it to you");
         out("cluster key off                      forget it: nothing can link to this server");
-        out("cluster connect <host[:port]> [name] join the server there, as [name]");
+        out("cluster connect <host[:port]|wss://domain> [name] join the gateway");
         out("cluster disconnect <server|all>      undo it, from the server that was joined");
         out("shards                               which server has which biome, and changing it");
         return;
@@ -432,12 +432,13 @@ void GameServer::runClusterCommand(Session& session, net::Connection& connection
         // The other server's game port: by default the one this server's is.
         m.gatewayPort = config_.port;
         if (words.size() < 3 || words.size() > 4 ||
-            !cluster::parseAddress(words[2], m.gatewayHost, m.gatewayPort)) {
-            out("Usage: cluster connect <host[:port]> [name]");
+            !cluster::parseGateway(words[2], m.gatewayHost, m.gatewayPort, m.gatewaySecure)) {
+            out("Usage: cluster connect <host[:port]|wss://domain> [name]");
             return;
         }
         if (words.size() == 4) m.name = cluster::serverName(words[3]);
         probe_ = std::make_unique<Probe>(*this);
+        probe_->dialer.secure = m.gatewaySecure;
         probe_->wanted = m;
         probe_->admin = connection.id();
         probe_->untilMillis = monotonicMillis() + kProbePatienceMillis;

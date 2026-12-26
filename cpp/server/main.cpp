@@ -41,7 +41,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void flix_server_wake() {
 namespace {
 bool g_tickArmed = false;
 
-/// Ticks the moment one is due rather than on the main loop's next pass.
+/// Wake for the next tick or for a pending storage slice between ticks.
 ///
 /// Those passes come every 16 to 17 ms and a tick is due every 33, so whether
 /// a tick lands two passes after the last or one, or three, is decided by a
@@ -185,10 +185,10 @@ void usage(const char* program) {
 
                 "  --shards <n>       gateway: how many servers to wait for before dealing the\n"
                 "                     biomes out (default and least 2)\n"
-                "  --gateway <host:port>\n"
-                "                     shard: the gateway to dial, at its game port, which\n"
-                "                     takes servers as well as players (default\n"
-                "                     127.0.0.1:2096)\n"
+                "  --gateway <host[:port]|wss://domain>\n"
+                "                     shard: a direct game address (default 127.0.0.1:2096)\n"
+                "                     or a public domain (wss on 443, Node build).\n"
+                "                     Explicit ws:// and wss:// select the transport.\n"
                 "  --shard-name <n>   shard: what logs and /admin shards call it\n"
                 "  --copy <path>      shard: where to keep its copy of the database\n"
                 "  --public-host <host[:port]>\n"
@@ -200,8 +200,7 @@ void usage(const char* program) {
                 "                     Cloudflare every shard needs a domain. Usually set\n"
                 "                     on the gateway instead, which wins: /admin shards\n"
                 "                     domain <server> <host>\n"
-                "  --public-port <n>  the port with it (default: the one the player already\n"
-                "                     uses, 443 behind Cloudflare)\n"
+                "  --public-port <n>  public port (default 443)\n"
                 "  --lease-journal <path>\n"
                 "                     shard: where it records the rows lent to it before\n"
                 "                     its players see them (default <copy>.leases)\n"
@@ -491,8 +490,9 @@ int main(int argc, char** argv) {
             unlink = true;
         else if (arg == "--gateway") {
             const std::string where = next("--gateway");
-            if (!flix::cluster::parseAddress(where, config.gatewayHost, config.gatewayPort)) {
-                std::fprintf(stderr, "--gateway is host:port, not %s\n", where.c_str());
+            if (!flix::cluster::parseGateway(where, config.gatewayHost, config.gatewayPort,
+                                             config.gatewaySecure)) {
+                std::fprintf(stderr, "--gateway expects host[:port] or a WebSocket URL at /link\n");
                 return 2;
             }
         } else if (arg == "--help" || arg == "-h") {

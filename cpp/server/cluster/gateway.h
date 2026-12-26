@@ -112,12 +112,12 @@ struct GameServer::Gateway {
         bool reported = false;
         /// Where clients that came through the proxy are sent to reach it, if
         /// no admin has given it a domain (`domains`): Greeting::publicHost,
-        /// empty for nowhere, and port 0 for the one the client is on.
+        /// empty for nowhere, and port 0 for 443.
         std::string publicHost;
         std::uint16_t publicPort = 0;
         /// Where clients that dialled the gateway straight are sent: the host
         /// its link came from (empty: the client's own, for a server on this
-        /// machine) and its own port.
+        /// machine) and its own port. Zero if the link came through a proxy.
         std::string directHost;
         std::uint16_t directPort = 0;
         /// Has been said to have no domain, once.
@@ -172,14 +172,18 @@ struct GameServer::Gateway {
         net::ConnectionId client = 0;
         /// The row as both sides last agreed it, the edits below included.
         std::string shadow;
+        /// The shard's last row, before merging pending gateway edits.
+        std::string receivedRow;
+        /// Last bytes sent to every backup. Kept only for active players,
+        /// shared by all replicas and invalidated when a new copy starts.
+        std::string copiedRow;
         std::uint64_t version = 0;
         /// What this side changed and the server has not yet said it took.
         std::deque<std::pair<std::uint32_t, Json>> pending;
         std::uint32_t nextSeq = 1;
     };
 
-    /// A hostname clients reach a server at through the proxy; port 0 for the
-    /// one they are on (443).
+    /// A hostname clients reach a server at through the proxy. Port 0 means 443.
     struct Domain {
         std::string host;
         std::uint16_t port = 0;
@@ -235,6 +239,8 @@ struct GameServer::Gateway {
     /// Rows changed since they were last copied out, by part.
     std::array<std::unordered_set<std::string>, 4> changed;
     double nextCopyMillis = 0;
+    bool snapshotPending = false;
+    int lastCopySlot = 0;
     bool reachableChanged = false;
     double drainUntilMillis = -1;
 

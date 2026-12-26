@@ -421,6 +421,10 @@ struct Session {
     std::uint32_t lease = 0;
     /// The last of the gateway's edits to that row taken.
     std::uint32_t patchAck = 0;
+    /// Last exact bytes sent on this lease, initially the grant. A gateway
+    /// edit only changes this base once it has travelled back in a row.
+    std::string sentRow;
+    std::uint32_t sentPatchAck = 0;
     /// The biome this client's body is in, when another server has it.
     std::string elsewhereBiome;
     /// A live Universal on another shard still has damage credited to this account.

@@ -1093,7 +1093,7 @@ std::string Dialer::wsPath() const {
 bool Dialer::connect(const std::string& host, std::uint16_t port, std::string& errorOut) {
     disconnect();
 
-    const int channel = web::connect(host, port, wsPath(), secure && !serverLink);
+    const int channel = web::connect(host, port, wsPath(), secure);
     if (channel < 0) {
         errorOut = "no transport available for " + host + ":" + std::to_string(port);
         state_ = State::Failed;
@@ -1172,7 +1172,7 @@ int Dialer::poll(TransportHandler& handler, int timeoutMillis) {
 bool Dialer::connect(const std::string& host, std::uint16_t port, std::string& errorOut) {
     disconnect();
 
-    if (secure && !serverLink) {
+    if (secure) {
         errorOut = "this build speaks no TLS";
         state_ = State::Failed;
         error_ = errorOut;

@@ -34,7 +34,7 @@ namespace flix {
 namespace {
 
 // Flush between rows. A row larger than this is written in one piece.
-constexpr std::size_t kStagedWriteBytes = 64 * 1024;
+constexpr std::size_t kStagedWriteBytes = 256 * 1024;
 
 // Write to file.
 // Time O(bytes), space O(1).
@@ -116,9 +116,17 @@ bool readWholeFile(const std::string& path, std::string& out, std::string& error
         return false;
     }
     out.clear();
+    struct stat info{};
+    printf("Reading %s\n", path.c_str());
+    if (::fstat(::fileno(f), &info) == 0 && S_ISREG(info.st_mode) && info.st_size > 0 &&
+        static_cast<std::uint64_t>(info.st_size) <= out.max_size())
+        out.reserve(static_cast<std::size_t>(info.st_size));
     char chunk[64 * 1024];
-    while (std::size_t got = std::fread(chunk, 1, sizeof(chunk), f))
+    while (std::size_t got = std::fread(chunk, 1, sizeof(chunk), f)){
         out.append(chunk, got);
+        printf("\u25a0");
+    }
+    printf("\n");
     const bool failed = std::ferror(f) != 0;
     std::fclose(f);
     if (failed) {
@@ -257,7 +265,11 @@ void convertLegacyMobKills(Json& mobKills) {
 
 // Read the player from JSON.
 // Time O(n^2 log n + T), space O(bytes + S) (amortized).
-PlayerRecord playerFromJson(const Json& value) {
+// During load the input belongs to us. Take the two large subtrees instead
+// of cloning them. Public parsePlayerRecord callers keep their const input.
+template <class Row>
+PlayerRecord playerFromJson(Row&& row) {
+    const Json& value = row;
     PlayerRecord record;
     if (!value.isObject()) return record;
 
@@ -321,9 +333,9 @@ PlayerRecord playerFromJson(const Json& value) {
         }
     }
 
-    if (value["inventory"].isObject()) record.inventory = value["inventory"];
+    if (value["inventory"].isObject()) record.inventory = std::move(row["inventory"]);
     convertLegacyConsumables(record.inventory);
-    if (value["mobKills"].isObject()) record.mobKills = value["mobKills"];
+    if (value["mobKills"].isObject()) record.mobKills = std::move(row["mobKills"]);
     convertLegacyMobKills(record.mobKills);
     // Branches this build does not know are dropped rather than kept as raw
     // JSON: a tier only means something to the code that applies it, and
@@ -1152,8 +1164,8 @@ void Database::putProgressText(const std::string& userId, std::string text, bool
 // Format the progress text.
 // Time O(bytes), space O(bytes).
 std::string Database::progressText(const std::string& userId) const {
-    if (!players_.contains(userId)) return {};
-    return players_.text(userId, playerToText);
+    const auto* text = players_.findText(userId, playerToText);
+    return text ? *text : std::string{};
 }
 
 // Store the account.
@@ -1233,30 +1245,30 @@ std::vector<std::pair<Database::Part, std::string>> Database::everyRow() const {
 // Format the row text.
 // Time O(bytes + nodes * log fields), space O(bytes + depth) (expected).
 bool Database::rowText(Part part, const std::string& key, std::string& out) const {
+    const auto* text = rowTextView(part, key);
+    if (!text) return false;
+    out = *text;
+    return true;
+}
+
+const std::string* Database::rowTextView(Part part, const std::string& key) const {
     switch (part) {
         case Part::Players:
-            if (!players_.contains(key)) return false;
-            out = players_.text(key, playerToText);
-            return true;
+            return players_.findText(key, playerToText);
         case Part::Users:
-            if (!users_.contains(key)) return false;
-            out = users_.text(key, accountToText);
-            return true;
+            return users_.findText(key, accountToText);
         case Part::Sessions:
-            if (!sessions_.contains(key)) return false;
-            out = sessions_.text(key, sessionToText);
-            return true;
+            return sessions_.findText(key, sessionToText);
         case Part::Tables: {
-            if (!otherTop_.contains(key)) return false;
             auto it = otherTopText_.find(key);
             if (it == otherTopText_.end()) {
+                if (!otherTop_.contains(key)) return nullptr;
                 it = otherTopText_.emplace(key, otherTop_[key].dump(0)).first;
             }
-            out = it->second;
-            return true;
+            return &it->second;
         }
     }
-    return false;
+    return nullptr;
 }
 
 // Open the copy.
@@ -1403,15 +1415,7 @@ bool Database::load(const std::string& path, std::string& errorOut) {
                 return (left ? left->createdAtMillis : 0) < (right ? right->createdAtMillis : 0);
             });
     }
-    // Every row was inserted by the parse, which counts as a change; what the
-    // tables hold now is exactly the snapshot plus the journal, both already
-    // on disk. Forgotten BEFORE the prune, whose erasures are real changes.
-    players_.forgetTouched();
-    users_.forgetTouched();
-    sessions_.forgetTouched();
-    patches_.clear();
-    patchOrder_.clear();
-    touchedTop_.clear();
+    // loadRow left the tables clean. Pruning below is a real change.
     // Replayed lines are newer than the file: the next save has to happen.
     if (journalLinesReplayed_ > 0) dirty_ = true;
     pruneExpiredSessions();
@@ -1447,23 +1451,28 @@ bool Database::parseRoot(Json& root, std::string& errorOut) {
         }
 
         if (key == "players") {
+            players_.reserve(value.size());
             for (const std::string& userId : value.keys()) {
                 Json& row = value[userId];
-                players_.insert(userId) = playerFromJson(row);
+                players_.loadRow(userId) = playerFromJson(std::move(row));
                 row = Json();
             }
         } else if (key == "users") {
+            users_.reserve(value.size());
+            usersById_.reserve(value.size());
+            usersByLowerName_.reserve(value.size());
             for (const std::string& name : value.keys()) {
                 Json& row = value[name];
-                Account& account = users_.insert(name);
+                Account& account = users_.loadRow(name);
                 account = accountFromJson(row, name);
                 indexUser(name, account);
                 row = Json();
             }
         } else if (key == "sessions") {
+            sessions_.reserve(value.size());
             for (const std::string& tokenHash : value.keys()) {
                 Json& row = value[tokenHash];
-                sessions_.insert(tokenHash) = sessionFromJson(row, tokenHash);
+                sessions_.loadRow(tokenHash) = sessionFromJson(row, tokenHash);
                 row = Json();
             }
         } else {
@@ -1723,6 +1732,13 @@ std::size_t Database::writeSnapshot(const std::string& journalId, SnapshotFormat
     const bool pretty = format == SnapshotFormat::Pretty;
     std::size_t written = 0;
     std::string out;
+    if (consume) out.reserve(kStagedWriteBytes + 4096);
+    // At boot warm the row caches and count the bytes without copying the
+    // entire database into a throwaway staging buffer.
+    const auto append = [&](const std::string& text) {
+        if (consume) out += text;
+        else written += text.size();
+    };
     // Write the pending output.
     // Callback time O(T), space O(S).
     const auto flush = [&] {
@@ -1756,7 +1772,7 @@ std::size_t Database::writeSnapshot(const std::string& journalId, SnapshotFormat
             if (pretty)
                 toJson(*rows.find(id)).dumpTo(out, 2, 2);
             else
-                out += rows.text(id, toText);
+                append(rows.text(id, toText));
             if (out.size() >= kStagedWriteBytes && !flush()) return false;
         }
         if (pretty && !first) out += "\n  ";
@@ -1782,7 +1798,7 @@ std::size_t Database::writeSnapshot(const std::string& journalId, SnapshotFormat
             if (it == otherTopText_.end()) {
                 it = otherTopText_.emplace(name, otherTop_[name].dump(0)).first;
             }
-            out += it->second;
+            append(it->second);
         }
         if (out.size() >= kStagedWriteBytes && !flush()) return 0;
     }
@@ -2486,7 +2502,7 @@ bool Database::flushJournal() {
         for (const std::string& key : touchedTop_) {
             if (!first) line += ',';
             first = false;
-            line += jsonEscape(key);
+            jsonEscapeTo(line, key);
             line += ':';
             if (!std::as_const(otherTop_).contains(key)) {
                 line += "null";
@@ -2589,7 +2605,7 @@ bool Database::beginBackgroundSave() {
     journalNextBytes_ = nextBytes;
 
     job->sections = snapshotSections();
-    job->staged.reserve(2 * kStagedWriteBytes);
+    job->staged.reserve(kStagedWriteBytes + 4096);
     save_ = std::move(job);
     // Anything from here on marks it again; a save that fails puts it back.
     dirty_ = false;
@@ -2674,8 +2690,9 @@ bool Database::assembleSlice(double budgetMillis) {
             job.staged += ':';
             job.staged += rows.text(rowKey, toText);
             ++job.row;
-            if (job.staged.size() >= kStagedWriteBytes && !writeStaged()) return -1;
-            if (++sinceClock >= 4) {
+            const bool full = job.staged.size() >= kStagedWriteBytes;
+            if (full && !writeStaged()) return -1;
+            if (full || ++sinceClock >= 16 || budgetMillis <= 0) {
                 sinceClock = 0;
                 if (overBudget()) return 0;
             }
@@ -3551,30 +3568,18 @@ void Database::revokeSession(const std::string& token) {
 // Revoke the sessions for user.
 // Time O(strings + keys * bytes + T), space O(keys + S) (including erase()).
 int Database::revokeSessionsForUser(const std::string& username) {
-    std::vector<std::string> doomed;
-    for (const std::string& tokenHash : sessions_.keys()) {
-        const Session* session = std::as_const(sessions_).find(tokenHash);
-        if (session && session->username == username) doomed.push_back(tokenHash);
-    }
-    for (const std::string& tokenHash : doomed)
-        sessions_.erase(tokenHash);
-    if (!doomed.empty()) markDirty();
-    return static_cast<int>(doomed.size());
+    const int removed = sessions_.eraseIf([username](const Session& s) { return s.username == username; });
+    if (removed) markDirty();
+    return removed;
 }
 
 // Remove stale the expired sessions.
 // Time O(keys + strings + T), space O(keys + S) (including erase()).
 int Database::pruneExpiredSessions() {
     const std::int64_t now = nowMillis();
-    std::vector<std::string> doomed;
-    for (const std::string& tokenHash : sessions_.keys()) {
-        const Session* session = std::as_const(sessions_).find(tokenHash);
-        if (session && session->expiresAtMillis <= now) doomed.push_back(tokenHash);
-    }
-    for (const std::string& tokenHash : doomed)
-        sessions_.erase(tokenHash);
-    if (!doomed.empty()) markDirty();
-    return static_cast<int>(doomed.size());
+    const int removed = sessions_.eraseIf([now](const Session& s) { return s.expiresAtMillis <= now; });
+    if (removed) markDirty();
+    return removed;
 }
 
 // ---------------------------------------------------------------------------

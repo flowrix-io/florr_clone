@@ -13,6 +13,7 @@
 #include <limits>
 
 #include "server/auto_update.h"
+#include "server/cluster/replication_codec.h"
 #include "server/cluster/row_merge.h"
 #include "server/account_limits.h"
 #include "server/crypto.h"
@@ -66,6 +67,12 @@ ByteWriter begin(ToGateway message) {
 // Start the shard.
 // Time O(n^2 log n), space O(bytes + maps + depth).
 bool GameServer::startShard(std::string& errorOut) {
+#ifndef __EMSCRIPTEN__
+    if (config_.gatewaySecure) {
+        errorOut = "wss gateway links require the Node build or a local TLS proxy";
+        return false;
+    }
+#endif
     if (config_.clusterSecret.empty()) {
         errorOut = "a sharded game needs a cluster secret";
         return false;
@@ -95,9 +102,8 @@ bool GameServer::startShard(std::string& errorOut) {
     }
     if (!shard_->journal.open(config_.leaseJournalPath, errorOut)) return false;
     shard_->dialer.maxFrameBytes = cluster::kLinkMaxFrame;
-    // The gateway's game port, as a WebSocket at /link, plainly whatever
-    // certificate the port has.
     shard_->dialer.serverLink = true;
+    shard_->dialer.secure = config_.gatewaySecure;
     // Prepare pending changes before saving.
     // Callback time O(T), space O(S) (including shSendRows()).
     shard_->dialer.beforeWrite = [this] { shSendRows(); };
@@ -320,15 +326,6 @@ void GameServer::shLinkMessage(ByteReader& frame) {
                 shRecover(taken);
                 return;
             }
-            case ToServer::Address: {
-                if (!s.cipher.started()) return;
-                const std::string host = reader.str();
-                const std::uint16_t port = reader.u16();
-                if (!reader.ok()) return;
-                s.gatewayPublicHost = host;
-                s.gatewayPublicPort = port;
-                return;
-            }
             case ToServer::Refused: {
                 const std::string why = reader.str();
                 std::fprintf(stderr, "[cluster] the gateway refused this server: %s\n", why.c_str());
@@ -356,6 +353,14 @@ void GameServer::shLinkMessage(ByteReader& frame) {
     }
 
     switch (message) {
+        case ToServer::Address: {
+            const std::string host = reader.str();
+            const std::uint16_t port = reader.u16();
+            if (!reader.ok()) return;
+            s.gatewayPublicHost = host;
+            s.gatewayPublicPort = port;
+            break;
+        }
         case ToServer::CopyBegin:
         case ToServer::CopyRows:
         case ToServer::CopyComplete:
@@ -492,8 +497,12 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             break;
         case ToServer::Table: {
             const std::string key = reader.str();
-            const std::string text = reader.blob();
-            if (reader.ok()) database_.putTable(key, Json::parseOrNull(text), false);
+            std::string text;
+            if (!cluster::readBlock(reader, text)) {
+                s.dialer.disconnect();
+                return shLinkLost("invalid table");
+            }
+            database_.putTable(key, Json::parseOrNull(text), false);
             break;
         }
         case ToServer::Host:
@@ -504,10 +513,18 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             if (reader.ok()) shRelease(biome);
             break;
         }
-        case ToServer::Reachable:
+        case ToServer::Reachable: {
             for (bool& open : s.reachable)
                 open = reader.boolean();
+            std::string hosts = reader.str();
+            if (reader.ok() && !config_.localShard) {
+                // The sign-in fallback is known only to the shard that dialled it.
+                if (s.gatewayPublicHost.empty() && config_.gatewaySecure && !s.gatewayDirectHost.empty())
+                    hosts += " " + config_.gatewayHost + ":" + std::to_string(config_.gatewayPort);
+                s.door->listener.setClusterHosts(hosts);
+            }
             break;
+        }
         case ToServer::Restart:
             exitCode_ = kRestartExit;
             stop();
@@ -545,13 +562,18 @@ void GameServer::shSendRows() {
             // it has no business having touched, and must never be the copy
             // that wins.
             const auto lent = s.leased.find(userId);
-            const Session* session = lent != s.leased.end() ? sessionFor(lent->second) : nullptr;
+            Session* session = lent != s.leased.end() ? sessionFor(lent->second) : nullptr;
             if (session == nullptr || session->lease == 0) return;
+            // A mutable lookup may have left the bytes unchanged. A new
+            // patch acknowledgement must still follow the journal entry.
+            if (session->sentPatchAck == session->patchAck && session->sentRow == text) return;
             s.journal.changed(userId, session->lease, text);
             rows.str(userId);
             rows.u32(session->lease);
             rows.u32(session->patchAck);
-            rows.blob(text);
+            cluster::writeRowDelta(rows, session->sentRow, text, !config_.localShard);
+            session->sentRow = text;
+            session->sentPatchAck = session->patchAck;
             ++count;
         },
         // Send the updated table to the gateway.
@@ -559,7 +581,7 @@ void GameServer::shSendRows() {
         [&](const std::string& key, const std::string& text) {
             ByteWriter w = begin(ToGateway::Table);
             w.str(key);
-            w.blob(text);
+            cluster::writeBlock(w, text, !config_.localShard);
             shSend(w);
         });
     if (count == 0) return;
@@ -632,7 +654,11 @@ void GameServer::shGrant(ByteReader& reader) {
     Shard& s = *shard_;
     const net::ConnectionId id = reader.u32();
     const std::uint32_t lease = reader.u32();
-    std::string row = reader.blob();
+    std::string row;
+    if (!cluster::readBlock(reader, row)) {
+        s.dialer.disconnect();
+        return shLinkLost("invalid grant");
+    }
     const std::uint32_t revision = reader.u32();
     const double oracle = reader.f64();
     const double trader = reader.f64();
@@ -641,6 +667,8 @@ void GameServer::shGrant(ByteReader& reader) {
     net::Connection* connection = listener_.find(id);
     if (!reader.ok() || session == nullptr || connection == nullptr) return;
     s.journal.granted(session->userId, lease, row);
+    session->sentRow = row;
+    session->sentPatchAck = 0;
     database_.putProgressText(session->userId, std::move(row), false);
     s.leased[session->userId] = id;
     session->lease = lease;
@@ -826,7 +854,7 @@ void GameServer::shReturnLease(Session& session, const FlowerState* onward) {
     w.str(session.userId);
     w.u32(session.lease);
     w.u32(session.patchAck);
-    w.blob(row);
+    cluster::writeRowDelta(w, session.sentRow, row, !config_.localShard);
     w.u32(session.profileRevision);
     w.f64(oracleWaitMillis(session.userId));
     w.f64(traderWaitMillis(session.userId));
@@ -836,6 +864,7 @@ void GameServer::shReturnLease(Session& session, const FlowerState* onward) {
     s.leased.erase(session.userId);
     database_.forgetProgress(session.userId);
     session.lease = 0;
+    session.sentRow = std::string{};
     session.toldState.clear();
     session.profileShadow = Session::ProfileShadow{};
     clearProfileDue(session);
@@ -1506,15 +1535,28 @@ void GameServer::shDoorFrame(net::Connection& socket, ByteReader& reader) {
             // proxy to the gateway's proxied hostname; straight to its port
             // only from straight here.
             const bool viaProxy = cameThroughProxy(socket.peer(), socket.forwarded());
-            if (s.gatewayPublicHost.empty() && viaProxy) {
+            // A public gateway address wins. Otherwise the verified wss
+            // endpoint also works when the gateway listens on a private port.
+            const bool publicLink = config_.gatewaySecure && !s.gatewayDirectHost.empty() &&
+                                    config_.gatewayHost.find('.') != std::string::npos &&
+                                    config_.gatewayHost.find_first_not_of("0123456789.") != std::string::npos;
+            if (s.gatewayPublicHost.empty() && !publicLink && viaProxy) {
                 sendNotice(
                     socket, net::NoticeSeverity::Bad,
                     "This server is part of a larger game, and the game's address is not set up yet.");
             } else {
                 ByteWriter there;
                 there.u8(static_cast<std::uint8_t>(net::ServerMessage::Redirect));
-                there.str(s.gatewayPublicHost.empty() ? s.gatewayDirectHost : s.gatewayPublicHost);
-                there.u16(s.gatewayPublicHost.empty() ? s.gatewayDirectPort : s.gatewayPublicPort);
+                if (!s.gatewayPublicHost.empty()) {
+                    there.str(s.gatewayPublicHost);
+                    there.u16(s.gatewayPublicPort ? s.gatewayPublicPort : 443);
+                } else if (publicLink) {
+                    there.str(config_.gatewayHost);
+                    there.u16(config_.gatewayPort);
+                } else {
+                    there.str(s.gatewayDirectHost);
+                    there.u16(s.gatewayDirectPort);
+                }
                 there.str("");
                 socket.send(there);
             }

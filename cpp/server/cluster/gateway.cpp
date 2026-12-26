@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <set>
 
+#include "server/cluster/replication_codec.h"
 #include "server/cluster/row_merge.h"
 #include "shared/game/discovery.h"
 #include "server/account_limits.h"
@@ -148,7 +149,7 @@ bool GameServer::startGateway(std::string& errorOut) {
     // adopted connections whose frames go wherever their client's socket is
     // (gwDeliver); what a socket here says is handed to the session it is, or
     // to the link it is (gwDoorFrame): a link is a WebSocket at /link, which a
-    // server dials plain whatever certificate the port has.
+    // server dials directly or through its public TLS endpoint.
     g.door.certPath = config_.certPath;
     g.door.keyPath = config_.keyPath;
     g.door.webRoot = config_.webRoot;
@@ -162,7 +163,7 @@ bool GameServer::startGateway(std::string& errorOut) {
         if (!sharedTable(key)) return;
         ByteWriter w = begin(ToServer::Table);
         w.str(key);
-        w.blob(text);
+        cluster::writeBlock(w, text);
         for (const auto& entry : gateway_->servers) {
             if (entry.second.slot != 0) gwSend(entry.second.slot, w);
         }
@@ -373,12 +374,16 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
         // machine (the gateway's own simulation, or a server dialling over
         // loopback), which the client knows by the name it found the gateway at.
         server.directPort = server.greeting.port;
-        if (!server.greeting.local) {
+        if (cameThroughProxy(link.peer(), link.forwarded())) {
+            // The TCP peer is a reverse proxy. It is never the shard's
+            // public address, even for players who reached us directly.
+            server.directPort = 0;
+        } else if (!server.greeting.local) {
             const std::string host = hostOfPeer(link.peer());
             const bool loopback = host.rfind("127.", 0) == 0 || host == "[::1]" || host == "localhost";
             if (!loopback) server.directHost = host;
         }
-        const std::string straight =
+        const std::string straight = server.directPort == 0 ? "unavailable through proxy" :
             (server.directHost.empty() ? std::string("(this host)") : server.directHost) + ":" +
             std::to_string(server.directPort);
         const auto domain = g.domains.find(lowerCase(server.name));
@@ -389,6 +394,9 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
             std::printf(
                 "[cluster] %s, this process's own simulation, joined; its clients stay on this port\n",
                 server.name.c_str());
+        } else if (viaHost.empty() && !server.directPort) {
+            std::printf("[cluster] %s joined through a proxy. Set its public address with "
+                        "/admin shards domain %s <hostname>\n", server.name.c_str(), server.name.c_str());
         } else if (viaHost.empty()) {
             std::printf(
                 "[cluster] %s joined from %s; clients that dial straight are sent to %s. Players who "
@@ -398,7 +406,7 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
         } else {
             std::printf("[cluster] %s joined from %s; clients are sent to %s:%s (straight: %s)\n",
                         server.name.c_str(), link.peer().c_str(), viaHost.c_str(),
-                        viaPort != 0 ? std::to_string(viaPort).c_str() : "(their port)",
+                        viaPort != 0 ? std::to_string(viaPort).c_str() : "443",
                         straight.c_str());
         }
         const Json& taken = std::as_const(database_).storedTable("leaseJournals")[server.journalKey];
@@ -420,7 +428,7 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
             if (table.isNull()) continue;
             ByteWriter t = begin(ToServer::Table);
             t.str(key);
-            t.blob(table.dump(0));
+            cluster::writeBlock(t, table.dump(0), !server.greeting.local);
             gwSend(slot, t);
         }
         if (server.greeting.copy) gwBeginCopy(slot);
@@ -550,16 +558,26 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
                 const std::string user = reader.str();
                 const std::uint32_t lease = reader.u32();
                 const std::uint32_t ack = reader.u32();
-                std::string row = reader.blob();
-                if (reader.ok()) gwTakeRow(user, lease, slot, ack, std::move(row));
+                const auto lent = g.leases.find(user);
+                std::string row;
+                if (lent == g.leases.end() || lent->second.id != lease || lent->second.slot != slot ||
+                    !cluster::readRowDelta(reader, lent->second.receivedRow, row)) {
+                    // No acknowledgement without the right base. Reconnect
+                    // and let the lease journal supply the missing rows.
+                    link.closeGracefully();
+                    return;
+                }
+                gwTakeRow(user, lease, slot, ack, std::move(row));
             }
-            if (reader.ok()) gwNoteTaken(slot, seq);
+            if (!reader.ok() || reader.remaining()) return link.closeGracefully();
+            gwNoteTaken(slot, seq);
             break;
         }
         case ToGateway::Table: {
             const std::string key = reader.str();
-            const std::string text = reader.blob();
-            if (reader.ok()) gwTable(slot, key, text);
+            std::string text;
+            if (!cluster::readBlock(reader, text)) return link.closeGracefully();
+            gwTable(slot, key, text);
             break;
         }
         case ToGateway::LeaseReturned:
@@ -1407,6 +1425,7 @@ void GameServer::gwDispatch(Session& session) {
     lease.slot = slot;
     lease.client = session.connection;
     lease.shadow = database_.progressText(session.userId);
+    lease.receivedRow = lease.shadow;
     lease.version = database_.progressVersion(session.userId);
 
     e.slot = slot;
@@ -1422,7 +1441,7 @@ void GameServer::gwDispatch(Session& session) {
     ByteWriter w = begin(ToServer::Grant);
     w.u32(session.connection);
     w.u32(lease.id);
-    w.blob(lease.shadow);
+    cluster::writeBlock(w, lease.shadow, !g.bySlot(slot)->greeting.local);
     w.u32(session.profileRevision);
     w.f64(oracleWaitMillis(session.userId));
     w.f64(traderWaitMillis(session.userId));
@@ -1558,7 +1577,7 @@ bool GameServer::gwRedirectTarget(const Session& session, int slot, std::string&
     // A server's own port is reachable only straight: a client that came
     // through Cloudflare is never sent round it, to an address it was not
     // given and over a connection nobody vouches for.
-    if (session.elsewhere.viaProxy) {
+    if (session.elsewhere.viaProxy || !server->directPort) {
         if (!server->warnedUnreachable && server->reach != Gateway::Reach::Silent) {
             server->warnedUnreachable = true;
             std::fprintf(
@@ -1604,6 +1623,10 @@ void GameServer::gwDoorFrame(net::Connection& socket, ByteReader& reader) {
             socket.closeGracefully();
             return;
         }
+        // A single socket read can contain Hello and Attach. The Welcome
+        // is queued on the temporary session. Forward it to the socket
+        // before Attach replies there and retires the temporary session.
+        if (client->pendingBytes()) listener_.flush();
         gwAttachHome(socket, *session, ticket);
         return;
     }
@@ -1898,7 +1921,7 @@ bool GameServer::gwPlaceable(int slot) const {
     // No domain: only players who dial its port straight can get there, which
     // is every player only where nobody comes through a proxy.
     gwOwnAddress(host, port);
-    return host.empty() && !g.sawProxy;
+    return server->directPort && host.empty() && !g.sawProxy;
 }
 
 // Check the wants local simulation.
@@ -1948,18 +1971,6 @@ namespace {
 constexpr double kReachPatienceMillis = 10000.0;
 constexpr double kReachAgainMillis = 5.0 * 60.0 * 1000.0;
 constexpr double kReachRetryMillis = 30000.0;
-
-/// Whether a player's page reaches host:port over TLS: Cloudflare's own
-/// https ports, and 443 (port 0 is the one the player is on, 443 through
-/// Cloudflare). Any other port is plain.
-/// Check the TLS port.
-/// Time O(1), space O(1).
-bool tlsPort(std::uint16_t port) {
-    for (const std::uint16_t p : {0, 443, 2053, 2083, 2087, 2096, 8443}) {
-        if (port == p) return true;
-    }
-    return false;
-}
 
 } // namespace
 
@@ -2011,7 +2022,7 @@ void GameServer::gwServiceReach(double now) {
 // Time O(bytes + T), space O(bytes + S).
 void GameServer::gwStartReach(int slot, const std::string& host, std::uint16_t port, double now) {
     Gateway::Server& server = *gateway_->bySlot(slot);
-    const bool tls = tlsPort(port);
+    const bool tls = cluster::tlsPort(port);
 #ifndef __EMSCRIPTEN__
     if (tls) {
         gwSettleReach(slot, 0, "this build speaks no TLS, so it cannot look", now);
@@ -2081,6 +2092,7 @@ void GameServer::gwOwnAddress(std::string& host, std::uint16_t& port) const {
 // Time O(n^2 log n), space O(bytes).
 void GameServer::gwReadDomains() {
     Gateway& g = *gateway_;
+    g.reachableChanged = true;
     const Json& table = std::as_const(database_).storedTable("cluster");
     g.domains.clear();
     g.address = Gateway::Domain{};
@@ -2096,6 +2108,7 @@ void GameServer::gwReadDomains() {
 // Write the cluster domain assignments.
 // Time O(strings * log fields + T), space O(S).
 void GameServer::gwWriteDomains() {
+    gateway_->reachableChanged = true;
     const Gateway& g = *gateway_;
     Json domains = Json::object();
     for (const auto& [name, d] : g.domains)
@@ -2359,9 +2372,11 @@ void GameServer::gwTakeRow(const std::string& userId, std::uint32_t id, int slot
     // Anything this side changed since it last looked is an edit to send, and
     // has to be one before the row it was made to is replaced.
     gwPassEdits();
+    Gateway::Lease& lease = found->second;
+    // Only the unmerged bytes are a base the sender knows about.
+    lease.receivedRow = row;
     // An admin deleted the account while its flower was out.
     if (std::as_const(database_).findUserById(userId) == nullptr) return;
-    Gateway::Lease& lease = found->second;
     while (!lease.pending.empty() && lease.pending.front().first <= ack)
         lease.pending.pop_front();
     if (!lease.pending.empty()) {
@@ -2386,18 +2401,20 @@ void GameServer::gwLeaseReturned(int slot, ByteReader& reader) {
     const std::string userId = reader.str();
     const std::uint32_t id = reader.u32();
     const std::uint32_t ack = reader.u32();
-    std::string row = reader.blob();
+    const auto found = g.leases.find(userId);
+    if (found == g.leases.end() || found->second.id != id || found->second.slot != slot) return;
+    std::string row;
+    if (!cluster::readRowDelta(reader, found->second.receivedRow, row)) {
+        g.door.close(g.bySlot(slot)->link);
+        return;
+    }
     const std::uint32_t revision = reader.u32();
     const double oracle = reader.f64();
     const double trader = reader.f64();
     const bool onward = reader.boolean();
     FlowerState state;
     if (onward) state = FlowerState::read(reader);
-    const auto found = g.leases.find(userId);
-    if (!reader.ok() || found == g.leases.end() || found->second.id != id ||
-        found->second.slot != slot) {
-        return;
-    }
+    if (!reader.ok()) return;
     gwTakeRow(userId, id, slot, ack, std::move(row));
     gwNoteTaken(slot, seq);
     const net::ConnectionId holder = found->second.client;
@@ -2476,16 +2493,20 @@ void GameServer::gwTable(int slot, const std::string& key, const std::string& te
 
 // Start hosting the cluster.
 // Time O(items + bytes + T), space O(bytes + S).
-void GameServer::gwHost(std::size_t at, int slot) {
+void GameServer::gwHost(std::size_t at, int slot, bool sendTables) {
     Gateway& g = *gateway_;
     Gateway::Biome& biome = g.biomes[at];
-    for (const char* key : kBiomeTables) {
-        const Json& table = database_.storedTable(key);
-        if (table.isNull()) continue;
-        ByteWriter t = begin(ToServer::Table);
-        t.str(key);
-        t.blob(table.dump(0));
-        gwSend(slot, t);
+    const auto* server = g.bySlot(slot);
+    if (!server) return;
+    if (sendTables) {
+        for (const char* key : kBiomeTables) {
+            std::string text;
+            if (!database_.rowText(Database::Part::Tables, key, text)) continue;
+            ByteWriter t = begin(ToServer::Table);
+            t.str(key);
+            cluster::writeBlock(t, text, !server->greeting.local);
+            gwSend(slot, t);
+        }
     }
     ByteWriter w = begin(ToServer::Host);
     w.str(biome.name);
@@ -2499,9 +2520,7 @@ void GameServer::gwHost(std::size_t at, int slot) {
     biome.next = 0;
     biome.drops.clear();
     g.reachableChanged = true;
-    if (const Gateway::Server* server = g.bySlot(slot)) {
-        std::printf("[cluster] %s -> %s\n", biome.name.c_str(), server->name.c_str());
-    }
+    std::printf("[cluster] %s -> %s\n", biome.name.c_str(), server->name.c_str());
 }
 
 // Transfer the player to another server.
@@ -2587,10 +2606,15 @@ void GameServer::gwPlace(double nowMillis) {
         }
         return biomes;
     };
+    // The tables are identical for every biome in this placement pass.
+    // Send them once per destination, before its first Host.
+    std::array<bool, cluster::kMaxServers + 1> sentTables{};
     for (const cluster::Move& move : cluster::placeOrphans(loads(), servers)) {
         const auto biome = static_cast<std::size_t>(move.biome);
         if (g.biomes[biome].handingOver) continue;
-        gwHost(biome, slots[static_cast<std::size_t>(move.to)]);
+        const int slot = slots[static_cast<std::size_t>(move.to)];
+        gwHost(biome, slot, !sentTables[slot]);
+        sentTables[slot] = true;
     }
     for (const cluster::Move& move : cluster::homecomings(loads(), servers)) {
         gwHandOver(static_cast<std::size_t>(move.biome), slots[static_cast<std::size_t>(move.to)]);
@@ -2618,6 +2642,28 @@ void GameServer::gwTellReachable() {
                           g.biomes[static_cast<std::size_t>(at)].handingOver;
         w.boolean(open);
     }
+    // A browser keeps the policy of the page it first loaded, even after
+    // several handoffs. Share public destinations on topology changes only.
+    // Neither private listeners nor the peer addresses belong in a header.
+    std::string hosts;
+    const auto include = [&](const std::string& host, std::uint16_t port) {
+        if (host.empty() || host.size() > 253 ||
+            host.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") !=
+                std::string::npos) return;
+        if (!hosts.empty()) hosts += ' ';
+        hosts += domainText(host, port ? port : 443);
+    };
+    std::string host;
+    std::uint16_t port = 0;
+    gwOwnAddress(host, port);
+    include(host, port);
+    for (const auto& entry : g.servers) {
+        const auto& server = entry.second;
+        if (server.slot && !server.greeting.local && gwDomainOf(server.slot, host, port))
+            include(host, port);
+    }
+    g.door.setClusterHosts(hosts);
+    w.str(hosts);
     for (const auto& entry : g.servers) {
         if (entry.second.slot != 0) gwSend(entry.second.slot, w);
     }

@@ -75,10 +75,61 @@ bool parseAddress(const std::string& text, std::string& host, std::uint16_t& por
     }
     if (colon == std::string::npos) return true;
     const std::string digits = text.substr(colon + 1);
+    if (digits.find_first_not_of("0123456789") != std::string::npos) return false;
     char* end = nullptr;
     const long value = std::strtol(digits.c_str(), &end, 10);
     if (digits.empty() || *end != '\0' || value < 1 || value > 65535) return false;
     port = static_cast<std::uint16_t>(value);
+    return true;
+}
+
+// The https ports used by the client and by domain reachability checks.
+bool tlsPort(std::uint16_t port) {
+    for (const std::uint16_t p : {0, 443, 2053, 2083, 2087, 2096, 8443}) {
+        if (port == p) return true;
+    }
+    return false;
+}
+
+bool parseGateway(std::string text, std::string& host, std::uint16_t& port, bool& secure) {
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    const auto schemeEnd = text.find("://");
+    const bool explicitScheme = schemeEnd != std::string::npos;
+    if (explicitScheme) {
+        const std::string scheme = text.substr(0, schemeEnd);
+        secure = scheme == "wss" || scheme == "https";
+        if (!secure && scheme != "ws" && scheme != "http") return false;
+        text.erase(0, schemeEnd + 3);
+        port = secure ? 443 : 80;
+    }
+    const auto slash = text.find('/');
+    if (slash != std::string::npos) {
+        if (text.substr(slash) != "/" && text.substr(slash) != "/link") return false;
+        text.resize(slash);
+    }
+    if (!parseAddress(text, host, port) || host.size() > 253) return false;
+    // Only a hostname belongs in the WebSocket authority (no user info,
+    // query, fragment or other URL syntax). Keep single-label LAN names.
+    std::size_t label = 0;
+    for (std::size_t i = 0; i < host.size(); ++i) {
+        const char c = host[i];
+        if (c == '.') {
+            if (!label || host[i - 1] == '-') return false;
+            label = 0;
+            continue;
+        }
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c == '-' && label))) return false;
+        if (++label > 63) return false;
+    }
+    if (!label || host.back() == '-') return false;
+    if (!explicitScheme) {
+        const bool domain = host.find('.') != std::string::npos &&
+                            host.find_first_not_of("0123456789.") != std::string::npos;
+        if (domain && text.find(':') == std::string::npos) port = 443;
+        secure = domain && tlsPort(port);
+    }
     return true;
 }
 
@@ -109,6 +160,7 @@ Membership Membership::load(const std::string& path, std::string& note) {
     m.oldLinkPort = root["port"].isNumber();
     m.gatewayHost = root["gateway"].asString();
     m.gatewayPort = static_cast<std::uint16_t>(root["gatewayPort"].asInt(m.gatewayPort));
+    m.gatewaySecure = root["gatewaySecure"].asBool();
     const std::string role = root["role"].asString();
     if (!m.key.empty() && role == "gateway") m.role = Role::Gateway;
     if (!m.key.empty() && role == "shard" && !m.gatewayHost.empty()) m.role = Role::Shard;
@@ -127,6 +179,7 @@ bool Membership::save(const std::string& path, std::string& errorOut) const {
     root["id"] = Json(id);
     root["gateway"] = Json(gatewayHost);
     root["gatewayPort"] = Json(static_cast<int>(gatewayPort));
+    root["gatewaySecure"] = Json(gatewaySecure);
     const std::string text = root.dump(2) + "\n";
     const std::string tmp = path + ".tmp";
     std::remove(tmp.c_str());

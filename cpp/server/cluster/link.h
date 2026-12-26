@@ -35,7 +35,7 @@ namespace flix::cluster {
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
 inline constexpr std::uint32_t kLinkVersion =
-    16; // Terminal's rolled form and reload state travel with its ring.
+    17; // Compact lease rows and compressed replication batches.
 
 /// Which NPCs a fence or a carried request found the body standing at: the
 /// gateway answers the requests those NPCs gate (the market, the kill-coin
@@ -74,9 +74,9 @@ enum class ToGateway : std::uint8_t {
                     ///< server's port (a squad here, an admin command run here):
                     ///< the gateway delivers it wherever the client is
     ClientClose,    ///< u32 client -- its socket at this server's port closed
-    Rows,           ///< u64 seq, u16 n, { str user, u32 lease, u32 patchAck, blob row }*
-    Table,          ///< str key, blob json
-    LeaseReturned,  ///< u64 seq, u32 client, str user, u32 lease, u32 patchAck, blob row,
+    Rows,           ///< u64 seq, u16 n, { str user, u32 lease, u32 patchAck, row delta }*
+    Table,          ///< str key, block json
+    LeaseReturned,  ///< u64 seq, u32 client, str user, u32 lease, u32 patchAck, row delta,
                     ///< u32 profileRevision, f64 oracleWait, f64 traderWait, u8 onward,
                     ///< FlowerState -- when onward, for the gateway to find a server
     ClientState,    ///< u32 client, ClientState
@@ -125,15 +125,15 @@ enum class ToServer : std::uint8_t {
     ClientGone,    ///< u32 client
     ClientFrame,   ///< u32 client, bytes -- a frame of that client's for this server
                    ///< to carry out
-    Grant,         ///< u32 client, u32 lease, blob row, u32 profileRevision,
+    Grant,         ///< u32 client, u32 lease, block row, u32 profileRevision,
                    ///< f64 oracleWait, f64 traderWait, FlowerState
     RowPatch,      ///< str user, u32 lease, u32 seq, blob difference
     Fence,         ///< u32 client, u32 fence
     Account,       ///< blob json
-    Table,         ///< str key, blob json
+    Table,         ///< str key, block json
     Host,          ///< str biome, u8 n, { u8 realm }*, blob drops
     Release,       ///< str biome
-    Reachable,     ///< kMaxRealms bytes: the realms some server simulates
+    Reachable,     ///< kMaxRealms bytes of availability, str public browser destinations
     BotRaid,
     SquadLeaving, ///< u32 client, str biome -- about to appear there
     Squad,        ///< SquadState
@@ -147,7 +147,7 @@ enum class ToServer : std::uint8_t {
                   ///< that this server was holding the client's next ones behind
     RowsTaken,    ///< u64 seq -- the gateway's journal has this server's rows up to it
     CopyBegin,    ///< the whole database follows
-    CopyRows,     ///< u64 seq, u16 n, { u8 table, str key, u8 exists, blob text }*
+    CopyRows,     ///< u64 seq, u16 n, block of { u8 table, str key, u8 kind, [blob text | delta] }*
     CopyComplete, ///< u64 seq -- all of it has been sent
     Address,      ///< str host, u16 port -- where clients that come through the
                   ///< proxy sign in, as Welcome's, since an admin set it
@@ -175,9 +175,8 @@ struct Greeting {
     bool local = false;
     /// Where clients that come through the game's proxy (Cloudflare) reach
     /// this server: its own hostname there (--public-host), or empty for none.
-    /// A port of 0 is whichever the client reached the gateway on (443, behind
-    /// Cloudflare). A domain an admin gives it on the gateway (`/admin shards
-    /// domain`) wins: a server knows its address, not its name.
+    /// Port 0 means 443. A domain an admin gives it on the gateway
+    /// (`/admin shards domain`) wins.
     std::string publicHost;
     std::uint16_t publicPort = 0;
     /// The port it takes clients on itself. Only a client that dialled the

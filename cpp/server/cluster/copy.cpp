@@ -5,11 +5,9 @@
 // that on its own disk as a file any build can open -- so losing the gateway's
 // machine is losing a machine and not the accounts (cluster::promote).
 //
-// The first pass and the changes are one kind of message: rows, whole, as
-// their text. A row goes out in the first pass as it stands when its turn
-// comes, and again whenever it changes after that, on one ordered link; so
-// whatever moment each was read at, the copy ends on every row's last state.
-// The changes are gathered for half a second at a time, because a playing
+// The first pass sends each row as it stands when its turn comes. Changes
+// follow on the same ordered link so the copy ends on every row's last state.
+// The changes are gathered for an eighth of a second at a time, because a playing
 // flower's row changes most ticks and is many kilobytes long. That is what a
 // copy may be behind by. cpp/docs/ARCHITECTURE.md, "Sharding".
 
@@ -21,6 +19,7 @@
 
 #include "server/cluster/gateway.h"
 #include "server/cluster/membership.h"
+#include "server/cluster/replication_codec.h"
 #include "server/cluster/shard.h"
 #include "server/crypto.h"
 
@@ -31,23 +30,43 @@ using cluster::ToServer;
 
 namespace {
 
-constexpr double kCopyIntervalMillis = 500.0;
-/// One message's worth of rows, and what a tick puts on one link.
+constexpr double kCopyIntervalMillis = 125.0;
+/// Budget the first pass by input bytes so compression work stays bounded.
 constexpr std::size_t kCopyBatchBytes = 256u << 10;
 /// A link with this much waiting is given no more of a first pass.
 constexpr std::size_t kCopyBacklogBytes = 2u << 20;
 constexpr double kCopySaveIntervalMillis = 30000.0;
 constexpr double kCopySaveSliceMillis = 2.0;
 
-// Store the row ref.
+enum class CopyRow : std::uint8_t { Erase, Whole, Delta };
+
+// With a known base, omit unchanged rows and send only the changed span.
 // Time O(bytes + nodes * log fields), space O(bytes + depth).
-void putRowRef(ByteWriter& w, const Database& database, Database::Part part, const std::string& key) {
-    std::string text;
-    const bool exists = database.rowText(part, key, text);
+bool putRowRef(ByteWriter& w, const Database& database, Database::Part part, const std::string& key,
+               std::string* base = nullptr) {
+    const auto* text = database.rowTextView(part, key);
+    const bool delta = text && base && !base->empty();
+    if (delta && *base == *text) return false;
     w.u8(static_cast<std::uint8_t>(part));
     w.str(key);
-    w.boolean(exists);
-    if (exists) w.blob(text);
+    w.u8(static_cast<std::uint8_t>(!text ? CopyRow::Erase : delta ? CopyRow::Delta : CopyRow::Whole));
+    if (delta)
+        cluster::writeRowDelta(w, *base, *text, false); // The batch is compressed once below.
+    else if (text)
+        w.blob(*text);
+    if (base) {
+        if (text) *base = *text;
+        else base->clear();
+    }
+    return true;
+}
+
+// Batch compression can reuse the repeated fields across accounts. The
+// sequence number and the authenticated envelope are still per connection.
+ByteWriter packRows(const ByteWriter& rows) {
+    ByteWriter block(0);
+    cluster::writeBlock(block, {reinterpret_cast<const char*>(rows.data()), rows.size()});
+    return block;
 }
 
 /// What tells one database from another, and a copy of it from a stranger's.
@@ -89,6 +108,11 @@ void GameServer::gwBeginCopy(int slot) {
     server.copied = 0;
     server.copySent = server.copyOnDisk = 0;
     server.copying = true;
+    gateway_->snapshotPending = true;
+    // A first pass can interleave with changes and overwrite their base.
+    // Resume deltas only after every replica has completed its first pass.
+    for (auto& entry : gateway_->leases)
+        entry.second.copiedRow.clear();
     std::printf("[cluster] copying the database to %s (%zu rows)\n", server.name.c_str(),
                 server.copy.size());
 }
@@ -100,7 +124,7 @@ void GameServer::gwServiceCopies(double now, bool everything) {
     // Send the prepared message.
     // Callback time O(T), space O(S) (including raw() and gwSend()).
     const auto send = [&](Gateway::Server& server, std::uint16_t count, const ByteWriter& rows) {
-        ByteWriter w;
+        ByteWriter w(rows.size() + 11);
         w.u8(static_cast<std::uint8_t>(ToServer::CopyRows));
         w.u64(++server.copySent);
         w.u16(count);
@@ -108,47 +132,79 @@ void GameServer::gwServiceCopies(double now, bool everything) {
         gwSend(server.slot, w);
     };
 
-    // The first passes, a slice of each a tick.
-    for (auto& entry : g.servers) {
-        Gateway::Server& server = entry.second;
-        if (!server.copying || server.copied >= server.copy.size()) continue;
-        net::Connection* link = g.door.find(entry.first);
-        if (link == nullptr || (link->pendingBytes() > kCopyBacklogBytes && !everything)) continue;
-        ByteWriter rows;
-        std::uint16_t count = 0;
-        while (server.copied < server.copy.size() && rows.size() < kCopyBatchBytes && count < 0xFFFF) {
-            const auto& [part, key] = server.copy[server.copied++];
-            putRowRef(rows, database_, part, key);
-            ++count;
+    // Bound compression work across all joining peers. Rotate the first
+    // available slot on each pass. Retry congested links on the regular flush.
+    if (g.snapshotPending || now >= g.nextCopyMillis || everything) {
+        std::array<Gateway::Server*, cluster::kMaxServers + 1> ready{};
+        for (auto& entry : g.servers) {
+            Gateway::Server& server = entry.second;
+            if (!server.copying || server.copy.empty()) continue;
+            net::Connection* link = g.door.find(entry.first);
+            if (link && (everything || link->backlogBytes() <= kCopyBacklogBytes))
+                ready[server.slot] = &server;
         }
-        send(server, count, rows);
-        if (server.copied < server.copy.size()) continue;
-        server.copy.clear();
-        server.copy.shrink_to_fit();
-        server.copied = 0;
-        ByteWriter w;
-        w.u8(static_cast<std::uint8_t>(ToServer::CopyComplete));
-        w.u64(++server.copySent);
-        gwSend(server.slot, w);
+        const int start = g.lastCopySlot;
+        g.snapshotPending = false;
+        bool sent = false;
+        for (int i = 0; i < cluster::kMaxServers; ++i) {
+            const int slot = 1 + (start + i) % cluster::kMaxServers;
+            if (!ready[slot]) continue;
+            if (sent && !everything && monotonicMillis() - now >= 2.0) {
+                g.snapshotPending = true;
+                break;
+            }
+            Gateway::Server& server = *ready[slot];
+            g.lastCopySlot = slot;
+            sent = true;
+            ByteWriter rows(kCopyBatchBytes + 4096);
+            std::uint16_t count = 0;
+            while (server.copied < server.copy.size() && rows.size() < kCopyBatchBytes && count < 0xFFFF) {
+                const auto& [part, key] = server.copy[server.copied++];
+                putRowRef(rows, database_, part, key);
+                ++count;
+            }
+            send(server, count, packRows(rows));
+            if (server.copied < server.copy.size()) {
+                g.snapshotPending = true;
+                continue;
+            }
+            server.copy.clear();
+            server.copy.shrink_to_fit();
+            server.copied = 0;
+            ByteWriter w;
+            w.u8(static_cast<std::uint8_t>(ToServer::CopyComplete));
+            w.u64(++server.copySent);
+            gwSend(server.slot, w);
+        }
     }
 
     if (now < g.nextCopyMillis && !everything) return;
     g.nextCopyMillis = now + kCopyIntervalMillis;
+    const bool commonBase = std::none_of(g.servers.begin(), g.servers.end(), [](const auto& entry) {
+        return entry.second.copying && !entry.second.copy.empty();
+    });
     ByteWriter rows;
     std::uint16_t count = 0;
     // Write the pending output.
     // Callback time O(servers + T), space O(S).
     const auto flush = [&] {
         if (count == 0) return;
+        const ByteWriter block = packRows(rows);
         for (auto& entry : g.servers) {
-            if (entry.second.copying) send(entry.second, count, rows);
+            if (entry.second.copying) send(entry.second, count, block);
         }
         rows.clear();
         count = 0;
     };
     for (std::size_t part = 0; part < g.changed.size(); ++part) {
         for (const std::string& key : g.changed[part]) {
-            putRowRef(rows, database_, static_cast<Database::Part>(part), key);
+            const auto table = static_cast<Database::Part>(part);
+            std::string* base = nullptr;
+            if (commonBase && table == Database::Part::Players) {
+                const auto it = g.leases.find(key);
+                if (it != g.leases.end()) base = &it->second.copiedRow;
+            }
+            if (!putRowRef(rows, database_, table, key, base)) continue;
             if (++count == 0xFFFF || rows.size() >= kCopyBatchBytes) flush();
         }
         g.changed[part].clear();
@@ -191,23 +247,49 @@ void GameServer::shCopyMessage(std::uint8_t message, ByteReader& reader) {
         case ToServer::CopyRows: {
             if (!s.copy) break;
             const std::uint64_t seq = reader.u64();
-            for (int n = reader.u16(); n > 0 && reader.ok(); --n) {
-                const auto part = static_cast<Database::Part>(std::min<std::uint8_t>(reader.u8(), 3));
-                const std::string key = reader.str();
-                const bool exists = reader.boolean();
-                std::string text = exists ? reader.blob() : std::string();
-                if (!reader.ok()) break;
-                if (exists)
-                    s.copy->putRow(part, key, std::move(text));
-                else
+            const int count = reader.u16();
+            std::string block;
+            if (seq != s.copyTaken + 1 || !cluster::readBlock(reader, block) || reader.remaining()) {
+                s.dialer.disconnect();
+                return shLinkLost("invalid copy batch");
+            }
+            ByteReader rows(reinterpret_cast<const std::byte*>(block.data()), block.size());
+            for (int n = count; n > 0; --n) {
+                const auto part = static_cast<Database::Part>(rows.u8());
+                const std::string key = rows.str();
+                const auto kind = static_cast<CopyRow>(rows.u8());
+                std::string text;
+                if (kind == CopyRow::Whole) text = rows.blob();
+                if (!rows.ok() || part > Database::Part::Tables || kind > CopyRow::Delta) {
+                    s.dialer.disconnect();
+                    return shLinkLost("invalid copy row");
+                }
+                if (kind == CopyRow::Delta) {
+                    const auto* base = part == Database::Part::Players ? s.copy->rowTextView(part, key) : nullptr;
+                    if (!base || !cluster::readRowDelta(rows, *base, text)) {
+                        s.dialer.disconnect();
+                        return shLinkLost("invalid copy delta");
+                    }
+                }
+                if (kind == CopyRow::Erase)
                     s.copy->eraseRow(part, key);
+                else
+                    s.copy->putRow(part, key, std::move(text));
+            }
+            if (rows.remaining()) {
+                s.dialer.disconnect();
+                return shLinkLost("unexpected copy data");
             }
             s.copyTaken = seq;
             break;
         }
         case ToServer::CopyComplete:
             if (!s.copy) break;
-            s.copyTaken = reader.u64();
+            if (reader.u64() != s.copyTaken + 1 || !reader.ok()) {
+                s.dialer.disconnect();
+                return shLinkLost("incomplete copy");
+            }
+            ++s.copyTaken;
             s.copyLineage = copyLineage(*s.copy);
             s.copyFiled = false;
             // A database is never written over, only an earlier state of the
@@ -243,7 +325,7 @@ void GameServer::shServiceCopy(double now) {
     copy.flushJournal();
     if (now >= s.nextCopySaveMillis) {
         s.nextCopySaveMillis = now + kCopySaveIntervalMillis;
-        if (!copy.backgroundSaveRunning()) copy.beginBackgroundSave();
+        if (!copy.backgroundSaveRunning() && copy.snapshotDue()) copy.beginBackgroundSave();
     }
     const Database::SaveProgress progress = copy.serviceBackgroundSave(kCopySaveSliceMillis);
     if (progress == Database::SaveProgress::Saved) {

@@ -362,6 +362,24 @@ TEST(json_parses_scalars_and_nesting) {
     CHECK_NEAR(j["c"]["d"].asDouble(), -2.5, 1e-12);
 }
 
+TEST(json_fast_integer_and_string_reads_preserve_the_other_forms) {
+    Json j;
+    std::string error;
+    CHECK(Json::parse(R"([0,-123,999999999999999,9007199254740992,1.25e-2,-3e6,42 , "a\tb\"c\\d"])", j, error));
+    CHECK_EQ(j.size(), std::size_t(8));
+    if (j.size() != 8) return;
+    CHECK_EQ(j[0].asInt(), 0);
+    CHECK_EQ(j[1].asInt(), -123);
+    CHECK_EQ(j[2].asInt64(), 999999999999999LL);
+    CHECK_EQ(j[3].asInt64(), 9007199254740992LL);
+    CHECK_EQ(j[4].asDouble(), 0.0125);
+    CHECK_EQ(j[5].asDouble(), -3000000.0);
+    CHECK_EQ(j[6].asInt(), 42);
+    CHECK_EQ(j[7].asString(), std::string("a\tb\"c\\d"));
+    for (const char* bad : {"[-]", "[1e]", "[42x]", "[123", "\"abc\\"})
+        CHECK(!Json::parse(bad, j, error));
+}
+
 // Check that JSON missing keys read as null not a crash.
 // Time O(bytes * log fields), space O(bytes + depth).
 TEST(json_missing_keys_read_as_null_not_a_crash) {

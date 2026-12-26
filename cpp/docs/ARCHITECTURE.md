@@ -468,6 +468,22 @@ construction:
   XP and talents are `PlayerRecord::mazeTotalXp` / `mazeSkills`, never the
   outside level.
 
+## Database loading and saving
+
+`Database::load` validates the JSON and replays the matching journal before
+building the account tables. It reserves space from the table sizes and
+moves inventory and kill data into each player record. Rows start clean.
+Session expiry compacts the ordered keys in one pass and records each
+removal for the journal. The first save uses the row text cached at startup.
+
+The periodic save writes a temporary snapshot in roughly 256 KiB chunks.
+It gets a 2 ms time budget per slice and can also run between ticks. After
+servicing player traffic, the server starts another slice if more than 8 ms
+remain before the next tick, with a 5 ms pause between slices. A busy server
+still advances the save on its regular ticks. The server writes changes to
+both journals until it has checked the snapshot length, synced the file
+and renamed it. The regular snapshot interval remains 30 seconds.
+
 ## Sharding
 
 The game runs as one process or as several. `--role alone`, the default, is
@@ -507,10 +523,11 @@ holds what the client sends behind one that spends until the gateway says
 the game through the proxy, and the servers' own ports (2096, 2097, ...) are
 direct, untrusted connections that a player is never sent to from there. So
 each shard is given its own proxied hostname that reaches its port -- a DNS
-record with an origin rule for the port, or a tunnel. **A server does not know
-that name**: it is linked by its public IP, and Cloudflare's names are
-Cloudflare's. An admin gives it on the gateway, which keeps it in the database
-(`cluster.domains`, by server name) and pushes nothing to the server:
+record with an origin rule for the port, or a tunnel. Hosts can be on unrelated
+domains. The proxy must pass WebSocket upgrades for `/ws` on both hosts,
+`/link` on the gateway and `/reach` on each shard. A proxy's address cannot
+identify the machine behind it. Set the shard's public hostname with
+`--public-host` or save it on the gateway in `cluster.domains` by server name.
 
     /admin shards domain                          every server's, and the gateway's
     /admin shards domain east east.example.com    `[:port]`, 443 when none:
@@ -520,13 +537,18 @@ Cloudflare's. An admin gives it on the gateway, which keeps it in the database
     /admin shards domain east none                forget it
     /admin shards domain gateway example.com      the gateway's own (`cluster.address`)
 
-The gateway's own is where a player who opens a shard's address is sent to sign
-in; the servers are told it at Welcome and whenever it changes
-(`ToServer::Address`). A server started with `--public-host` offers that instead,
-for where no admin has said otherwise (the gateway's own `--public-host` the
-same). Which way a player came is the socket's to say (`cameThroughProxy`: a
-Cloudflare edge, or nginx or a tunnel on the box, carrying forwarding headers),
-and `gwRedirectTarget` picks by it:
+The gateway sends its sign-in address at Welcome and whenever an admin changes
+it (`ToServer::Address`). An admin setting overrides `--public-host`. With
+neither set, a shard linked over WSS to a domain uses that domain and port
+for sign-in. Set the gateway's public hostname explicitly if its link uses a
+private domain. A public hostname with no port uses 443 in both directions.
+
+A browser keeps the connection policy of the page it opened, including
+across handoffs. The gateway sends the public game addresses with
+`ToServer::Reachable` when the cluster changes. The Node listeners add those
+destinations to the page's `connect-src` policy. After adding or changing a
+domain, reload open game pages so they receive the updated policy. If a proxy
+adds its own policy, it must allow HTTPS and WSS to the same public hosts.
 
 **A domain is looked at before anybody is sent there.** The gateway dials it
 itself, as a player's page would -- a WebSocket at `/reach`, over TLS on 443
@@ -591,7 +613,8 @@ made one game by their admins, with neither restarted by hand
 ```
 on A:  /admin cluster key <key>              (or "new", which makes one up)
 on B:  /admin cluster key <the same key>
-on B:  /admin cluster connect <A's host>[:<A's game port>] [name]
+on B:  /admin cluster connect wss://play.example.com east
+on A:  /admin shards domain east shard.example.net
 ```
 
 **Servers link on the game's own port**, the one players dial: there is no
@@ -602,11 +625,19 @@ joined -- `Door`; `gwDoorOpened` for a gateway). The Node build's WebSocket is
 `web_channel.cpp`'s; the native one is `net/websocket.h`, on a listener with
 `webSockets` set, which looks at each socket's first bytes -- an HTTP upgrade,
 or the plain framing a native client speaks -- before announcing it. Either
-way the transport's own byte stream crosses inside it unchanged. A port that
-speaks https takes the link plain all the same, told apart by its first byte
-(`web_channel.cpp` listen): the link is sealed by the key, not by a
-certificate anybody has to vouch for, and nothing but `/link` is served plain
-there. B asks first (`Probe`), and nothing changes on either side until
+way the transport's own byte stream crosses inside it unchanged.
+
+Both `--gateway` and `/admin cluster connect` accept a hostname, `host:port`,
+or a URL with an optional `/link` path. A bare DNS domain uses WSS on 443.
+A domain with an explicit port uses WSS on 443, 2053, 2083, 2087, 2096 or
+8443 and WS on other ports. IPs and single-label names keep the direct game
+port and WS. An explicit `wss://` or `https://` selects TLS on any port
+(default 443), and `ws://` or `http://` selects plain WebSocket (default 80).
+Node verifies the certificate and hostname. A failed WSS connection retries
+over WSS. Native builds require a direct WS address or a local TLS proxy.
+Membership files from before this change retain their direct WS transport.
+
+B asks first (`Probe`), and nothing changes on either side until
 the key has been proven both ways. Then A becomes the gateway **and** a simulation server, two
 `GameServer`s in one process, and B becomes a simulation server: each writes its
 part to `<db>.cluster`, mode 0600, and `ServerHost` (`cluster/host.h`) starts it
@@ -636,6 +667,10 @@ export FLIX_CLUSTER_SECRET=...           # the same on every one of them
 node dist/server.js --role gateway --shards 3 --db dist/inventory.json --web-root dist
 node dist/server.js --role shard --gateway 10.0.0.1:2096 --shard-name east --copy dist/copy.json
 # then, as an admin in the game: /admin shards domain east east.example.com
+
+# Two machines with unrelated public domains and the same FLIX_CLUSTER_SECRET
+node dist/server.js --role gateway --simulate --public-host play.example.com --db dist/inventory.json --web-root dist
+node dist/server.js --role shard --gateway wss://play.example.com --public-host shard.example.net --shard-name east --copy dist/copy.json --web-root dist
 ```
 
 The link is authenticated both ways (`cluster::linkProof`, an HMAC challenge
@@ -648,10 +683,17 @@ A server linked when servers had a link port of their own (3100, in its
 it starts (`ServerHost::boot`).
 
 **The database is on every server** (`cluster/copy.cpp`). A server that keeps a
-copy is sent every row, then every row written since, twice a second, and saves
-and journals them as the gateway does its own: `<db>.replica`, an ordinary
-database file. It is **behind by up to that half second**, and it is a copy:
-reads and writes are the gateway's. Nothing promotes one by itself, because a
+copy receives an initial snapshot in batches of roughly 256 KiB before
+compression. A single large row can exceed the batch target. The gateway
+rotates between joining replicas, using the same gaps between ticks as
+background saves. It pauses a snapshot when its link has more than 2 MiB
+queued. The gateway groups later writes by row every 125 ms and packs each
+batch once for all replicas. Changes
+to active players use a common base once all replicas have finished their
+snapshots. Joining or reconnecting starts a new snapshot and resets those
+bases. Each replica journals and saves an ordinary database at `<db>.replica`.
+Tick scheduling, network and disk delays can add to that interval.
+Reads and writes are the gateway's. Nothing promotes one by itself, because a
 server that cannot hear the gateway cannot tell a dead one from a cut cable,
 and two gateways are two histories. For a gateway that is not coming back, stop
 a linked server and start it once with `--promote`: its copy becomes its
@@ -691,6 +733,16 @@ it and the gateway, and the design rests on the order. A server puts the rows a
 tick changed on the link ahead of anything that follows from them
 (`GameServer::shSendRows`), so whatever the gateway does next it does on the
 new rows.
+
+`cluster/replication_codec.cpp` sends only the changed span of a leased
+player row. The grant supplies the first base, and each subsequent base
+is the exact previous row from that shard, before merging any concurrent
+gateway edits. Unchanged rows still carry new patch acknowledgements.
+The database and lease journal keep their original formats. Large row
+spans, grants, tables and replica batches use fast zlib compression before
+sealing when the block is at least 2 KiB and saves at least 1/16 of its
+size. Decoding happens after authentication and caps each block at the
+link frame limit. Gameplay packets stay on the direct client connection.
 
 **Rows are journalled where they are shown.** The bytes a player sees leave
 from the server it is on, not the gateway, so the gateway cannot promise to
@@ -1186,10 +1238,11 @@ which build this is.
   are the commands that produce what ships.
 
 Two things the configure needs that are easy to miss: natively it requires
-pkg-config, SDL2 and threads even to build only the server, and the first
+pkg-config, SDL2, threads and zlib 1.2.9 or newer, and the first
 configure of a build directory downloads Ubuntu Bold — from Google Fonts'
 repository, at a pinned revision, checked against its SHA-256 — into the
-staged content directory, so it needs the network once.
+staged content directory, so it needs the network once. The Emscripten
+server uses the toolchain's zlib port, cached on the first build.
 
 ## The web build
 
@@ -1610,7 +1663,7 @@ else. So the emscripten build asks this layer for whatever the runtime has:
 |---|---|---|---|
 | client → server | TCP | WebTransport, else WebSocket | in-page loopback |
 | server listens on | TCP, and WebSocket for a link (`webSockets`) | WebSocket, plus WebTransport with a certificate | an in-page port |
-| server → server (a link) | WebSocket at `/link` | WebSocket at `/link`, plain | -- |
+| server → server (a link) | WS at `/link` | WS or WSS at `/link` | -- |
 
 The loopback is what the offline build plays over. A `listen()` in a page —
 where there is nothing to bind and nobody outside to serve — registers an

@@ -32,6 +32,7 @@ EM_JS(void, flix_net_init, (), {
 
   const net = {
     slots: [],
+    httpsPorts: [443, 2053, 2083, 2087, 2096, 8443],
     isNode: typeof process !== "undefined" && process.versions && process.versions.node,
     // port -> slot id of an in-page listener. Only a page has these; Node
     // listens on real ports.
@@ -160,26 +161,20 @@ EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr,
 
   // A page dials its own scheme: a document served over https may not open a
   // ws:// socket, and https is also the only context WebTransport exists in.
-  // Node has no page, so it asks for the plain one.
-  // A server of a sharded game dialling another's game port for the link
-  // between them (`link`) always asks for plain WebSocket at /link, which the
-  // port answers whatever certificate it has: the link is sealed by the
-  // cluster key, not by TLS, and needs no certificate anybody vouches for.
-  // The gateway's check of a server's domain (`wss`) goes the way a player's
-  // page would: over TLS, through Cloudflare.
+  // Servers choose ws or wss explicitly for both /link and /reach. A wss
+  // connection uses Node's normal hostname and certificate verification.
   // A player sent to a domain on an https port (443, or another of
   // Cloudflare's) speaks TLS there whatever this page was served over: a page
   // from a gateway's own plain port is sent on to a proxied hostname, and
   // Cloudflare answers only TLS on those ports. A plain page may open wss.
   // Cloudflare proxies names, never this machine or a bare address, so a
   // local server on one of those ports (the default 2096) is dialled plainly.
-  const httpsPorts = [443, 2053, 2083, 2087, 2096, 8443];
   const bareHost = String(host).toLowerCase().replace(/^\[|\]$/g, "");
   const proxiable = bareHost !== "localhost" && !/^[0-9.]+$/.test(bareHost) &&
                     bareHost.indexOf(":") < 0;
   const secure = link ? !!wss
                       : (typeof location !== "undefined" && location.protocol === "https:") ||
-                        (proxiable && httpsPorts.indexOf(port) >= 0);
+                        (proxiable && net.httpsPorts.includes(port));
   const origin = (secure ? "https://" : "http://") + host + ":" + port;
   const channel = net.channel();
   const id = net.alloc(channel);
@@ -554,7 +549,7 @@ EM_JS(int, flix_ch_listen,
         "Content-Security-Policy": [
           "default-src 'self'",
           "script-src 'self' https://static.cloudflareinsights.com 'wasm-unsafe-eval' 'unsafe-inline' blob:",
-          "connect-src 'self' blob:",
+          "connect-src 'self' blob:" + (listener.clusterSources || ""),
           "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
           "img-src *",
           "font-src *",
@@ -963,9 +958,8 @@ EM_JS(int, flix_ch_listen,
   };
   server.on("upgrade", upgrade);
 
-  // The other servers of a sharded game dial this same port for their link,
-  // plainly (flix_ch_connect's `link`), whatever certificate it has: so a
-  // port that speaks https also takes plain connections, told apart by their
+  // Direct links can still dial ws on a port that speaks https. The port
+  // accepts both kinds of connection, told apart by their
   // first byte (a TLS handshake's is 0x16). Normally only /link is plain.
   let front = server;
   if (tcpTls) {
@@ -1117,6 +1111,27 @@ EM_JS(int, flix_ch_listen,
 // clang-format on
 
 // clang-format off
+// A page opened on any member can be sent to any other one. Allow only
+// public game endpoints, never arbitrary policy text from a greeting.
+EM_JS(void, flix_ch_cluster_hosts, (int listenerId, const char* hostsPtr), {
+  const net = Module.flixNet;
+  const listener = net.get(listenerId);
+  if (!listener || !listener.listener) return;
+  const sources = new Set();
+  for (const endpoint of UTF8ToString(hostsPtr).split(" ")) {
+    if (!/^[a-zA-Z0-9.-]+:[0-9]+$/.test(endpoint)) continue;
+    const port = Number(endpoint.split(":")[1]);
+    if (port < 1 || port > 65535) continue;
+    sources.add(" wss://" + endpoint);
+    sources.add(" https://" + endpoint);
+    if (!net.httpsPorts.includes(port)) {
+      sources.add(" ws://" + endpoint);
+      sources.add(" http://" + endpoint);
+    }
+  }
+  listener.clusterSources = Array.from(sources).join("");
+});
+
 // Accept the next pending connection.
 // Time O(pending), space O(1).
 EM_JS(int, flix_ch_accept, (int listenerId), {
@@ -1283,6 +1298,10 @@ int accept(int listener) {
     return flix_ch_accept(listener);
 }
 
+void setClusterHosts(int listener, const std::string& hosts) {
+    if (listener != kInvalid) flix_ch_cluster_hosts(listener, hosts.c_str());
+}
+
 // Read the state of the web channel.
 // Time O(1), space O(1).
 State state(int channel) {
@@ -1366,6 +1385,7 @@ int listen(std::uint16_t, const std::string&, const std::string&, const std::str
 int accept(int) {
     return kInvalid;
 }
+void setClusterHosts(int, const std::string&) {}
 // Read the channel's connection state.
 // Time O(1), space O(1) (native stub).
 State state(int) {
