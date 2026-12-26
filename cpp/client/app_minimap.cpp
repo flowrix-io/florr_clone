@@ -128,21 +128,22 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
     // this bake is the whole map's collision geometry -- tens of thousands of
     // points -- so doing the same made each ALT flip a visible hitch. Both
     // variants are baked together below and ALT only chooses between them.
-    // Use the settled density so a resize only rebuilds the map once. The realm and
-    // the grid's dimensions are the rest of it -- together they say WHICH MAP
-    // this is, which is what the bake draws now that it draws all of one: a
-    // teleport to another realm and the wire grid landing after the join both
-    // change the picture and neither changes anything else in the key.
+    // The realm and grid dimensions catch teleports and the collision grid
+    // arriving after a join, even when the display density stays the same.
     const Realm realm = net_.view().realm();
     const Terrain& terrain = net_.terrain();
+#ifdef __EMSCRIPTEN__
+    const double density = webMinimapDensity(cacheDensity_);
+#else
     const double density = cacheDensity_;
+#endif
     const int cols = terrain.tileCols(realm);
     const int rows = terrain.tileRows(realm);
     if (minimapStatic_ && minimapStaticGlow_ && minimapRealm_ == realm && minimapCols_ == cols &&
         minimapRows_ == rows && minimapDensity_ == density) {
         return rarityGlow ? minimapStaticGlow_.get() : minimapStatic_.get();
     }
-    bakeMinimap(false, 0, 0, 0, minimapStatic_, minimapStaticGlow_);
+    bakeMinimap(false, 0, 0, 0, density, minimapStatic_, minimapStaticGlow_);
     minimapRealm_ = realm;
     minimapCols_ = cols;
     minimapRows_ = rows;
@@ -167,7 +168,7 @@ const Canvas* App::endlessMinimapChunk(int cx, int cy, bool rarityGlow, bool may
         if (!mayBake || endlessMinimapBakedFrame_ == minimapFrame_) return nullptr;
         endlessMinimapBakedFrame_ = minimapFrame_;
         EndlessMinimapChunk chunk;
-        bakeMinimap(true, cx, cy, 1, chunk.plain, chunk.glow);
+        bakeMinimap(true, cx, cy, 1, density, chunk.plain, chunk.glow);
         found = endlessMinimap_.emplace(key, std::move(chunk)).first;
     }
     return rarityGlow ? found->second.glow.get() : found->second.plain.get();
@@ -175,11 +176,10 @@ const Canvas* App::endlessMinimapChunk(int cx, int cy, bool rarityGlow, bool may
 
 // Cache the minimap background.
 // Time O(tiles + vertices + T), space O(pixels + S) (including drawing the terrain).
-void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
+void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks, double density,
                       std::unique_ptr<Canvas>& plainOut, std::unique_ptr<Canvas>& glowOut) {
     const Realm realm = net_.view().realm();
     const Terrain& terrain = net_.terrain();
-    const double density = cacheDensity_;
     const Vec2 extent = terrain.realmExtent(realm);
     // The whole realm into the box; or an endless window at the scale the
     // box shows it (kEndlessMinimapShownChunks across), its own size.

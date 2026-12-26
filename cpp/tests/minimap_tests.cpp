@@ -19,6 +19,16 @@ namespace {
 constexpr double kBox = 200.0;
 }
 
+TEST(web_minimap_reuses_the_bitmap_across_resizes_without_undersampling) {
+    const double initial = webMinimapDensity(1.37);
+    for (double scale : {0.5, 1.0, 1.15, 1.4, 1.49, 2.0}) {
+        CHECK_EQ(webMinimapDensity(scale), initial);
+        CHECK(initial >= scale);
+    }
+    CHECK(webMinimapDensity(2.25) >= 2.25);
+    CHECK_EQ(webMinimapDensity(2.25), webMinimapDensity(2.5));
+}
+
 // Check that a square map fills the minimap box.
 // Time O(1), space O(1).
 TEST(a_square_map_fills_the_minimap_box) {

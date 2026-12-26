@@ -87,7 +87,8 @@ double App::cappedRenderScale(const Window& window, double chosen) {
         !(width > 0.0 && height > 0.0)) {
         return window.renderScale();
     }
-    const double dpr = window.devicePixelRatio();
+    const double ratio = emscripten_get_device_pixel_ratio();
+    const double dpr = ratio > 0.0 ? ratio : 1.0;
     const double full = width * dpr * height * dpr;
 #else
     const double current = window.renderScale();
@@ -369,7 +370,14 @@ void App::shutdown() {
 // Advance the client by one frame.
 // Time O(events + T), space O(S) (including the frame).
 bool App::step() {
-    if (!running_ || !window_.pump()) return false;
+    if (!running_) return false;
+#ifdef __EMSCRIPTEN__
+    // Both pump and a scale change resize the backing store immediately.
+    // Choose the cap from the new CSS size and DPR first, so a resize that
+    // crosses a cap step never allocates a frame at the previous scale.
+    window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
+#endif
+    if (!window_.pump()) return false;
 
     const double dt = window_.frameDelay(60.0);
     timeSeconds_ = window_.timeSeconds();
@@ -905,6 +913,7 @@ void App::dropCanvasCaches() {
     sprites_.forgetMeasurements();
     renderer_.dropCanvasCaches();
     menus_.dropCanvasCaches();
+    chatTranscript_.reset();
     darkMap_.dropCanvasCaches();
     vignetteBitmap_.reset();
     minimapStatic_.reset();

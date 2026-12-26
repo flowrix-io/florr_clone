@@ -692,8 +692,8 @@ class App {
     /// ALT (spawn band) variant.
     /// Cache the minimap background.
     /// Time O(tiles + vertices + T), space O(pixels + S) (including drawing the terrain).
-    void bakeMinimap(bool endless, int windowX, int windowY, int chunks, std::unique_ptr<Canvas>& plain,
-                     std::unique_ptr<Canvas>& glow);
+    void bakeMinimap(bool endless, int windowX, int windowY, int chunks, double density,
+                     std::unique_ptr<Canvas>& plain, std::unique_ptr<Canvas>& glow);
     // Render the death summary.
     // Time O(bytes + T), space O(bytes + S) (expected).
     void drawDeathCard(Canvas&, double time);
@@ -1218,6 +1218,9 @@ class App {
     /// How far the transcript is scrolled back, in pixels off its bottom. Zero
     /// is the resting state: newest line just above the input slot.
     double chatScroll_ = 0;
+    /// Wrapped lines for the part of the transcript we walked last frame.
+    struct ChatTranscript;
+    std::shared_ptr<ChatTranscript> chatTranscript_;
     /// The last line count drawChat saw, so a line that ARRIVES can put the
     /// box back at the bottom -- which is what the reference's
     /// `scrollTop = scrollHeight` on every message does.

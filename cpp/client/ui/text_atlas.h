@@ -55,10 +55,11 @@ bool paintRunFromAtlas(Canvas& canvas, const std::string& s, double penX, double
                        bool fillFirst);
 
 /// Bakes the runs that have been waiting. Call once a frame, before anything
-/// is drawn; it is also what advances the atlas's clock.
+/// is drawn. Returns true when a font arrived and other cached text may
+/// still show the fallback face.
 /// Prepare the text atlas.
 /// Time O(entries + bytes + pixels), space O(bytes + pixels) (including cache resets).
-void prepareTextAtlas();
+bool prepareTextAtlas();
 
 /// Forgets every run and the surface they were on, for when the page has lost
 /// the surface's pixels (canvasCheckContexts). Runs bake again as they are drawn.
