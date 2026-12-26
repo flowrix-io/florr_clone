@@ -4917,10 +4917,8 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
     // The Rift's ladder in the Custom mode, as every petal there is on.
     const double ladder =
         scalingIn(realm) == StatScaling::Rift ? riftScale(rarity) : petalStatScale(rarity);
-    // The summoned-only nerf (MobConfig::petHealthScale/petDamageScale), on
-    // top of the ladder: the digger's wild line is tuned for a mob that crawls
-    // out of a dying ant hole, and as a permanent escort it outclassed every
-    // other egg at the same tier. Every other mob's scales are 1.
+    // Summon-only balance scales sit on top of the petal ladder, so tuning
+    // an egg's escort does not change the corresponding wild mob.
     mob.health = config.health * ladder * config.petHealthScale * strength;
     mob.damage = config.damage * ladder * config.petDamageScale * strength;
     // The summoning petal's own pet damage scale (PetalConfig::petDamageScale),

@@ -601,6 +601,7 @@ DeathSpawnSpec parseDeathSpawn(Ctx& ctx, const Json& owner,
         return spec;
     }
     spec.mobId = ctx.text(node, "mobType");
+    spec.sameRarity = ctx.boolean(node, "sameRarity");
     spec.mobIndex = ctx.link(mobIds, spec.mobId, "death_spawn mobType");
     spec.chance = ctx.range(node, "chance", 1.0, 0.0, 1.0);
     spec.count = ctx.integer(node, "count", 1, 0, 100);

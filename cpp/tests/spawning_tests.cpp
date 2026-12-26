@@ -8854,3 +8854,45 @@ TEST(shipped_hel_runs_at_1_2x_with_a_thinner_mythic_ring_and_ultra_pit) {
     }
     CHECK_EQ(thinned, 26);
 }
+
+TEST(a_destroyed_ant_hole_releases_one_digger_of_its_exact_rarity) {
+    const auto hole = shipped().mobIndex("ant_hole");
+    const auto digger = shipped().mobIndex("digger");
+    for (int tier = rarityIndex(Rarity::Common); tier <= rarityIndex(Rarity::Universal); ++tier) {
+        Sim sim;
+        const auto rarity = static_cast<Rarity>(tier);
+        const Entity nest = rarity == Rarity::Universal
+            ? sim.spawner.spawnUniversalMobHere(sim.world, sim.terrain, shipped(), hole,
+                                                kCentre, Realm::Overworld, sim.now, sim.rng)
+            : sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), hole,
+                                  rarity, kCentre, Realm::Overworld, sim.now, sim.rng);
+        CHECK(nest != NULL_ENTITY);
+        if (nest == NULL_ENTITY) continue;
+        const auto countDiggers = [&] {
+            int count = 0;
+            Query<MobType> mobs{sim.world};
+            mobs.each([&](Entity entity, MobType& type) {
+                if (type.configIndex != digger) return;
+                ++count;
+                CHECK_EQ(type.rarity, rarity);
+                CHECK(!sim.world.has<Pet>(entity));
+                CHECK(!sim.world.has<HoleTether>(entity));
+                CHECK(distance(sim.world.get<Transform>(entity).position, kCentre) <=
+                      kEscortSpawnScatter + 1e-9);
+                CHECK(!sim.world.has<Dead>(entity));
+            });
+            return count;
+        };
+        CHECK_EQ(countDiggers(), 0);
+        sim.world.add<Dead>(nest, Dead{NULL_ENTITY});
+        sim.spawner.answerDeaths(sim.world, sim.terrain, shipped(), {nest}, sim.rng,
+                                 sim.now, 0.0, sim.commands);
+        sim.commands.flush();
+        sim.world.destroy(nest);
+        CHECK_EQ(countDiggers(), 1);
+        sim.spawner.answerDeaths(sim.world, sim.terrain, shipped(), {}, sim.rng,
+                                 sim.now, 0.0, sim.commands);
+        sim.commands.flush();
+        CHECK_EQ(countDiggers(), 1);
+    }
+}

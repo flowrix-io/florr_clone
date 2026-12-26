@@ -484,9 +484,10 @@ struct PeriodicSpawnSpec {
 };
 
 /// What a mob may let out when it dies (`death_spawn`): `count` of `mobId`
-/// at the dead mob's tier, with probability `chance`. The tomb's mummy.
+/// at the escort tier (or the exact parent tier with sameRarity).
 struct DeathSpawnSpec {
     bool present = false;
+    bool sameRarity = false;
     std::string mobId;
     std::uint16_t mobIndex = kInvalidIndex;
     double chance = 0;
@@ -908,7 +909,7 @@ struct MobConfig {
     NpcSpec npc;
 
     /// Applied when this mob is SUMMONED rather than spawned wild. Only the
-    /// digger is nerfed, and only as a pet: a wild digger keeps its full stats.
+    /// summon scales change; a wild mob keeps its full stats.
     double petHealthScale = 1.0;
     double petDamageScale = 1.0;
 

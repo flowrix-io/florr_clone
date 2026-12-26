@@ -181,6 +181,12 @@
         "noEggDrop": true,
         "no_mob_collision": true,
         "queen": "queen_ant",
+        "death_spawn": {
+            "mobType": "digger",
+            "chance": 1,
+            "count": 1,
+            "sameRarity": true
+        },
         "hole": true,
         "initial_spawns": [
             "baby_ant",
@@ -2020,6 +2026,8 @@
         "image": "$flower",
         "ai_type": "hostile",
         "digger_ai": true,
+        "petHealthScale": 1.5,
+        "petDamageScale": 5,
         "range": 600,
         "hideRotation": true
     },
