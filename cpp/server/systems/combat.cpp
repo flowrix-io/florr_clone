@@ -3903,7 +3903,20 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
             // of its reach: resolvePetalPvp measures the plain sum of the radii.
             // Only for a sum of radii that is not negative, which is where
             // squaring the widest reach keeps it the widest.
-            const Vec2 offset = transform->position - source.position;
+            //
+            // A petal meets a mob where the grid filed it, not where this phase
+            // has since put it. The ring was laid against that position -- an
+            // attracted petal's centre sits right on the mob's edge -- and
+            // bodies go first: a flower pinned to a wall throws the mob back
+            // (bounceOffMob), which every tick took it out from under the
+            // petals between the two before they swung.
+            Vec2 victimAt = transform->position;
+            if (source.isPetal && movedThisPhase(victim) && world.has<MobTag>(victim)) {
+                if (const SpatialGrid::FiledCircle* filed = grid.filedCircle(victim)) {
+                    victimAt = filed->position;
+                }
+            }
+            const Vec2 offset = victimAt - source.position;
             const double radii = source.radius + body->radius;
             if (radii >= 0.0) {
                 const double widest = radii + kMobCollisionBuffer + kNpcTouchSlack;

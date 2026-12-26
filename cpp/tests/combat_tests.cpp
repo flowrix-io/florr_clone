@@ -4752,6 +4752,47 @@ TEST(a_mob_cannot_squish_a_flower_into_a_wall) {
     }
 }
 
+// Check that petals still hit a mob that a pinned flower holds off.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(petals_hit_a_mob_that_is_squishing_their_flower_into_a_wall) {
+    const Fixture& f = fixture();
+    CHECK(f.ok);
+    if (!f.ok) return;
+    // The wall refuses the flower its share of the overlap, so contact throws
+    // the mob back instead -- before the petals swing. Petals are laid on the
+    // edge the mob had when the tick placed them, and one on the flower's side
+    // of it was left swinging at the gap, tick after tick.
+    Terrain terrain;
+    for (int ty = 0; ty < terrain.tileRows(); ++ty) terrain.setTile(10, ty, Tile::Solid);
+    const double face = 10.0 * kTileSize;
+
+    Arena a;
+    a.combat.terrain = &terrain;
+    const Entity player = a.player({face - 20.0, 5000.0});
+    a.world.get<Health>(player).invulnerableUntilMillis = 1e18;
+    const double mobRadius = 100.0;
+    const Entity mob = a.mob({face - 20.0 - (mobRadius + 20.0), 5000.0}, 1e9, 0.0, mobRadius);
+    a.world.get<Body>(mob).mass = bodyMassForRadius(mobRadius);
+    a.world.add<ContactDamage>(mob, ContactDamage{5.0, kMobHitIntervalMillis});
+    const Entity petal = equipPetal(a, player, f.plain, Rarity::Common, {0, 0});
+    const double charge = a.world.get<Body>(petal).radius + 5.0;
+
+    int missed = 0;
+    for (int tick = 0; tick < 20; ++tick) {
+        Vec2& at = a.world.get<Transform>(mob).position;
+        at.x += charge;
+        const Vec2 before = at;
+        // On the mob's edge, a little round from the flower.
+        a.world.get<Transform>(petal).position = before + Vec2::fromAngle(0.3, mobRadius);
+        const double health = a.health(mob);
+        a.step(1000.0 + tick * net::kTickMillis, f.registry);
+        // The premise: the flower did hold it off.
+        CHECK(a.world.get<Transform>(mob).position.x < before.x);
+        if (!(a.health(mob) < health)) ++missed;
+    }
+    CHECK_EQ(missed, 0);
+}
+
 // Check that a sandstorm passes through other mobs and its pet hits on the way.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sandstorm_passes_through_other_mobs_and_its_pet_hits_on_the_way) {
