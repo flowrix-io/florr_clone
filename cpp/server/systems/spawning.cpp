@@ -1791,13 +1791,23 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
         }
 
         if (config.deathSpawn.present && rng.chance(config.deathSpawn.chance)) {
-            // Out of the tomb itself, as a hole's waves come out of the hole,
-            // and held to the ladder an escort is held to.
+            // Emerge from the dead mob's centre. Ordinary death spawns use
+            // the escort ladder; sameRarity explicitly preserves the tier.
             for (int i = 0; i < config.deathSpawn.count; ++i) {
-                const Entity child = spawnEscort(world, terrain, content, config.deathSpawn.mobIndex,
-                                                 rarity, escortSpawnPoint(at, rng), realm, NULL_ENTITY,
-                                                 nowMillis, rng, 1, universalRoot);
-                if (child == NULL_ENTITY) break; // the global cap, nothing else
+                if (census_.mobs >= mobCap) break;
+                // A Digger emerging from an Ant Hole keeps the hole's exact
+                // rarity, including above Ultra. It is an independent mob,
+                // not a helper tied to the now-dead hole.
+                const Entity child = config.deathSpawn.sameRarity
+                    ? spawnMobAt(world, terrain, content, config.deathSpawn.mobIndex, rarity,
+                                 escortSpawnPoint(at, rng), realm, nowMillis, rng, 1,
+                                 kInvalidIndex, std::nullopt, false, {},
+                                 rarity == Rarity::Universal, NULL_ENTITY, false,
+                                 rarity == Rarity::Universal)
+                    : spawnEscort(world, terrain, content, config.deathSpawn.mobIndex, rarity,
+                                  escortSpawnPoint(at, rng), realm, NULL_ENTITY, nowMillis, rng, 1,
+                                  universalRoot);
+                if (child == NULL_ENTITY) break;   // the global cap, nothing else
             }
         }
     }

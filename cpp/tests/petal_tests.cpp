@@ -9422,3 +9422,37 @@ TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
     CHECK_NEAR(stats("wing", Rarity::Apex).health, wing.health * petalStatScale(Rarity::Apex), 1e-6);
     CHECK_NEAR(stats("fang", Rarity::Apex).health, fang.health * petalStatScale(Rarity::Apex), 1e-12);
 }
+
+TEST(digger_egg_summons_have_rebalanced_health_and_five_times_original_damage) {
+    const auto& registry = testsupport::shippedContent();
+    const auto egg = registry.petalIndex("digger_egg");
+    CHECK(egg != kNoPetal);
+    if (egg == kNoPetal) return;
+    for (int tier = rarityIndex(Rarity::Common); tier <= rarityIndex(Rarity::Universal); ++tier) {
+        const auto rarity = static_cast<Rarity>(tier);
+        Rig rig;
+        auto& slot = rig.world.get<Loadout>(rig.player).slots[0];
+        slot.configIndex = egg;
+        slot.rarity = rarity;
+        for (int tick = 0; tick < 2000 && rig.petCount() == 0; ++tick) {
+            rig.now += net::kTickMillis;
+            rig.system.run(rig.world, registry, rig.now, net::kTickSeconds,
+                           rig.commands, &rig.terrain, &rig.events);
+            rig.commands.flush();
+        }
+        CHECK(rig.petCount() > 0);
+        Query<Pet, MobType, Health, ContactDamage> pets{rig.world};
+        pets.each([&](Entity, Pet&, MobType& type, Health& hp, ContactDamage& damage) {
+            CHECK_EQ(type.configIndex, registry.mobIndex("digger"));
+            const double strength = rarity == Rarity::Universal ? 3.0 : 1.0;
+            const double ladder = petalStatScale(type.rarity) * strength;
+            // Original: 500 HP / 12.5 damage. New HP is 75% of the 1000 HP local buff.
+            CHECK_NEAR(hp.max, 750.0 * ladder, 1e-6);
+            CHECK_NEAR(damage.amount, 62.5 * ladder, 1e-6);
+        });
+    }
+    // The buff belongs to summons, not to the Digger coming out of the hole.
+    const auto wild = registry.mobStats(registry.mobIndex("digger"), Rarity::Common);
+    CHECK_NEAR(wild.health, 1000.0, 1e-9);
+    CHECK_NEAR(wild.damage, 25.0, 1e-9);
+}
