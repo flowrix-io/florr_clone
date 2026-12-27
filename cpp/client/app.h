@@ -815,6 +815,9 @@ class App {
     /// Open chat with a slash ready for a command.
     /// Time O(1), space O(1).
     void openChatWithSlash();
+    // Open the chat on the Whisper tab, addressed to one player.
+    // Time O(bytes), space O(bytes).
+    void openWhisperTo(const std::string& name);
 
     /// Takes this frame's wheel for the transcript, and says whether it did.
     /// The wheel is the camera's zoom everywhere else, and reading back

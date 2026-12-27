@@ -46,6 +46,10 @@
 
 namespace flix {
 
+/// When each petal was last forged into a universal, and by whom:
+/// { petalId: { at, by } }. See GameServer::forgeCooldownLeft.
+inline constexpr const char* kUniversalForgesTable = "universalForges";
+
 class MovementSystem;
 class MobAiSystem;
 class PetalSystem;
@@ -1392,6 +1396,19 @@ class GameServer : public net::TransportHandler {
     /// Handle the request for the Titan holder.
     /// Time O(bytes + T), space O(bytes + S).
     void handleTitanHolder(Session&, net::Connection&, ByteReader&);
+    // Send the titan holder.
+    // Time O(bytes + frames), space O(bytes).
+    void sendTitanHolder(net::Connection&, std::uint16_t petalIndex, const std::string& holder,
+                         double waitMillis);
+    /// Milliseconds until anybody can forge `petalIndex` again, 0 when they
+    /// can now: kTitanForgeCooldownMillis from the last player's forge of it,
+    /// kept by petal id in kUniversalForgesTable so a restart does not end it.
+    /// Get the forge cooldown left.
+    /// Time O(bytes * log fields), space O(1).
+    double forgeCooldownLeft(std::uint16_t petalIndex) const;
+    // Start the forge cooldown.
+    // Time O(bytes * log fields), space O(bytes).
+    void startForgeCooldown(std::uint16_t petalIndex, const std::string& username);
     /// Whether the one-of-each rule sees this account's universals: every
     /// account but a database admin's. An admin's are neither named by the
     /// titan nor taken by another player's forge, and an admin's forge takes
@@ -2955,6 +2972,50 @@ class GameServer : public net::TransportHandler {
     /// Send the guild state.
     /// Time O(log fields + T), space O(S).
     void sendGuildState(const Session&, net::Connection&);
+
+    // --- friends (friends.cpp) ---------------------------------------------
+    //
+    // The "friends" table, by account id, so a rename loses nobody:
+    // { friends: [id], starred: [id], blocked: [id], asked: [id] }, where
+    // `asked` holds who is waiting on that account's answer. The gateway's, or
+    // a server of one's: no shard reads it.
+
+    /// Whether `userId` has blocked `otherId`: they are shown none of its
+    /// chat, and it can neither whisper to them nor ask to be a friend.
+    /// Check for a block.
+    /// Time O(bytes * (log fields + entries)), space O(1).
+    bool hasBlocked(const std::string& userId, const std::string& otherId) const;
+    /// Whether `userId` has starred `otherId`, which lets that friend read a
+    /// private profile.
+    /// Check for a starred friend.
+    /// Time O(bytes * (log fields + entries)), space O(1).
+    bool hasStarred(const std::string& userId, const std::string& otherId) const;
+    /// The account behind a chat line's author, or empty for the server.
+    /// Get the author ID.
+    /// Time O(bytes), space O(bytes) (expected).
+    std::string chatAuthorId(const std::string& author) const;
+    /// /friend, /unfriend, /block and the rest. False for any other verb.
+    /// Handle the friend command.
+    /// Time O(entries * bytes + T), space O(bytes + S).
+    bool handleFriendCommand(Session&, net::Connection&, const std::string& verb,
+                             const std::string& argument);
+    /// This account's three lists, to every client signed in to it.
+    /// Send the friends.
+    /// Time O(entries * bytes + sessions + T), space O(bytes + S).
+    void sendFriends(const std::string& userId);
+    /// As sendGuildState: this account's lists to it, on sign-in, and the news
+    /// to its friends.
+    /// Send the friends state.
+    /// Time O(entries * bytes + T), space O(bytes + S).
+    void sendFriendsState(const Session&, net::Connection&);
+    /// Refreshes the list of everyone who has one of `names` (lower case) as a
+    /// friend: they came, went or walked into another biome.
+    /// Tell the friends.
+    /// Time O(names * entries + T), space O(entries * bytes + S).
+    void tellFriendsOf(const std::vector<std::string>& names);
+    // Build the friends message.
+    // Time O(entries * bytes + T), space O(bytes + S).
+    ByteWriter friendsMessage(const std::string& userId) const;
     /// This client's standing, the skin its account is wearing (the id, and
     /// the skin itself), and its votes and favourites. Sent once per
     /// authentication, beside the profile, and again when the standing
@@ -4012,6 +4073,9 @@ class GameServer : public net::TransportHandler {
         double atMillis = 0;
     };
     std::unordered_map<std::uint16_t, HolderMemo> universalHolders_;
+    /// When each petal was last forged by this process, on the wall clock.
+    /// Only a shard needs it: see forgeCooldownLeft.
+    std::unordered_map<std::uint16_t, double> forgedHere_;
 
     /// Positions of every live flower, bots included, each with the realm it
     /// stands in, rebuilt each tick: what the band spawner wakes and sleeps

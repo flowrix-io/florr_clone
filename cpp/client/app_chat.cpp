@@ -347,6 +347,16 @@ constexpr ChatCommand kChatCommands[] = {
     {"/players-online", "Show how many players are online", kForAll},
     {"/rot-speed", "Set petal rotation from 0 (0.75 rad/s) to 1 (2.5 rad/s)", kForAll},
     {"/profile", "Show a player's level, stats, loadout and inventory: /profile [username]", kForAll},
+    {"/friend", "Send a friend request, or accept theirs: /friend <player>", kForAll},
+    {"/friend-accept", "Accept a friend request: /friend-accept <player>", kForAll},
+    {"/friend-decline", "Decline a friend request: /friend-decline <player>", kForAll},
+    {"/friend-star", "Star or unstar a friend, who can see your private profile", kForAll},
+    {"/friend-list", "List your friends", kForAll},
+    {"/friend-menu", "Toggle the friends menu", kForAll},
+    {"/unfriend", "Remove a friend: /unfriend <player>", kForAll},
+    {"/block", "Stop seeing a player's messages: /block <player>", kForAll},
+    {"/unblock", "See a blocked player's messages again: /unblock <player>", kForAll},
+    {"/block-list", "List the players you blocked", kForAll},
     {"/admin createpoll", "Open the standalone poll creator", kForAdmins},
     {"/admin history", "Open the admin log: every admin command run: /admin history [filter]",
      kForAdmins},
@@ -1183,6 +1193,19 @@ void App::openChatWithSlash() {
     chatSuggestion_ = 0;
 }
 
+// Open the chat on the Whisper tab, addressed to one player.
+// Time O(bytes), space O(bytes).
+void App::openWhisperTo(const std::string& name) {
+    net_.setWhisperPartner(name);
+    chatSendTab_ = kTabWhisper;
+    chatOpen_ = true;
+    // A command half typed is not something to say to a friend.
+    if (!chatDraft_.empty() && chatDraft_[0] == '/') chatDraft_.clear();
+    chatField_.focusAtEnd(chatDraft_, timeSeconds_);
+    chatSuggestion_ = -1;
+    chatHistoryAt_ = -1;
+}
+
 // Open the profile of the player whose name in the chat was clicked.
 // Time O(names + bytes), space O(bytes).
 void App::clickChatName() {
@@ -1505,6 +1528,15 @@ bool App::handleClientCommand(const std::string& message) {
             menus_.toggle(MenuId::Guild);
         } else {
             net_.addSystemMessage("Guild menu is only available in-game.");
+        }
+        return true;
+    }
+
+    if (typedEnd != std::string::npos && message.compare(0, typedEnd + 1, "/friend-menu") == 0) {
+        if (screen_ == Screen::Lobby || screen_ == Screen::Playing || screen_ == Screen::Dead) {
+            menus_.toggle(MenuId::Friends);
+        } else {
+            net_.addSystemMessage("The friends menu is only available in-game.");
         }
         return true;
     }
