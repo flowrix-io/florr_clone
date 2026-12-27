@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    137; // Rotation wheel requests and the owner's current orbit speed.
+    138; // FriendsUpdate, and TitanHolder says how long until the petal can be forged again.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.
@@ -550,9 +550,11 @@ enum class ServerMessage : std::uint8_t {
                           ///< petal that was forged, or offered on a refusal;
                           ///< a success is always one universal of it. Its own
                           ///< reply for OracleResult's reason. (Version 47.)
-    TitanHolder,          ///< u16 itemType, str username -- the answer to
-                          ///< ClientMessage::TitanHolder: the account holding that
-                          ///< petal at universal, or empty for nobody. (Version 47.)
+    TitanHolder,          ///< u16 itemType, str username, u32 waitSeconds -- the
+                          ///< answer to ClientMessage::TitanHolder: the account
+                          ///< holding that petal at universal, or empty for
+                          ///< nobody (version 47), and how long until anybody can
+                          ///< forge it again, 0 when they can now (version 138).
     AdminDashboard,       ///< u8 AdminDashboardReply, then that reply's payload --
                           ///< the admin dashboard's answers, and the flower
                           ///< control state the server pushes whenever it starts
@@ -738,6 +740,21 @@ enum class ServerMessage : std::uint8_t {
                          ///< whenever a design is published, edited or
                          ///< deleted (no skin: only retired). (Version 127.)
     ChatDeleted,         ///< u64 messageId -- remove the line and its bubble.
+    FriendsUpdate,       ///< Three lists one after another -- the friends, the
+                         ///< players asking to be one, the players blocked --
+                         ///< each u16 count, { str username, u8 flags
+                         ///< (FriendFlags), u8 nameStyle, str skinId, u16
+                         ///< equipFlags, str location }*. `location` is a
+                         ///< friend's biome, as GuildUpdate's, and empty in the
+                         ///< other two lists. Whole every time: sent at sign-in
+                         ///< and whenever any of it changes. (Version 138.)
+};
+
+/// FriendsUpdate's per-entry flags.
+enum FriendFlags : std::uint8_t {
+    kFriendOnline = 1u << 0,
+    /// Starred by this account: listed first, and let past a private profile.
+    kFriendStarred = 1u << 1,
 };
 
 /// Achievements' per-entry flags.

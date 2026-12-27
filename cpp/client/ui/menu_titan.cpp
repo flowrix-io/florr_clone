@@ -230,15 +230,22 @@ bool TitanPanel::render(MenuContext& ctx) {
     // The colour of the tier it forges toward once five are in the slot --
     // florr's forge wears its top tier's grey.
     const Rect button = card.button;
-    const bool canForge = phase_ == Phase::Idle && knownPetal(stagedPetal_);
+    // Somebody else's forge of it keeps it shut to everyone for a while.
+    const double wait = knownPetal(askedPetal_) ? ctx.net.titanForgeWait(askedPetal_) : 0.0;
+    const bool canForge = phase_ == Phase::Idle && knownPetal(stagedPetal_) && wait <= 0.0;
     drawSlotButton(
         canvas, button, "Forge",
         canForge ? std::optional<std::uint32_t>(rarityColor(Rarity::Universal)) : std::nullopt,
         button.contains(mouse), button.contains(mouse) && ctx.window.mouseDown(MouseButton::Left));
     // A refusal stands in place of the card's lines, on the middle one, until
     // it expires.
-    if (refusal_.empty() || now >= refusalUntil_) {
-        refusal_.clear();
+    if (now >= refusalUntil_) refusal_.clear();
+    if (refusal_.empty() && wait > 0.0 && phase_ == Phase::Idle) {
+        SlotCardLayout line = card;
+        line.lineY = panel.y + kFirstLineY + kLinePitch * static_cast<double>(kLines.size() / 2);
+        drawSlotLine(canvas, line, "It can be forged again in " + titanForgeWaitText(wait) + ".",
+                     kSlotCardRefusalInk);
+    } else if (refusal_.empty()) {
         for (std::size_t i = 0; i < kLines.size(); ++i) {
             SlotCardLayout line = card;
             line.lineY = panel.y + kFirstLineY + kLinePitch * static_cast<double>(i);

@@ -111,10 +111,11 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
         sendSystem(connection, "No player named <b>" + escapedMarkup(lookup) + "</b>.");
         return;
     }
-    // The owner's choice, held on the account: nobody but the owner, an admin
-    // and a chat moderator reads a hidden card. Compared by account id, never by the name
+    // The owner's choice, held on the account: nobody but the owner, a friend
+    // they starred, an admin and a chat moderator reads a hidden card. Compared by account id, never by the name
     // typed -- any capitalisation of a name finds the same account.
-    if (account->profileHidden && account->id != session.userId && !chatModerates(session)) {
+    if (account->profileHidden && account->id != session.userId && !chatModerates(session) &&
+        !hasStarred(account->id, session.userId)) {
         sendSystem(connection, "<b>" + escapedMarkup(account->username) + "</b>'s profile is private.");
         return;
     }

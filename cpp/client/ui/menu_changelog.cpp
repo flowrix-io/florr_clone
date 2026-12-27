@@ -733,6 +733,14 @@ constexpr ChangelogEntry kChangelog[] = {
         "Fixed AFK checks",
         "Guest accounts cannot chat until they pick a username",
      }},
+    {"December 26, 2026",
+     {
+        "Added friends list",
+        "Forging a Universal stops anyone forging that petal for 32 hours",
+        "Notifications: choose which rarities' crafts are listed",
+        "Fixed Apex and Universal mobs vanishing while part of them was still on screen",
+        "Fixed petals sliding on Universals",
+     }},
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));

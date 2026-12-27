@@ -111,9 +111,16 @@ void GameServer::broadcastChat(net::ChatChannel channel, const std::string& auth
     // The server's notices and the admin banner are never moderation targets.
     const std::uint64_t id = channel == net::ChatChannel::Global ? nextChatId_++ : 0;
     const ByteWriter message = chatMessage(channel, author, text, speakerNetId, id);
+    // Only what a player said can be blocked; an admin's banner cannot.
+    const std::string authorId =
+        channel == net::ChatChannel::Global ? chatAuthorId(author) : std::string();
     // Process each connection.
     // Callback time O(bytes + frames), space O(bytes).
-    listener_.each([&](net::Connection& peer) { deliverChat(peer, message, id); });
+    listener_.each([&](net::Connection& peer) {
+        const Session* recipient = authorId.empty() ? nullptr : sessionFor(peer.id());
+        if (recipient != nullptr && hasBlocked(recipient->userId, authorId)) return;
+        deliverChat(peer, message, id);
+    });
 
     chatHistory_.push_back({channel, author, text, database_.nowMillis(), id});
     while (chatHistory_.size() > net::kChatLines)
@@ -133,7 +140,10 @@ void GameServer::sendGroupChat(net::ChatChannel channel, const std::string& auth
     }
     const std::uint64_t id = nextChatId_++;
     const ByteWriter message = chatMessage(channel, author, text, speakerNetId, id);
+    const std::string authorId = chatAuthorId(author);
     for (net::ConnectionId recipient : recipients) {
+        const Session* session = authorId.empty() ? nullptr : sessionFor(recipient);
+        if (session != nullptr && hasBlocked(session->userId, authorId)) continue;
         if (net::Connection* peer = listener_.find(recipient)) deliverChat(*peer, message, id);
     }
 }
@@ -146,8 +156,17 @@ void GameServer::sendChatHistory(Session& session, net::Connection& connection) 
     static_assert(net::kChatLines <= 0xFF, "the line count is a u8");
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::ChatHistory));
-    w.u8(static_cast<std::uint8_t>(chatHistory_.size()));
+    std::vector<const ChatHistoryLine*> shown;
     for (const ChatHistoryLine& line : chatHistory_) {
+        if (line.channel == net::ChatChannel::Global &&
+            hasBlocked(session.userId, chatAuthorId(line.author))) {
+            continue;
+        }
+        shown.push_back(&line);
+    }
+    w.u8(static_cast<std::uint8_t>(shown.size()));
+    for (const ChatHistoryLine* entry : shown) {
+        const ChatHistoryLine& line = *entry;
         w.u8(static_cast<std::uint8_t>(line.channel));
         w.str(line.author);
         w.str(line.text);

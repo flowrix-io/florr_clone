@@ -168,6 +168,8 @@ void GameServer::serviceGuildPresence(double nowMillis) {
     guildPresence_ = std::move(now);
     if (moved.empty()) return;
 
+    tellFriendsOf(moved);
+
     // One roster per guild however many of its members moved.
     std::vector<std::string> guildNames;
     for (const std::string& name : moved) {

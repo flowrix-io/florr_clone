@@ -183,6 +183,7 @@ add_library(flix_server STATIC
   server/connections.cpp
   server/crafting.cpp
   server/custom_mode.cpp
+  server/friends.cpp
   server/guild_service.cpp
   server/inventory.cpp
   server/leaderboard.cpp
@@ -336,6 +337,7 @@ add_library(flix_client STATIC
   client/ui/menu_kill_coins.cpp
   client/ui/menu_titan.cpp
   client/ui/menu_gallery.cpp
+  client/ui/menu_friends.cpp
   client/ui/menu_guild.cpp
   client/ui/menu_admin_dashboard.cpp
   client/ui/menu_admin_tools.cpp

@@ -5,7 +5,8 @@
 //
 //   - the heading, an "N new" badge beside it, Mark All Read and the close
 //     button in the corner;
-//   - an All / Unread tab row;
+//   - an All / Unread tab row, and at its right end a button for each tier
+//     whose crafts are listed: Super, Eternal, Apex and Universal;
 //   - the feed: one inset row per notice, grouped under Today / Yesterday /
 //     This Week / Earlier. A row carries an icon of what it is about -- the
 //     petal a craft made, on its item tile; the mob a universal spawn placed,
@@ -65,6 +66,7 @@ constexpr double kTabTop = 56.0;
 constexpr double kTabWidth = 104.0;
 constexpr double kTabHeight = 28.0;
 constexpr double kTabGap = 6.0;
+constexpr double kTierWidth = 72.0;
 
 // --- feed ------------------------------------------------------------------
 
@@ -126,6 +128,7 @@ struct FeedState {
     int unread = 0;
     std::uint32_t countedRevision = 0;
     std::size_t countedMarks = 0;
+    int countedTiers = 0;
     /// Whether `unread` has ever been computed. Revision 0 is a real value, so
     /// the cache cannot key on it alone.
     bool counted = false;
@@ -275,6 +278,30 @@ Rarity subjectRarity(net::NotificationKind kind) {
 bool isCraft(net::NotificationKind kind) {
     return kind == net::NotificationKind::SuperCraft || kind == net::NotificationKind::EternalCraft ||
            kind == net::NotificationKind::ApexCraft || kind == net::NotificationKind::UniversalCraft;
+}
+
+/// The tiers a craft notice can be filtered by, in ClientSettings::craftNotices'
+/// bit order.
+struct CraftTier {
+    net::NotificationKind kind;
+    const char* label;
+};
+constexpr CraftTier kCraftTiers[] = {
+    {net::NotificationKind::SuperCraft, "Super"},
+    {net::NotificationKind::EternalCraft, "Eternal"},
+    {net::NotificationKind::ApexCraft, "Apex"},
+    {net::NotificationKind::UniversalCraft, "Universal"},
+};
+constexpr int kCraftTierCount = static_cast<int>(sizeof(kCraftTiers) / sizeof(kCraftTiers[0]));
+
+/// Whether the player's choice of tiers leaves this notice in.
+/// Check the notice listed.
+/// Time O(1), space O(1).
+bool noticeListed(int craftNotices, net::NotificationKind kind) {
+    for (int i = 0; i < kCraftTierCount; ++i) {
+        if (kCraftTiers[i].kind == kind) return (craftNotices >> i & 1) != 0;
+    }
+    return true;
 }
 
 // Render the kind icon.
@@ -678,6 +705,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
     std::vector<const NotificationEntry*> shown;
     shown.reserve(entries.size());
     for (const NotificationEntry& notice : entries) {
+        if (!noticeListed(ctx.settings.craftNotices, notice.kind)) continue;
         if (!state.unreadOnly || read.count(notice.id) == 0) shown.push_back(&notice);
     }
 
@@ -694,6 +722,11 @@ bool NotificationsPanel::render(MenuContext& ctx) {
                     std::max(0.0, panel.bottom() - kMenuBorder - kFeedInset - (panel.y + kFeedTop))};
     const Rect track{view.right() - kScrollbarWidth, view.y, kScrollbarWidth,
                      std::max(0.0, view.h - kTrackBottomInset)};
+
+    const auto tierButton = [&](int i) {
+        return Rect{view.right() - (kCraftTierCount - i) * (kTierWidth + kTabGap) + kTabGap, allTab.y,
+                    kTierWidth, kTabHeight};
+    };
 
     // Laid out at full width first; a feed that needs the scrollbar is laid
     // out again against the narrower column, which can only make it longer.
@@ -735,7 +768,13 @@ bool NotificationsPanel::render(MenuContext& ctx) {
     }
     scroll_.offset = clamp(scroll_.offset, 0.0, maxScroll);
 
-    if ((wheeled || dragged != 0.0 || drag.active) && hasMore && !loading && !entries.empty() &&
+    // A page can be all crafts of tiers that are off, which leaves nothing to
+    // scroll to ask for the next: asked for here, up to a point.
+    constexpr std::size_t kMostFetchedUnasked = 500;
+    if (!scrollable && ctx.settings.craftNotices != 0xF && hasMore && !loading && !entries.empty() &&
+        entries.size() < kMostFetchedUnasked) {
+        ctx.net.requestNotifications(kNotificationPage, entries.back().timestampMillis);
+    } else if ((wheeled || dragged != 0.0 || drag.active) && hasMore && !loading && !entries.empty() &&
         scroll_.offset >= maxScroll - kPagePrefetch) {
         ctx.net.requestNotifications(kNotificationPage, entries.back().timestampMillis);
     }
@@ -784,6 +823,20 @@ bool NotificationsPanel::render(MenuContext& ctx) {
     tab(allTab, "All", !state.unreadOnly);
     tab(unreadTab, unread > 0 ? "Unread (" + std::to_string(unread) + ")" : "Unread", state.unreadOnly);
 
+    // In its tier's colour while its crafts are listed, grey while they are not.
+    TextStyle tierLabel = labelStyle(13.0, kPaper);
+    tierLabel.align = Align::Right;
+    text(canvas, "Crafts", tierButton(0).x - 8.0, allTab.y + allTab.h * 0.5, tierLabel);
+    for (int i = 0; i < kCraftTierCount; ++i) {
+        const Rect r = tierButton(i);
+        ButtonStyle style;
+        style.fill = (ctx.settings.craftNotices >> i & 1) != 0 ? kindColor(kCraftTiers[i].kind)
+                                                               : kControlMid;
+        style.outlineWidth = 3.0;
+        style.textSize = 13.0;
+        button(canvas, r, kCraftTiers[i].label, r.contains(mouse), false, style);
+    }
+
     // --- feed ---
 
     canvas.save();
@@ -810,12 +863,18 @@ bool NotificationsPanel::render(MenuContext& ctx) {
             TextStyle headline = labelStyle(17.0, kPaper);
             headline.align = Align::Centre;
             const bool caughtUp = state.unreadOnly && !entries.empty();
-            text(canvas, caughtUp ? "You're all caught up" : "No notifications yet", centre.x,
+            const bool allOff = !caughtUp && !entries.empty();
+            text(canvas,
+                 caughtUp ? "You're all caught up"
+                 : allOff ? "Nothing to show"
+                          : "No notifications yet",
+                 centre.x,
                  centre.y + 58.0, headline);
             TextStyle caption = labelStyle(13.0, kPaper);
             caption.align = Align::Centre;
             textAtAlpha(canvas,
                         caughtUp ? "Everything here has been read."
+                        : allOff ? "Turn a rarity on above to see its crafts."
                                  : "Rare crafts, star codes and server news land here.",
                         centre.x, centre.y + 82.0, caption, 0.8);
         }
@@ -904,6 +963,13 @@ bool NotificationsPanel::render(MenuContext& ctx) {
             markRead(notice.id);
         return true;
     }
+    for (int i = 0; i < kCraftTierCount; ++i) {
+        if (!tierButton(i).contains(mouse)) continue;
+        ctx.settings.craftNotices ^= 1 << i;
+        scroll_.offset = 0;
+        drag.active = false;
+        return true;
+    }
     if (allTab.contains(mouse) || unreadTab.contains(mouse)) {
         const bool unreadOnly = unreadTab.contains(mouse);
         if (unreadOnly != state.unreadOnly) {
@@ -922,18 +988,21 @@ bool NotificationsPanel::render(MenuContext& ctx) {
 int notificationsUnread(const NetClient& net, const ClientSettings& settings) {
     FeedState& state = feedState();
     const std::set<std::string>& read = readMarks(settings.readNotifications);
-    // Both halves of the answer: a page landing changes the entries, and
-    // reading a row changes the marks. Nothing else can move the count.
+    // Every part of the answer: a page landing changes the entries, reading a
+    // row the marks, and a tier button what is listed. Nothing else can move
+    // the count.
     if (state.counted && state.countedRevision == net.notificationsRevision() &&
-        state.countedMarks == read.size()) {
+        state.countedMarks == read.size() && state.countedTiers == settings.craftNotices) {
         return state.unread;
     }
     state.counted = true;
     state.countedRevision = net.notificationsRevision();
     state.countedMarks = read.size();
+    state.countedTiers = settings.craftNotices;
     state.unread = 0;
     for (const NotificationEntry& notice : net.notifications()) {
-        if (read.count(notice.id) == 0) ++state.unread;
+        if (noticeListed(settings.craftNotices, notice.kind) && read.count(notice.id) == 0)
+            ++state.unread;
     }
     return state.unread;
 }

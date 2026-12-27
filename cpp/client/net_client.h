@@ -369,6 +369,27 @@ struct GuildInvite {
     bool justArrived = false;
 };
 
+/// The player's friends, whoever is asking to be one, and whom they blocked,
+/// as the last FriendsUpdate described them.
+struct FriendsState {
+    struct Entry {
+        std::string name;
+        bool online = false;
+        bool starred = false;
+        /// The name style they wear (shared/game/name_styles.h).
+        std::uint8_t nameStyle = 0;
+        /// What their flower looks like: a skin's id, or empty, and the
+        /// EquipFlags of the petals on their bar.
+        std::string skinId;
+        std::uint16_t equipFlags = 0;
+        /// The biome an online friend is in, empty on the title screen.
+        std::string location;
+    };
+    std::vector<Entry> friends;
+    std::vector<Entry> requests;
+    std::vector<Entry> blocked;
+};
+
 /// The outcome of the last craft, for the crafting panel's result animation.
 struct CraftOutcome {
     bool pending = false; ///< a result arrived that the panel has not read
@@ -1011,6 +1032,11 @@ class NetClient : public net::TransportHandler {
     /// Get the titan holder.
     /// Time O(1), space O(1) (expected).
     const std::string* titanHolder(std::uint16_t petalIndex) const;
+    /// Milliseconds until the titan will forge this petal for anybody again,
+    /// by its last answer: 0 when it will now, or has not said.
+    /// Get the titan forge wait.
+    /// Time O(1), space O(1) (expected).
+    double titanForgeWait(std::uint16_t petalIndex) const;
     /// Forgets the answer for this petal, so the next look asks again.
     /// Forget the titan holder.
     /// Time O(1), space O(1) (expected).
@@ -1417,6 +1443,10 @@ class NetClient : public net::TransportHandler {
     /// Get the whisper partner.
     /// Time O(1), space O(1).
     const std::string& whisperPartner() const { return whisperPartner_; }
+    /// Makes `name` who the Whisper tab talks to, before a word was said.
+    /// Set the whisper partner.
+    /// Time O(bytes), space O(bytes).
+    void setWhisperPartner(const std::string& name) { whisperPartner_ = name; }
     /// The same lines, as the world-anchored bubbles over the flowers that
     /// said them. Aged by ageChatBubbles(), drawn by the world renderer.
     /// Get the chat bubbles.
@@ -1647,6 +1677,9 @@ class NetClient : public net::TransportHandler {
     // Get the guild.
     // Time O(1), space O(1).
     const GuildState& guild() const { return guild_; }
+    // Get the friends.
+    // Time O(1), space O(1).
+    const FriendsState& friends() const { return friends_; }
     /// True when `netId` is the body of one of this player's online guildmates.
     /// Check whether the player is a guildmate.
     /// Time O(ids), space O(1).
@@ -2086,6 +2119,9 @@ class NetClient : public net::TransportHandler {
     // Handle the guild map update message.
     // Time O(items + ids), space O(ids + items) (amortized).
     void handleGuildMapUpdate(ByteReader&);
+    // Handle the friends update message.
+    // Time O(entries * bytes + lines * blocked), space O(entries * bytes).
+    void handleFriendsUpdate(ByteReader&);
     // Handle the squad invite received message.
     // Time O(bytes), space O(bytes).
     void handleSquadInviteReceived(ByteReader&);
@@ -2266,6 +2302,7 @@ class NetClient : public net::TransportHandler {
 
     SquadState squad_;
     GuildState guild_;
+    FriendsState friends_;
     std::vector<std::uint32_t> guildmateIds_;
     GuildInvite guildInvite_;
     SquadInvite squadInvite_;
@@ -2281,7 +2318,12 @@ class NetClient : public net::TransportHandler {
     AssembleOutcome assembleOutcome_;
     AbsorbOutcome absorbOutcome_;
     /// The titan's answers, by petal: who holds it at universal.
-    std::unordered_map<std::uint16_t, std::string> titanHolders_;
+    struct TitanHolderAnswer {
+        std::string name;
+        /// When the petal can be forged again, on the wall clock.
+        double readyAtMillis = 0;
+    };
+    std::unordered_map<std::uint16_t, TitanHolderAnswer> titanHolders_;
     ShopOutcome shopOutcome_;
     KillCoinOutcome killCoinOutcome_;
     PasswordOutcome passwordOutcome_;
