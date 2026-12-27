@@ -2,7 +2,7 @@
 // per-browser setting. Never infer opt-in from notification permission alone.
 (() => {
     if (Module.arguments?.includes('--session-scope')) return; // Playing on another server.
-    const state = Module.webPush = { enabled: false, busy: false, hint: '' };
+    const state = Module.webPush = { enabled: false, busy: false, hint: '', muted: 0 };
     if (!window.isSecureContext || !('serviceWorker' in navigator) ||
         !window.PushManager || !window.Notification || window.top !== window) {
         state.hint = !window.isSecureContext ? 'Open the game over HTTPS to enable alerts.'
@@ -11,7 +11,10 @@
     }
 
     const worker = '/push-worker.js';
-    const info = 'Get new feed alerts even when the game is closed.';
+    const allKinds = 0x7f; // One bit per net::NotificationKind.
+    const info = () => !state.enabled ? 'Get new feed alerts even when the game is closed.'
+        : state.muted === allKinds ? 'All alert types are off. Select one below.'
+        : 'Choose which feed alerts reach this browser.';
     const blocked = 'Notifications are blocked in your browser settings.';
     const request = (url, options) => fetch(url, {
         mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(15000), ...options,
@@ -20,6 +23,41 @@
         method, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(subscription),
     });
+
+    // Only the mask is stored here. Cache Storage lets the worker carry it
+    // to a renewed subscription even when there is no game tab open.
+    const validMask = muted => Number.isInteger(muted) && muted >= 0 && muted <= allKinds;
+    async function loadMuted() {
+        try {
+            const cache = await caches.open('flowrix-push');
+            const saved = await cache.match('/push/subscription');
+            const muted = await saved?.json();
+            if (validMask(muted)) state.muted = muted;
+        } catch {
+            // The server still has the choices for the current endpoint.
+        }
+    }
+
+    async function remember(muted) {
+        state.muted = muted;
+        try {
+            const cache = await caches.open('flowrix-push');
+            await cache.put('/push/subscription', new Response(String(muted)));
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    async function reconcile(subscription) {
+        await loadMuted();
+        const result = await save({ ...subscription.toJSON(), muted: state.muted, sync: true }, 'POST');
+        if (result.status === 200) {
+            const muted = Number(await result.text());
+            if (validMask(muted) && muted !== state.muted) await remember(muted);
+        }
+        return result;
+    }
 
     async function current(sync = false) {
         const registration = await navigator.serviceWorker.getRegistration('/');
@@ -36,12 +74,14 @@
             const subscription = Notification.permission === 'granted' ? await current(sync) : null;
             state.enabled = !!subscription;
             if (!state.enabled) state.notice = null;
-            state.hint = Notification.permission === 'denied' ? blocked : info;
             // The browser can rotate the endpoint while the game is closed.
             // Reconcile once at startup without ever prompting or subscribing.
-            if (subscription && sync && !(await save(subscription, 'POST')).ok) {
+            if (subscription && sync && !(await reconcile(subscription)).ok) {
                 state.hint = 'Could not sync. Turn alerts off and on to retry.';
+                return;
             }
+            if (subscription && !sync) await loadMuted();
+            state.hint = Notification.permission === 'denied' ? blocked : info();
         } catch {
             state.hint = 'Could not check notifications. Try again.';
         } finally {
@@ -80,7 +120,7 @@
         state.hint = 'Connecting to the browser push service...';
         const subscription = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
         state.hint = 'Saving notification settings...';
-        const result = await save(subscription, 'POST').catch(() => null);
+        const result = await reconcile(subscription).catch(() => null);
         if (!result?.ok) {
             // A rejected subscription must not look enabled after a reload.
             await subscription.unsubscribe();
@@ -89,7 +129,7 @@
             return;
         }
         state.enabled = true;
-        state.hint = info;
+        state.hint = info();
     }
 
     async function disable() {
@@ -104,8 +144,26 @@
         }
         state.enabled = false;
         state.notice = null;
-        state.hint = info;
+        state.hint = info();
     }
+
+    state.toggleKind = async kind => {
+        if (!state.enabled || state.busy) return;
+        state.busy = true;
+        state.hint = 'Saving notification settings...';
+        try {
+            const subscription = await current();
+            const muted = state.muted ^ (1 << kind);
+            if (!subscription || !(await save({ ...subscription.toJSON(), muted }, 'POST')).ok) {
+                throw new Error('Not saved');
+            }
+            state.hint = await remember(muted) ? info() : 'Saved on server. Browser storage unavailable.';
+        } catch {
+            state.hint = 'Could not save alert types. Try again.';
+        } finally {
+            state.busy = false;
+        }
+    };
 
     state.toggle = async () => {
         if (state.busy || Notification.permission === 'denied') return;

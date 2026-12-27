@@ -35,7 +35,12 @@ self.addEventListener('pushsubscriptionchange', (event) => {
     });
     event.waitUntil((async () => {
         if (event.oldSubscription) await update(event.oldSubscription, 'DELETE');
-        if (event.newSubscription) await update(event.newSubscription, 'POST');
+        if (event.newSubscription) {
+            const cache = await caches.open('flowrix-push');
+            const saved = await cache.match('/push/subscription');
+            const muted = saved ? await saved.json() : undefined;
+            await update({ ...event.newSubscription.toJSON(), muted }, 'POST');
+        }
     })());
 });
 

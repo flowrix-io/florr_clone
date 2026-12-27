@@ -1497,8 +1497,14 @@ from the repository root, as `node dist/server.js --port ${PORT:-2096}` with
 
 * **Web Push** is off until the player enables **Settings → Advanced → Push
   Notifications** in a supported browser on HTTPS or localhost. The browser
-  subscription is the setting for that device. The server that owns the
-  global feed sends each new entry from `GameServer::addNotification`.
+  subscription is the setting for that device. Once enabled, the player can
+  choose which craft tiers, Universal spawns, star codes and server notices
+  trigger an alert. All types start on. The feed's display filters are
+  independent of these choices. The server that owns the global feed filters
+  new entries from `GameServer::addNotification` for each subscription.
+  The browser keeps a copy of the choices in Cache Storage for subscription
+  renewal and re-enabling alerts. On startup, the server's saved choices
+  take precedence for an existing subscription.
   Loading older entries does not send alerts. Each push requests a separate
   system notification and shows a six-second banner in the game. A background
   tab shows the latest message when it becomes visible again.

@@ -1,6 +1,7 @@
 {
     "basic": {
         "name": "Basic",
+        "obtainable": true,
         "damage": 10,
         "health": 10,
         "size": 1,

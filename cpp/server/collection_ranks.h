@@ -33,11 +33,11 @@ inline std::vector<int> collectionBaseRanks(const ContentRegistry& content, cons
                                   std::max(1.0, (row.minCount + row.maxCount) * .5);
             if (row.kind == DropTables::Kind::Petal && row.petalIndex < availability.size())
                 availability[row.petalIndex] = std::max(availability[row.petalIndex], chance);
-            else if (row.kind == DropTables::Kind::RandomPetal && !drops.droppablePetals().empty())
-                for (const auto index : drops.droppablePetals())
-                    availability[index] =
-                        std::max(availability[index], chance / drops.droppablePetals().size());
-            else if (row.kind == DropTables::Kind::ElementalStick && !drops.elementalSticks().empty())
+            else if (row.kind == DropTables::Kind::RandomPetal) {
+                const auto& pool = drops.droppablePetals(mob);
+                for (const auto index : pool)
+                    availability[index] = std::max(availability[index], chance / pool.size());
+            } else if (row.kind == DropTables::Kind::ElementalStick && !drops.elementalSticks().empty())
                 for (const auto index : drops.elementalSticks())
                     availability[index] =
                         std::max(availability[index], chance / drops.elementalSticks().size());

@@ -1100,6 +1100,10 @@ struct PetalConfig {
 
     bool isAdminPetal = false;
     bool ownSource = false;
+    /// Random drops normally require another mob to drop this petal by name.
+    /// True waives that requirement, false excludes it even with a source.
+    /// Development and unobtainable flags resolve to false at load time.
+    std::optional<bool> obtainable;
     /// `"faceOutward": true`: on a flower's ring the artwork's TOP (its -Y
     /// end) always points away from the flower, turning with the orbit -- a
     /// hammer's head out, its handle in. Drawing only.
@@ -2737,8 +2741,8 @@ inline constexpr std::size_t kMaxCreationMobs = 2048;
 /// How many petal designs the registry holds room for.
 inline constexpr std::size_t kMaxCreationPetals = 1024;
 
-/// Whether a mob may drop this petal through an ordinary drop row -- what a
-/// `random` row draws from: no admin petal, no cutter, nothing handed out by a
+/// Base eligibility for mob loot. Random rows also check for a drop source
+/// or an explicit opt-in. No admin petal, no cutter, nothing handed out by a
 /// rule of its own, no magic or glitch form, no egg of a mob that lays none,
 /// and no skin-studio petal design.
 /// Check the petal is mob loot.

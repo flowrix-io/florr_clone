@@ -20,6 +20,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "server/replication.h"
@@ -120,6 +121,8 @@ class DropTables {
         /// Bonus rows only: an event-specific chance; ordinary kills keep
         /// `probability`. Missing means the same chance for both.
         std::optional<double> universalProbability;
+        /// A random row cannot use its own mob as the only source of a petal.
+        std::uint16_t randomMob = kInvalidIndex;
     };
 
     /// Parses `path`, then resolves its ids against `content`. The JSON's
@@ -191,24 +194,20 @@ class DropTables {
     /// Time O(1), space O(1).
     const std::vector<std::string>& unresolved() const { return unresolved_; }
 
-    /// The petals a `random` row may hand out, in catalogue order: everything
-    /// except admin petals, the two cutters, magic forms (converted into,
-    /// never dropped) and the eggs of mobs marked noEggDrop. One list, because
-    /// the reference keeps one -- the item spawner used to re-derive the rule
-    /// and got it wrong.
-    /// Get the droppable petals.
+    /// Ordinary loot with a named source or an explicit opt-in, in catalogue
+    /// order. Pass the mob rolling a random row to exclude its exclusive drops.
     /// Time O(1), space O(1).
-    const std::vector<std::uint16_t>& droppablePetals() const { return droppable_; }
+    const std::vector<std::uint16_t>& droppablePetals(std::uint16_t mob = kInvalidIndex) const {
+        const auto found = randomByMob_.find(mob);
+        return found == randomByMob_.end() ? droppable_ : found->second;
+    }
 
     /// One uniformly chosen droppable petal, for the `random` sentinel rows.
     /// Rolled per COPY rather than per row, so an apex garbage leaves ten
-    /// different petals rather than ten of one. Only one that comes at
-    /// `rarity` (petalComesAt): a pick that does not is drawn again, so every
-    /// other petal's odds -- and every draw that never hits one -- are as
-    /// they were.
-    /// Choose a random petal.
-    /// Time O(1), space O(1).
-    std::uint16_t randomPetal(Rng& rng, Rarity rarity) const;
+    /// different petals rather than ten of one. Returns kNoPetal when no
+    /// eligible petal comes at this rarity.
+    /// Expected time O(1) for the shipped pool, worst O(petals), space O(1).
+    std::uint16_t randomPetal(Rng& rng, Rarity rarity, std::uint16_t mob = kInvalidIndex) const;
 
     /// The petals an `elemental_stick` row may hand out (petalIsElementalStick),
     /// in catalogue order.
@@ -261,8 +260,8 @@ class DropTables {
     std::vector<std::vector<Entry>> bonusByMob_;
     std::vector<std::string> unresolved_;
     std::vector<std::uint16_t> droppable_;
+    std::unordered_map<std::uint16_t, std::vector<std::uint16_t>> randomByMob_;
     std::vector<std::uint16_t> elementalSticks_;
-    std::uint16_t basicPetal_ = kNoPetal; ///< the fallback when nothing is droppable
     const ContentRegistry* content_ = nullptr;
     std::uint32_t contentHash_ = 0;
     /// ContentRegistry::creationRevision() as of the last resolve: a design

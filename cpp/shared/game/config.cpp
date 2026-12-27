@@ -1898,6 +1898,10 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.count = ctx.integer(src, "count", 1, 0, 64);
     p.isAdminPetal = ctx.boolean(src, "isAdminPetal");
     p.ownSource = ctx.boolean(src, "ownSource");
+    if (ctx.boolean(src, "inDevelopment") || ctx.boolean(src, "unobtainable"))
+        p.obtainable = false;
+    else if (src.contains("obtainable"))
+        p.obtainable = ctx.boolean(src, "obtainable");
     p.faceOutward = ctx.boolean(src, "faceOutward");
     p.forgesInto = ctx.text(src, "forgesInto");
     p.minRarity = ctx.rarity(src, "minRarity");

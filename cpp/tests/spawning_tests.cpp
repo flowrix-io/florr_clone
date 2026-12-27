@@ -6274,6 +6274,98 @@ TEST(the_magic_form_table_is_derived_from_the_petal_ids) {
     CHECK_EQ(r.magicFormOf(r.petalIndex("magic_leaf")), kInvalidIndex);
 }
 
+TEST(random_drops_require_another_mob_or_an_explicit_opt_in) {
+    ContentRegistry data;
+    const auto dir = testsupport::tempDir("random_drop_sources");
+    std::string error;
+    CHECK(test::loadFixtureContent(data, dir, R"({
+        "roller":{"health":10},
+        "source":{"health":10},
+        "vendor":{"health":10,"npc":{"service":"trader"}}
+    })", R"({
+        "ordinary":{}, "bonus":{}, "shared":{}, "exclusive":{}, "unlisted":{},
+        "allowed":{"obtainable":true}, "disabled":{"obtainable":false},
+        "unfinished":{"inDevelopment":true,"obtainable":true},
+        "blocked":{"unobtainable":true}, "special":{"ownSource":true,"obtainable":true},
+        "operator":{"isAdminPetal":true,"obtainable":true}, "never":{}
+    })", error));
+    const auto path = dir + "/mob_drops.json";
+    CHECK(testsupport::writeText(path, R"({
+        "roller":{"drops":[
+            {"itemType":"random","rarity":"common","probability":1},
+            {"itemType":"exclusive","rarity":"common","probability":1},
+            {"itemType":"exclusive","rarity":"rare","probability":1,"bonus":true},
+            {"itemType":"shared","rarity":"common","probability":1}
+        ]},
+        "source":{"drops":[
+            {"itemType":"ordinary","rarity":"common","probability":1},
+            {"itemType":"bonus","rarity":"common","probability":0.25,"bonus":true},
+            {"itemType":"shared","rarity":"common","probability":1},
+            {"itemType":"disabled","rarity":"common","probability":1},
+            {"itemType":"unfinished","rarity":"common","probability":1},
+            {"itemType":"blocked","rarity":"common","probability":1},
+            {"itemType":"never","rarity":"common","probability":0,"bonus":true}
+        ]}
+    })"));
+    DropTables tables;
+    CHECK(tables.load(data, path, error));
+    const auto roller = data.mobIndex("roller");
+    const std::vector<std::uint16_t> expected = {
+        data.petalIndex("ordinary"), data.petalIndex("bonus"), data.petalIndex("shared"),
+        data.petalIndex("allowed"), data.petalIndex("source_egg")
+    };
+    CHECK(tables.droppablePetals(roller) == expected);
+    // A studio mob can name the unlisted petal without making it available
+    // to other mobs through random drops.
+    Json design = Json::object();
+    design["xp"] = test::neutralXp();
+    const auto custom = data.putCreationMob(kInvalidIndex, "sk_source", design, false,
+                                            {CreationDrop{"unlisted", 1.0}}, error);
+    CHECK(custom != kInvalidIndex);
+    tables.link(data);
+    CHECK_EQ(tables.forMob(custom).size(), std::size_t{1});
+    CHECK(tables.droppablePetals(roller) == expected);
+
+    const auto& rows = tables.guaranteedForMob(roller);
+    const auto random = std::find_if(rows.begin(), rows.end(), [](const DropTables::Entry& row) {
+        return row.kind == DropTables::Kind::RandomPetal;
+    });
+    CHECK(random != rows.end());
+    if (random == rows.end()) return;
+    Rng rng(83);
+    for (int i = 0; i < 200; ++i) {
+        const auto pick = tables.petalFor(*random, rng, Rarity::Common);
+        CHECK(std::find(expected.begin(), expected.end(), pick) != expected.end());
+    }
+}
+
+TEST(random_drops_never_fall_back_to_an_unlisted_basic) {
+    ContentRegistry data;
+    const auto dir = testsupport::tempDir("random_drop_empty");
+    std::string error;
+    CHECK(test::loadFixtureContent(data, dir, R"({
+        "roller":{"health":10,"noEggDrop":true},
+        "source":{"health":10,"noEggDrop":true}
+    })", R"({"basic":{}, "late":{"minRarity":"epic"}})", error));
+    const auto path = dir + "/mob_drops.json";
+    CHECK(testsupport::writeText(path, R"({
+        "roller":{"drops":[{"itemType":"random","rarity":"common","probability":1}]},
+        "source":{"drops":[{"itemType":"late","rarity":"epic","probability":1}]}
+    })"));
+    DropTables tables;
+    CHECK(tables.load(data, path, error));
+    Rng rng(87);
+    const auto roller = data.mobIndex("roller");
+    CHECK_EQ(tables.randomPetal(rng, Rarity::Common, roller), kNoPetal);
+    CHECK_EQ(tables.randomPetal(rng, Rarity::Epic, roller), data.petalIndex("late"));
+    CHECK(testsupport::writeText(path, R"({"roller":{"drops":[
+        {"itemType":"random","rarity":"common","probability":1}
+    ]}})"));
+    CHECK(tables.load(data, path, error));
+    CHECK_EQ(tables.randomPetal(rng, Rarity::Epic, roller), kNoPetal);
+    CHECK(tables.universalPetals(roller).empty());
+}
+
 // Check that a magic petal is never in the random drop pool.
 // Time O(petals + T), space O(S).
 TEST(a_magic_petal_is_never_in_the_random_drop_pool) {
@@ -6482,6 +6574,8 @@ TEST(an_orb_converts_only_its_wearers_drops) {
 namespace {
 
 const char* const kGlitchDrops = R"({
+    "glitch": {"drops": [
+        {"type": "petal", "itemType": "glitch", "rarity": "common", "probability": 1}]},
     "leafbug": {"guaranteed": true, "drops": [
         {"type": "petal", "itemType": "leaf", "rarity": "common", "probability": 1},
         {"type": "petal", "itemType": "root", "rarity": "common", "probability": 1},

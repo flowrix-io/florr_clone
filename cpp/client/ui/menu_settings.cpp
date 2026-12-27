@@ -81,9 +81,10 @@ EM_JS(int, flix_push_state, (char* hint, int capacity), {
     if (!push) return -1;
     stringToUTF8(push.hint, hint, capacity);
     const canToggle = push.toggle && !push.busy && Notification.permission !== "denied";
-    return (push.enabled ? 1 : 0) | (canToggle ? 2 : 0);
+    return (push.enabled ? 1 : 0) | (canToggle ? 2 : 0) | (push.muted << 2);
 });
 EM_JS(void, flix_toggle_push, (), { Module.webPush.toggle(); });
+EM_JS(void, flix_toggle_push_kind, (int kind), { Module.webPush.toggleKind(kind); });
 EM_JS(void, flix_test_push, (), { Module.webPush.test(); });
 #endif
 
@@ -730,6 +731,46 @@ struct Painter {
     }
 };
 
+#ifdef __EMSCRIPTEN__
+// The left column follows the feed's craft tiers, but filtering the in-game
+// feed and choosing which alerts reach this browser are independent.
+void pushCategories(Painter& p, int muted, bool interactive) {
+    using Kind = net::NotificationKind;
+    static constexpr struct {
+        Kind kind;
+        const char* label;
+    } categories[] = {
+        {Kind::SuperCraft, "Super crafts"},
+        {Kind::EternalCraft, "Eternal crafts"},
+        {Kind::ApexCraft, "Apex crafts"},
+        {Kind::UniversalCraft, "Universal forges"},
+        {Kind::UniversalSpawn, "Universal spawns"},
+        {Kind::StarCode, "Star codes"},
+        {Kind::Generic, "Server notices"},
+    };
+    constexpr int rows = 4;
+    constexpr double pad = kMenuPadding * 0.5;
+    const Rect group{p.x, p.cy, p.w, rows * kRowStride + 2.0 * pad};
+    inlaid(p.canvas(), group, kSettingsSkin.border, 2.0, kMenuRadius);
+    const double width = (group.w - 2.0 * pad) * 0.5;
+    int i = 0;
+    for (const auto& category : categories) {
+        const int kind = static_cast<int>(category.kind);
+        const Rect cell{group.x + pad + (i / rows) * width, group.y + pad + (i % rows) * kRowStride,
+                        width, kRowStride};
+        const double middle = cell.y + cell.h * 0.5;
+        ui::toggleBox(p.canvas(), {cell.x + 4.0, middle - kCheckSize * 0.5, kCheckSize, kCheckSize},
+                      (muted & (1 << kind)) ? 0.0 : 1.0);
+        text(p.canvas(), category.label, cell.x + kCheckSize + 12.0, middle,
+             labelStyle(13.0, interactive ? kPaper : kFooterGrey));
+        if (interactive && p.over(cell)) p.ctx.window.setCursorShape(CursorShape::Hand);
+        if (interactive && p.click(cell)) flix_toggle_push_kind(kind);
+        ++i;
+    }
+    p.cy += group.h + pad;
+}
+#endif
+
 // --- credits ----------------------------------------------------------------
 
 struct CreditLine {
@@ -1044,6 +1085,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
                     flix_test_push();
                 }
                 p.cy += row.h;
+                if (enabled) pushCategories(p, push >> 2, interactive);
             }
 #endif
             p.label("Server IP:", p.cy + 10.0, 13.0, kPaper, kInk);
