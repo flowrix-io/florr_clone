@@ -772,6 +772,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         self.level = static_cast<std::uint16_t>(progress->level);
         self.stars = std::max(0.0, progress->stars);
     }
+    if (const PlayerInput* input = world.tryGet<PlayerInput>(viewer))
+        self.petalSpinFraction = static_cast<float>(input->petalSpinFraction);
+    if (const PetalRing* ring = world.tryGet<PetalRing>(viewer))
+        self.petalSpinRate = static_cast<float>(ring->spinRate);
     const ClientView::SelfSent& last = view.self;
     std::uint8_t selfMask = 0;
     if (!view.selfSent || self.health != last.health || self.maxHealth != last.maxHealth) {
@@ -783,6 +787,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
     if (!view.selfSent || self.totalXp != last.totalXp || self.level != last.level ||
         self.stars != last.stars) {
         selfMask |= net::SelfProgress;
+    }
+    if (!view.selfSent || self.petalSpinFraction != last.petalSpinFraction ||
+        self.petalSpinRate != last.petalSpinRate) {
+        selfMask |= net::SelfPetalSpin;
     }
     out.u8(selfMask);
     if (selfMask & net::SelfHealth) {
@@ -797,6 +805,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         out.f64(self.totalXp);
         out.u16(self.level);
         out.f64(self.stars);
+    }
+    if (selfMask & net::SelfPetalSpin) {
+        out.f32(self.petalSpinFraction);
+        out.f32(self.petalSpinRate);
     }
     view.self = self;
     view.selfSent = true;

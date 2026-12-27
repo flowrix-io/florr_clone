@@ -266,11 +266,70 @@ TEST(a_slash_command_is_answered_rather_than_broadcast) {
 
     // The asker got the listing...
     CHECK(sawText(asker, "/biome"));
+    CHECK(sawText(asker, "/rot-speed"));
+    CHECK(sawText(asker, "0 (0.75 rad/s) to 1 (2.5 rad/s)"));
     // ...and it went to the asker ALONE. The regression this guards is the
     // whole reason the file exists: "/help" used to arrive at everybody as a
     // chat message reading "/help".
     CHECK(!sawText(bystander, "/help"));
     CHECK(!sawText(bystander, "/biome"));
+}
+
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(rot_speed_changes_only_the_senders_ring_and_survives_respawn) {
+    Harness h("cmd-rot-speed", [](const std::string& path) {
+        seedUser(path, "alice", "password7");
+        seedUser(path, "bob", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient alice, bob;
+    CHECK(loginAs(h, alice, "alice", "password7"));
+    CHECK(loginAs(h, bob, "bob", "password7"));
+    CHECK(say(h, alice, "/rot-speed 0.5"));
+    CHECK(sawText(alice, "Base petal rotation speed is 1.625 rad/s"));
+    alice.joinGame(1000, 800, {}, "Alice");
+    bob.joinGame(1000, 800, {}, "Bob");
+    CHECK(h.stepUntil({&alice, &bob}, [&] { return alice.selfPlaced() && bob.selfPlaced(); }));
+
+    World& world = h.server.world();
+    Entity body = GameServerPeer::bodyOf(h.server, "alice");
+    const Entity other = GameServerPeer::bodyOf(h.server, "bob");
+    const auto checkSpeed = [&](double radiansPerSecond) {
+        const double start = world.get<PetalRing>(body).spin;
+        const double otherStart = world.get<PetalRing>(other).spin;
+        h.step(4, {&alice, &bob});
+        const double elapsed = 4 * net::kTickSeconds;
+        CHECK_NEAR(wrapAngle(world.get<PetalRing>(body).spin - start),
+                   elapsed * radiansPerSecond, 1e-9);
+        CHECK_NEAR(wrapAngle(world.get<PetalRing>(other).spin - otherStart), elapsed * 2.5, 1e-9);
+    };
+    checkSpeed(1.625);
+    for (const char* value : {"-0.1", "1.1", "nan", "inf", "0.2x", "0.2 1"}) {
+        const auto mark = alice.chatSequence();
+        CHECK(say(h, alice, std::string("/rot-speed ") + value));
+        CHECK(sawTextSince(alice, mark, "Use /rot-speed"));
+        checkSpeed(1.625);
+    }
+    CHECK(say(h, alice, "/rot-speed 0"));
+    checkSpeed(0.75);
+    const auto mark = alice.chatSequence();
+    CHECK(say(h, alice, "/rot-speed"));
+    CHECK(sawTextSince(alice, mark, "Base petal rotation speed is 0.75 rad/s"));
+    world.get<Health>(body).current = 0;
+    world.add<Dead>(body);
+    h.step(2, {&alice, &bob});
+    alice.requestRespawn();
+    CHECK(h.stepUntil({&alice, &bob}, [&] {
+        const Entity fresh = GameServerPeer::bodyOf(h.server, "alice");
+        return fresh != NULL_ENTITY && fresh != body;
+    }));
+    body = GameServerPeer::bodyOf(h.server, "alice");
+    checkSpeed(0.75);
+    CHECK(say(h, alice, "/rot-speed 1"));
+    CHECK(sawText(alice, "Base petal rotation speed is 2.5 rad/s"));
+    checkSpeed(2.5);
+    CHECK(!sawText(bob, "/rot-speed"));
+    CHECK(!sawText(bob, "Base petal rotation speed"));
 }
 
 // Check that an unknown command is refused and still not broadcast.

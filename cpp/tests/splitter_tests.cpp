@@ -233,6 +233,24 @@ TEST(equipping_a_splitter_cuts_the_flower_along_the_petals_line) {
     CHECK(world.get<Loadout>(original).slots[0].broken);
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(rot_speed_applies_to_new_and_existing_split_halves) {
+    Harness h("splitter-rot-speed", {}, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient alice;
+    CHECK(loginNew(h, alice, "alice", "hunter2!"));
+    alice.joinGame(1280, 720, {}, "alice");
+    CHECK(h.stepUntil({&alice}, [&] { return alice.selfPlaced(); }));
+    CHECK(flix::testsupport::say(h, alice, "/rot-speed 0.75"));
+    CHECK(equipSplitter(h, alice, "alice", content().petalIndex(kSplitterPetalId)));
+    World& world = h.server.world();
+    CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }));
+    const auto halves = bodiesNamed(world, "alice");
+    for (Entity body : halves) CHECK_NEAR(world.get<PlayerInput>(body).petalSpinFraction, 0.75, 1e-9);
+    CHECK(flix::testsupport::say(h, alice, "/rot-speed 0"));
+    for (Entity body : halves) CHECK_NEAR(world.get<PlayerInput>(body).petalSpinFraction, 0.0, 1e-9);
+}
+
 // Check that a split flower counts once in biome.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_split_flower_counts_once_in_biome) {

@@ -298,6 +298,16 @@ void GameServer::leaveWorld(Session& session) {
     session.adminArenaHasReturn = false;
 }
 
+// Time O(1), space O(1).
+bool GameServer::setPetalSpinFraction(Session& session, double fraction) {
+    if (!(fraction >= 0.0 && fraction <= 1.0)) return false;
+    session.petalSpinFraction = fraction;
+    for (const Entity body : bodiesOf(session)) {
+        if (PlayerInput* input = world_.tryGet<PlayerInput>(body)) input->petalSpinFraction = fraction;
+    }
+    return true;
+}
+
 // Apply the player's controls.
 // Time O(items * bytes), space O(bytes).
 void GameServer::handleInput(Session& session, ByteReader& reader) {
@@ -602,6 +612,7 @@ Entity GameServer::createPlayerBody(Session& session, Realm realm, Vec2 spawn) {
                        PlayerAccount{session.userId, session.nameplate(), session.connection,
                                      session.admin, session.username},
                        kPlayerBaseDamage);
+    world_.get<PlayerInput>(entity).petalSpinFraction = session.petalSpinFraction;
     if (realm == Realm::Arena) world_.add<ArenaScore>(entity);
 
     const PlayerRecord& record = liveRecord(session);

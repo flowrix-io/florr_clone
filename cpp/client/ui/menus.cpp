@@ -236,12 +236,8 @@ struct LoadoutMetrics {
     /// separately centred, so the tenth of one is never above the tenth of
     /// the other.
     bool capsBelow;
-    /// The trash slot on the end of the second row, the [T] that empties the
-    /// armed slot, and the Q/E selection that arms it. The reference game has
-    /// none of the three -- its second row is reached with the number keys
-    /// alone, and a petal is thrown away by dragging it off the bar -- so they
-    /// belong to the classic shape only.
-    bool secondaryPicker;
+    /// Only the classic bar has a trash slot and its T shortcut.
+    bool hasTrash;
 };
 
 /// The bar the reference game draws, measured off it at this client's design
@@ -329,7 +325,7 @@ double loadoutFitScale(const LoadoutMetrics& metrics, double boxWidth, double sc
     const double primaryRowW = (cols * metrics.primarySize + (cols - 1) * metrics.primaryGap) * scale;
     const double secondaryRowW =
         (cols * metrics.secondarySize + (cols - 1) * metrics.secondaryGap +
-         (metrics.secondaryPicker ? metrics.secondaryGap + metrics.secondarySize : 0.0)) *
+         (metrics.hasTrash ? metrics.secondaryGap + metrics.secondarySize : 0.0)) *
         scale;
     const double widest = std::max(primaryRowW, secondaryRowW);
     if (!(widest > 0) || !(boxWidth > 0) || widest <= boxWidth) return 1.0;
@@ -352,7 +348,7 @@ LoadoutLayout layoutLoadout(Rect box, const LoadoutMetrics& metrics, double scal
     // part of why the two rows do not share a start x; the other part is that
     // its slots are smaller. Both rows are centred in the box either way.
     const double secondaryRowW = cols * secondarySize + (cols - 1) * secondaryGap +
-                                 (metrics.secondaryPicker ? secondaryGap + secondarySize : 0.0);
+                                 (metrics.hasTrash ? secondaryGap + secondarySize : 0.0);
     const double primaryStartX = box.x + (box.w - primaryRowW) * 0.5;
     const double secondaryStartX = box.x + (box.w - secondaryRowW) * 0.5;
 
@@ -1253,23 +1249,23 @@ bool MenuSystem::handleKeys(Window& window, bool adminCursorEnabled) {
     // number row inside Game's own keydown; the title screen's inventory
     // manager has no keyboard path to the bar at all, only drag and drop.
     //
-    // Q/E/T go with the trash slot they arm and empty, so the modern bar --
-    // which has neither -- leaves all three keys free rather than recording
-    // presses nothing will ever act on.
+    // Holding the modern wheel adjusts speed continuously. Only a fresh
+    // press consumes the hotkey, so numbers still work while changing speed.
     if (inGame_) {
-        if (loadoutMetrics(settings_.classicLoadoutBar).secondaryPicker) {
-            if (window.keyPressed(Key::E)) {
-                pendingCycle_ = 1;
-                return true;
-            }
-            if (window.keyPressed(Key::Q)) {
-                pendingCycle_ = -1;
+        if (settings_.classicLoadoutBar) {
+            if (window.keyPressed(Key::E) || window.keyPressed(Key::Q)) {
+                pendingCycle_ = window.keyPressed(Key::E) ? 1 : -1;
                 return true;
             }
             if (window.keyPressed(Key::T)) {
                 pendingSecondaryDelete_ = true;
                 return true;
             }
+        } else {
+            const bool slower = window.keyDown(Key::Q) || window.keyPressed(Key::Q);
+            const bool faster = window.keyDown(Key::E) || window.keyPressed(Key::E);
+            spinWheel_.direction = int(faster) - int(slower);
+            if (window.keyPressed(Key::Q) || window.keyPressed(Key::E)) return true;
         }
         static constexpr Key kLoadoutKeys[kLoadoutBarPrimary] = {
             Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5,
@@ -1937,11 +1933,95 @@ bool sameLoadout(const std::vector<Profile::Slot>& a, const std::vector<Profile:
 
 } // namespace
 
+// Time O(pixels), space O(1).
+void MenuSystem::drawSpinWheel(Canvas& canvas, Window& window, NetClient& net, Vec2 centre,
+                               double scale, double time, double dt) {
+    SpinWheel& wheel = spinWheel_;
+    const SelfState& self = net.view().self();
+    int direction = wheel.direction;
+    // handleKeys is skipped while typing in chat or using the map. A held
+    // key has to be seen again each frame to keep turning the wheel.
+    wheel.direction = 0;
+    wheel.touchBox = {};
+    if (touchControls_) {
+        wheel.touchBox = {centre.x - 43 * scale, centre.y - 25 * scale, 86 * scale, 50 * scale};
+        const Vec2 mouse{window.mouseX(), window.mouseY()};
+        if (wheel.touchBox.contains(mouse) && window.mouseDown(MouseButton::Left) &&
+            !drag_.active() && !panelRect_.contains(mouse) && !pollRect_.contains(mouse)) {
+            direction = mouse.x < centre.x ? -1 : 1;
+        }
+    }
+
+    // One second of holding traverses the entire range. Keep the local
+    // setting ahead of older snapshots until the server catches up.
+    if (!wheel.dirty) {
+        // Compare at wire precision, retaining sub-frame precision locally.
+        // As soon as the echo arrives, a /rot-speed change can take over.
+        if (static_cast<float>(wheel.fraction) == self.petalSpinFraction) {
+            wheel.awaitingEcho = false;
+        } else if (!wheel.awaitingEcho || time - wheel.lastChange > kLoadoutEchoGrace) {
+            wheel.fraction = self.petalSpinFraction;
+            wheel.awaitingEcho = false;
+        }
+    }
+    if (direction != 0) {
+        const double next = clamp(wheel.fraction + direction * dt, 0.0, 1.0);
+        wheel.dirty = wheel.dirty || next != wheel.fraction;
+        wheel.fraction = next;
+        wheel.lastChange = time;
+    }
+    if (wheel.dirty && (direction == 0 || time >= wheel.nextSend ||
+                        wheel.fraction == 0.0 || wheel.fraction == 1.0)) {
+        net.setPetalSpinFraction(wheel.fraction);
+        wheel.dirty = false;
+        wheel.awaitingEcho = true;
+        wheel.nextSend = time + 1.0 / net::kInputsPerSecond;
+    }
+
+    // The fill is the chosen fraction. The dots and readout follow the
+    // server's signed rate, including boosts, stopped and reversed rings.
+    wheel.angle = wrapAngle(wheel.angle + self.petalSpinRate * dt);
+    canvas.save();
+    canvas.translate(static_cast<float>(centre.x), static_cast<float>(centre.y));
+    canvas.scale(static_cast<float>(scale), static_cast<float>(scale));
+    disc(canvas, {}, 20, kInk, kInk, 0, 0.5);
+    if (wheel.fraction >= 1.0) {
+        disc(canvas, {}, 17.5, kPaper, kInk, 0, 0.5);
+    } else if (wheel.fraction > 0.0) {
+        const double start = wheel.fraction * 4.7;
+        setFill(canvas, kPaper, 0.5);
+        canvas.beginPath();
+        canvas.moveTo(0, 0);
+        canvas.arc(0, 0, 17.5f, static_cast<float>(start),
+                   static_cast<float>(start + kTau * wheel.fraction), false);
+        canvas.closePath();
+        canvas.fill();
+    }
+    for (int i = 0; i < 5; ++i) {
+        const double angle = wheel.angle + i * kTau / 5;
+        disc(canvas, {17.5 * std::cos(angle), 17.5 * std::sin(angle)}, 4, kPaper, kInk, 0);
+    }
+    TextStyle label;
+    label.align = Align::Centre;
+    text(canvas, touchControls_ ? "-" : "[Q]", -35, 0, label);
+    text(canvas, touchControls_ ? "+" : "[E]", 35, 0, label);
+    label.size = 12;
+    if (time - wheel.lastChange < 2.0) {
+        char speed[24];
+        std::snprintf(speed, sizeof speed, std::abs(self.petalSpinRate) < 10 ? "%.2f" : "%.1f",
+                      self.petalSpinRate);
+        text(canvas, speed, 0, 0, label);
+    } else {
+        text(canvas, "Speed", 0, 0, label);
+    }
+    canvas.restore();
+}
+
 // Render the loadout bar.
 // Time O(n + T), space O(bytes + S).
 void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
                                 const SpriteCache& sprites, const WorldRenderer& renderer,
-                                double timeSeconds) {
+                                double timeSeconds, double dt) {
     const Profile& profile = net.profile();
     // Whether K or L is down this frame; see presetBankShown_.
     const int presetBank = inGame_ ? presetBankShown_ : -1;
@@ -1950,12 +2030,16 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     // with it -- or the deadline passes, which is how a refused one corrects
     // itself. See expectedLoadout_.
     if (!expectedLoadout_.empty() &&
-        (timeSeconds > expectedLoadoutUntil_ || sameLoadout(expectedLoadout_, profile.loadout))) {
+        (expectedLoadout_.size() != profile.loadout.size() || timeSeconds > expectedLoadoutUntil_ ||
+         sameLoadout(expectedLoadout_, profile.loadout))) {
         expectedLoadout_.clear();
     }
-    const std::vector<Profile::Slot>& shown =
-        expectedLoadout_.empty() ? profile.loadout : expectedLoadout_;
-    const int owned = static_cast<int>(shown.size());
+    // A number key can start a local edit this frame. Cycle and paint from
+    // the updated row even before the server echoes the swap.
+    const auto currentLoadout = [&]() -> const std::vector<Profile::Slot>& {
+        return expectedLoadout_.empty() ? profile.loadout : expectedLoadout_;
+    };
+    const int owned = static_cast<int>(profile.loadout.size());
 
     // Rises into place over its first frames and sinks back the same way, at
     // the browser's per-frame ratio stated as a time constant. The target is whether there is a loadout to show at all,
@@ -1976,6 +2060,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         // no selection or queued keystroke to carry into the next screen.
         loadoutHovered_ = -1;
         loadoutGrabbable_.fill(false);
+        spinWheel_ = {};
         barPresetBank_ = -1;
         presetHovered_ = -1;
         selectedSecondary_ = -1;
@@ -2008,22 +2093,25 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     const double scale = natural * loadoutFitScale(metrics, box.w, natural);
     const LoadoutLayout layout = layoutLoadout(box, metrics, scale);
 
-    // Q/E/T and the number keys were recorded by handleKeys, which has no
-    // network client; this is the first place that can act on them. The first
-    // three only ever arrive with the classic shape up, and a bar that loses
-    // the picker mid-game -- the setting is live -- drops the armed slot with
-    // them rather than leaving a ring on a row nothing can reach.
-    if (!metrics.secondaryPicker) {
+    // A classic selection must never redirect a modern number-key swap.
+    if (!inGame_ || !settings_.classicLoadoutBar) {
         selectedSecondary_ = -1;
         pendingCycle_ = 0;
         pendingSecondaryDelete_ = false;
     }
-    if (selectedSecondary_ >= 0 && timeSeconds - lastSelectTime_ > 5.0) selectedSecondary_ = -1;
+    if (selectedSecondary_ >= 0) {
+        // An unequip or a server correction can empty the selected slot.
+        const auto slot = static_cast<std::size_t>(kLoadoutBarPrimary + selectedSecondary_);
+        if (timeSeconds - lastSelectTime_ > 5.0 || slot >= currentLoadout().size() ||
+            currentLoadout()[slot].empty()) {
+            selectedSecondary_ = -1;
+        }
+    }
     if (pendingCycle_ != 0) {
         // Q with nothing selected behaves as E: there is no "previous" to step
         // back to, and doing nothing would read as a dead key.
         const int step = (pendingCycle_ < 0 && selectedSecondary_ < 0) ? 1 : pendingCycle_;
-        selectedSecondary_ = cycleSecondary(shown, selectedSecondary_, step);
+        selectedSecondary_ = cycleSecondary(currentLoadout(), selectedSecondary_, step);
         lastSelectTime_ = timeSeconds;
         pendingCycle_ = 0;
     }
@@ -2032,7 +2120,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         if (selectedSecondary_ >= 0) {
             const int slot = kLoadoutBarPrimary + selectedSecondary_;
             if (slot < owned) clearLoadoutSlot(net, timeSeconds, slot);
-            selectedSecondary_ = cycleSecondary(shown, selectedSecondary_, 1);
+            selectedSecondary_ = cycleSecondary(currentLoadout(), selectedSecondary_, 1);
             lastSelectTime_ = timeSeconds;
         }
     }
@@ -2047,12 +2135,13 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
             swapLoadoutSlots(net, timeSeconds, primary, secondary);
         }
         if (selectedSecondary_ >= 0) {
-            selectedSecondary_ = cycleSecondary(shown, selectedSecondary_, 1);
+            selectedSecondary_ = cycleSecondary(currentLoadout(), selectedSecondary_, 1);
             lastSelectTime_ = timeSeconds;
         }
     }
     if (pendingRowSwap_) {
         pendingRowSwap_ = false;
+        selectedSecondary_ = -1;
         swapLoadoutRows(net, timeSeconds);
     }
     if (pendingPreset_ >= 0) {
@@ -2067,9 +2156,12 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
             // with it, so the bar goes straight to the answer rather than
             // holding a stale guess until its grace runs out.
             expectedLoadout_.clear();
+            selectedSecondary_ = -1;
             net.loadLoadoutPreset(preset, autoSaveLoadouts());
         }
     }
+
+    const auto& shown = currentLoadout();
 
     // The bar's box is not fixed. It moves wholesale between the two screens
     // -- below centre on the title screen, on the bottom edge in game, and at
@@ -2115,7 +2207,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     // and cannot be picked up from where they are not drawn.
     const bool secondaryHidden = presetBank >= 0;
     if (secondaryHidden && hovered >= kLoadoutBarPrimary && hovered < kLoadoutBarSlots) hovered = -1;
-    if (metrics.secondaryPicker && hovered < 0 && insideInclusive(layout.trash, mouse)) {
+    if (metrics.hasTrash && hovered < 0 && insideInclusive(layout.trash, mouse)) {
         hovered = kLoadoutTrashSlot;
     }
     loadoutHovered_ = hovered;
@@ -2252,9 +2344,8 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     // The one in hand goes down last, over every slot it might be crossing.
     const TileDraw inHand{onTop, dropTarget < 0 || dropTarget == onTop};
 
-    // Where each primary slot's caption is centred. The captions name the
-    // primary slots only -- the second row is reached with Q/E, not with a key
-    // of its own -- but they sit along whichever row the metrics put them on.
+    // Where each primary slot's caption is centred, above the classic bar
+    // or below the modern bar.
     // Look up the caption.
     // Callback time O(1), space O(1).
     const auto captionAt = [&](int i) {
@@ -2348,7 +2439,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
             take({at.x - kLoadoutCapReachX, at.y - kLoadoutCapReachY, kLoadoutCapReachX * 2,
                   kLoadoutCapReachY * 2});
         }
-        if (metrics.secondaryPicker) {
+        if (metrics.hasTrash) {
             take(layout.trash);
             take({trashCaption.x, trashCaption.y - kLoadoutCapReachY, kLoadoutCapReachX * 2,
                   kLoadoutCapReachY * 2});
@@ -2380,7 +2471,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         key.add(hovered);
         key.add(presetHovered_);
         key.add(selectedSecondary_);
-        key.add(metrics.secondaryPicker);
+        key.add(metrics.hasTrash);
         key.add(metrics.capsBelow);
         key.add(drag_.active());
         key.add(showRowSwap);
@@ -2439,7 +2530,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
 
         // The modern bar has no trash: a petal is thrown away by dragging it off
         // the bar, which is what a drop anywhere but a slot already does.
-        if (metrics.secondaryPicker) {
+        if (metrics.hasTrash) {
             drawLoadoutSlot(bar, layout.trash, kLoadoutTrashFill, hovered == kLoadoutTrashSlot);
             drawKeyLabel(bar, "[T]", trashCaption.x, trashCaption.y, Align::Left);
             if (drag_.active()) {
@@ -2510,6 +2601,14 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         blitLayer(canvas, *layer, layerBox, kOverlayPlateAlpha);
     else if (layer != nullptr)
         endLayer(canvas, *layer, layerBox, kOverlayPlateAlpha);
+    // The moving dots stay outside the cached layer, like the held petal.
+    if (inGame_ && !settings_.classicLoadoutBar && net.selfPlaced() && !net.controllingFlower()) {
+        const Rect last = layout.slots.back();
+        const Vec2 centre{last.x + last.w * 0.5 + 80.0 * scale, last.y + last.h * 0.5};
+        drawSpinWheel(canvas, window, net, centre, scale, timeSeconds, dt);
+    } else {
+        spinWheel_ = {};
+    }
     if (onTop >= 0) drawTile(canvas, inHand);
     canvas.restore();
 }
@@ -3786,7 +3885,7 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
     // Callback time O(T), space O(S) (including drawLoadoutBar()).
     const auto bar = [&] {
         const int before = canvasOpsMark();
-        drawLoadoutBar(canvas, window, net, sprites, renderer, timeSeconds);
+        drawLoadoutBar(canvas, window, net, sprites, renderer, timeSeconds, dt);
         opsBar_ += canvasOpsMark() - before;
     };
     if (inGame_) {
@@ -3890,6 +3989,7 @@ double MenuSystem::stripBottom() const {
 // Check whether a menu has the pointer.
 // Time O(buttons), space O(1).
 bool MenuSystem::capturesMouse(Vec2 mouse) const {
+    if (spinWheel_.touchBox.w > 0 && spinWheel_.touchBox.contains(mouse)) return true;
     if (pollRect_.w > 0 && pollRect_.contains(mouse)) return true;
     if (panelRect_.w > 0 && panelRect_.contains(mouse)) return true;
     if (releaseRect_.w > 0 && releaseRect_.contains(mouse)) return true;
@@ -3916,6 +4016,8 @@ bool MenuSystem::capturesMouse(Vec2 mouse) const {
 // Forget the hit areas.
 // Time O(1), space O(1).
 void MenuSystem::forgetHitAreas() {
+    spinWheel_.direction = 0;
+    spinWheel_.touchBox = {};
     pollRect_ = Rect{};
     panelRect_ = Rect{};
     releaseRect_ = Rect{};

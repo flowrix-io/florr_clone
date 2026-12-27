@@ -130,6 +130,7 @@ class ClientView {
     struct SelfSent {
         float health = 0, maxHealth = 0;
         float mana = 0, maxMana = 0;
+        float petalSpinFraction = 1, petalSpinRate = 0;
         double totalXp = 0;
         std::uint16_t level = 0;
         double stars = 0;

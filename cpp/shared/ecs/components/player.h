@@ -23,6 +23,7 @@ struct PlayerTag {};
 struct PlayerInput {
     net::InputFrame current;
     // Server-only state. Not read from InputFrame or replicated to clients.
+    double petalSpinFraction = 1.0; ///< /rot-speed setting within the base speed range
     bool adminPhase = false;
     Vec2 phaseSafePosition;
     Realm phaseSafeRealm = Realm::Overworld;

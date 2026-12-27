@@ -345,6 +345,7 @@ constexpr ChatCommand kChatCommands[] = {
     {"/biome", "Show the most populated biome", kForAll},
     {"/boss-timers", "Show each biome's eternal/apex cooldown", kForAll},
     {"/players-online", "Show how many players are online", kForAll},
+    {"/rot-speed", "Set petal rotation from 0 (0.75 rad/s) to 1 (2.5 rad/s)", kForAll},
     {"/profile", "Show a player's level, stats, loadout and inventory: /profile [username]", kForAll},
     {"/admin createpoll", "Open the standalone poll creator", kForAdmins},
     {"/admin history", "Open the admin log: every admin command run: /admin history [filter]",

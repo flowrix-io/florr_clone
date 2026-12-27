@@ -1289,6 +1289,9 @@ class GameServer : public net::TransportHandler {
     // Apply the player's controls.
     // Time O(items * bytes), space O(bytes).
     void handleInput(Session&, ByteReader&);
+    /// Apply /rot-speed to this session and any live halves of its flower.
+    /// Time O(1), space O(1).
+    bool setPetalSpinFraction(Session&, double fraction);
     // Route a chat message.
     // Time O(T), space O(S) (including sanitizeChat() and sendNotice()).
     void handleChat(Session&, net::Connection&, ByteReader&);

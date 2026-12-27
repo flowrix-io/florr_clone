@@ -35,7 +35,7 @@ namespace flix::cluster {
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
 inline constexpr std::uint32_t kLinkVersion =
-    17; // Compact lease rows and compressed replication batches.
+    18; // ClientInfo carries the player's petal rotation setting.
 
 /// Which NPCs a fence or a carried request found the body standing at: the
 /// gateway answers the requests those NPCs gate (the market, the kill-coin
@@ -215,6 +215,7 @@ struct ClientInfo {
     /// The biome of the body this client has on ANOTHER server, if any.
     std::string elsewhere;
     bool universalDamageElsewhere = false;
+    double petalSpinFraction = 1.0;
 
     // Write the client info.
     // Time O(bytes), space O(bytes).

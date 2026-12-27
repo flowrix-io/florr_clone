@@ -1978,6 +1978,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
     // The strongest worn poo and the strongest worn bulb; see the aggro pair
     // in the loop below.
     bool adminSpin = false;
+    double spinScale = 1.0;
     int yinYangs = 0;
     double aggroCut = 1.0;
     double aggroBoost = 1.0;
@@ -2041,7 +2042,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
 
             // Rotation bonuses also stack additively:
             // `rotationSpeed += modifier - 1`.
-            aggregate.spinScale += mods.rotationSpeed - 1.0;
+            spinScale += mods.rotationSpeed - 1.0;
             adminSpin = adminSpin || (equipped.rarity == Rarity::Admin && mods.rotationSpeed != 1.0);
             // Counted worn, broken or not: gardn tallies the loadout, not the
             // ring.
@@ -2190,14 +2191,16 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
     // turns the ring with its spin, against it, or not at all, at any tier --
     // and a bar of nothing else spins it five times over.
     if (yinYangs == kLoadoutActiveSlots)
-        aggregate.spinScale *= 5.0;
+        spinScale *= 5.0;
     else if (yinYangs % 3 == 1)
-        aggregate.spinScale = -aggregate.spinScale;
+        spinScale = -spinScale;
     else if (yinYangs % 3 == 2)
-        aggregate.spinScale = 0.0;
+        spinScale = 0.0;
     // High angular frequencies collapse the spring-followed petals toward
     // the hub. Bound the finished Admin ring, including stacked Faster petals.
-    if (adminSpin) aggregate.spinScale = std::clamp(aggregate.spinScale, -6.0, 6.0);
+    if (adminSpin) spinScale = std::clamp(spinScale, -6.0, 6.0);
+    // The lower limit applies to the base rate. Yin Yang can still stop or reverse the ring.
+    aggregate.spinRate = basePetalSpinRate(input ? input->petalSpinFraction : 1.0) * spinScale;
     aggregate.modifiers.hasStardust = stardustBonus > 0.0;
     aggregate.modifiers.speedScale *= bestSpeedBoost + stardustBonus;
     aggregate.modifiers.aggroRangeScale = aggroCut * aggroBoost;
@@ -2425,7 +2428,8 @@ void PetalSystem::updateRing(World& world, Entity player, const Aggregate& aggre
     const double attackRange =
         gap == kPetalOrbitAttackGap ? std::max(0.0, aggregate.modifiers.attackRange) : 0.0;
     ring->radius = playerRadius + ring->gap + attackRange;
-    const double turn = kPetalSpinRate * aggregate.spinScale * dt;
+    ring->spinRate = aggregate.spinRate;
+    const double turn = ring->spinRate * dt;
     ring->spin = wrapAngle(ring->spin + turn);
     ring->clumpSpin = wrapAngle(ring->clumpSpin + turn * kPetalClumpSpinShare);
 }
@@ -2657,7 +2661,7 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
         } else if (!(throwsFromOrbit(config) && flyThrownPetal(*instance, *transform, committed, angle,
                                                                pearlLeash, extended, nowMillis, dt))) {
             stepPetalPhysics(world, registry, *instance, *transform, wornCentre, orbit, petalAttraction,
-                             kPetalSpinRate * aggregate.spinScale * ring->radius, nowMillis, dt);
+                             aggregate.spinRate * ring->radius, nowMillis, dt);
         }
 
         // A petal that collides with the world is pushed back out of it, in

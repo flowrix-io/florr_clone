@@ -558,6 +558,14 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::Input:
             handleInput(*session, reader);
             break;
+        case net::ClientMessage::SetPetalSpin: {
+            // Like /rot-speed, this belongs to the session on the gateway.
+            // A client can request a fraction, never an equipment bonus.
+            const double fraction = reader.f32();
+            if (reader.ok() && reader.remaining() == 0 && session->authenticated())
+                setPetalSpinFraction(*session, fraction);
+            break;
+        }
         case net::ClientMessage::Chat:
             handleChat(*session, connection, reader);
             break;

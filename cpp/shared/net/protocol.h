@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    135; // Cluster links carry compact row updates and compressed batches.
+    137; // Rotation wheel requests and the owner's current orbit speed.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.
@@ -362,6 +362,7 @@ enum class ClientMessage : std::uint8_t {
     DeleteChat,             ///< u64 messageId -- remove a received player message
                             ///< as an admin or chat moderator. (Version 130.)
     RefundSkill,            ///< u8 skillId, u8 tier -- refund this tier and its dependents
+    SetPetalSpin,           ///< f32 fraction in [0, 1], same setting as /rot-speed
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -1038,6 +1039,7 @@ enum SelfFields : std::uint8_t {
     SelfHealth = 1 << 0,   ///< f32 health, f32 maxHealth
     SelfMana = 1 << 1,     ///< f32 mana, f32 maxMana (0 max: no mana bar)
     SelfProgress = 1 << 2, ///< f64 totalXp, u16 level, f64 stars
+    SelfPetalSpin = 1 << 3, ///< f32 setting, f32 signed orbit speed in rad/s
 };
 
 /// What a networked entity is, which decides how the client draws it.

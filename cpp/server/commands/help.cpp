@@ -14,6 +14,8 @@ std::string GameServer::commandHelp(const Session& session) const {
     help += "/biome - Show the most populated biome <br/>";
     help += "/boss-timers - Show each biome's eternal/apex cooldown <br/>";
     help += "/players-online - Show how many players are online <br/>";
+    help += "/rot-speed &lt;value&gt; - Set base petal rotation from 0 (0.75 rad/s) "
+            "to 1 (2.5 rad/s)<br/>";
     help += "/profile [username] - Show a player's level, stats, loadout and inventory <br/>";
     help += "/level-from-string &lt;name&gt; - Show what level a bot named &lt;name&gt; would "
             "roll <br/>";

@@ -132,6 +132,8 @@ struct Session {
     /// frame. Zero for a player without either setting, which is a parked
     /// half with its petals at rest.
     std::uint8_t parkedInputFlags = 0;
+    /// /rot-speed applies to both halves and to new bodies for this login.
+    double petalSpinFraction = 1.0;
 
     /// The last body taken out of the world, and the account it was playing
     /// for, until spawnPlayer makes the next one.

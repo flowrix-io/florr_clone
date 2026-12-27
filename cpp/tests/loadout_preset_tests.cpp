@@ -13,6 +13,7 @@
 #include "test.h"
 
 #include <functional>
+#include <limits>
 #include <string>
 
 #include "client/net_client.h"
@@ -108,6 +109,44 @@ TEST(loadout_preset_names_follow_the_keys_that_load_them) {
     CHECK_EQ(loadoutPresetName(19), std::string("L0"));
     CHECK(loadoutPresetName(20).empty());
     CHECK(loadoutPresetName(-1).empty());
+}
+
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(rot_speed_wheel_uses_the_commands_limits_and_reports_the_equipped_rate) {
+    Harness h("spin-wheel", [](const std::string& path) {
+        seedKeeper(path, [](PlayerRecord& record) {
+            record.loadout[0] = petal("basic", Rarity::Common);
+            record.loadout[10] = petal("faster", Rarity::Common);
+        });
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(login(h, client));
+    client.joinGame(1280, 720, {}, kName);
+    CHECK(h.stepUntil({&client}, [&] { return client.selfPlaced(); }));
+    const auto& self = client.view().self();
+    CHECK_NEAR(self.petalSpinRate, 2.5, 1e-6);
+    client.setPetalSpinFraction(0.5);
+    CHECK(h.stepUntil({&client}, [&] { return self.petalSpinFraction == 0.5; }));
+    CHECK_NEAR(self.petalSpinRate, 1.625, 1e-6);
+    for (double setting : {-1.0, 1.1, std::numeric_limits<double>::quiet_NaN(),
+                           std::numeric_limits<double>::infinity()}) {
+        client.setPetalSpinFraction(setting);
+        h.step(4, {&client});
+        CHECK_NEAR(self.petalSpinFraction, 0.5, 1e-6);
+        CHECK_NEAR(self.petalSpinRate, 1.625, 1e-6);
+    }
+    CHECK(slotIs(client, 0, "basic", Rarity::Common));
+    CHECK(slotIs(client, 10, "faster", Rarity::Common));
+    client.sendChat("/rot-speed 0");
+    CHECK(h.stepUntil({&client}, [&] { return self.petalSpinFraction == 0; }));
+    CHECK_NEAR(self.petalSpinRate, 0.75, 1e-6);
+    client.setPetalSpinFraction(1);
+    client.swapLoadoutSlots(0, 10);
+    CHECK(h.stepUntil({&client}, [&] { return self.petalSpinRate == 2.75; }));
+    CHECK_NEAR(self.petalSpinFraction, 1.0, 1e-6);
+    client.swapLoadoutSlots(0, 10);
+    CHECK(h.stepUntil({&client}, [&] { return self.petalSpinRate == 2.5; }));
 }
 
 // Check that r swaps every slot of the top row with the one below it.

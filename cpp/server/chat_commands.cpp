@@ -17,6 +17,7 @@
 #include "server/game_server_internal.h"
 #include "server/commands/arguments.h"
 #include "server/text.h"
+#include "shared/game/constants.h"
 #include "shared/game/mute_time.h"
 
 namespace flix {
@@ -590,6 +591,21 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
     }
     if (verb == "/casino") {
         out("Gambling has been removed.");
+        return true;
+    }
+    if (verb == "/rot-speed") {
+        constexpr const char* usage =
+            "Use /rot-speed &lt;value&gt; from 0 (0.75 rad/s) to 1 (2.5 rad/s).";
+        double fraction = 0;
+        if (!argument.empty() &&
+            (!parseNumber(argument, fraction) || !setPetalSpinFraction(session, fraction))) {
+            out(usage);
+            return true;
+        }
+        char reply[64];
+        std::snprintf(reply, sizeof reply, "Base petal rotation speed is %g rad/s.",
+                      basePetalSpinRate(session.petalSpinFraction));
+        out(argument.empty() ? std::string(reply) + " " + usage : reply);
         return true;
     }
 

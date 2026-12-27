@@ -120,6 +120,8 @@ const char* clientMessageName(std::uint8_t id) {
             return "oracleCraft";
         case net::ClientMessage::SwapLoadoutRows:
             return "swapLoadoutRows";
+        case net::ClientMessage::SetPetalSpin:
+            return "setPetalSpin";
         case net::ClientMessage::SaveLoadoutPreset:
             return "saveLoadoutPreset";
         case net::ClientMessage::LoadLoadoutPreset:

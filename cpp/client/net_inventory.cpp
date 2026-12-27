@@ -38,6 +38,14 @@ void NetClient::swapLoadoutRows() {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
+void NetClient::setPetalSpinFraction(double fraction) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SetPetalSpin);
+    w.f32(static_cast<float>(fraction));
+    send(w);
+}
+
 // Save the loadout preset.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::saveLoadoutPreset(int preset) {

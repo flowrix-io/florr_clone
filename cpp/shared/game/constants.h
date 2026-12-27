@@ -343,8 +343,19 @@ inline constexpr double kPetalOrbitDefendGap = 15.0;
 /// petal for.
 inline constexpr double kPetalClumpSpinShare = 0.2;
 
-/// Ring spin, radians per second.
+/// Base ring speed in radians per second at /rot-speed 0 and 1.
+inline constexpr double kMinPetalSpinRate = 0.75;
 inline constexpr double kPetalSpinRate = 2.5;
+
+/// Convert the player's setting to a rate before equipment modifiers.
+/// Time O(1), space O(1).
+inline constexpr double basePetalSpinRate(double fraction) {
+    // Bound the rate even if a bad setting reaches the simulation. The
+    // command rejects invalid values and leaves the last good setting intact.
+    if (!(fraction > 0.0)) return kMinPetalSpinRate; // includes NaN
+    if (fraction >= 1.0) return kPetalSpinRate;
+    return lerp(kMinPetalSpinRate, kPetalSpinRate, fraction);
+}
 
 /// The wing's "it comes and goes": while the flower is ATTACKING, a wing is
 /// carried this much further out than the rest of the ring, on a sine that is

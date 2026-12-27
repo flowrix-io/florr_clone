@@ -15,7 +15,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 #include "fixture_content.h"
 
@@ -532,6 +534,47 @@ TEST(petal_ring_rotates_at_the_spin_rate) {
     // carry the whole ring, not slide one petal along it.
     CHECK_NEAR(angularGap(rig.angleOf(rig.petals(0).front()), rig.angleOf(rig.petals(1).front())),
                kPi, 1e-9);
+}
+
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(rot_speed_bounds_the_base_orbit_before_applying_server_equipment) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "basic");
+    rig.settleEquips();
+    const auto rate = [&](double setting) {
+        rig.world.get<PlayerInput>(rig.player).petalSpinFraction = setting;
+        const double before = rig.ring().spin;
+        rig.tick();
+        return wrapAngle(rig.ring().spin - before) / net::kTickSeconds;
+    };
+    CHECK_NEAR(rate(-1.0), 0.75, 1e-9);
+    CHECK_NEAR(rate(std::numeric_limits<double>::quiet_NaN()), 0.75, 1e-9);
+    CHECK_NEAR(rate(std::numeric_limits<double>::infinity()), 2.5, 1e-9);
+    CHECK_NEAR(rate(2.0), 2.5, 1e-9);
+    rig.equip(1, "faster");
+    CHECK_NEAR(rate(2.0), 2.75, 1e-9);
+    rig.unequip(1);
+    CHECK_NEAR(rate(2.0), 2.5, 1e-9);
+}
+
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(rot_speed_scales_the_modified_ring_and_clumps_without_resetting_their_angles) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "yin_yang");
+    rig.equip(1, "faster");
+    rig.equip(2, "sandy");
+    rig.settleEquips();
+    for (const auto& [fraction, rate] : {std::pair{0.25, 1.1875}, {0.0, 0.75}, {1.0, 2.5}}) {
+        rig.world.get<PlayerInput>(rig.player).petalSpinFraction = fraction;
+        const PetalRing before = rig.ring();
+        rig.tick(5);
+        const double turn = -1.1 * rate * net::kTickSeconds * 5;
+        CHECK_NEAR(wrapAngle(rig.ring().spin - before.spin), turn, 1e-9);
+        CHECK_NEAR(wrapAngle(rig.ring().clumpSpin - before.clumpSpin),
+                   turn * kPetalClumpSpinShare, 1e-9);
+    }
 }
 
 /// gardn's yin yang (Server/Process/Flower.cc): the number worn, mod 3, turns

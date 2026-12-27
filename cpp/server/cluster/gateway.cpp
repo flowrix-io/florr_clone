@@ -988,6 +988,7 @@ ClientInfo GameServer::gwClientInfo(const Session& session, int slot) const {
     info.address = session.clientAddress;
     info.displayName = session.displayName;
     info.spawnChoice = session.spawnChoice;
+    info.petalSpinFraction = session.petalSpinFraction;
     info.admin = session.admin;
     info.adminTier = session.adminTier;
     info.grantTier = kNotAnAdmin;

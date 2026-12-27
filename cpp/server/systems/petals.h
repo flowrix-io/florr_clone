@@ -256,7 +256,7 @@ class PetalSystem {
     /// rides along here rather than growing the component.
     struct Aggregate {
         PlayerModifiers modifiers;
-        double spinScale = 1.0;
+        double spinRate = kPetalSpinRate; ///< signed radians per second
     };
 
     // Bind to the requested address.

@@ -631,6 +631,7 @@ void GameServer::shClient(net::ConnectionId id, ByteReader& reader) {
     if (info.universalDamageElsewhere && !session->universalDamageElsewhere)
         enforceUniversalSolo(squadIdOf(*session));
     session->universalDamageElsewhere = info.universalDamageElsewhere;
+    setPetalSpinFraction(*session, info.petalSpinFraction);
     if (session->lease == 0) {
         session->displayName = info.displayName;
         session->spawnChoice = info.spawnChoice;

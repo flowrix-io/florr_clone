@@ -654,6 +654,10 @@ TEST(a_pad_to_another_servers_biome_carries_the_flower_across) {
     GameServer& garden = *c.serverFor("garden");
     GameServer& desert = *c.serverFor("desert");
     const Entity before = GameServerPeer::bodyOf(garden, "alice");
+    alice.sendChat("/rot-speed 0.25");
+    CHECK(c.stepUntil({&alice}, [&] {
+        return garden.world().get<PlayerInput>(before).petalSpinFraction == 0.25;
+    }));
     Health& health = garden.world().get<Health>(before);
     health.invulnerableUntilMillis = 0;
     health.current = health.max * 0.5;
@@ -670,6 +674,7 @@ TEST(a_pad_to_another_servers_biome_carries_the_flower_across) {
     CHECK((desert.world().get<Transform>(after).position - at).length() < 300.0);
     CHECK(desert.world().get<Health>(after).fraction() < 0.7);
     CHECK_NEAR(desert.world().get<PlayerProgress>(after).totalXp, 12345.0, 1.0);
+    CHECK_NEAR(desert.world().get<PlayerInput>(after).petalSpinFraction, 0.25, 1e-9);
     // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(c.stepUntil({&alice}, [&] { return alice.view().realm() == to && alice.view().self().netId != 0; }));
@@ -679,6 +684,10 @@ TEST(a_pad_to_another_servers_biome_carries_the_flower_across) {
     c.step(3, {&alice});
     CHECK_EQ(desert.world().get<Loadout>(GameServerPeer::bodyOf(desert, "alice")).spawned.size(),
              std::size_t{3});
+    CHECK_NEAR(alice.view().self().petalSpinFraction, 0.25, 1e-6);
+    alice.setPetalSpinFraction(0.75);
+    CHECK(c.stepUntil({&alice}, [&] { return alice.view().self().petalSpinFraction == 0.75; }));
+    CHECK_NEAR(desert.world().get<PlayerInput>(after).petalSpinFraction, 0.75, 1e-9);
 }
 
 // A corrupted flower stays corrupted on the next server, inside the same

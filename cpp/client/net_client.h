@@ -931,6 +931,9 @@ class NetClient : public net::TransportHandler {
     /// Swap the loadout rows.
     /// Time O(bytes + frames), space O(bytes).
     void swapLoadoutRows();
+    /// Set the same normalized speed as /rot-speed, without a chat message.
+    /// Time O(bytes + frames), space O(bytes).
+    void setPetalSpinFraction(double fraction);
     /// Saved loadouts, numbered as loadoutPresetName numbers them. Saving
     /// stores the whole loadout on the account; loading re-equips it, and the
     /// server answers both with a Notice.

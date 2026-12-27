@@ -2268,6 +2268,7 @@ class MenuSystem {
         if (inGame == inGame_) return;
         inGame_ = inGame;
         loadoutSlide_ = 0.0;
+        spinWheel_ = {};
         // Their buttons are gone in game, so one of these still open from the
         // title screen would be a card with nothing on screen that opened it.
         if (inGame_ && (open_ == MenuId::Notifications || open_ == MenuId::Account)) close();
@@ -2559,7 +2560,10 @@ class MenuSystem {
     /// Render the loadout bar.
     /// Time O(n + T), space O(bytes + S).
     void drawLoadoutBar(Canvas&, Window&, NetClient&, const SpriteCache&, const WorldRenderer& renderer,
-                        double timeSeconds);
+                        double timeSeconds, double dt);
+    /// Update and draw the modern bar's speed control beside the secondary row.
+    /// Time O(pixels), space O(1).
+    void drawSpinWheel(Canvas&, Window&, NetClient&, Vec2 centre, double scale, double time, double dt);
     /// Pick-up and drop, run AFTER the open panel has had the same click. The
     /// bar is painted under the panel and so must not answer for a press the
     /// panel is standing on top of.
@@ -2714,6 +2718,18 @@ class MenuSystem {
     int pendingSwapSlot_ = -1;
     /// -1 back, +1 forward, 0 none: which way Q/E asked the selection to move.
     int pendingCycle_ = 0;
+    /// The wheel responds every frame. Requests are sent at the input rate
+    /// and once on release so that short taps reach the server too.
+    struct SpinWheel {
+        int direction = 0;
+        double fraction = 1.0;
+        double angle = 0.0;
+        double lastChange = -3.0;
+        double nextSend = 0.0;
+        bool dirty = false;
+        bool awaitingEcho = false;
+        Rect touchBox{};
+    } spinWheel_;
     bool pendingSecondaryDelete_ = false;
     /// R: swap the two rows.
     bool pendingRowSwap_ = false;
