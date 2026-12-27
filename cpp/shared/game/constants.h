@@ -357,57 +357,6 @@ inline constexpr double basePetalSpinRate(double fraction) {
     return lerp(kMinPetalSpinRate, kPetalSpinRate, fraction);
 }
 
-/// The wing's "it comes and goes": while the flower is ATTACKING, a wing is
-/// carried this much further out than the rest of the ring, on a sine that is
-/// squared -- so it sits home for most of the cycle and lunges, rather than
-/// gliding in and out evenly. gardn's figure is a flat 120 (Flower.cc, the
-/// `PetalID::kWing` branch of the attack range), which is exactly one fully
-/// extended ring, so a wing at the crest reaches twice as far as its
-/// neighbours and is back among them two thirds of a second later.
-///
-/// Not on the rarity ladder and not scaled by the Range talent, for the same
-/// reason gardn does not scale it: the lunge is the petal's identity, not its
-/// power. Only the flat `+100` under it grows with `extra_range`.
-inline constexpr double kWingOrbitLungeReach = 120.0;
-
-/// Radians per second of that sine, before squaring. gardn writes it as
-/// `sinf(lifetime / (0.4 * SIM_RATE))` over a 20Hz tick, which is 2.5 rad/s;
-/// squaring halves the period, so one out-and-back takes pi / 2.5 = 1.26s.
-/// Measured from the petal's OWN spawn, so a wing that broke and reloaded
-/// starts its cycle at home rather than mid-lunge.
-inline constexpr double kWingOrbitLungeRate = 2.5;
-
-/// The pearl's throw. When the ring extends past its rest radius, a pearl is
-/// shot straight out off it and left on the ground: it slides to a stop and
-/// stays where it came to rest in the WORLD, not on the flower, for as long as
-/// the ring stays extended. It rejoins the ring the moment the ring's
-/// extension comes back down to rest -- whatever buttons did that.
-///
-/// Launched at `kPearlLaunchSpeed` along its bearing from the flower, and
-/// slowed by ground friction that takes `kPearlGroundFriction` of its speed
-/// off per second, exponentially -- so it slides `speed / friction` = 180
-/// units and a stock flower's pearl settles about 240 out from the flower.
-///
-/// `kPearlMaxDistance` is the leash, measured from the flower's centre at a
-/// stock body and grown by whatever the body has grown, as the ring's rest
-/// radius is. A pearl the flower walks away from is dragged along at that
-/// distance rather than left behind; one inside it is not touched.
-///
-/// None of these is on the rarity ladder or scaled by the Range talent, for
-/// the reason the wing's lunge is not: the throw is the petal's identity.
-inline constexpr double kPearlLaunchSpeed = 900.0;
-inline constexpr double kPearlGroundFriction = 5.0;
-inline constexpr double kPearlMaxDistance = 1000.0;
-/// How long a recalled pearl takes the glide home instead of the spring. It is
-/// coming back from as far as the crest, and the spring across a gap that wide
-/// reads as the petal teleporting.
-inline constexpr double kPearlRecallGlideMillis = 300.0;
-
-/// Wax and the moon: the LOOSE petals (see petalIsLooseBody in config.h). Each
-/// is 30 units in radius at common and every tier adds another 30, so an apex
-/// one is 300 -- the only petals whose bodies grow with their rarity.
-inline constexpr double kLoosePetalRadiusPerTier = 30.0;
-
 /// How far behind the flower's heading a loose petal is put down, past the
 /// flower's edge and its own. Behind rather than ahead, so a flower on the
 /// move is never stopped dead by the slab it just laid, and a fleeing one
@@ -663,26 +612,6 @@ inline constexpr double kPetalMobFriction = 0.05;
 /// kPetalMobSlideMinSpeed when the ring is slower than that.
 inline constexpr double kPetalMobSlideRate = 10.0;
 inline constexpr double kPetalMobSlideMinSpeed = 100.0;
-
-/// The plain bubble's secondary reload: once it is back on the ring it waits
-/// this long before defending can pop it, so a bubble spam has a beat between
-/// throws. Shorter the better the bubble (the user's call, 2026-12-16): 0.8 s
-/// at common, a tenth less each tier down to 0.1 s at super, and past it one
-/// server tick, the shortest wait there is.
-inline constexpr double bubbleArmMillis(Rarity rarity) {
-    const int tiersBelowSuper = rarityIndex(Rarity::Super) - rarityIndex(rarity);
-    return tiersBelowSuper >= 0 ? 100.0 * (1 + tiersBelowSuper) : net::kTickMillis;
-}
-
-// -- raindrop aura -----------------------------------------------------------
-//
-// Raindrop is not an orbiting petal that happens to hurt: it projects a damage
-// field centred on the FLOWER. Damage and radius are maximised independently
-// across every equipped, off-cooldown raindrop.
-
-inline constexpr double kRaindropAuraBaseRadius = 180.0;
-inline constexpr double kRaindropAuraRadiusPerRarity = 18.0;
-inline constexpr double kRaindropAuraDamageIntervalMillis = 500.0;
 
 // ---------------------------------------------------------------------------
 // Mobs

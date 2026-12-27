@@ -26,12 +26,20 @@ const ContentRegistry& gamblingContent() {
         CHECK(test::loadFixtureContent(registry, testsupport::tempDir("hel_gambling_content"),
             R"({"bug":{"name":"Bug","health":100,"damage":0,"size":1,"speed":0}})",
             R"({
-              "domino":{"name":"Domino","damage":1,"health":16,"size":1,"cooldown":1000,"count":1},
-              "card":{"name":"Card","damage":5,"health":30,"size":1,"cooldown":2500,"count":1},
-              "chip":{"name":"Chip","damage":7,"health":1,"size":1,"cooldown":2500,"count":1}
+              "domino":{"mechanics":{"reloadRoll":"domino"},
+                  "name":"Domino","damage":1,"health":16,"size":1,"cooldown":1000,"count":1},
+              "card":{"mechanics":{"reloadRoll":"card"},
+                  "name":"Card","damage":5,"health":30,"size":1,"cooldown":2500,"count":1},
+              "chip":{"mechanics":{"evasion":0.9},
+                  "name":"Chip","damage":7,"health":1,"size":1,"cooldown":2500,"count":1}
             })", error));
     }
     return registry;
+}
+
+ReloadRoll rollFor(const char* id) {
+    const auto& registry = gamblingContent();
+    return registry.petal(registry.petalIndex(id)).mechanics.reloadRoll;
 }
 
 struct GamblingRig {
@@ -137,8 +145,8 @@ TEST(hel_domino_roll_is_stable_between_reloads_and_blank_ends_really_deal_zero) 
     for (int i = 0; i < 150; ++i) {
         const auto& state = rig.world.get<PetalSlotState>(rig.owner).slots[0];
         const auto roll = state.gamblingRoll;
-        CHECK(validGamblingRoll("domino", roll));
-        const double damage = gamblingDamageScale("domino", roll);
+        CHECK(validGamblingRoll(ReloadRoll::Domino, roll));
+        const double damage = gamblingDamageScale(ReloadRoll::Domino, roll);
         products.insert(static_cast<int>(damage));
         CHECK_EQ(rig.world.get<PetalInstance>(rig.petal()).gamblingDamageScale, damage);
         CHECK_EQ(state.counter, damage);
@@ -207,9 +215,9 @@ TEST(hel_card_and_domino_keep_flowrix_rarity_and_damage_talent_scaling) {
             const PetalStats stats = gamblingContent().petalStats(gamblingContent().petalIndex(id), rarity);
             CHECK_EQ(rig.world.get<Health>(rig.petal()).max,
                 std::round(std::round(stats.health * hpScale) *
-                           gamblingHealthScale(id, state.gamblingRoll)));
+                           gamblingHealthScale(rollFor(id), state.gamblingRoll)));
             const Entity target = rig.mob();
-            const double expected = stats.damage * gamblingDamageScale(id, state.gamblingRoll) * damageScale;
+            const double expected = stats.damage * gamblingDamageScale(rollFor(id), state.gamblingRoll) * damageScale;
             rig.world.get<Health>(target).current = rig.world.get<Health>(target).max = 1e16;
             CHECK_NEAR(rig.swing(target), expected * kPetalContactExchanges, 2.0);
         }
@@ -291,7 +299,7 @@ TEST(hel_gambling_roll_and_worn_health_survive_shard_serialization_without_a_fre
         CHECK(destination.petal() != NULL_ENTITY);
         CHECK_EQ(destination.world.get<PetalSlotState>(destination.owner).slots[0].gamblingRoll, roll);
         CHECK_EQ(destination.world.get<PetalInstance>(destination.petal()).gamblingDamageScale,
-                 gamblingDamageScale(id, roll));
+                 gamblingDamageScale(rollFor(id), roll));
         CHECK_NEAR(destination.world.get<Health>(destination.petal()).current, hp, 1e-7);
     }
 }

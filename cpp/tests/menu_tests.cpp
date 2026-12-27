@@ -132,7 +132,7 @@ const char* const kShopFixturePetals = R"JSON({
   "plain_10": {"name": "Plain 10", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
   "plain_11": {"name": "Plain 11", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
   "plain_12": {"name": "Plain 12", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
-  "sacrifice": {"name": "Sacrifice", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
+  "sacrifice": {"mechanics":{"sacrifice":true}, "name": "Sacrifice", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
   "floored": {"name": "Floored", "health": 5, "damage": 15, "size": 1, "cooldown": 5000, "count": 1,
     "minRarity": "super"},
   "staff_only": {"name": "Staff Only", "health": 10, "damage": 10, "size": 1, "cooldown": 2500,

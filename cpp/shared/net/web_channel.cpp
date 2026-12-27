@@ -556,7 +556,8 @@ EM_JS(int, flix_ch_listen,
           "worker-src 'self' blob:",
           "object-src 'none'",
           "base-uri 'self'",
-          "frame-ancestors *",
+          // The wildcard excludes the file: parent when iframe.html is opened from disk.
+          "frame-ancestors * file:",
         ].join("; "),
       };
       if (notModified(request, etag, stat.mtime)) {

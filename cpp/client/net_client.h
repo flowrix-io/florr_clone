@@ -76,7 +76,7 @@ struct Profile {
     std::uint16_t livePetalIndex(const ContentRegistry& registry, int slot, std::uint16_t item) const {
         if (slot < 0 || slot >= kLoadoutActiveSlots) return item;
         const auto form = terminalForms[slot];
-        return form && *form < registry.petalCount() && registry.petal(item).id == kTerminalPetalId
+        return form && *form < registry.petalCount() && registry.petal(item).mechanics.randomForm
                    ? *form
                    : item;
     }

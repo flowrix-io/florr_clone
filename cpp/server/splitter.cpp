@@ -62,7 +62,7 @@ int GameServer::splitterSlotOf(Entity body) const {
         // A slot serving its cooldown is still EQUIPPED. Reading a reloading
         // splitter as "not worn" would merge the flower back together the
         // instant it switched halves, which is the one moment it must not.
-        if (slot.empty() || content().petal(slot.configIndex).id != kSplitterPetalId) continue;
+        if (slot.empty() || !petalIsClickToUse(content().petal(slot.configIndex))) continue;
         // Switched off while the flower is Undead (petalDisabledWhileUndead):
         // on the bar but not out, so the flower does not split, a split one
         // merges back, and a click switches nothing.

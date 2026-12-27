@@ -36,6 +36,7 @@
 #include "shared/ecs/world.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
+#include "shared/game/mob_drops.h"
 #include "shared/game/rarity.h"
 #include "shared/game/spatial.h"
 #include "shared/game/terrain.h"
@@ -74,8 +75,8 @@ class DropTables {
     /// What one authored row hands out.
     ///
     /// The `random` sentinel names no petal at all, yet stays in the table: a
-    /// row is a drop this mob HAS, and above common every drop it has comes
-    /// out. Mobs drop no consumables; load skips a `consumable` row outright.
+    /// row is a drop this mob HAS. Mobs drop no consumables; load skips a
+    /// `consumable` row outright.
     enum class Kind : std::uint8_t {
         Petal = 0,      ///< `petalIndex` names the item outright
         RandomPetal,    ///< resolved per copy against droppablePetals()
@@ -89,11 +90,14 @@ class DropTables {
         /// unusual mob, and on the one graded row of a rarer one; above
         /// unusual that row is graded against the mob that left it instead.
         int rarityOffset = 0;
-        /// On a common mob, the chance the row drops at all. On every mob
-        /// above one the row always drops, and above an unusual one this is
-        /// its WEIGHT in the draw for which row is the graded drop -- see
-        /// LootSystem::pickFeatured.
+        /// The chance of a drop on Common mobs, and for eggs and bonuses at
+        /// every tier. Other rows always drop above Common and use this as
+        /// their weight in the featured draw above Uncommon.
         double probability = 0.0;
+        /// Only the mob's own egg. Once it drops it keeps its original unit
+        /// weight, so the chance of finding it isn't applied twice.
+        bool mobEgg = false;
+        double featuredWeight() const { return mobEgg ? 1.0 : probability; }
         int minCount = 1;
         int maxCount = 1;
         /// `"bonus": true` -- a roll of its own on top of the mob's table,
@@ -150,7 +154,7 @@ class DropTables {
 
     /// The same table with one row per drop TYPE, for every mob above common.
     ///
-    /// Those mobs hand out every row they have, so the authored habit of
+    /// Those mobs hand out every regular row except a missed egg, so the habit of
     /// giving one petal two lines -- "rose common 0.5" beside "rose uncommon
     /// 0.1", which used to be two independent chances at one item -- would
     /// otherwise pay out two roses per kill. The lines merge into one drop
@@ -278,11 +282,6 @@ class DropTables {
 inline constexpr double kApexUniversalCrownChance = 0.001;
 /// Each eligible Universal event looter's chance at the same exclusive Crown.
 inline constexpr double kUniversalEventCrownChance = 0.01;
-/// Universal normal rows pay 60 copies: 50 guaranteed Eternal, 10 graded.
-inline constexpr int kApexDropCopies = 10;
-inline constexpr int kUniversalDropCopies = 60;
-inline constexpr int kUniversalBonusCopies = 100;
-inline constexpr int kUniversalGuaranteedEternalCopies = 50;
 
 /// How long a fresh drop lies on the ground before a magnet may pull it in.
 /// A flower walking over it still takes it at once.
@@ -514,12 +513,11 @@ class LootSystem {
                         Realm sourceRealm, EventQueue& events);
     /// One full pass of a mob's table into `selected_`. The caller picks
     /// which table: the authored rows for a common mob, the merged one for
-    /// every mob above it, since those drop one of everything they have.
+    /// every mob above it. The mob's egg rolls once in either table.
     /// Roll for the table.
     /// Time O(entries), space O(1) (amortized).
     void rollTable(const std::vector<DropTables::Entry>& table, Rarity mobRarity, Rng& rng);
-    /// Which row of `selected_` is the kill's graded drop, drawn weighted by
-    /// `probability` exactly as the single pre-guaranteed-drops item was.
+    /// Which row of `selected_` is the kill's graded drop, drawn by featuredWeight().
     /// Only meaningful above uncommon, where one item per kill is graded and
     /// the rest are chaff; below that every row is graded.
     /// Pick the featured.

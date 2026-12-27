@@ -152,14 +152,12 @@ struct PetalInstance {
     bool soaksOwnerDamage = false;
     /// The same, for LIGHTNING aimed at the flower and nothing else. Rubber's.
     bool soaksOwnerLightning = false;
-    /// A hit on this petal's FLOWER spends one of `charges` to land at
-    /// kNazarHitScale. A nazar's, set at spawn for the reason soaksOwnerDamage
-    /// is.
-    bool wardsOwnerHits = false;
     /// PetalConfig::ignoresMobs, set at spawn for the same reason: canDamage,
     /// which refuses every pair of this petal and a mob's doing, has no
     /// registry to ask.
     bool ignoresMobs = false;
+    /// A direct hit on the flower spends one charge and keeps this fraction.
+    double wardHitScale = 1;
 
     /// A compass's quarry: the mob its needle points at, and when it next
     /// looks for a better one. NULL_ENTITY between finds, and on every other

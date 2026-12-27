@@ -47,7 +47,8 @@ struct RewardFixture {
                          "cooldown":1000,"minRarity":"apex"},
             "magic_orb":{"name":"Magic Orb","damage":0,"health":5,"size":1,"cooldown":1000},
             "magic_rose":{"name":"Magic Rose","damage":5,"health":5,"size":1,"cooldown":1000},
-            "champion_crown":{"name":"Champion's Crown","damage":0,"health":null,"size":1,
+            "champion_crown":{"mechanics":{"lendBasic":true},
+                "name":"Champion's Crown","damage":0,"health":null,"size":1,
                               "cooldown":1,"count":0,"equipFlags":"Crown",
                               "noPhysics":true,"ownSource":true}
         })", error));

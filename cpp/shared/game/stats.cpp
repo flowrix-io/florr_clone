@@ -50,62 +50,38 @@ void applyReflection(PetalStats& stats, const PetalConfig& petal, Rarity grade, 
 // Apply the durability and reload.
 // Time O(1), space O(1).
 void applyDurabilityAndReload(PetalStats& stats, const PetalConfig& petal, Rarity tier) {
-    if (petal.id == "yggdrasil") {
-        stats.damage = 1.0;
-        stats.health = 1.0;
-        stats.reloadMillis = 512000.0 / std::pow(2.0, rarityIndex(tier));
-    } else if (petal.id == "glitch_lightning") {
-        stats.health = 10.0;
-    } else if (petal.id == "bubble" || petal.id == "magic_bubble") {
-        stats.reloadMillis *= std::pow(petal.id == "bubble" ? 0.85 : 0.75, rarityIndex(tier));
-        stats.reloadMillis = std::max(50.0, stats.reloadMillis);
-    } else if (petalWardsHits(petal)) {
-        stats.reloadMillis *= std::pow(0.7, std::min(rarityIndex(tier), 8));
-    } else if (petalSpentOnHit(petal)) {
-        stats.reloadMillis *= std::pow(0.7, std::min(rarityIndex(tier), 8));
-        stats.health = petal.health;
-    } else if (petalBurrows(petal)) {
-        stats.reloadMillis =
-            kShovelReloadMillis - kShovelReloadStepMillis * std::min(rarityIndex(tier), 8);
-    }
+    const auto& scale = petal.scaling;
+    const int steps = std::min(rarityIndex(tier), rarityIndex(scale.reloadCapTier));
+    if (scale.flatDamage) stats.damage = petal.damage;
+    if (scale.reloadBaseMs > 0) stats.reloadMillis = scale.reloadBaseMs;
+    if (scale.reloadFactor != 1) stats.reloadMillis *= std::pow(scale.reloadFactor, steps);
+    stats.reloadMillis = std::max(scale.minReloadMs, stats.reloadMillis + scale.reloadStepMs * steps);
 }
 
-// Apply the utility.
-// Time O(bytes), space O(1).
 void applyUtility(PetalStats& stats, const PetalConfig& petal, Rarity tier, double heal) {
+    const auto& scale = petal.scaling;
+    const int level = rarityIndex(tier);
     stats.knockback = petal.knockback;
-    if (petal.id == "jelly") {
-        static constexpr std::array<double, kLadderRarityCount> kJellyKnockback = {
-            10.5, 35.0, 70.0, 175.0, 350.0, 1260.0, 7000.0, 17500.0, 35000.0, 70000.0,
-        };
-        stats.knockback = kJellyKnockback[static_cast<std::size_t>(rarityIndex(tier))];
-    }
-    if (petalSoaksLightning(petal)) stats.flowerKnockback = 0.3 * (rarityIndex(tier) + 1);
-    if (petalConvertsOverheal(petal)) stats.overhealShield = 0.05 * (rarityIndex(tier) + 1);
-    const double basilBonus = 0.2 + 0.05 * rarityIndex(tier);
-    if (petalBoostsHealing(petal)) stats.healBonus = basilBonus;
-    if (petal.id == "magic_basil") stats.manaRestoreBonus = basilBonus;
-    if (petalCutsReload(petal)) stats.reloadCut = 0.025 * (rarityIndex(tier) + 1);
-    if (petalResistsCollisions(petal))
-        stats.collisionResist = 1.0 - std::pow(0.91, rarityIndex(tier) + 1);
-    if (petalDelaysDeath(petal)) {
-        stats.undeadMillis = 1500.0 * std::pow(1.4, rarityIndex(tier));
-        stats.unrevivableMillis = 30000.0;
-        stats.undeadBodyDamageCut = 0.75;
+    stats.flowerKnockback = scale.flowerKnockbackPerTier * (level + 1);
+    stats.overhealShield = scale.overhealShieldPerTier * (level + 1);
+    stats.healBonus = scale.healBonus + scale.healBonusPerTier * level;
+    stats.manaRestoreBonus = scale.manaRestoreBonus + scale.manaRestoreBonusPerTier * level;
+    stats.reloadCut = scale.reloadCutPerTier * (level + 1);
+    if (scale.collisionResistPerTier > 0)
+        stats.collisionResist = 1.0 - std::pow(1.0 - scale.collisionResistPerTier, level + 1);
+    if (scale.undeadMs > 0) {
+        stats.undeadMillis = scale.undeadMs * std::pow(scale.undeadGrowth, level);
+        stats.unrevivableMillis = scale.unrevivableMs;
+        stats.undeadBodyDamageCut = scale.undeadBodyDamageCut;
     }
     stats.shield = petal.burstShield * heal;
     stats.slowFactor = petal.slowFactor;
-    stats.slowDurationMillis = petal.slowDurationMillis;
-    if (petal.id == "pincer" || petal.id == "honey") {
-        stats.slowDurationMillis = petal.slowDurationMillis * (1.0 + rarityIndex(tier) * 0.375);
-    }
+    stats.slowDurationMillis = petal.slowDurationMillis * (1.0 + level * scale.slowDurationGrowth);
     stats.webRadius = petal.webRadius * (1.0 + (rarityIndex(tier) / 8.0) * 1.2);
     stats.spongeDamageDurationMillis = petal.spongeDamageDurationMillis * (1.0 + rarityIndex(tier));
     stats.attractionForce = petal.attractionForce;
-    stats.radius = petal.size * kPetalRadiusPerSize;
-    if (petal.id == kWaxPetalId || petal.id == kMoonPetalId) {
-        stats.radius = kLoosePetalRadiusPerTier * (rarityIndex(tier) + 1);
-    }
+    stats.radius = scale.radiusPerTier > 0 ? scale.radiusPerTier * (level + 1)
+                                           : petal.size * kPetalRadiusPerSize;
     stats.size = petal.size;
     stats.visualScale = petal.visualScale;
     stats.damageIntervalMillis = petal.damageIntervalMillis;
@@ -115,16 +91,8 @@ void applyUtility(PetalStats& stats, const PetalConfig& petal, Rarity tier, doub
 // Time O(rarityCounts), space O(1).
 int pieceCount(const PetalConfig& petal, Rarity grade) {
     const Rarity tier = ladderRarity(grade);
-    const auto index = static_cast<std::size_t>(rarityIndex(tier));
-    static constexpr std::array<int, kLadderRarityCount> light = {1, 2, 2, 3, 3, 5, 5, 5, 5, 5};
-    static constexpr std::array<int, kLadderRarityCount> pollen = {1, 1, 1, 2, 3, 3, 3, 3, 3, 3};
-    static constexpr std::array<int, kLadderRarityCount> stinger = {1, 1, 1, 1, 1, 3, 5, 5, 5, 7};
-
     int count = petal.count;
-    if (petal.id == "light" || petal.id == "glitch_light") count = light[index];
-    if (petal.id == "pollen") count = pollen[index];
-    if (petal.id == "stinger" || petal.id == "blood_stinger") count = stinger[index];
-    if (tier == Rarity::Apex && isEggPetalId(petal.id)) count = apexEggCountFor(grade);
+    if (tier == Rarity::Apex && petal.egg) count = apexEggCountFor(grade);
 
     // Designers can override the defaults with rarityCounts in petals.json.
     for (const auto& entry : petal.rarityCounts) {
@@ -163,7 +131,8 @@ void applyFlowerModifiers(PetalStats& stats, const PetalConfig& petal, Rarity ti
         stats.modifiers.maxHealth = 1.0 + (petal.modifiers.maxHealth - 1.0) *
                                               std::pow(petal.maxHealthGrowth, rarityIndex(tier));
     }
-    if (petalSharesFlowerDamage(petal)) stats.modifiers.maxHealth = 1.0 + 0.1 * (rarityIndex(tier) + 1);
+    if (petal.scaling.maxHealthPerTier > 0)
+        stats.modifiers.maxHealth = 1.0 + petal.scaling.maxHealthPerTier * (rarityIndex(tier) + 1);
     stats.modifiers.speed = scaledMultiplier(petal.modifiers.speed, modifier);
     stats.modifiers.rotationSpeed = scaledMultiplier(petal.modifiers.rotationSpeed, modifier);
     stats.modifiers.playerRadius = scaledMultiplier(petal.modifiers.playerRadius, modifier);
@@ -178,66 +147,23 @@ void applyFlowerModifiers(PetalStats& stats, const PetalConfig& petal, Rarity ti
     stats.modifiers.evasion = petalEvasionScale(petal.modifiers.evasion, tier);
 }
 
-// Apply the petal overrides.
-// Time O(1), space O(1).
+// Absolute values replace the normal curves before cumulative rarity buffs.
 void applyPetalOverrides(PetalStats& stats, const PetalConfig& petal, Rarity tier, double stat) {
-    const std::size_t ti = static_cast<std::size_t>(rarityIndex(tier));
-    if (petal.id == "clover") {
-        static constexpr std::array<double, kLadderRarityCount> values = {
-            0.08, 0.12, 0.17, 0.24, 0.35, 0.5, 0.72, 1.04, 1.5, 2.0,
-        };
-        stats.modifiers.luck = values[ti];
-    } else if (petal.id == "faster") {
-        static constexpr std::array<double, kLadderRarityCount> values = {
-            1.1, 1.2, 1.3, 1.4, 1.6, 1.8, 2.1, 2.7, 3.5, 4.5,
-        };
-        stats.modifiers.rotationSpeed = values[ti];
-    } else if (petal.id == "powder") {
-        static constexpr std::array<double, kLadderRarityCount> values = {
-            1.1, 1.1, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8,
-        };
-        stats.modifiers.speed = values[ti];
-    } else if (petal.id == "stardust") {
-        static constexpr std::array<double, kLadderRarityCount> values = {
-            1.1, 1.1, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8,
-        };
-        stats.modifiers.speed = values[ti];
-    } else if (petal.id == "soil") {
-        static constexpr std::array<double, kLadderRarityCount> speed = {
-            0.95, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.6,
-        };
-        static constexpr std::array<double, kLadderRarityCount> radius = {
-            1.05, 1.05, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8,
-        };
-        stats.modifiers.speed = speed[ti];
-        stats.modifiers.playerRadius = radius[ti];
-    } else if (petal.id == "air") {
-        static constexpr std::array<double, kLadderRarityCount> values = {
-            1.1, 1.2, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0,
-        };
-        stats.modifiers.playerRadius = values[ti];
-    } else if (petal.id == "lotus") {
-        stats.modifiers.poisonArmor = 5.0 * stat;
-    } else if (petal.id == "lentil") {
-        static constexpr std::array<double, kLadderRarityCount> radius = {
-            20, 29, 38, 47, 56, 64, 73, 82, 91, 100,
-        };
-        static constexpr std::array<double, kLadderRarityCount> force = {
-            2000, 2889, 3778, 4667, 5556, 6444, 7333, 8222, 9111, 10000,
-        };
-        stats.modifiers.petalAttractionRadius = radius[ti];
-        stats.attractionForce = force[ti];
-    }
-    if (petal.id == "antennae" && rarityIndex(tier) >= rarityIndex(Rarity::Rare)) {
-        stats.cameraZoom = 1.0 / antennaeVisionRangeScale(tier);
+    if (petal.scaling.poisonArmorByStrength)
+        stats.modifiers.poisonArmor = petal.modifiers.poisonArmor * stat;
+    for (const auto& curve : petal.rarityStats) {
+        const auto value = curve.values[static_cast<std::size_t>(ladderIndex(tier))];
+        if (!value) continue;
+        if (curve.stat) stats.*curve.stat = *value;
+        else if (curve.modifier) stats.modifiers.*curve.modifier = *value;
     }
 }
 
 // Apply the rarity buffs.
 // Time O(buffs), space O(1).
 void applyRarityBuffs(PetalStats& stats, const PetalConfig& petal, Rarity grade) {
-    if (petalBurrows(petal) && rarityIndex(grade) < rarityIndex(Rarity::Apex)) {
-        stats.minReloadMillis = stats.burrowMillis + kShovelSurfaceMillis;
+    if (petalBurrows(petal) && petal.scaling.surfaceMs > 0 && grade < Rarity::Apex) {
+        stats.minReloadMillis = stats.burrowMillis + petal.scaling.surfaceMs;
     }
     // Buffs stack in order. The last explicit reload time wins.
     for (const PetalConfig::RarityBuff& buff : petal.rarityBuffs) {
@@ -323,12 +249,12 @@ void applyAdminBoost(PetalStats& stats, const PetalConfig& petal) {
     mods.poisonArmor *= boost;
     mods.evasion = std::min(0.95, mods.evasion * boost);
     mods.damageReflection *= boost;
-    if (petal.id == "lentil") mods.petalAttractionRadius = kWorldSize * 0.2;
-    if (petal.id == "sparkle") {
-        constexpr double sparklePower = 0x1p64; // Exactly 2^64 in double precision.
-        stats.damage = sparklePower;
-        stats.health = sparklePower;
-        stats.petalArmor = sparklePower;
+    if (petal.scaling.adminAttractionWorldFraction > 0)
+        mods.petalAttractionRadius = kWorldSize * petal.scaling.adminAttractionWorldFraction;
+    if (petal.scaling.adminPower > 0) {
+        stats.damage = petal.scaling.adminPower;
+        stats.health = petal.scaling.adminPower;
+        stats.petalArmor = petal.scaling.adminPower;
     }
 }
 

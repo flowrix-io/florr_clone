@@ -584,7 +584,6 @@ TEST(universal_sits_above_the_ladder_and_nothing_climbs_to_it) {
     CHECK(same(petalEvasionScale(0.03, Rarity::Universal), petalEvasionScale(0.03, Rarity::Apex)));
     CHECK(same(petalAggroRangeScale(0.75, Rarity::Universal),
                petalAggroRangeScale(0.75, Rarity::Apex)));
-    CHECK(same(antennaeVisionRangeScale(Rarity::Universal), antennaeVisionRangeScale(Rarity::Apex)));
     CHECK_NEAR(stallPower(Rarity::Universal, Rarity::Apex), 1.0, 1e-12);
     CHECK_NEAR(reflectionScale(Rarity::Universal, Rarity::Apex), 1.0, 1e-12);
     CHECK_NEAR(reflectionScale(Rarity::Apex, Rarity::Universal), 1.0, 1e-12);

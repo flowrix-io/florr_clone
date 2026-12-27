@@ -656,9 +656,10 @@ class CombatSystem {
         /// Added to `damage` while the victim is above kClawCritHealthFraction.
         /// Claw, and nothing else; already on the flower's petal curve.
         double critDamage = 0;
-        /// Chance a swing lands kDiceDamageScale x. Dice, and nothing else;
+        /// Chance a swing lands at the configured multiplier;
         /// the owner's luck already folded in.
         double diceChance = 0;
+        double diceMultiplier = 1;
         /// Fraction of what a hit actually took off that heals `owner`. Fang.
         double lifesteal = 0;
         /// The flower a petal belongs to -- who a fang heals. NULL_ENTITY for
@@ -757,6 +758,7 @@ class CombatSystem {
         double damage = 0;
         Realm realm = Realm::Overworld;
         ElementalHit elemental;
+        double intervalMs = 0;
     };
 
     /// A mob that shocks whatever comes near it, resolved once per tick.
@@ -1144,7 +1146,7 @@ class CombatSystem {
     /// A dice's 35x, drawn only when `chance` is above zero.
     /// Get the roll dice damage.
     /// Time O(1), space O(1).
-    double rollDiceDamage(double amount, double chance);
+    double rollDiceDamage(double amount, double chance, double multiplier);
 
     /// The colony's and the relic's split: `amount` shared evenly over `group`
     /// plus `victim`, each share going back through applyDamage as that body's
@@ -1158,10 +1160,10 @@ class CombatSystem {
                           ElementalHit elemental);
 
     /// Spends one charge off the first nazar on `flower`'s ring that has any.
-    /// False when none does, and the hit lands whole.
+    /// Returns the remaining damage fraction, 1 when the hit lands whole.
     /// Spend the ward charge.
     /// Time O(slots), space O(1).
-    bool spendWardCharge(World& world, Entity flower);
+    double spendWardCharge(World& world, Entity flower);
 
     /// Cotton: land `amount` of any damage aimed at `flower` -- the last step
     /// before its health bar, behind the shield and the sponge -- on the

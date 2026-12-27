@@ -34,13 +34,4 @@ inline bool corruptionSpentOnUse(Rarity rarity) {
     return rarity == Rarity::Eternal;
 }
 
-inline constexpr int kMagicEyeTargets = 7;
-// Get the magic eye damage per mana.
-// Time O(1), space O(1).
-inline double magicEyeDamagePerMana(Rarity rarity) {
-    // Mana doubles per tier; this half of the scaling makes a matching
-    // orb/eye pair grow on Flowrix's ordinary threefold damage ladder.
-    return 2.6 * std::pow(1.5, ladderIndex(rarity));
-}
-
 } // namespace flix

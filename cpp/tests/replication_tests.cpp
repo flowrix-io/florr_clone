@@ -1433,7 +1433,8 @@ const ContentRegistry& moonContent() {
 })JSON",
                                       R"JSON({
   "basic": {"name":"Basic","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"color":"#FFFFFF"},
-  "moon":  {"name":"Moon","damage":1,"health":1000,"size":2.6,"cooldown":10000,"count":1,"color":"#878787"},
+  "moon":  {"mechanics":{"anchorRing":true},"scaling":{"radiusPerTier":30},
+      "name":"Moon","damage":1,"health":1000,"size":2.6,"cooldown":10000,"count":1,"color":"#878787"},
   "gazer": {"name":"Gazer","damage":0,"health":null,"size":1,"cooldown":1,"count":1,"range":0,"fixedDirection":0,"noPhysics":true,"color":"#000000"}
 })JSON",
                                       error)) {

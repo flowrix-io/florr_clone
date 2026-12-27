@@ -4,6 +4,7 @@
 // setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
 #include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
 
 #include "server/loot_eligibility.h"
 #include "server/squads.h"
@@ -4735,7 +4736,7 @@ TEST(the_drop_table_links_cleanly_against_the_shipped_content) {
     CHECK(tables.unresolved().empty());
 
     // Every mob's rows are its authored lines, in the order they are written,
-    // behind the guaranteed common egg TypeScript synthesises for every mob
+    // behind the Common egg the engine generates for every mob
     // that lays one -- even a mob with no authored table at all. Read off the
     // file rather than counted here, so the table can be rebalanced without
     // this test having to be told.
@@ -4760,8 +4761,7 @@ TEST(the_drop_table_links_cleanly_against_the_shipped_content) {
         }
         const bool pet = mob.id.size() >= 4 && mob.id.compare(mob.id.size() - 4, 4, "_pet") == 0;
         const std::uint16_t egg = shipped().petalIndex(mob.id + "_egg");
-        // A common egg the author wrote down IS the egg row, made certain --
-        // not a second one beside it.
+        // A Common egg the author wrote down supplies the egg row itself.
         bool authoredEgg = false;
         for (const Json& line : lines) {
             if (line["itemType"].asString() == mob.id + "_egg" &&
@@ -4781,7 +4781,8 @@ TEST(the_drop_table_links_cleanly_against_the_shipped_content) {
         if (generated) {
             CHECK_EQ(rows.front().petalIndex, egg);
             CHECK_EQ(rows.front().rarityOffset, rarityIndex(Rarity::Common));
-            CHECK_NEAR(rows.front().probability, 1.0, 1e-12);
+            CHECK(rows.front().mobEgg);
+            CHECK_NEAR(rows.front().probability, mobEggDropChance(mob), 1e-12);
         }
         for (std::size_t k = 0; k < lines.size(); ++k) {
             // A `random` or `elemental_stick` line names no petal of its own.
@@ -4797,6 +4798,71 @@ TEST(the_drop_table_links_cleanly_against_the_shipped_content) {
     CHECK(tables.linkedTo(shipped()));
     tables.link(shipped());   // idempotent
     CHECK(tables.unresolved().empty());
+}
+
+TEST(mob_egg_chance_tracks_how_often_the_species_spawns) {
+    MobConfig mob;
+    CHECK_NEAR(mobEggDropChance(mob), 0.25, 1e-12);
+    mob.spawnWeight = 0.1;
+    CHECK_NEAR(mobEggDropChance(mob), 0.50, 1e-12);
+    mob.groups = {{0, 0, 0.001}, {1, 0, 0.01}};
+    CHECK_NEAR(mobEggDropChance(mob), 0.75, 1e-12);
+    mob.minRarity = Rarity::Rare;
+    CHECK(mobEggDropChance(mob) > 0.75);
+    mob.replaceChance.fill(0.00001);
+    CHECK_NEAR(mobEggDropChance(mob), 1.0, 1e-12);
+
+    const DropTables tables = shippedTables();
+    const auto chance = [&](const char* id) {
+        for (const auto& row : tables.forMob(shipped().mobIndex(id)))
+            if (row.mobEgg) return row.probability;
+        CHECK(false);
+        return 0.0;
+    };
+    CHECK(chance("ladybug") < chance("centipede"));
+    CHECK(chance("centipede") < chance("shiny_ladybug"));
+    CHECK(chance("shiny_ladybug") < chance("c++"));
+    CHECK(chance("c++") < chance("square"));
+}
+
+TEST(mobs_roll_their_own_egg_once_per_kill_even_above_common) {
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    EventQueue events;
+    Rng rng(9284);
+    const Entity player = makePlayer(world, kCentre + Vec2{5000, 0});
+    loot.universalRecipients = [&](Entity) { return std::vector<Entity>{player}; };
+    constexpr int kills = 1200;
+    for (const char* id : {"ladybug", "shiny_ladybug"}) {
+        const auto mob = shipped().mobIndex(id);
+        const auto egg = shipped().petalIndex(std::string(id) + "_egg");
+        const double chance = mobEggDropChance(shipped().mob(mob));
+        for (const auto tier : {Rarity::Common, Rarity::Uncommon, Rarity::Rare, Rarity::Apex,
+                                Rarity::Universal}) {
+            const int copies = tier == Rarity::Universal ? kUniversalDropCopies
+                               : tier == Rarity::Apex    ? kApexDropCopies
+                                                         : 1;
+            int hits = 0;
+            for (int i = 0; i < kills; ++i) {
+                const Entity corpse = makeCorpse(world, mob, tier, kCentre, player, {player});
+                if (tier == Rarity::Universal) world.add<UniversalEvent>(corpse, UniversalEvent{corpse});
+                loot.run(world, grid, shipped(), rng, 0.0, net::kTickSeconds, commands, events);
+                commands.flush();
+                int eggs = 0;
+                for (const Entity drop : liveDrops(world)) {
+                    if (world.get<DropItem>(drop).configIndex == egg) ++eggs;
+                    world.destroy(drop);
+                }
+                CHECK(eggs == 0 || eggs == copies);
+                if (eggs) ++hits;
+                world.destroy(corpse);
+                events.clear();
+            }
+            CHECK_NEAR(hits / double(kills), chance, 0.05);
+        }
+    }
 }
 
 // Check that the icosahedron uses the original garbage drop rules.
@@ -5221,10 +5287,9 @@ TEST(a_kill_above_unusual_grades_exactly_one_of_its_rows) {
 
     // A RARE ladybug separates the two cleanly: its graded drop floors at
     // uncommon and its chaff is common, so counting the non-common items
-    // counts the graded ones. Every row of its merged table drops every time
-    // -- the authored ones and the generated egg -- and exactly one of them is
-    // the real drop.
+    // counts the graded ones. Exactly one is graded whether the egg drops or not.
     const std::uint16_t ladybug = shipped().mobIndex("ladybug");
+    const auto egg = shipped().petalIndex("ladybug_egg");
     const Entity player = makePlayer(world, kCentre + Vec2{5000, 0});
     const int rows = static_cast<int>(shippedTables().guaranteedForMob(ladybug).size());
     // More than one, or there is nothing for the one graded row to stand out
@@ -5237,13 +5302,13 @@ TEST(a_kill_above_unusual_grades_exactly_one_of_its_rows) {
         commands.flush();
 
         int graded = 0;
-        int total = 0;
+        int regular = 0;
         for (const Entity drop : liveDrops(world)) {
-            ++total;
+            if (world.get<DropItem>(drop).configIndex != egg) ++regular;
             if (world.get<DropItem>(drop).rarity != Rarity::Common) ++graded;
             world.destroy(drop);
         }
-        CHECK_EQ(total, rows);
+        CHECK_EQ(regular, rows - 1);
         CHECK_EQ(graded, 1);
     }
 }
@@ -5321,19 +5386,19 @@ TEST(which_row_is_graded_is_drawn_by_probability) {
     EventQueue events;
     Rng rng(909);
 
-    // The pre-guaranteed-drops weighted draw, still deciding which item a
-    // kill is worth something for: each row of the ladybug's merged table is
-    // the graded one in proportion to its probability -- the egg's 1.0 against
-    // the authored rows' own figures, as the shipped table states them.
+    // An egg that drops has its original weight of one. On a miss the
+    // regular rows split the full draw between them.
     const std::uint16_t ladybug = shipped().mobIndex("ladybug");
     const Entity player = makePlayer(world, kCentre + Vec2{5000, 0});
     const DropTables tables = shippedTables();
     const std::vector<DropTables::Entry>& rows = tables.guaranteedForMob(ladybug);
     double weight = 0.0;
+    double eggChance = 0.0;
     for (const DropTables::Entry& row : rows) {
         // One petal a row, each a different one: that is what the merge made.
         CHECK(row.kind == DropTables::Kind::Petal && row.petalIndex != kNoPetal);
-        weight += row.probability;
+        if (row.mobEgg) eggChance = row.probability;
+        else weight += row.probability;
     }
     CHECK(rows.size() > 1);
     CHECK(weight > 0.0);
@@ -5352,7 +5417,10 @@ TEST(which_row_is_graded_is_drawn_by_probability) {
     }
 
     for (const DropTables::Entry& row : rows) {
-        CHECK_NEAR(graded[row.petalIndex] / double(kKills), row.probability / weight, 0.02);
+        const double withEgg = (row.mobEgg ? 1.0 : row.probability) / (weight + 1.0);
+        const double withoutEgg = row.mobEgg ? 0.0 : row.probability / weight;
+        CHECK_NEAR(graded[row.petalIndex] / double(kKills),
+                   eggChance * withEgg + (1.0 - eggChance) * withoutEgg, 0.02);
     }
 }
 
@@ -5533,9 +5601,20 @@ TEST(a_crowded_kill_shares_the_drops_its_rolls_agree_on) {
         commands.flush();
         const std::vector<Entity> drops = liveDrops(world);
         claims = 0;
+        // A crowd can roll eggs that the solo player missed. Even so, each
+        // distinct item and rarity occupies at most one batch on the ground.
+        const int copies = mobRarity == Rarity::Apex ? kApexDropCopies : 1;
+        const auto egg = shipped().petalIndex("starfish_egg");
+        int eggClaims = 0;
+        std::map<std::pair<std::uint16_t, Rarity>, int> counts;
         for (const Entity drop : drops) {
-            claims += static_cast<int>(world.get<DropItem>(drop).eligible.size());
+            const auto& item = world.get<DropItem>(drop);
+            const int count = static_cast<int>(item.eligible.size());
+            claims += count;
+            if (item.configIndex == egg) eggClaims += count;
+            CHECK(++counts[std::make_pair(item.configIndex, item.rarity)] <= copies);
         }
+        if (flowers > 1) CHECK(eggClaims > 0 && eggClaims < flowers * copies);
         // Every flower was paid something.
         for (const Entity flower : paid) {
             bool any = false;
@@ -5556,7 +5635,6 @@ TEST(a_crowded_kill_shares_the_drops_its_rolls_agree_on) {
         CHECK(solo > 0);
         CHECK(crowdClaims >= 25 * solo / 2);
         CHECK(crowd * 4 <= crowdClaims);
-        CHECK(crowd <= solo * 3);
     }
 }
 
@@ -5905,9 +5983,7 @@ TEST(a_killed_mob_drops_from_its_own_table) {
     commands.flush();
 
     const std::vector<Entity> drops = liveDrops(world);
-    // Uncommon mobs drop every row of the merged table: the authored ones --
-    // the starfish petal among them -- plus the generated guaranteed egg.
-    CHECK_EQ(drops.size(), 40 * rows);
+    // Every authored row drops. Each corpse can add one egg.
     int petals = 0;
     int eggs = 0;
     for (const Entity drop : drops) {
@@ -5924,7 +6000,8 @@ TEST(a_killed_mob_drops_from_its_own_table) {
         CHECK_EQ(world.get<Replicated>(drop).kind, net::EntityKind::Drop);
     }
     CHECK_EQ(petals, 40);
-    CHECK_EQ(eggs, 40);
+    CHECK(eggs > 0 && eggs < 40);
+    CHECK_EQ(drops.size(), 40 * (rows - 1) + eggs);
 }
 
 // Check that a mob pays out exactly once however long its corpse lingers.
@@ -5938,13 +6015,11 @@ TEST(a_mob_pays_out_exactly_once_however_long_its_corpse_lingers) {
     Rng rng(12);
 
     const Entity player = makePlayer(world, kCentre + Vec2{5000, 0});
-    makeCorpse(world, shipped().mobIndex("starfish"), Rarity::Common, kCentre, player, {player});
+    makeCorpse(world, shipped().mobIndex("starfish"), Rarity::Uncommon, kCentre, player, {player});
 
     loot.run(world, grid, shipped(), rng, 0.0, net::kTickSeconds, commands, events);
     commands.flush();
-    // A common mob rolls each of its rows on its own, so how many came out is
-    // the dice's business -- but never none, because the egg is certain, and
-    // never more than the table has rows.
+    // Uncommon guarantees the starfish petal regardless of the egg roll.
     const std::size_t first = liveDrops(world).size();
     CHECK(first >= 1);
     CHECK(first <= shippedTables().forMob(shipped().mobIndex("starfish")).size());
@@ -5995,7 +6070,7 @@ TEST(two_corpses_on_two_maps_each_drop_on_their_own) {
             ++overworld;
         }
     }
-    // An uncommon mob drops every row it has, so both corpses left something.
+    // Both corpses have guaranteed regular drops.
     CHECK(overworld > 0);
     CHECK(arena > 0);
 }
@@ -6050,9 +6125,9 @@ TEST(common_mobs_roll_each_drop_row_at_most_once) {
     CHECK_EQ(mostSeen, rowCount);
 }
 
-// Check that every mob above common leaves one of each of its drops.
+// Check that every mob above common leaves one of each of its regular drops.
 // Time O(n log n + T), space O(n + S) (amortized).
-TEST(every_mob_above_common_leaves_one_of_each_of_its_drops) {
+TEST(every_mob_above_common_leaves_one_of_each_of_its_regular_drops) {
     World world;
     CommandBuffer commands{world};
     SpatialGrid grid;
@@ -6062,6 +6137,7 @@ TEST(every_mob_above_common_leaves_one_of_each_of_its_drops) {
 
     const DropTables tables = shippedTables();
     const std::uint16_t scorpion = shipped().mobIndex("scorpion");
+    const auto egg = shipped().petalIndex("scorpion_egg");
     const Entity player = makePlayer(world, kCentre + Vec2{5000, 0});
 
     // One of each row of its merged table. The scorpion authors its pincer
@@ -6070,11 +6146,11 @@ TEST(every_mob_above_common_leaves_one_of_each_of_its_drops) {
     // each" mean one. That is the premise, so it is checked first.
     std::vector<std::uint16_t> expected;
     for (const DropTables::Entry& row : tables.guaranteedForMob(scorpion)) {
-        expected.push_back(row.petalIndex);
+        if (row.petalIndex != egg) expected.push_back(row.petalIndex);
     }
     std::sort(expected.begin(), expected.end());
     CHECK(std::adjacent_find(expected.begin(), expected.end()) == expected.end());
-    CHECK(tables.forMob(scorpion).size() > expected.size());
+    CHECK(tables.forMob(scorpion).size() > expected.size() + 1);
 
     for (int tier = rarityIndex(Rarity::Uncommon); tier <= rarityIndex(Rarity::Mythic); ++tier) {
         for (int i = 0; i < 20; ++i) {
@@ -6084,7 +6160,8 @@ TEST(every_mob_above_common_leaves_one_of_each_of_its_drops) {
 
             std::vector<std::uint16_t> got;
             for (const Entity drop : liveDrops(world)) {
-                got.push_back(world.get<DropItem>(drop).configIndex);
+                const auto item = world.get<DropItem>(drop).configIndex;
+                if (item != egg) got.push_back(item);
                 world.destroy(drop);
             }
             std::sort(got.begin(), got.end());
@@ -7051,7 +7128,7 @@ TEST(a_drop_is_collectable_on_the_tick_it_was_created_in) {
 
     // The player is standing on the corpse, with magnetism to spare.
     const Entity player = makePlayer(world, kCentre, 500.0, 1);
-    makeCorpse(world, shipped().mobIndex("starfish"), Rarity::Common, kCentre, player, {player});
+    makeCorpse(world, shipped().mobIndex("starfish"), Rarity::Uncommon, kCentre, player, {player});
     rebuildGrid(world, grid);
 
     loot.run(world, grid, shipped(), rng, 0.0, net::kTickSeconds, commands, events);
@@ -7063,9 +7140,6 @@ TEST(a_drop_is_collectable_on_the_tick_it_was_created_in) {
     // snapshot could have carried it. Holding the drop back for a tick would
     // be a different game: it is the pickup CUE, which carries the drop's
     // position and look, that gives the client something to animate.
-    //
-    // Every copy the corpse left, however many of its rows fired -- a common
-    // mob rolls each on its own, and the egg always comes out.
     CHECK(!loot.pickups().empty());
     CHECK_EQ(liveDrops(world).size(), std::size_t(0));
 
@@ -7096,7 +7170,7 @@ TEST(a_fresh_drop_is_not_taken_from_another_map) {
         Rng rng(23);
         const Entity player = makePlayer(world, kCentre, 500.0, 1);
         world.get<Transform>(player).realm = flowerRealm;
-        // Uncommon, so the corpse leaves every row it has: something to take.
+        // Uncommon guarantees something to take.
         makeCorpse(world, starfish, Rarity::Uncommon, kCentre, player, {player});
         loot.run(world, grid, shipped(), rng, 0.0, net::kTickSeconds, commands, events);
         commands.flush();
@@ -7208,14 +7282,13 @@ TEST(a_dead_contributor_is_still_credited_but_a_non_player_is_not) {
     const Entity turret = world.create();   // something that damages but is not a player
     world.add<MobTag>(turret);
 
-    const Entity corpse = makeCorpse(world, shipped().mobIndex("starfish"), Rarity::Common, kCentre,
+    const Entity corpse = makeCorpse(world, shipped().mobIndex("starfish"), Rarity::Uncommon, kCentre,
                                      player, {player, turret});
     (void)corpse;
     loot.run(world, grid, shipped(), rng, 0.0, net::kTickSeconds, commands, events);
     commands.flush();
 
-    // However many of its rows fired, every drop is reserved for the player
-    // alone -- and something did drop, because a common mob's egg is certain.
+    // Every drop is reserved for the player alone.
     const std::vector<Entity> drops = liveDrops(world);
     CHECK(!drops.empty());
     for (const Entity drop : drops) {

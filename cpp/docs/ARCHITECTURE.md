@@ -182,6 +182,7 @@ not a valid `--data` directory.
   `shared/game/config.cpp` loads and validates the data. Follow
   `buildPetalStats` and `buildMobStats` in `shared/game/stats.cpp` to see
   how each rarity changes it. Both the client and server use these tables.
+  See [Petal rules](#petal-rules) for triggers, mechanics and rarity overrides.
 * **Farming boosts** start in the shop's Bonus tab. `server/shop.cpp` saves
   a one-hour deadline on the account, including time offline. Each activation
   starts at 1x. `server/farming_boost.cpp` tracks the live multiplier and
@@ -343,6 +344,56 @@ describes them. A player's corpse is the exception: it keeps its `Dead` tag —
 that is what puts the dead face on the wire and makes every system step over
 it — and lies where it fell until it is revived or replaced. So does a bot's,
 because bots revive each other.
+
+### Petal rules
+
+Each built-in entry in `data/petals.json` can opt into the following rules.
+For example, these fields make a petal explode on first contact or when it
+breaks, with a faster reload at higher rarities.
+
+```json
+{
+  "cooldown": 2000,
+  "effect": {
+    "onCollision": true,
+    "consumeOnCollision": true,
+    "onBreak": true,
+    "blastDamage": 30
+  },
+  "scaling": { "reloadFactor": 0.85, "minReloadMs": 500 }
+}
+```
+
+* **`effect`** runs the same actions on each selected trigger. Choose at
+  least one of `onSpawn`, `onCollision` (first mob contact), `onBreak` and
+  `intervalMs`. The interval shares the timer for non-projectile actions.
+  The longest interval wins. `requireAttackOnSpawn` gates only the spawn
+  event. `consumeOnCollision` spends the petal and skips the duplicate break
+  event from that hit.
+* Combine `lightning` (`"nearest"` or `"all"`), `blastDamage`, `heal`,
+  `shield` and `selfDamage` in the effect. Negative `heal` charges health
+  using the healing curve. `selfDamage` goes through combat mitigation once
+  per player per tick. Both costs leave at least one HP.
+* **`mechanics`** selects ongoing behavior and its parameters. See `bramble`
+  for latching, `battery` for a timed discharge with limited charges, and
+  `capacitor` for a discharge that builds up during contact. The loader
+  resolves `mimickedAs` to a petal and `contactSummon` to a mob.
+* **`scaling`** adjusts the common stat formulas. For reloads, start with
+  `reloadBaseMs` if supplied or the ordinary reload otherwise. Multiply by
+  `reloadFactor` raised to the number of steps above Common, add
+  `reloadStepMs` per step, then apply the `minReloadMs` floor. Steps stop
+  at `reloadCapTier` (Apex by default).
+* **`rarityCounts`** changes the piece count from each named tier onward.
+  **`rarityStats`** supplies absolute stat or modifier values before
+  `rarityBuffs` and the Admin adjustment. Each array needs ten entries in
+  order from Common through Apex. Use `null` to keep a calculated value.
+  Universal and Admin use the Apex entry.
+
+`shared/game/config.cpp` validates these fields at load time and stores the
+typed rules defined in `shared/game/petal_rules.h`. The registry caches the
+resulting stats for each rarity and scaling mode. The simulation reads these
+fields directly. Player-authored skins cannot opt into the new rule blocks.
+Rebuild and ship both web binaries together after editing the catalogue.
 
 ## Realms
 

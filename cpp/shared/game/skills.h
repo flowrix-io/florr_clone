@@ -282,7 +282,7 @@ inline constexpr std::array<double, kLadderRarityCount> kReloadSkillScale = {
 };
 
 /// Luck points the Luck branch adds to a Dice petal's roll, each tier
-/// replacing the one below. A point is worth kDiceChancePerLuck (4%) on top
+/// replacing the one below. A point adds the configured critChancePerLuck on top
 /// of the dice's own 5%, so apex rolls the 35x one swing in five.
 inline constexpr std::array<double, kLadderRarityCount> kLuckSkillBonus = {
     0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0,

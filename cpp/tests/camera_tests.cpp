@@ -26,7 +26,8 @@ namespace {
 /// high tier would take it through zero.
 const char* const kPetalsJson = R"JSON({
   "basic":    {"name":"Basic","damage":10,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#FFFFFF"},
-  "antennae": {"name":"Antennae","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"equipFlags":"Antennae","noPhysics":true,"cameraZoom":0.92,"color":"#000000"},
+  "antennae": {"mechanics":{"unrestrictedZoom":true},"rarityStats":{"cameraZoom":[null,null,0.8,0.75,0.7,0.5,0.35,0.2,0.1,0.1]},
+      "name":"Antennae","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"equipFlags":"Antennae","noPhysics":true,"cameraZoom":0.92,"color":"#000000"},
   "observer": {"name":"Observer","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"equipFlags":"Observer","noPhysics":true,"cameraZoom":0.85,"color":"#000000"},
   "scope":    {"name":"Scope","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"noPhysics":true,"cameraZoom":0.1,"color":"#000000"}
 })JSON";

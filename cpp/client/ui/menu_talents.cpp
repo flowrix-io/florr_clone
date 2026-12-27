@@ -506,8 +506,13 @@ std::vector<TipRow> description(SkillId skill, int tier) {
             std::snprintf(buffer, sizeof buffer, "Increases luck for the Dice petal from +%g to +%g.",
                           before, after);
             row({{buffer}});
-            row({{"Dice 35x chance: " + percent(kDiceChance + kDiceChancePerLuck * before) + " -> " +
-                  percent(kDiceChance + kDiceChancePerLuck * after) + "."}});
+            const auto index = content().petalIndex("dice");
+            if (index != kInvalidIndex) {
+                const auto& m = content().petal(index).mechanics;
+                std::snprintf(buffer, sizeof buffer, "Dice %gx chance: ", m.critMultiplier);
+                row({{std::string(buffer) + percent(m.critChance + m.critChancePerLuck * before) +
+                      " -> " + percent(m.critChance + m.critChancePerLuck * after) + "."}});
+            }
             row({{"Does not affect spawns or drops."}});
             break;
         }
