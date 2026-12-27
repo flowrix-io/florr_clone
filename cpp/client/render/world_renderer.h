@@ -170,13 +170,11 @@ struct DyingDrop {
     /// Only meaningful in the live table: cleared every frame so a drop that
     /// stopped being sent can be told apart from one that is still there.
     bool seenThisFrame = false;
-    /// A sacrifice with legs (net::SpawnSacrificed on a Drop): which way it is
-    /// headed, how far through its stride it is in radians, and how much of a
-    /// run it is in, 0 standing to 1.
+    /// A running Sacrifice keeps its last heading and distance walked so
+    /// its spider legs hold their pose when it stops or is picked up.
     bool runner = false;
-    double heading = 0;
-    double stride = 0;
-    double pace = 0;
+    double heading = -kPi * 0.5;
+    double distance = 0;
 };
 
 /// A mob the server has already destroyed, kept alive locally for the 200 ms
@@ -1093,6 +1091,8 @@ class WorldRenderer {
     /// that are still flying to their taker or spinning out.
     std::unordered_map<std::uint32_t, DropSpawn> dropSpawns_;
     std::vector<DyingDrop> dyingDrops_;
+    /// Composite the legs and petal before fading a departing Sacrifice.
+    mutable std::unique_ptr<Canvas> runnerLayer_;
 
     /// Mobs the server has destroyed, still playing their 200 ms death
     /// animation. Bounded: past the cap the oldest simply stops animating,
@@ -1171,10 +1171,8 @@ class WorldRenderer {
     /// Combine the hit.
     /// Time O(hits), space O(1) (amortized).
     static void foldHit(std::vector<HitFlash>& hits, double share);
-    /// The sacrifice that runs away: the drop of blood on its own, no tile
-    /// under it, with arms, legs and a face.
-    /// Render the running sacrifice.
-    /// Time O(1), space O(1).
+    /// Render the Apex Sacrifice inventory tile on spider legs.
+    /// Time O(T), space O(S) (including drawItemTile()).
     void drawSacrificeRunner(Canvas&, const Camera&, Vec2 at, const DyingDrop&, double scale,
                              double alpha) const;
     /// Stamps the flashes no frame has drawn yet with this one's clock, and

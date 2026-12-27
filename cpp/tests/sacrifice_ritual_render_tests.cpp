@@ -11,6 +11,7 @@
 #include "client/camera.h"
 #include "client/render/sprites.h"
 #include "client/render/world_renderer.h"
+#include "client/ui/item_tile.h"
 #include "client/world_view.h"
 #include "shared/ecs/components/effect.h"
 #include "shared/game/constants.h"
@@ -303,4 +304,68 @@ TEST(a_sacrifice_ritual_off_screen_or_already_done_does_not_shake_it) {
         renderer.options.screenShake = false;
         CHECK_EQ(ritualShake(renderer, view, false, kRitualAt, 1.0), 0.0);
     }
+}
+
+// The Apex inventory tile stays upright over eight feet that step with the spider's gait.
+TEST(a_running_sacrifice_shows_the_apex_tile_on_eight_spider_legs) {
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    CHECK(testsupport::fontsReady());
+    RemoteEntity drop;
+    drop.kind = net::EntityKind::Drop;
+    drop.netId = 7;
+    drop.typeIndex = shipped().petalIndex(kSacrificePetalId);
+    drop.rarity = Rarity::Apex;
+    drop.spawnFlags = net::SpawnSacrificed;
+    drop.needsSnap = false;
+
+    // Finish every walk at the same point, keeping the floor fixed too.
+    const auto frame = [&](double walked) {
+        WorldRenderer renderer;
+        renderer.setContent(&shipped());
+        renderer.setSprites(&shippedSprites());
+        WorldView view = arenaView();
+        drop.position = drop.targetPosition = kArenaCentre + Vec2{0, walked};
+        view.seedForTest(drop);
+        renderer.ingestEvents(view);
+        renderer.update(0.1);
+        drop.position = drop.targetPosition = kArenaCentre;
+        view.seedForTest(drop);
+        renderer.ingestEvents(view);
+        Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
+        renderer.draw(canvas, view, testsupport::frameCamera(kFrameSize, kArenaCentre), kArenaCentre, 0.1);
+        return canvas.getImageData(0, 0, kFrameSize, kFrameSize);
+    };
+
+    const auto still = frame(0);
+    const Vec2 centre{kFrameSize * 0.5, kFrameSize * 0.5};
+    // Compare the whole face, including the Apex colour, icon and name, to
+    // the inventory. Skip the rounded corners where legs can show behind it.
+    Canvas reference = Canvas::createVirtual(kFrameSize, kFrameSize);
+    ui::ItemTile tile;
+    tile.petalIndex = drop.typeIndex;
+    tile.rarity = Rarity::Apex;
+    tile.tooltip = false;
+    constexpr double side = ui::kItemTileDesign;
+    ui::drawItemTile(reference, shippedSprites(),
+                     {centre.x - side * 0.5, centre.y - side * 0.5, side, side}, tile);
+    const auto expected = reference.getImageData(0, 0, kFrameSize, kFrameSize);
+    for (int y = -26; y <= 26; ++y) {
+        const Vec2 left{centre.x - 26, centre.y + y};
+        const auto* row = pixel(expected, left);
+        CHECK(std::equal(row, row + 53 * 4, pixel(still, left)));
+    }
+
+    // Count separate dark strokes outside the tile and inside the leg tips.
+    int legs = 0;
+    bool onLeg = false;
+    for (int i = 0; i < 360; ++i) {
+        const auto* p = pixel(still, centre + Vec2::fromAngle(i * kTau / 360, 49));
+        const bool dark = p[0] < 65 && p[1] < 65 && p[2] < 65;
+        if (dark && !onLeg) ++legs;
+        onLeg = dark;
+    }
+    CHECK_EQ(legs, 8);
+    CHECK(still != frame(kPi / kGaitRadiansPerUnitWalked));
+    CHECK(still == frame(kTau / kGaitRadiansPerUnitWalked));
 }

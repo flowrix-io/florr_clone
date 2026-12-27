@@ -1130,8 +1130,7 @@ enum SpawnFlags : std::uint8_t {
     /// keeps its colour under its ritual's grey star, which greys every other
     /// mob under it. (Version 52.)
     ///
-    /// On a Drop, which nothing summons: a sacrifice that runs away, drawn as
-    /// the drop of blood itself, with limbs and a face, and not as an item tile.
+    /// On a Drop, marks a running Sacrifice drawn as the petal on spider legs.
     SpawnSacrificed = 1 << 7,
 };
 

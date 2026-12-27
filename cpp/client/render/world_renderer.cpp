@@ -370,8 +370,9 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
         case net::EntityKind::Drop: {
             if ((entity.spawnFlags & net::SpawnSacrificed) != 0) {
                 const auto known = knownDrops_.find(entity.netId);
+                const DyingDrop still{entity.netId, at, entity.typeIndex, entity.rarity};
                 drawSacrificeRunner(canvas, camera, at,
-                                    known != knownDrops_.end() ? known->second : DyingDrop{}, 1.0, 1.0);
+                                    known != knownDrops_.end() ? known->second : still, 1.0, 1.0);
                 break;
             }
             // A drop lands with a flourish: it slides in from a random offset

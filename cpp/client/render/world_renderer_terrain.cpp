@@ -1158,6 +1158,7 @@ void WorldRenderer::dropCanvasCaches() {
     dropTerrainChunks();
     radiationSprite_.reset();
     radiationLayer_.reset();
+    runnerLayer_.reset();
 #ifdef __EMSCRIPTEN__
     glitchAtlas_ = GlitchAtlas{};
     glitchCells_.clear();

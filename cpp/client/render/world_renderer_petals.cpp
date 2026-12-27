@@ -262,164 +262,41 @@ void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at, std:
 }
 
 // Render the running sacrifice.
-// Time O(1), space O(1).
+// Time O(T), space O(S) (including drawItemTile()).
 void WorldRenderer::drawSacrificeRunner(Canvas& canvas, const Camera& camera, Vec2 at,
                                         const DyingDrop& runner, double scale, double alpha) const {
-    /// Half as big again as its numbers below, so it is easy to pick out.
     constexpr double kRunnerSize = 1.5;
     const double zoom = camera.zoom() * scale * kRunnerSize;
-    if (zoom <= 0.0 || alpha <= 0.0) return;
-    constexpr std::uint32_t kBlood = 0xC4101Fu;
-    constexpr std::uint32_t kBloodEdge = 0x7D0713u;
-    constexpr std::uint32_t kBloodShine = 0xFF7D86u;
-    constexpr std::uint32_t kStick = 0x1A1012u;
-    constexpr double kStickWidth = 2.4;
+    if (!sprites_ || zoom <= 0.0 || alpha <= 0.0) return;
 
-    // Convert the number to a canvas coordinate.
-    // Callback time O(1), space O(1).
-    const auto f = [](double v) { return static_cast<float>(v); };
     const Vec2 screen = camera.worldToScreen(at);
-    const double t = nowSeconds_;
-    const double pace = clamp(runner.pace, 0.0, 1.0);
-    const double still = 1.0 - pace;
-    // Which way it is headed, eased through the middle so a turn is no flip.
-    const double side = clamp(std::cos(runner.heading) * 1.6, -1.0, 1.0) * pace;
-    const double up = std::sin(runner.heading) * pace;
-    const double toes = side >= 0.0 ? 1.0 : -1.0;
-    const double bob = -std::fabs(std::cos(runner.stride)) * 4.0 * pace;
-
     canvas.save();
-    if (alpha < 1.0) canvas.setGlobalAlpha(f(canvas.globalAlpha() * alpha));
-    canvas.translate(f(screen.x), f(screen.y));
-    canvas.scale(f(zoom), f(zoom));
-    canvas.setLineCap("round");
-    canvas.setLineJoin("round");
-    // It never stops shaking, and shakes hardest standing still.
-    canvas.translate(f(std::sin(t * 55.0) * (0.5 + 0.3 * still)), 0.0f);
+    canvas.translate(static_cast<float>(screen.x), static_cast<float>(screen.y));
+    canvas.scale(static_cast<float>(zoom), static_cast<float>(zoom));
 
-    // Render a stick limb.
-    // Callback time O(1), space O(1).
-    const auto stick = [&](Vec2 root, Vec2 joint, Vec2 end) {
-        ui::setStroke(canvas, kStick);
-        canvas.setLineWidth(f(kStickWidth));
-        canvas.beginPath();
-        canvas.moveTo(f(root.x), f(root.y));
-        canvas.lineTo(f(joint.x), f(joint.y));
-        canvas.lineTo(f(end.x), f(end.y));
-    };
-
-    for (const double leg : {-1.0, 1.0}) {
-        // The two half a stride apart, and the one coming forward off the ground.
-        const double phase = runner.stride + (leg > 0.0 ? kPi : 0.0);
-        const double reach = std::sin(phase) * 12.0 * pace;
-        const double lift = std::max(0.0, std::cos(phase)) * 9.0 * pace;
-        const double hip = leg * 4.5;
-        const double knock = still * (leg * -1.5 + std::sin(t * 40.0 + leg) * 0.5);
-        const Vec2 foot{hip + reach * side, 30.0 - lift + reach * up * 0.35};
-        const Vec2 knee{hip + reach * side * 0.45 + toes * (2.0 + lift * 0.45) * pace * std::fabs(side) +
-                            knock,
-                        21.5 - lift * 0.6 + bob * 0.5};
-        stick({hip, 12.0 + bob}, knee, foot);
-        canvas.lineTo(f(foot.x + (pace > 0.3 ? toes * std::max(0.35, std::fabs(side)) : leg) * 4.0),
-                      f(foot.y));
-        canvas.stroke();
+    // Fade the whole runner during pickup or despawn, so the leg roots
+    // cannot show through the petal. The feet reach 35 plus the round caps.
+    ui::LayerBox box;
+    if (alpha < 1.0 && !ui::beginLayer(canvas, runnerLayer_, {-40, -40, 80, 80}, box)) {
+        canvas.restore();
+        return;
     }
+    Canvas& target = alpha < 1.0 ? *runnerLayer_ : canvas;
 
-    // The body bobs over the legs, leans into the run and gives with each step.
-    canvas.translate(0.0f, f(bob));
-    canvas.rotate(f(side * 0.14));
-    const double squash = 1.0 + std::cos(runner.stride * 2.0) * 0.05 * pace;
-    canvas.scale(f(1.0 / squash), f(squash));
+    // Only the legs turn. The Apex Sacrifice tile stays upright and readable.
+    target.save();
+    target.rotate(static_cast<float>(runner.heading));
+    paintSpiderLegs(target, runner.distance);
+    target.restore();
 
-    // Render the arms.
-    // Callback time O(1), space O(1).
-    const auto arms = [&] {
-        for (const double arm : {-1.0, 1.0}) {
-            // Thrown up and waving when it runs, held to its mouth when not.
-            const double wave = std::sin(runner.stride * 2.0 + (arm > 0.0 ? 1.3 : 0.0));
-            stick({arm * 12.5, 4.0 + still},
-                  {arm * ((21.0 + wave * 1.5) * pace + 18.0 * still), (wave * 2.0 - 1.0) * pace + 11.0 * still},
-                  {arm * ((23.0 + wave * 5.0) * pace + 7.5 * still),
-                   (wave * 3.0 - 17.0) * pace + (9.5 + std::sin(t * 50.0) * 0.4) * still});
-            canvas.stroke();
-        }
-    };
-
-    const bool running = pace > 0.5;
-    if (running) arms();
-
-    // The drop itself, its tip left behind by the run.
-    const double tipX = side * -9.0;
-    const double tipY = -29.0 + std::fabs(side) * 2.0 - up * 2.0;
-    canvas.beginPath();
-    canvas.moveTo(f(tipX), f(tipY));
-    canvas.bezierCurveTo(f(tipX * 0.35 + 3.0), -17.0f, 15.5f, -9.0f, 15.5f, 2.5f);
-    canvas.bezierCurveTo(15.5f, 11.5f, 8.5f, 17.0f, 0.0f, 17.0f);
-    canvas.bezierCurveTo(-8.5f, 17.0f, -15.5f, 11.5f, -15.5f, 2.5f);
-    canvas.bezierCurveTo(-15.5f, -9.0f, f(tipX * 0.35 - 3.0), -17.0f, f(tipX), f(tipY));
-    canvas.closePath();
-    ui::setFill(canvas, kBlood);
-    canvas.fill();
-    canvas.setLineWidth(2.0f);
-    ui::setStroke(canvas, kBloodEdge);
-    canvas.stroke();
-    // Wet, on the side it is not facing.
-    const double wet = side < -0.3 ? -1.0 : 1.0;
-    ui::setStroke(canvas, kBloodShine);
-    canvas.beginPath();
-    canvas.moveTo(f(wet * -12.0), 4.0f);
-    canvas.bezierCurveTo(f(wet * -12.2), -0.5f, f(wet * -10.6), -4.5f, f(wet * -8.2), -8.0f);
-    canvas.stroke();
-    ui::setFill(canvas, kBloodShine);
-    canvas.fillCircle(f(wet * -10.2), 8.4f, 1.1f);
-
-    // The face: wide eyes with hardly any pupil, looking where it is going, or
-    // from side to side while it stands.
-    const double faceX = side * 2.7;
-    const double faceY = up * 1.5;
-    const double glance = still * std::sin(t * 2.2) * 1.6;
-    for (const double eye : {-1.0, 1.0}) {
-        const double x = faceX + eye * 5.1;
-        const double y = faceY - 1.5;
-        canvas.beginPath();
-        canvas.ellipse(f(x), f(y), 4.0f, 5.0f, 0.0f, 0.0f, f(kTau));
-        ui::setFill(canvas, 0xFFFFFFu);
-        canvas.fill();
-        ui::setStroke(canvas, kStick);
-        canvas.setLineWidth(1.0f);
-        canvas.stroke();
-        ui::setFill(canvas, kStick);
-        canvas.fillCircle(f(x + side * 1.6 + glance), f(y + up * 2.0 + 0.4), 1.35f);
-        canvas.setLineWidth(1.4f);
-        canvas.beginPath();
-        canvas.moveTo(f(x - eye * 2.2), f(y - 8.6));
-        canvas.lineTo(f(x + eye * 2.8), f(y - 6.4));
-        canvas.stroke();
-    }
-    const double mouthY = faceY + 9.2;
-    ui::setStroke(canvas, kStick);
-    if (running) {
-        // Screaming.
-        const double open = 2.7 + std::fabs(std::sin(runner.stride)) * 0.9;
-        canvas.beginPath();
-        canvas.ellipse(f(faceX), f(mouthY), 3.3f, f(open), 0.0f, 0.0f, f(kTau));
-        ui::setFill(canvas, 0x3A0208u);
-        canvas.fill();
-        canvas.setLineWidth(1.0f);
-        canvas.stroke();
-        canvas.beginPath();
-        canvas.ellipse(f(faceX), f(mouthY + open * 0.55), 1.9f, f(open * 0.33), 0.0f, 0.0f, f(kTau));
-        ui::setFill(canvas, 0xFF8D95u);
-        canvas.fill();
-    } else {
-        canvas.setLineWidth(1.4f);
-        canvas.beginPath();
-        canvas.moveTo(f(faceX - 4.0), f(mouthY + 0.6));
-        for (int i = 1; i <= 4; ++i)
-            canvas.lineTo(f(faceX - 4.0 + i * 2.0), f(mouthY + (i % 2 == 1 ? -0.7 : 0.6)));
-        canvas.stroke();
-        arms();
-    }
+    // Use the inventory icon at normal drop size, independent of the leg scale.
+    constexpr double side = kDropBackdropSide / kRunnerSize;
+    ui::ItemTile tile;
+    tile.petalIndex = runner.typeIndex;
+    tile.rarity = runner.rarity;
+    tile.tooltip = false;
+    ui::drawItemTile(target, *sprites_, {-side * 0.5, -side * 0.5, side, side}, tile);
+    if (alpha < 1.0) ui::endLayer(canvas, target, box, canvas.globalAlpha() * alpha);
     canvas.restore();
 }
 

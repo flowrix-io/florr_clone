@@ -275,9 +275,9 @@ void GameServer::letSacrificeRun(Entity drop, bool announced) {
     if (!announced) return;
     world_.get<DropItem>(drop).pickableAtMillis = clockMillis_ + kRunnerHeadStartMillis;
     broadcastChat(net::ChatChannel::System, "",
-                  "<span style=\"color: #ff3333;\"><b>A sacrifice has spawned in " +
+                  "<span style=\"color: #ff00ff;\"><b>An Apex crawling sacrifice has spawned in " +
                       escapedMarkup(biomeLabel(biomeOfRealm(world_.get<Transform>(drop).realm))) +
-                      ", go catch him!</b></span>");
+                      ", go catch it!</b></span>");
 }
 
 // Process the sacrifice runners.
