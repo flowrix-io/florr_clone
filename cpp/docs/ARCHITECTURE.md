@@ -869,8 +869,14 @@ stands on and what service it offers. That one entry is two creatures:
   stats and AI.
 
 The Bounty Keeper near Garden spawn trades five Kill Coins for one random
-petal. The `kill_coins` service comes from `data/mobs.json` and its position
-from the `npcs` layer in `maps/garden.tmj`. The server checks distance and
+petal. The server rolls the displayed rarity odds first. Within that tier,
+each eligible petal starts with a weight of 0.01. Each mob that names it
+adds its drop probability scaled by the mob's spawn or replacement weight
+and the minimum mob tier for that drop. The server builds these lists once
+at startup in `buildKillCoinPool`.
+
+The `kill_coins` service comes from `data/mobs.json` and its position from
+the `npcs` layer in `maps/garden.tmj`. The server checks distance and
 charges the account in `GameServer::handleRollKillCoins` in `server/shop.cpp`.
 
 What each service does, what it costs and how often, and how a map places an

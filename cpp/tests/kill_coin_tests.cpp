@@ -6,13 +6,17 @@
 
 #include "client/ui/menus.h"
 #include "client/ui/text_select.h"
+#include "fixture_content.h"
 #include "render_rig.h"
 #include "server_harness.h"
+#include "server/collection_ranks.h"
 #include "server/systems/npcs.h"
 #include "shared/game/kill_coins.h"
 #include "shared/game/npc.h"
 
+#include <cmath>
 #include <cstdio>
+#include <vector>
 
 using namespace flix;
 using flix::testsupport::awaitProfile;
@@ -166,11 +170,14 @@ TEST(a_kill_coin_roll_lands_on_a_sellable_petal_at_a_tier_it_comes_at) {
     // The shipped petals, whatever an earlier case left in content().
     std::string error;
     CHECK(loadContent(flix::testsupport::dataDir(), error));
+    DropTables drops;
+    CHECK(drops.load(content(), testsupport::dataFile("mob_drops.json"), error));
+    const KillCoinPool pool = buildKillCoinPool(drops);
     Rng rng(12345);
     std::array<int, kLadderRarityCount> byTier{};
     constexpr int kRolls = 20000;
     for (int i = 0; i < kRolls; ++i) {
-        const KillCoinRoll roll = rollKillCoinPetal(rng);
+        const KillCoinRoll roll = rollKillCoinPetal(rng, pool);
         CHECK(roll.petalIndex != kNoPetal);
         if (roll.petalIndex == kNoPetal) return;
         CHECK(petalSellable(roll.petalIndex));
@@ -178,12 +185,53 @@ TEST(a_kill_coin_roll_lands_on_a_sellable_petal_at_a_tier_it_comes_at) {
         CHECK(rarityIndex(roll.rarity) < kLadderRarityCount);
         ++byTier[static_cast<std::size_t>(rarityIndex(roll.rarity))];
     }
-    // Rarer the higher it goes: common is the most frequent tier and apex
-    // the least, by a wide margin.
-    CHECK(byTier.front() > byTier[static_cast<std::size_t>(rarityIndex(Rarity::Legendary))]);
-    CHECK(byTier[static_cast<std::size_t>(rarityIndex(Rarity::Legendary))] >
-          byTier[static_cast<std::size_t>(rarityIndex(Rarity::Super))]);
-    CHECK(byTier.back() < byTier.front() / 20);
+    for (std::size_t i = 0; i < byTier.size(); ++i) {
+        const double chance = kKillCoinRollOdds[i] / 100.0;
+        const double deviation = std::sqrt(kRolls * chance * (1.0 - chance));
+        CHECK_NEAR(byTier[i], kRolls * chance, 5.0 * deviation);
+    }
+}
+
+TEST(kill_coin_rolls_favour_frequent_drops_within_the_same_tier) {
+    const std::string dir = testsupport::tempDir("kill-coin-weights");
+    const test::FixtureContent fixture(dir, R"({
+        "bee": {"name":"Bee", "health":10, "noEggDrop":true},
+        "ant": {"name":"Ant", "health":10, "noEggDrop":true, "spawn_weight":0.5}
+    })", R"({
+        "often": {"name":"Often", "damage":1, "health":1, "size":1},
+        "seldom": {"name":"Seldom", "damage":1, "health":1, "size":1},
+        "unlisted": {"name":"Unlisted", "damage":1, "health":1, "size":1}
+    })");
+    CHECK(fixture.loaded());
+    if (!fixture.loaded()) return;
+    const std::string path = dir + "/mob_drops.json";
+    CHECK(testsupport::writeText(path, R"({
+        "bee": {"drops":[
+            {"itemType":"often", "rarity":"common", "probability":0.6},
+            {"itemType":"seldom", "rarity":"common", "probability":0.2}
+        ]},
+        "ant": {"drops":[
+            {"itemType":"often", "rarity":"common", "probability":0.4, "bonus":true}
+        ]}
+    })"));
+    DropTables drops;
+    std::string error;
+    CHECK(drops.load(content(), path, error));
+    const KillCoinPool pool = buildKillCoinPool(drops);
+    Rng rng(4567);
+    std::vector<int> counts(content().petalCount());
+    constexpr int kRolls = 20000;
+    for (int i = 0; i < kRolls; ++i) {
+        const auto roll = rollKillCoinPetal(rng, pool);
+        CHECK(roll.petalIndex < counts.size());
+        if (roll.petalIndex >= counts.size()) return;
+        ++counts[roll.petalIndex];
+    }
+    // All tiers have the same three petals. The ant contributes 0.5 * 0.4
+    // to Often, and every petal keeps its 0.01 starting weight.
+    CHECK_NEAR(counts[content().petalIndex("often")] / double(kRolls), 0.81 / 1.03, 0.015);
+    CHECK_NEAR(counts[content().petalIndex("seldom")] / double(kRolls), 0.21 / 1.03, 0.015);
+    CHECK_NEAR(counts[content().petalIndex("unlisted")] / double(kRolls), 0.01 / 1.03, 0.005);
 }
 
 // Check that kill coins round trip through the database.

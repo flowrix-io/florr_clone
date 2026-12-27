@@ -33,6 +33,7 @@
 #include "shared/ecs/components/bounty.h"
 #include "shared/ecs/components/mob.h"
 #include "shared/ecs/world.h"
+#include "shared/game/kill_coins.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/npc.h"
 #include "shared/game/skin_likeness.h"
@@ -4297,6 +4298,7 @@ class GameServer : public net::TransportHandler {
     /// seed: a roll must not be predictable from the server's config, and it
     /// must not move what rng_ hands every other system.
     Rng killCoinRng_;
+    KillCoinPool killCoinPool_;
     ByteWriter scratch_;
 
     /// One line broadcastChat sent, kept for sendChatHistory.

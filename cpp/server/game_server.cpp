@@ -63,6 +63,7 @@
 #include "server/cluster/gateway.h"
 #include "server/cluster/linking.h"
 #include "server/cluster/shard.h"
+#include "server/collection_ranks.h"
 #include "server/systems/combat.h"
 #include "server/systems/dungeons.h"
 #include "server/systems/loot.h"
@@ -343,20 +344,21 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     dungeons_ = std::make_unique<DungeonSystem>();
     loot_ = std::make_unique<LootSystem>();
     if (!loot_->loadTables(content(), config.dataDir + "/mob_drops.json", errorOut)) return false;
+    killCoinPool_ = buildKillCoinPool(loot_->dropTables());
     // The NPCs the maps ask for, resolved against the content once. A site
     // that names nothing placeable is reported rather than fatal: the map
     // still plays, it is only missing whoever was meant to stand there.
     npcs_ = std::make_unique<NpcSystem>();
     npcs_->seed(config.worldSeed ^ 0x0DAC1E5EEDull);
-    #if DEBUG
     {
         std::vector<std::string> npcWarnings;
         npcs_->loadSites(worldMaps_, content(), npcWarnings);
+#if DEBUG
         for (const std::string& warning : npcWarnings) {
             contentWarning("[map] %s\n", warning.c_str());
         }
+#endif
     }
-    #endif
     // The Custom mode's own titan, in the middle of its square: no map file
     // draws that ground, so no map can put one there. Its forge is the
     // mode's, apart from the main game's (GameServer::handleTitanForge).
