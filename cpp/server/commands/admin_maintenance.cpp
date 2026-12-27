@@ -291,4 +291,11 @@ void GameServer::AdminCommand::sacrifice() {
     out(server.adminPlaceSacrifice());
 }
 
+// Handle the sacrifice here command.
+// Time O(T), space O(S) (including laySacrificeHere() and out()).
+void GameServer::AdminCommand::sacrificeHere() {
+    // Every tier's, unlike `sacrifice`: it has to be caught.
+    out(server.laySacrificeHere(session));
+}
+
 } // namespace flix

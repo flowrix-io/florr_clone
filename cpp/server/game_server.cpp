@@ -412,6 +412,12 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
         const Session* session = creditedSession(body);
         return session != nullptr ? session->connection : 0;
     };
+    // Check whether a flower's player is a moderator and no admin.
+    // Callback time O(sessions * bytes), space O(1).
+    loot_->playerIsModerator = [this](Entity body) {
+        const Session* session = creditedSession(body);
+        return session != nullptr && chatModerator(*session) && !effectiveAdmin(*session);
+    };
     // On a server of a sharded game, a flower that walked to another server
     // (or is between lives, its row gone home) is still playing: a mob it
     // hurt that dies here after it left pays its share. shBankAbsentLoot
@@ -1180,6 +1186,7 @@ void GameServer::tick(double nowMillis) {
     serviceDiscoveredAreas(nowMillis);
     serviceSacrificeSpawn(nowMillis);
     serviceSacrificeRituals(nowMillis);
+    serviceSacrificeRunners(nowMillis, smoothedDeltaSeconds_);
 
     // BEFORE the reaper. A splitter gives one connection two bodies, and a
     // half that died this tick has to stop being part of the session before

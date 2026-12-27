@@ -636,6 +636,11 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
                 out("You are banned from using admin permissions.");
                 return true;
             }
+            // The one thing in the console that is a moderator's too.
+            if (lowerCase(trimmed(argument)) == "sac_here" && chatModerator(session)) {
+                out(laySacrificeHere(session));
+                return true;
+            }
             // Keep the console hidden from ordinary accounts.
             out("Command does not exist.");
             return true;

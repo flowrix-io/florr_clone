@@ -2934,6 +2934,34 @@ class GameServer : public net::TransportHandler {
     std::string adminPlaceSacrifice();
     /// "A <tier> <mob> has been summoned[ somewhere]!", per recipient: no
     /// "somewhere" for a player standing in the summon's own biome.
+    /// Gives a sacrifice lying on the ground its legs (SacrificeRunner). For
+    /// the ones a command lays; Hel's own never runs.
+    /// Everybody is told which biome it is in and nobody can take it for its
+    /// first fifteen seconds, unless `announced` is false: one that crossed
+    /// from another server, which brings its own wait.
+    /// Let the sacrifice run.
+    /// Time O(bytes + sessions + T), space O(bytes + S).
+    void letSacrificeRun(Entity drop, bool announced = true);
+    /// `/admin sac_here`: a running sacrifice in front of the caller. Every
+    /// admin's, whatever the tier, and the chat moderators', who share one
+    /// cooldown between them all and may not take what one of them laid.
+    /// Returns what to tell the caller.
+    /// Lay a sacrifice here.
+    /// Time O(bytes + sessions + T), space O(bytes + S).
+    std::string laySacrificeHere(Session&);
+    /// How long until a moderator may lay the next one, in milliseconds. In the
+    /// database, so a restart does not end it.
+    /// Get the moderator sacrifice wait.
+    /// Time O(log fields), space O(1).
+    double moderatorSacrificeWait() const;
+    // Start the moderator sacrifice wait.
+    // Time O(bytes), space O(bytes).
+    void startModeratorSacrificeWait(const Session&);
+    /// Moves every running sacrifice away from the nearest player, round walls
+    /// (server/sacrifice_runner.cpp).
+    /// Process the sacrifice runners.
+    /// Time O(runners * (players + cells log cells + T)), space O(cells + S).
+    void serviceSacrificeRunners(double nowMillis, double dt);
     /// Announce the sacrifice summon.
     /// Time O(bytes + T), space O(bytes + S).
     void announceSacrificeSummon(Entity mob, Realm realm);
@@ -3435,7 +3463,8 @@ class GameServer : public net::TransportHandler {
     /// and only at universal, the one there is.
     /// Announce the rare pickup.
     /// Time O(bytes + T), space O(bytes + S).
-    void announceRarePickup(const Session&, std::uint16_t petalIndex, Rarity rarity);
+    void announceRarePickup(const Session&, std::uint16_t petalIndex, Rarity rarity,
+                            bool caught = false);
     /// The world half of a yggdrasil revival has already happened when this is
     /// called; the SESSION half is here -- a body whose death was announced
     /// needs that announcement retracted, or its next death is silent, and the

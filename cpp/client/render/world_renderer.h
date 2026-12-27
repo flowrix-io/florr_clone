@@ -170,6 +170,13 @@ struct DyingDrop {
     /// Only meaningful in the live table: cleared every frame so a drop that
     /// stopped being sent can be told apart from one that is still there.
     bool seenThisFrame = false;
+    /// A sacrifice with legs (net::SpawnSacrificed on a Drop): which way it is
+    /// headed, how far through its stride it is in radians, and how much of a
+    /// run it is in, 0 standing to 1.
+    bool runner = false;
+    double heading = 0;
+    double stride = 0;
+    double pace = 0;
 };
 
 /// A mob the server has already destroyed, kept alive locally for the 200 ms
@@ -1164,6 +1171,12 @@ class WorldRenderer {
     /// Combine the hit.
     /// Time O(hits), space O(1) (amortized).
     static void foldHit(std::vector<HitFlash>& hits, double share);
+    /// The sacrifice that runs away: the drop of blood on its own, no tile
+    /// under it, with arms, legs and a face.
+    /// Render the running sacrifice.
+    /// Time O(1), space O(1).
+    void drawSacrificeRunner(Canvas&, const Camera&, Vec2 at, const DyingDrop&, double scale,
+                             double alpha) const;
     /// Stamps the flashes no frame has drawn yet with this one's clock, and
     /// drops the ones that have run out.
     /// Advance the flashes.

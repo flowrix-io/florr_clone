@@ -155,6 +155,7 @@ void GameServer::AdminCommand::run() {
         {"sacrifice", &AdminCommand::sacrifice},
         {"spawn_sacrifice", &AdminCommand::sacrifice},
         {"spawn-sacrifice", &AdminCommand::sacrifice},
+        {"sac_here", &AdminCommand::sacrificeHere},
     };
 
     const auto route = routes.find(verb);

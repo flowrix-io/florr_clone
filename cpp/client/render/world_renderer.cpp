@@ -368,6 +368,12 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
         }
 
         case net::EntityKind::Drop: {
+            if ((entity.spawnFlags & net::SpawnSacrificed) != 0) {
+                const auto known = knownDrops_.find(entity.netId);
+                drawSacrificeRunner(canvas, camera, at,
+                                    known != knownDrops_.end() ? known->second : DyingDrop{}, 1.0, 1.0);
+                break;
+            }
             // A drop lands with a flourish: it slides in from a random offset
             // and unwinds a random spin over 400 ms, easing out, settling on
             // its own slight tilt rather than perfectly square.
@@ -674,6 +680,10 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         if (entity.kind == net::EntityKind::Player && entity.disguised()) {
             extent = std::max(extent, disguiseRadius(entity));
         }
+        // A sacrifice with legs is drawn well past the drop it is.
+        if (entity.kind == net::EntityKind::Drop && (entity.spawnFlags & net::SpawnSacrificed) != 0) {
+            extent = std::max(extent, kDropBackdropSide);
+        }
         if (!onScreen(at, extent)) return;
 
         if (entity.kind == net::EntityKind::Drop) ++timing_.itemCount;
@@ -828,6 +838,10 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
                 }
                 if (!onScreen(where, kDropBackdropSide)) continue;
                 ++timing_.itemCount;
+                if (drop.runner) {
+                    drawSacrificeRunner(canvas, camera, where, drop, scale, alpha);
+                    continue;
+                }
                 drawDrop(canvas, camera, where, drop.typeIndex, drop.rarity, rotation, scale, alpha,
                          timeSeconds);
             }

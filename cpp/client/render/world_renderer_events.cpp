@@ -102,6 +102,11 @@ constexpr std::size_t kMaxLightningBolts = 96;
 constexpr double kFramesPerSecond = 60.0;
 
 constexpr double kDropSpawnNear = ui::kDropLandNear;
+/// A running sacrifice: the ground one full stride covers, the speed under
+/// which it is standing, and how fast it breaks into a run, per second.
+constexpr double kRunnerStride = 120.0;
+constexpr double kRunnerStandSpeed = 20.0;
+constexpr double kRunnerPaceRate = 10.0;
 constexpr double kDropSpawnSpread = ui::kDropLandSpread;
 
 /// The high rarities glitter, florr's way, read out of its client: the drop
@@ -813,11 +818,24 @@ void WorldRenderer::ingestEvents(WorldView& view) {
         DyingDrop& record = knownDrops_[entity.netId];
         const bool firstSight = record.netId == 0;
         record.netId = entity.netId;
+        record.runner = (entity.spawnFlags & net::SpawnSacrificed) != 0;
+        if (record.runner && !firstSight) {
+            // Its legs turn with the ground it covers, so they never slide.
+            const Vec2 step = entity.position - record.position;
+            const double covered = step.length();
+            const double seconds = clamp(nowSeconds_ - lastIngestSeconds_, 0.0, 0.25);
+            if (seconds > 0.0) {
+                const double running = covered / seconds > kRunnerStandSpeed ? 1.0 : 0.0;
+                record.pace += (running - record.pace) * std::min(1.0, seconds * kRunnerPaceRate);
+                if (running > 0.0) record.heading = step.angle();
+            }
+            record.stride = std::fmod(record.stride + covered / kRunnerStride * kTau, kTau);
+        }
         record.position = entity.position;
         record.typeIndex = entity.typeIndex;
         record.rarity = entity.rarity;
         record.seenThisFrame = true;
-        if (!firstSight) continue;
+        if (!firstSight || record.runner) continue;
 
         DropSpawn spawn;
         spawn.angle = randomUnit() * kTau;
@@ -868,6 +886,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
         if (!sparklingRarity(entity.rarity)) continue;
 
         if (entity.kind == net::EntityKind::Drop) {
+            if ((entity.spawnFlags & net::SpawnSacrificed) != 0) continue;
             for (int i = grainsDue(entity.netId, since, nowSeconds_); i > 0; --i) {
                 pushDropGrain(entity.position, entity.rarity, kDropShimmerBudget);
             }

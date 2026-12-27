@@ -72,6 +72,11 @@ std::string GameServer::commandHelp(const Session& session) const {
         help += "/mod unmute &lt;username&gt; - Let a muted player chat again<br/>";
         help += "/mod muted - List muted accounts<br/>";
         help += "/mod afk &lt;username&gt; - Send a player an AFK check (60s to finish it)<br/>";
+        help += "/admin sac_here - Summon a sacrifice that runs away, in front of you" +
+                std::string(effectiveAdmin(session)
+                                ? ""
+                                : " (one every 32 hours between all moderators, who cannot catch it)") +
+                "<br/>";
         help += "/mod terms - The chat filter: what was changed here, and how to change it<br/>";
         help += "/mod terms list - Every term the filter blocks, and the words it allows<br/>";
         help += "/mod terms block &lt;word&gt; [word|start|anywhere] - Block a term (default: "
@@ -218,7 +223,7 @@ std::string GameServer::commandHelp(const Session& session) const {
         command("update [now|&lt;N&gt;(s|m|h)|status|cancel] - Backs up DB first, then "
                 "installs latest build + restarts (tier 1 only)");
         command("change-maze [next|garden|desert|ocean|&lt;dayNumber&gt;]");
-        command("sacrifice - Lay Hel's Apex Sacrifice now (tiers 1-2)");
+        command("sacrifice - Lay an Apex Sacrifice in Hel that runs away (tiers 1-2)");
         command("generate_code &lt;stars&gt; [maxUses] - Make a star code (tiers 1-2)");
         command("list_codes, delete_code &lt;code&gt; - Star codes (tiers 1-2)");
     }

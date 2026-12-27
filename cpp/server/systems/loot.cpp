@@ -881,9 +881,12 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
     const net::ConnectionId owner = taker != nullptr ? taker->connection : 0;
     // A bot's body carries no connection; see DropItem::humansOnly.
     if (drop->humansOnly && owner == 0) return;
+    if (nowMillis_ < drop->pickableAtMillis) return;
+    if (drop->notForModerators && playerIsModerator && playerIsModerator(player)) return;
     if (!mayPickUp(*drop, player, owner)) return;
 
-    const Pickup pickup{player, drop->configIndex, drop->rarity, drop->fromBoss, at->realm};
+    const Pickup pickup{player, drop->configIndex, drop->rarity, drop->fromBoss, at->realm,
+                        world.has<SacrificeRunner>(candidate)};
     pickups_.push_back(pickup);
     if (onPickup) onPickup(pickup);
 
