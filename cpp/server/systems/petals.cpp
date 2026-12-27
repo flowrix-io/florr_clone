@@ -2196,11 +2196,6 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
         spinScale = -spinScale;
     else if (yinYangs % 3 == 2)
         spinScale = 0.0;
-    // High angular frequencies collapse the spring-followed petals toward
-    // the hub. Bound the finished Admin ring, including stacked Faster petals.
-    if (adminSpin) spinScale = std::clamp(spinScale, -6.0, 6.0);
-    // The lower limit applies to the base rate. Yin Yang can still stop or reverse the ring.
-    aggregate.spinRate = basePetalSpinRate(input ? input->petalSpinFraction : 1.0) * spinScale;
     aggregate.modifiers.hasStardust = stardustBonus > 0.0;
     aggregate.modifiers.speedScale *= bestSpeedBoost + stardustBonus;
     aggregate.modifiers.aggroRangeScale = aggroCut * aggroBoost;
@@ -2227,6 +2222,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
     // build, never a per-slot bonus that a five-petal loadout collects five
     // times over.
     if (const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(player)) {
+        spinScale *= tree->skills.petalRotationScale();
         aggregate.modifiers.damageScale *= tree->skills.statScale(SkillId::Damage);
         // The SAME talent, on a different curve. The reference scales a body
         // slam on the stat table and everything a petal does -- ring contact,
@@ -2245,6 +2241,11 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
         // nothing for a factor to scale.
         aggregate.modifiers.magnetism += tree->skills.magnetismBonus();
     }
+
+    // Bound the finished Admin ring after equipment and talents. At high
+    // angular speeds the spring-followed petals collapse toward the hub.
+    if (adminSpin) spinScale = std::clamp(spinScale, -6.0, 6.0);
+    aggregate.spinRate = basePetalSpinRate(input ? input->petalSpinFraction : 1.0) * spinScale;
 
     // Written wholesale. The component is never edited in place on equip: an
     // incremental version has to unwind exactly what it applied, and one missed

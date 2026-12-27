@@ -577,6 +577,36 @@ TEST(rot_speed_scales_the_modified_ring_and_clumps_without_resetting_their_angle
     }
 }
 
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(petal_rotation_scales_the_equipped_ring_once_and_preserves_yin_yang) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "basic");
+    rig.equip(1, "faster");
+    rig.world.add<PlayerSkillTree>(rig.player).skills.set(SkillId::PetalRotation,
+                                                         rarityIndex(Rarity::Mythic));
+    rig.settleEquips();
+    rig.settleRing();
+    const double rate = kPetalSpinRate * 1.1 * 3.0;
+    const double before = rig.angleOf(rig.petals(0).front());
+    rig.tick(5);
+    CHECK_NEAR(wrapAngle(rig.angleOf(rig.petals(0).front()) - before),
+               rate * net::kTickSeconds * 5, 1e-9);
+
+    rig.equip(2, "yin_yang");
+    rig.tick();
+    CHECK_NEAR(rig.ring().spinRate, -rate, 1e-9);
+    rig.equip(3, "yin_yang");
+    rig.tick();
+    CHECK_NEAR(rig.ring().spinRate, 0.0, 1e-9);
+
+    // The talent cannot push an Admin Faster past the ring's speed limit.
+    rig.unequip(3);
+    rig.equip(1, "faster", Rarity::Admin);
+    rig.tick();
+    CHECK_NEAR(rig.ring().spinRate, -6.0 * kPetalSpinRate, 1e-9);
+}
+
 /// gardn's yin yang (Server/Process/Flower.cc): the number worn, mod 3, turns
 /// the ring with its spin, against it, or not at all, and a bar of nothing
 /// else spins it five times as fast.
