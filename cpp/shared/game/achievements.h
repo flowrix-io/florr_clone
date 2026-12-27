@@ -113,7 +113,7 @@ struct AchievementDef {
 /// own: achievementDisplayOrder). APPEND ONLY between releases, and see the
 /// header on ids.
 inline constexpr AchievementDef kAchievements[] = {
-    // --- First steps --------------------------------------------------------
+    // --- Easy --------------------------------------------------------
     {"first_blood", "Need to Start Somewhere", "Kill your first mob.", Rarity::Common,
      AchievementDifficulty::Easy, AchievementGoal::TotalKills, 1},
     {"level_10", "Sprouting", "Reach level 10.", Rarity::Common, AchievementDifficulty::Easy,
@@ -129,7 +129,7 @@ inline constexpr AchievementDef kAchievements[] = {
     {"dress_up", "Dress Up", "Equip a skin.", Rarity::Common, AchievementDifficulty::Easy,
      AchievementGoal::SkinEquipped, 1},
 
-    // --- Getting stronger ---------------------------------------------------
+    // --- Medium ---------------------------------------------------
     {"level_30", "Getting There", "Reach level 30.", Rarity::Uncommon, AchievementDifficulty::Normal,
      AchievementGoal::Level, 30},
     {"kills_1000", "Bug Squisher", "Kill 1,000 mobs.", Rarity::Uncommon, AchievementDifficulty::Normal,
@@ -151,7 +151,7 @@ inline constexpr AchievementDef kAchievements[] = {
     {"hornet_250", "Hornet Warrior", "Kill 250 Hornets.", Rarity::Uncommon,
      AchievementDifficulty::Normal, AchievementGoal::MobKills, 250, Rarity::Common, "hornet"},
 
-    // --- Seasoned -----------------------------------------------------------
+    // --- Hard -----------------------------------------------------------
     {"level_60", "Old Growth", "Reach level 60.", Rarity::Epic, AchievementDifficulty::Hard,
      AchievementGoal::Level, 60},
     {"kills_10000", "Bug Destroyer", "Kill 10,000 mobs.", Rarity::Epic, AchievementDifficulty::Hard,
@@ -175,7 +175,7 @@ inline constexpr AchievementDef kAchievements[] = {
     {"maze_10", "Lost and Found", "Reach maze level 10.", Rarity::Rare, AchievementDifficulty::Hard,
      AchievementGoal::MazeLevel, 10},
 
-    // --- Veteran ------------------------------------------------------------
+    // --- Expert ------------------------------------------------------------
     {"level_100", "Veteran", "Reach level 100.", Rarity::Legendary, AchievementDifficulty::Expert,
      AchievementGoal::Level, 100},
     {"kills_100000", "Extinction Event", "Kill 100,000 mobs.", Rarity::Legendary,
@@ -193,7 +193,7 @@ inline constexpr AchievementDef kAchievements[] = {
     {"half_done", "Halfway There", "Claim 20 other achievements.", Rarity::Mythic,
      AchievementDifficulty::Expert, AchievementGoal::AchievementsClaimed, 20},
 
-    // --- Legend -------------------------------------------------------------
+    // --- Insane -------------------------------------------------------------
     {"kill_super", "Super Nova", "Kill a Super mob or better.", Rarity::Ultra,
      AchievementDifficulty::Insane, AchievementGoal::KillsAtRarity, 1, Rarity::Super},
     {"petal_super", "A Super Achievement", "Hold a Super petal or better.", Rarity::Super,
@@ -225,15 +225,15 @@ inline constexpr AchievementDef kAchievements[] = {
     {"apex_hoard", "Apex Hoarder", "Hold 5 Apex petals or better, of any kind.", Rarity::Universal,
      AchievementDifficulty::Insane, AchievementGoal::PetalAtRarity, 5, Rarity::Apex, "", true},
     {"infinite_10", "First Footprints", "Be first to discover 10 zones in Infinite with Exploring on.",
-     Rarity::Uncommon, AchievementDifficulty::Easy, AchievementGoal::InfiniteZones, 10},
+     Rarity::Legendary, AchievementDifficulty::Easy, AchievementGoal::InfiniteZones, 10},
     {"infinite_100", "Pathfinder", "Be first to discover 100 zones in Infinite with Exploring on.",
-     Rarity::Rare, AchievementDifficulty::Normal, AchievementGoal::InfiniteZones, 100},
+     Rarity::Mythic, AchievementDifficulty::Normal, AchievementGoal::InfiniteZones, 100},
     {"infinite_500", "Cartographer", "Be first to discover 500 zones in Infinite with Exploring on.",
-     Rarity::Epic, AchievementDifficulty::Hard, AchievementGoal::InfiniteZones, 500},
+     Rarity::Ultra, AchievementDifficulty::Hard, AchievementGoal::InfiniteZones, 500},
     {"infinite_1000", "Trailblazer", "Be first to discover 1,000 zones in Infinite with Exploring on.",
-     Rarity::Legendary, AchievementDifficulty::Expert, AchievementGoal::InfiniteZones, 1000},
+     Rarity::Super, AchievementDifficulty::Expert, AchievementGoal::InfiniteZones, 1000},
     {"infinite_5000", "Beyond the Horizon",
-     "Be first to discover 5,000 zones in Infinite with Exploring on.", Rarity::Super,
+     "Be first to discover 5,000 zones in Infinite with Exploring on.", Rarity::Eternal,
      AchievementDifficulty::Insane, AchievementGoal::InfiniteZones, 5000},
 };
 
