@@ -32,6 +32,7 @@
 #include "server/systems/spawning.h"
 #include "server/text.h"
 #include "shared/ecs/components/replication.h"
+#include "shared/ecs/predicates.h"
 #include "shared/ecs/prefabs/effect.h"
 #include "shared/game/config.h"
 #include "shared/game/rarity.h"
@@ -54,6 +55,10 @@ constexpr double kSacrificeDropLifetimeSeconds = 1e12;
 
 /// The database table the clock is kept in, on the wall clock.
 constexpr const char* kSacrificeTable = "sacrificeSpawn";
+
+/// Where the moderators' last one is kept, and how long it is until the next.
+constexpr const char* kModeratorSacrificeTable = "moderatorSacrifice";
+constexpr double kModeratorSacrificeWaitMillis = 32.0 * 60.0 * 60.0 * 1000.0;
 
 } // namespace
 
@@ -151,11 +156,85 @@ std::string GameServer::adminPlaceSacrifice() {
     const bool lying = sacrificeLying();
     const Entity drop = lying ? sacrificeDrop_ : placeSacrifice();
     if (drop == NULL_ENTITY) return "Found nowhere in " + sacrificeMapLabel(hel) + " to lay it.";
+    // Asked for rather than found: this one has to be caught.
+    if (!lying) letSacrificeRun(drop);
     const Vec2 at = world_.get<Transform>(drop).position;
     char coordinates[64];
     std::snprintf(coordinates, sizeof coordinates, "(%.0f, %.0f)", at.x, at.y);
     return std::string(lying ? "One is already lying in " : "Placed one in ") + sacrificeMapLabel(hel) +
            " at " + coordinates + ".";
+}
+
+// Get the moderator sacrifice wait.
+// Time O(log fields), space O(1).
+double GameServer::moderatorSacrificeWait() const {
+    const double at = database_.storedTable(kModeratorSacrificeTable)["at"].asDouble();
+    if (!(at > 0.0) || !std::isfinite(at)) return 0.0;
+    // A clock set back must not hold them longer than the wait.
+    return clamp(at + kModeratorSacrificeWaitMillis - static_cast<double>(database_.nowMillis()), 0.0,
+                 kModeratorSacrificeWaitMillis);
+}
+
+// Start the moderator sacrifice wait.
+// Time O(bytes), space O(bytes).
+void GameServer::startModeratorSacrificeWait(const Session& session) {
+    Json entry = Json::object();
+    entry["at"] = static_cast<double>(database_.nowMillis());
+    entry["by"] = session.username;
+    database_.rawTable(kModeratorSacrificeTable) = std::move(entry);
+    database_.markDirty();
+}
+
+// Lay a sacrifice here.
+// Time O(bytes + sessions + T), space O(bytes + S).
+std::string GameServer::laySacrificeHere(Session& session) {
+    const bool moderator = !effectiveAdmin(session);
+    if (moderator && !chatModerator(session)) return "Command does not exist.";
+    // A shard's gateway keeps the moderators' clock, and has already asked it
+    // (gwRouteChat).
+    if (moderator && !shard_) {
+        if (const double wait = moderatorSacrificeWait(); wait > 0.0) {
+            const auto minutes = static_cast<long long>(std::ceil(wait / 60000.0));
+            return "A moderator has already summoned a sacrifice. The next one can be summoned in " +
+                   std::to_string(minutes / 60) + "h " + std::to_string(minutes % 60) + "m.";
+        }
+    }
+    const Transform* from = world_.tryGet<Transform>(session.entity);
+    if (!session.playing() || from == nullptr || !isStanding(world_, session.entity) ||
+        !isWorldRealm(from->realm)) {
+        return "You have to be alive in a biome to summon a sacrifice.";
+    }
+    const std::uint16_t petal = content().petalIndex(kSacrificePetalId);
+    if (petal == kInvalidIndex) return "There is no sacrifice petal staged.";
+
+    // Just past the caller's own reach, the way they face; round to either side
+    // of a wall, and under them when they are walled in.
+    const Body* body = world_.tryGet<Body>(session.entity);
+    const double reach = (body != nullptr ? body->radius * 2.0 : 0.0) + 20.0;
+    const Realm realm = from->realm;
+    const Vec2 stand = from->position;
+    const double facing = from->angle;
+    Vec2 at = stand;
+    for (int i = 0; i < 8; ++i) {
+        const double turn = (i % 2 == 0 ? 1.0 : -1.0) * ((i + 1) / 2) * kPi / 4.0;
+        const Vec2 spot = stand + Vec2::fromAngle(facing + turn, reach);
+        if (terrain_->blocked(spot, realm) || terrain_->segmentBlocked(stand, spot, realm)) continue;
+        at = spot;
+        break;
+    }
+    const Entity drop = loot_->spawnDrop(world_, petal, kSacrificeSpawnRarity, at, realm, {});
+    if (drop == NULL_ENTITY) return "A sacrifice cannot be summoned here.";
+    DropItem& item = world_.get<DropItem>(drop);
+    item.singleCopy = true;
+    item.humansOnly = true;
+    item.notForModerators = moderator;
+    world_.get<Lifetime>(drop).remainingSeconds = kSacrificeDropLifetimeSeconds;
+    letSacrificeRun(drop);
+    if (moderator && !shard_) startModeratorSacrificeWait(session);
+    std::printf("[SACRIFICE] %s (%s) laid one in %s at (%.0f, %.0f)\n", session.username.c_str(),
+                moderator ? "moderator" : "admin", biomeOfRealm(realm).c_str(), at.x, at.y);
+    return std::string("Sacrifice summoned. It can be caught in 15 seconds") +
+           (moderator ? ", but not by moderators." : ".");
 }
 
 // Offer the sacrifice.

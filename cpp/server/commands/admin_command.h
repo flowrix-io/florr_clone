@@ -278,6 +278,9 @@ class GameServer::AdminCommand {
     // Handle the sacrifice command.
     // Time O(T), space O(S) (including lacks() and out()).
     void sacrifice();
+    // Handle the sacrifice here command.
+    // Time O(T), space O(S) (including laySacrificeHere() and out()).
+    void sacrificeHere();
 };
 
 } // namespace flix

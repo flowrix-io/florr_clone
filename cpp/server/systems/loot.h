@@ -315,6 +315,8 @@ class LootSystem {
         /// Off an Eternal or Apex: see DropItem::fromBoss.
         bool fromBoss = false;
         Realm sourceRealm = Realm::Overworld; ///< The ground drop's or the corpse's realm.
+        /// It had legs (SacrificeRunner): run down rather than found.
+        bool caught = false;
     };
 
     /// Wire ids for the drops this system creates. Null in a unit test; the
@@ -350,6 +352,10 @@ class LootSystem {
     /// gone body alone, that share could never be seen or picked up by the
     /// body they come back in. The server answers this from Session::lastBody.
     std::function<net::ConnectionId(Entity)> ownerOfGoneBody;
+
+    /// Whether a flower's player is a chat moderator and no admin: who
+    /// DropItem::notForModerators turns away. Null means nobody is.
+    std::function<bool(Entity)> playerIsModerator;
     /// Whether a body that is no longer in the world still makes a kill pay
     /// out, as the credited flower. Null, or false, keeps the reference's
     /// gate: a mob whose credit has left pays nothing. A server of a sharded

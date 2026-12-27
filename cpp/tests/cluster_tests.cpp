@@ -1062,6 +1062,53 @@ TEST(universal_here_routes_to_the_operators_current_shard) {
     CHECK_EQ(c.gateway.database().storedTable("universalBypassRequests").size(),std::size_t(0));
 }
 
+namespace {
+
+// Seed a chat moderator.
+// Time O(bytes * log records), space O(bytes).
+void seedModerator(const std::string& path, const std::string& username, const std::string& password) {
+    flix::testsupport::seedUser(path, username, password);
+    Database db;
+    std::string error;
+    db.load(path, error);
+    db.findUser(username)->chatModerator = true;
+    db.markDirty();
+    db.save();
+}
+
+} // namespace
+
+// Check that the moderators sacrifice wait is one across every server.
+// Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
+TEST(the_moderators_sacrifice_wait_is_one_across_every_server) {
+    // Create the test accounts.
+    // Callback time O(bytes * log records), space O(bytes).
+    Cluster c("cluster-sac-here", 2, [](const std::string& path) {
+        seedModerator(path, "mona", kPassword);
+        seedModerator(path, "mike", kPassword);
+    });
+    CHECK(apart(c));
+    if (!c.ready) return;
+    NetClient first, second;
+    CHECK(c.signIn(first, "mona"));
+    CHECK(c.signIn(second, "mike"));
+    CHECK(c.join(first, {&second}));
+    CHECK(c.join(second, {&first}, "desert"));
+    first.sendChat("/admin sac_here");
+    CHECK(c.stepUntil({&first, &second}, [&] { return heard(first, "Sacrifice summoned."); }));
+    CHECK(c.stepUntil({&first, &second}, [&] { return heard(second, "A sacrifice has spawned in"); }));
+    second.sendChat("/admin sac_here");
+    CHECK(c.stepUntil({&first, &second}, [&] { return heard(second, "A moderator has already summoned"); }));
+    int runners = 0;
+    for (const auto& server : c.servers) {
+        Query<SacrificeRunner> running{server->world()};
+        // Count the running sacrifices.
+        // Callback time O(1), space O(1).
+        running.each([&](Entity, SacrificeRunner&) { ++runners; });
+    }
+    CHECK_EQ(runners, 1);
+}
+
 // Check that players online counts a sharded game and lets go of who left.
 // Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
 TEST(players_online_counts_a_sharded_game_and_lets_go_of_who_left) {

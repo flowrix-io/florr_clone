@@ -1129,6 +1129,9 @@ enum SpawnFlags : std::uint8_t {
     /// A mob a sacrifice summoned -- or a body segment or ring seed of one. It
     /// keeps its colour under its ritual's grey star, which greys every other
     /// mob under it. (Version 52.)
+    ///
+    /// On a Drop, which nothing summons: a sacrifice that runs away, drawn as
+    /// the drop of blood itself, with limbs and a face, and not as an item tile.
     SpawnSacrificed = 1 << 7,
 };
 

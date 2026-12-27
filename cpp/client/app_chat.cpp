@@ -532,7 +532,8 @@ constexpr ChatCommand kChatCommands[] = {
      kForAdmins},
     {"/admin change-maze", "Change the maze: change-maze [next|garden|desert|ocean|<dayNumber>]",
      kForAdmins},
-    {"/admin sacrifice", "Lay Hel's Apex Sacrifice now, or say where it lies", kForAdmins},
+    {"/admin sac_here", "Summon a running sacrifice in front of you (moderators: one every 32h)", kForMods},
+    {"/admin sacrifice", "Lay an Apex Sacrifice in Hel that runs away, or say where one is", kForAdmins},
     {"/level-from-string", "Show what level a player named <name> would roll", kForAll},
     {"/loadout-from-string", "Show the loadout a player named <name> would roll", kForAll},
 };

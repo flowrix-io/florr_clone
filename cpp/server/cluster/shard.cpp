@@ -1380,6 +1380,9 @@ std::string GameServer::shTakeDrops(const std::vector<Realm>& realms) {
         row["single"] = Json(item.singleCopy);
         row["humans"] = Json(item.humansOnly);
         row["sacrifice"] = Json(e == sacrificeDrop_);
+        row["runs"] = Json(world_.has<SacrificeRunner>(e));
+        row["notMods"] = Json(item.notForModerators);
+        row["heldFor"] = Json(std::max(0.0, item.pickableAtMillis - clockMillis_));
         // Reserved by connection, which is the same number on every server; a
         // claim with none was a bot's, and no bot crosses.
         // Get the owners.
@@ -1427,9 +1430,12 @@ void GameServer::shPlaceDrops(const std::string& text) {
         item.eligible = std::move(eligible);
         item.singleCopy = row["single"].asBool();
         item.humansOnly = row["humans"].asBool();
+        item.notForModerators = row["notMods"].asBool();
+        if (row["heldFor"].asDouble() > 0.0) item.pickableAtMillis = clockMillis_ + row["heldFor"].asDouble();
         item.pickedUpBy = claims(row["taken"]);
         world_.get<Lifetime>(drop).remainingSeconds = row["left"].asDouble();
         if (row["sacrifice"].asBool()) sacrificeDrop_ = drop;
+        if (row["runs"].asBool()) letSacrificeRun(drop, false);
     }
 }
 

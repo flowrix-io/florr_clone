@@ -1221,6 +1221,20 @@ bool GameServer::gwRouteChat(Session& session, net::Connection& connection, Byte
         gwForward(session, slot, frame);
         return true;
     }
+    if ((verb == "/admin" || verb == "/cmd") && words.size() == 2 &&
+        lowerCase(words[1]) == "sac_here" && !effectiveAdmin(session) && chatModerator(session)) {
+        // The one console command that is a moderator's too. Their cooldown is
+        // one for the whole game, so it is asked and spent here, whichever
+        // server the flower is on; what cannot go out is answered here as well
+        // (laySacrificeHere).
+        if (e.slot == 0 || !e.state.playing || e.state.dead || !isWorldRealm(e.state.realm) ||
+            moderatorSacrificeWait() > 0.0) {
+            return false;
+        }
+        startModeratorSacrificeWait(session);
+        gwForward(session, e.slot, frame);
+        return true;
+    }
     if ((verb == "/admin" || verb == "/cmd") && words.size() > 1 && effectiveAdmin(session)) {
         words.erase(words.begin());
         const int slot = gwServerForCommand(session, words);
@@ -1275,7 +1289,7 @@ int GameServer::gwServerForCommand(Session& session, const std::vector<std::stri
         return target != nullptr && target->elsewhere.slot != 0 ? target->elsewhere.slot : e.slot;
     };
     if (any({"spawn", "spawn_npc", "start_waves", "stop_waves", "control", "release", "god",
-             "invulnerable", "phase"})) {
+             "invulnerable", "phase", "sac_here"})) {
         return e.slot;
     }
     if (any({"kill", "revive"}) && words.size() == 2 && lowerCase(words[1]) == "all") return -1;

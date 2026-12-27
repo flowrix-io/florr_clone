@@ -242,6 +242,7 @@ add_library(flix_server STATIC
   server/replication.cpp
   server/session.cpp
   server/sacrifice.cpp
+  server/sacrifice_runner.cpp
   server/universal_participation.cpp
   server/universal_spawn.cpp
   server/universal_phases.cpp
