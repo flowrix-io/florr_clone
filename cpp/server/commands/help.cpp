@@ -21,6 +21,16 @@ std::string GameServer::commandHelp(const Session& session) const {
             "roll <br/>";
     help += "/loadout-from-string &lt;name&gt; - Show the loadout a bot named &lt;name&gt; "
             "would roll <br/>";
+    help += "<br/><b>Friend commands:</b><br/>";
+    help += "/friend &lt;username&gt; - Send a friend request, or accept theirs<br/>";
+    help += "/friend-accept / /friend-decline &lt;username&gt; - Respond to a friend request<br/>";
+    help += "/friend-star &lt;username&gt; - Star or unstar a friend: starred friends can see your "
+            "private profile<br/>";
+    help += "/friend-list - List your friends<br/>";
+    help += "/friend-menu - Toggle the friends menu<br/>";
+    help += "/unfriend &lt;username&gt; - Remove a friend<br/>";
+    help += "/block &lt;username&gt; / /unblock &lt;username&gt; - Hide or show a player's messages<br/>";
+    help += "/block-list - List the players you blocked<br/>";
     help += "<br/><b>Squad commands (groups of " + std::to_string(kMaxSquadSize) +
             ", share loot as one instance):</b><br/>";
     help += "/squad-create [public|private] - Create a new squad (defaults to private)<br/>";

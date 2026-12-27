@@ -99,6 +99,7 @@ const std::array<MenuMeta, kMenuCount> kMenus = {{
     {"Profile", Key::Unknown},
     {"Achievements", Key::Unknown},
     {"Admin Log", Key::Unknown},
+    {"Friends", Key::Unknown},
 }};
 
 /// Every rebindable action, indexed by ControlAction, in the browser's
@@ -892,6 +893,8 @@ bool ClientSettings::load(const std::string& path) {
             showAdminsOnLeaderboard = number != 0;
         else if (key == "changelogSeen")
             changelogSeen = number;
+        else if (key == "craftNotices")
+            craftNotices = std::clamp(int(number), 0, 0xF);
         else if (key == "zoom")
             zoom = clamp(std::atof(value.c_str()), kMinZoom, kMaxZoom);
         else if (key == "smoothing")
@@ -1002,6 +1005,7 @@ bool ClientSettings::save(const std::string& path) const {
          << "debugButton " << (showDebugButton ? 1 : 0) << '\n'
          << "adminsOnBoard " << (showAdminsOnLeaderboard ? 1 : 0) << '\n'
          << "changelogSeen " << changelogSeen << '\n'
+         << "craftNotices " << craftNotices << '\n'
          << "zoom " << zoom << '\n'
          << "smoothing " << interpolation << '\n'
          << "renderScale " << renderScale << '\n'
@@ -1123,6 +1127,9 @@ void MenuSystem::toggle(MenuId id) {
             break;
         case MenuId::Guild:
             guild_.reset();
+            break;
+        case MenuId::Friends:
+            friends_.reset();
             break;
         case MenuId::Debug:
             debug_.reset();
@@ -1472,6 +1479,8 @@ Rect MenuSystem::panelBounds(MenuId id, int viewWidth, int viewHeight) {
             return NotificationsPanel::bounds(viewWidth, viewHeight);
         case MenuId::Guild:
             return GuildPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Friends:
+            return FriendsPanel::bounds(viewWidth, viewHeight);
         case MenuId::Debug:
             return DebugPanel::bounds(viewWidth, viewHeight);
         case MenuId::AdminDb:
@@ -1529,6 +1538,7 @@ const std::array<MenuSystem::StripSlot, kStripSlotCount>& MenuSystem::strip() {
         {MenuId::Leaderboard, A::OpenMenu, "leaderboard", true, 0xE8A023u},
         {MenuId::Achievements, A::OpenMenu, "achievements", true, kAchievementsSkin.fill},
         {MenuId::Guild, A::OpenMenu, "guild", true, 0x27DADEu},
+        {MenuId::Friends, A::OpenMenu, "friends", true, kFriendsSkin.fill},
         {MenuId::Skins, A::OpenMenu, "skins", true, 0xC45CFFu},
         // The gallery card's own yellow (kGallerySkin).
         {MenuId::Gallery, A::OpenMenu, "mob_gallery", true, kGallerySkin.fill},
@@ -1595,7 +1605,7 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
         else if (slot.menu == MenuId::Account)
             visible[static_cast<std::size_t>(i)] = accountSlotShown_ && !inGame_;
         // Progress is an account's, so there is nothing to show without one.
-        else if (slot.menu == MenuId::Achievements)
+        else if (slot.menu == MenuId::Achievements || slot.menu == MenuId::Friends)
             visible[static_cast<std::size_t>(i)] = accountSlotShown_;
         else
             visible[static_cast<std::size_t>(i)] = true;
@@ -1780,6 +1790,7 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
         // so nothing of it falls off the top.
         const int badge = slot.menu == MenuId::Notifications  ? notificationsUnread_
                           : slot.menu == MenuId::Achievements ? achievementsClaimable_
+                          : slot.menu == MenuId::Friends      ? friendRequests_
                                                               : 0;
         if (badge > 0) {
             const Vec2 at{r.right() + kBadgeOverhang - kBadgeRadius,
@@ -3624,6 +3635,9 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
         case MenuId::Guild:
             keepOpen = guild_.render(ctx);
             break;
+        case MenuId::Friends:
+            keepOpen = friends_.render(ctx);
+            break;
         case MenuId::Debug:
             keepOpen = debug_.render(ctx);
             break;
@@ -3658,6 +3672,7 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
     // its own panel on the same click, so the request would never survive to
     // be read if it were picked up after that early return.
     if (ctx.logoutRequested) logoutRequested_ = true;
+    if (!ctx.whisperTo.empty()) whisperTo_ = ctx.whisperTo;
     if (ctx.adminGrantRequested) adminGrantRequested_ = true;
     if (ctx.creationRequest) creationRequest_ = std::move(ctx.creationRequest);
 
@@ -3755,6 +3770,7 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
         net.requestNotifications(kNotificationPage, 0);
     }
     notificationsUnread_ = notificationsUnread(net, settings_);
+    friendRequests_ = static_cast<int>(net.friends().requests.size());
 
     // Kills, levels and drops move achievement progress while the panel is
     // shut, so the badge is refreshed on a slow clock of its own; the panel

@@ -647,6 +647,17 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
         return;
     }
 
+    // One player's forge keeps everybody else's off the same petal for a
+    // while. An admin's is outside the rule, as it is outside the one below,
+    // and so is the Custom mode's titan, which forges for the mode alone.
+    const bool tracked = tracksUniversals(session.userId);
+    const bool waits = tracked && !session.customRun;
+    if (const double left = waits ? forgeCooldownLeft(product) : 0.0; left > 0.0) {
+        reply(false, "The Universal " + productName + " was just forged. Try again in " +
+                         titanForgeWaitText(left) + ".");
+        return;
+    }
+
     // Five apex in, one universal out, every time: there is no roll to lose,
     // and so nothing to hand back.
     if (!takeFromInventory(record, petalIndex, Rarity::Apex, kTitanForgeCost)) {
@@ -657,7 +668,7 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
     }
     giveToInventory(record, product, Rarity::Universal, 1);
     database_.markDirty();
-    const bool tracked = tracksUniversals(session.userId);
+    if (waits) startForgeCooldown(product, session.username);
     std::printf("[TITAN] %s forged a universal %s%s\n", session.username.c_str(),
                 content().petal(product).id.c_str(), tracked ? "" : " (admin, untracked)");
 
@@ -703,11 +714,7 @@ void GameServer::handleTitanHolder(Session& session, net::Connection& connection
     session.nextTitanQueryMillis = clockMillis_ + kTitanHolderQueryMillis;
     if (session.customRun) {
         // The Custom mode's titan names the mode's holder, never an account.
-        ByteWriter w;
-        w.u8(static_cast<std::uint8_t>(net::ServerMessage::TitanHolder));
-        w.u16(petalIndex);
-        w.str(customUniversalHolderName(petalIndex));
-        connection.send(w);
+        sendTitanHolder(connection, petalIndex, customUniversalHolderName(petalIndex), 0.0);
         return;
     }
     if (shard_) {
@@ -715,11 +722,50 @@ void GameServer::handleTitanHolder(Session& session, net::Connection& connection
         return;
     }
 
+    sendTitanHolder(connection, petalIndex, universalHolderName(petalIndex),
+                    forgeCooldownLeft(petalIndex));
+}
+
+// Send the titan holder.
+// Time O(bytes + frames), space O(bytes).
+void GameServer::sendTitanHolder(net::Connection& connection, std::uint16_t petalIndex,
+                                 const std::string& holder, double waitMillis) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::TitanHolder));
     w.u16(petalIndex);
-    w.str(universalHolderName(petalIndex));
+    w.str(holder);
+    w.u32(static_cast<std::uint32_t>(std::ceil(std::max(0.0, waitMillis) / 1000.0)));
     connection.send(w);
+}
+
+// Get the forge cooldown left.
+// Time O(bytes * log fields), space O(1).
+double GameServer::forgeCooldownLeft(std::uint16_t petalIndex) const {
+    if (petalIndex >= content().petalCount()) return 0.0;
+    const Json& forged = database_.storedTable(kUniversalForgesTable)[content().petal(petalIndex).id];
+    double at = forged["at"].asDouble();
+    // A shard's own forge, before the gateway's table has come back with it.
+    const auto here = forgedHere_.find(petalIndex);
+    if (here != forgedHere_.end()) at = std::max(at, here->second);
+    if (!(at > 0.0) || !std::isfinite(at)) return 0.0;
+    const double left = at + kTitanForgeCooldownMillis - static_cast<double>(database_.nowMillis());
+    // A clock set back must not lock a petal for longer than the cooldown.
+    return clamp(left, 0.0, kTitanForgeCooldownMillis);
+}
+
+// Start the forge cooldown.
+// Time O(bytes * log fields), space O(bytes).
+void GameServer::startForgeCooldown(std::uint16_t petalIndex, const std::string& username) {
+    if (petalIndex >= content().petalCount()) return;
+    const double now = static_cast<double>(database_.nowMillis());
+    forgedHere_[petalIndex] = now;
+    // The gateway keeps the table and hands it round (sharedTable).
+    if (shard_) return;
+    Json forged = Json::object();
+    forged["at"] = now;
+    forged["by"] = username;
+    database_.rawTable(kUniversalForgesTable)[content().petal(petalIndex).id] = std::move(forged);
+    database_.markDirty();
 }
 
 // Check the tracks universals.

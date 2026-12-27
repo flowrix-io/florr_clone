@@ -99,6 +99,9 @@ enum class MenuId : std::uint8_t {
     /// Opened by the server's answer to `/admin history` and by nothing else:
     /// it is on no strip button, and its key is unbound and not rebindable.
     AdminHistory,
+    /// Friends and the block list. On the top strip beside the guild's; its
+    /// key is unbound and not rebindable.
+    Friends,
     Count,
 };
 
@@ -199,7 +202,7 @@ inline constexpr const char* kDiscordInvite = "https://discord.gg/mDQRVWeEq5";
 /// bottom-left one. Not every one is shown at once -- see drawIconStrip -- and
 /// two of the top row open no panel (Discord is a link and exit leaves the
 /// game), so this is not `kMenuCount`.
-inline constexpr int kStripSlotCount = 17;
+inline constexpr int kStripSlotCount = 18;
 
 /// The range ClientSettings::zoom is held to, and how far one press of a zoom
 /// key moves it. The step is the browser's own ZOOM_STEP; the range is this
@@ -347,6 +350,9 @@ struct ClientSettings {
     /// rides in the settings file with everything else. Server ids carry no
     /// whitespace, which is what lets them share this file's key/value lines.
     std::vector<std::string> readNotifications;
+    /// Which crafts the notifications list, a bit to a tier: Super, Eternal,
+    /// Apex, Universal. Every other kind of notice is always listed.
+    int craftNotices = 0xF;
     /// Petal TYPES the player starred from the inventory's right-click menu,
     /// by config id (whitespace-free, like the notification ids above), in the
     /// order they were starred. The inventory puts them ahead of everything
@@ -552,6 +558,8 @@ struct MenuContext {
     /// app's business -- it owns the stored token and the screen -- so the
     /// panel only says that it was asked for.
     bool logoutRequested = false;
+    /// Set by a friend's DM button: the player to open the chat on, whispering.
+    std::string whisperTo;
     /// Whether this build can make its own player an admin, which is true of
     /// the offline page and nothing else -- see AppConfig::setAdmin. The
     /// settings panel draws its local Admin toggle only when this is set.
@@ -1902,6 +1910,24 @@ class GuildPanel {
     ui::Scroller scroll_;
 };
 
+/// The player's friends, whoever is asking to be one, and the block list: the
+/// guild card with a flower and buttons on every row. See menu_friends.cpp.
+class FriendsPanel {
+  public:
+    // Render the friends panel.
+    // Time O(entries log entries + T), space O(entries + S) (amortized).
+    bool render(MenuContext&);
+    // Reset the friends panel.
+    // Time O(1), space O(1).
+    void reset();
+    // Find the bounds of the friends panel.
+    // Time O(1), space O(1).
+    static Rect bounds(int viewWidth, int viewHeight);
+
+  private:
+    ui::Scroller scroll_;
+};
+
 /// The admin's poll form, opened only by /admin createpoll. Results are on the
 /// leaderboard's Polls tab (renderPollResults).
 class PollCreatorPanel {
@@ -2283,6 +2309,12 @@ class MenuSystem {
         return requested;
     }
 
+    /// Who a friend's DM button asked to whisper to, or empty; read and
+    /// cleared by the app the same way.
+    /// Take the whisper request.
+    /// Time O(bytes), space O(bytes).
+    std::string takeWhisperRequest() { return std::exchange(whisperTo_, {}); }
+
     /// Set when Settings' Log Out was clicked, read and cleared by the app the
     /// same way the exit request is.
     /// Take the logout request.
@@ -2640,6 +2672,9 @@ class MenuSystem {
     bool inGame_ = false;
     bool exitRequested_ = false;
     bool logoutRequested_ = false;
+    std::string whisperTo_;
+    /// Unanswered friend requests, for the badge on the friends button.
+    int friendRequests_ = 0;
     bool adminGrantOffered_ = false;
     bool adminGrantRequested_ = false;
     bool creationInstallOffered_ = false;
@@ -2845,6 +2880,7 @@ class MenuSystem {
     AccountPanel account_;
     NotificationsPanel notifications_;
     GuildPanel guild_;
+    FriendsPanel friends_;
     PollCreatorPanel pollCreator_;
     AdminHistoryPanel adminHistory_;
     PlayerProfilePanel playerProfile_;

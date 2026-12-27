@@ -93,6 +93,14 @@ bool GameServer::handleChannelCommand(Session& session, net::Connection& connect
             out("You cannot whisper to yourself.");
             return true;
         }
+        if (hasBlocked(target->userId, session.userId)) {
+            out("<b>" + escapedMarkup(target->username) + "</b> is not taking messages from you.");
+            return true;
+        }
+        if (hasBlocked(session.userId, target->userId)) {
+            out("You have blocked <b>" + escapedMarkup(target->username) + "</b>. Use /unblock first.");
+            return true;
+        }
         if (!canSend()) return true;
         std::string said = message;
         if (!screenChatLine(session, connection, net::ChatChannel::Whisper, target->username, said)) {

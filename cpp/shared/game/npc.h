@@ -170,6 +170,22 @@ inline std::string titanMemoryText(const std::string& holder) {
     return "\"Ah, I remember forging that petal for a flower named " + holder + "...\"";
 }
 
+/// How long nobody can forge a petal again once a player has: the holder is
+/// sure of their universal for this long.
+inline constexpr double kTitanForgeCooldownMillis = 32.0 * 60.0 * 60.0 * 1000.0;
+
+/// What is left of that, as the titan's menu and its refusal both say it:
+/// "31h 59m", or "4m 10s" in the last hour.
+/// Format the titan forge wait.
+/// Time O(1), space O(1).
+inline std::string titanForgeWaitText(double millis) {
+    const long long seconds = static_cast<long long>(std::ceil(std::max(0.0, millis) / 1000.0));
+    if (seconds >= 3600) {
+        return std::to_string(seconds / 3600) + "h " + std::to_string(seconds / 60 % 60) + "m";
+    }
+    return std::to_string(seconds / 60) + "m " + std::to_string(seconds % 60) + "s";
+}
+
 /// The most recipes one assembler's `npc.recipes` may list -- a recipe goes
 /// on the wire as a u8 index -- and the most different petals one recipe may
 /// take and make: florr's recipe records hold five of each.

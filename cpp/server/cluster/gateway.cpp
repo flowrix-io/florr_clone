@@ -80,7 +80,7 @@ ByteReader frameBody(const ByteReader& frame) {
 /// Check the shared table.
 /// Time O(1), space O(1).
 bool sharedTable(const std::string& key) {
-    return key == "guilds" || key == "chatTerms";
+    return key == "guilds" || key == "chatTerms" || key == kUniversalForgesTable;
 }
 
 /// The ones a biome's server WRITES, sent with the biome and written back by
@@ -423,7 +423,7 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
         w.u16(ownPort);
         w.u16(config_.port);
         gwSend(slot, w);
-        for (const char* key : {"guilds", "chatTerms"}) {
+        for (const char* key : {"guilds", "chatTerms", kUniversalForgesTable}) {
             const Json& table = std::as_const(database_).storedTable(key);
             if (table.isNull()) continue;
             ByteWriter t = begin(ToServer::Table);
@@ -725,6 +725,7 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             if (!reader.ok()) break;
             takeUniversals(petal, user);
             universalHolders_[petal] = HolderMemo{username, clockMillis_};
+            startForgeCooldown(petal, username);
             gwPassEdits();
             break;
         }
@@ -744,11 +745,7 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             net::Connection* client = listener_.find(id);
             if (!reader.ok() || clientOf(id) == nullptr || client == nullptr) break;
             if (petal >= content().filePetalCount()) break;
-            ByteWriter w;
-            w.u8(static_cast<std::uint8_t>(net::ServerMessage::TitanHolder));
-            w.u16(petal);
-            w.str(universalHolderName(petal));
-            client->send(w);
+            sendTitanHolder(*client, petal, universalHolderName(petal), forgeCooldownLeft(petal));
             break;
         }
         case ToGateway::CreditKill: {

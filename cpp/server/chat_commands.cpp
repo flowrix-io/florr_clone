@@ -610,6 +610,7 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
     }
 
     if (handleChannelCommand(session, connection, verb, argument)) return true;
+    if (handleFriendCommand(session, connection, verb, argument)) return true;
 
     // Accept both /squad invite and /squad-invite.
     if (verb == "/squad" || verb.rfind("/squad-", 0) == 0) {

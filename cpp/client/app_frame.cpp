@@ -449,6 +449,9 @@ void App::handleMenuRequests(bool inWorld) {
     menus_.setNearbyNpc(standingSomewhere ? nearbyNpc(net_.view().selfDrawnPosition()) : NearbyNpc{});
     if (menus_.takeExitRequest() && inWorld) leaveToTitle();
     if (menus_.takeLogoutRequest()) logout();
+    if (const std::string partner = menus_.takeWhisperRequest(); !partner.empty()) {
+        openWhisperTo(partner);
+    }
     if (menus_.takeDummyDpsClearRequest()) renderer_.clearDummyDps();
     if (menus_.takeAdminGrantRequest() && config_.setAdmin) {
         adminToggleTarget_ = !net_.isSkinAdmin();

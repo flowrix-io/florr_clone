@@ -129,6 +129,7 @@ void GameServer::welcomeSignedIn(Session& session, net::Connection& connection) 
     sendFullProfile(session, connection);
     sendSkinCatalog(session, connection);
     sendGuildState(session, connection);
+    sendFriendsState(session, connection);
     sendChatHistory(session, connection);
     sendTrialProgress(session, &connection);
     sendAchievements(session, connection);

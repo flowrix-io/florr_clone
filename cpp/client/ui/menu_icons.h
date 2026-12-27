@@ -78,6 +78,8 @@ inline constexpr IconSource
                 // The Account button's: a head and shoulders, drawn here like the crown,
                 // because the browser build had no account panel to have an icon for.
                 {"account", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\"><g><circle cx=\"256\" cy=\"152\" r=\"104\" fill=\"#fff\"></circle><path d=\"M56 468 C56 348 148 288 256 288 C364 288 456 348 456 468 Z\" fill=\"#fff\"></path></g></svg>"},
+                // The friends button's: two of the account button's head and shoulders.
+                {"friends", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\"><g><circle cx=\"348\" cy=\"168\" r=\"72\" fill=\"#fff\"></circle><path d=\"M336 432 L484 432 C484 330 428 272 348 272 C330 272 314 275 300 281 C326 318 338 370 336 432 Z\" fill=\"#fff\"></path><circle cx=\"180\" cy=\"168\" r=\"88\" fill=\"#fff\"></circle><path d=\"M28 432 C28 332 92 280 180 280 C268 280 300 332 300 432 Z\" fill=\"#fff\"></path></g></svg>"},
                 // The achievements button's: the Trial Grounds' game-icons.net lorc/trophy
                 // (see the header comment), widened to a square like the others.
                 {"achievements",
