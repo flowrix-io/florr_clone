@@ -375,7 +375,7 @@ const net::AdminDashboardPlayer* selectedRow(const AdminDashboardState& d, const
 /// Time O(bytes), space O(1).
 std::string controlHint(const NetClient& net, const net::AdminDashboardPlayer& row) {
     if (net.controllingFlower()) return "Release the flower you are steering first.";
-    if (row.username == net.profile().username) return "That is you.";
+    if (row.username == net.profile().username) return "You cannot do that to yourself.";
     if ((row.flags & net::AdminDashboardDead) != 0) return "That flower is dead.";
     if ((row.flags & net::AdminDashboardControlled) != 0) return "Somebody is steering it already.";
     if ((row.flags & net::AdminDashboardControlling) != 0) {

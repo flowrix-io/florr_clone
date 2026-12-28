@@ -50,7 +50,7 @@ TEST(a_friend_request_is_accepted_and_shown_to_both_players) {
     const std::vector<NetClient*> all{&ann, &bob};
 
     CHECK(answers(h, all, ann, "/friend nobody", "No player named"));
-    CHECK(answers(h, all, ann, "/friend ann", "That is you"));
+    CHECK(answers(h, all, ann, "/friend ann", "You cannot do that to yourself."));
     CHECK(answers(h, all, ann, "/friend-accept bob", "has not sent you a friend request"));
     // Any capitalisation of a name is that account.
     CHECK(answers(h, all, ann, "/friend BOB", "Friend request sent to <b>bob</b>"));

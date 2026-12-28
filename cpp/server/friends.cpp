@@ -233,7 +233,7 @@ bool GameServer::handleFriendCommand(Session& session, net::Connection& connecti
         return true;
     }
     if (found->id == me) {
-        out("That is you.");
+        out("You cannot do that to yourself.");
         return true;
     }
     const std::string them = found->id;
