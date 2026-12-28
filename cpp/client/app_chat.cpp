@@ -413,6 +413,7 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin arena", "Host games: bring/return/map/empty/build/wall/floor/pvp", kForAdmins},
     {"/admin phase", "Toggle walking through walls: [on|off|toggle]", kForAdmins},
     {"/admin give_xp", "Give XP: <amount> [username], default yourself", kForAdmins},
+    {"/admin alt", "Replace level and inventory with level-289 alt kit: [username]", kForAdmins},
     {"/admin give",
      "Give petals: /admin give <player> <item> <rarity> [amount], or /admin give all <rarity> <amount> [player] [--exclude <petal> ...]",
      kForAdmins},

@@ -181,6 +181,12 @@
         "noEggDrop": true,
         "no_mob_collision": true,
         "queen": "queen_ant",
+        "death_spawn": {
+            "mobType": "digger",
+            "chance": 0.1,
+            "count": 1,
+            "sameRarity": true
+        },
         "hole": true,
         "initial_spawns": [
             "baby_ant",
@@ -263,6 +269,12 @@
         "noEggDrop": true,
         "no_mob_collision": true,
         "queen": "soldier_fire_ant",
+        "death_spawn": {
+            "mobType": "digger",
+            "chance": 0.05,
+            "count": 1,
+            "sameRarity": true
+        },
         "hole": true,
         "intangible": true,
         "ambush": {
@@ -2020,6 +2032,8 @@
         "image": "$flower",
         "ai_type": "hostile",
         "digger_ai": true,
+        "petHealthScale": 1.5,
+        "petDamageScale": 5,
         "range": 600,
         "hideRotation": true
     },
@@ -2608,6 +2622,12 @@
         "noEggDrop": true,
         "no_mob_collision": true,
         "queen": "termite_overmind",
+        "death_spawn": {
+            "mobType": "digger",
+            "chance": 0.1,
+            "count": 1,
+            "sameRarity": true
+        },
         "hole": true,
         "intangible": true,
         "dungeon": {

@@ -178,6 +178,8 @@ class GameServer::AdminCommand {
     // Give the XP.
     // Time O(bytes + T), space O(bytes + S).
     void giveXp();
+    // Replace overworld XP and possessions with the randomized level-289 kit.
+    void alt();
     // Give the petals.
     // Time O(n^3 + T), space O(bytes + S).
     void givePetals();

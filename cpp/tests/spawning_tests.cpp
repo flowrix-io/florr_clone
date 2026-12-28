@@ -9021,3 +9021,71 @@ TEST(shipped_hel_runs_at_1_2x_with_a_thinner_mythic_ring_and_ultra_pit) {
     }
     CHECK_EQ(thinned, 26);
 }
+
+TEST(digger_death_spawns_use_nest_chances_and_preserve_exact_rarity) {
+    const auto digger = shipped().mobIndex("digger");
+    struct NestCase { const char* id; double chance; };
+    for (const auto nestCase : {NestCase{"ant_hole", 0.10},
+                               NestCase{"termite_mound", 0.10},
+                               NestCase{"fire_ant_hole", 0.05}}) {
+        const auto hole = shipped().mobIndex(nestCase.id);
+        const auto& spec = shipped().mob(hole).deathSpawn;
+        CHECK(spec.present);
+        CHECK(spec.sameRarity);
+        CHECK_EQ(spec.mobIndex, digger);
+        CHECK_EQ(spec.count, 1);
+        CHECK_NEAR(spec.chance, nestCase.chance, 1e-12);
+        // Exercise rolls below both thresholds, between 5% and 10%, and above both.
+        // Re-seed after creating the nest so its ordinary escorts cannot affect the roll.
+        for (int band = 0; band < 3; ++band) {
+            const double lower = band == 0 ? 0.0 : band == 1 ? 0.05 : 0.10;
+            const double upper = band == 0 ? 0.05 : band == 1 ? 0.10 : 1.0;
+            std::uint64_t seed = 0;
+            for (; seed < 10000; ++seed) {
+                Rng probe(seed);
+                const double roll = probe.unit();
+                if (roll >= lower && roll < upper) break;
+            }
+            CHECK(seed < 10000);
+            const int expected = band == 0 || (band == 1 && nestCase.chance == 0.10) ? 1 : 0;
+            for (int tier = rarityIndex(Rarity::Common); tier <= rarityIndex(Rarity::Universal); ++tier) {
+                Sim sim;
+                const auto rarity = static_cast<Rarity>(tier);
+                const Entity nest = rarity == Rarity::Universal
+                    ? sim.spawner.spawnUniversalMobHere(sim.world, sim.terrain, shipped(), hole,
+                                                        kCentre, Realm::Overworld, sim.now, sim.rng)
+                    : sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), hole,
+                                          rarity, kCentre, Realm::Overworld, sim.now, sim.rng);
+                CHECK(nest != NULL_ENTITY);
+                if (nest == NULL_ENTITY) continue;
+                const auto countDiggers = [&] {
+                    int count = 0;
+                    Query<MobType> mobs{sim.world};
+                    mobs.each([&](Entity entity, MobType& type) {
+                        if (type.configIndex != digger) return;
+                        ++count;
+                        CHECK_EQ(type.rarity, rarity);
+                        CHECK(!sim.world.has<Pet>(entity));
+                        CHECK(!sim.world.has<HoleTether>(entity));
+                        CHECK(distance(sim.world.get<Transform>(entity).position, kCentre) <=
+                              kEscortSpawnScatter + 1e-9);
+                        CHECK(!sim.world.has<Dead>(entity));
+                    });
+                    return count;
+                };
+                CHECK_EQ(countDiggers(), 0);
+                sim.world.add<Dead>(nest, Dead{NULL_ENTITY});
+                sim.rng.reseed(seed);
+                sim.spawner.answerDeaths(sim.world, sim.terrain, shipped(), {nest}, sim.rng,
+                                         sim.now, 0.0, sim.commands);
+                sim.commands.flush();
+                sim.world.destroy(nest);
+                CHECK_EQ(countDiggers(), expected);
+                sim.spawner.answerDeaths(sim.world, sim.terrain, shipped(), {}, sim.rng,
+                                         sim.now, 0.0, sim.commands);
+                sim.commands.flush();
+                CHECK_EQ(countDiggers(), expected);
+            }
+        }
+    }
+}

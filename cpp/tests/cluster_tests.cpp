@@ -1213,6 +1213,32 @@ TEST(an_admins_give_reaches_a_flower_on_any_server) {
     CHECK(c.stepUntil({&admin, &bobby}, [&] { return heard(admin, "tick"); }));
 }
 
+TEST(admin_alt_reaches_the_live_shard_and_syncs_the_gateway) {
+    Cluster c("cluster-alt", 2, seedTwo);
+    CHECK(apart(c));
+    NetClient admin, bobby;
+    CHECK(c.signIn(admin, "admin1"));
+    CHECK(c.signIn(bobby, "bobby"));
+    CHECK(c.join(admin, {&bobby}));
+    CHECK(c.join(bobby, {&admin}, "desert"));
+    admin.sendChat("/admin alt bobby");
+    CHECK(c.stepUntil({&admin, &bobby}, [&] { return bobby.profile().level == 289; }));
+    const std::string id = c.gateway.database().findUser("bobby")->id;
+    CHECK(c.stepUntil({&admin, &bobby}, [&] {
+        const auto* row = c.gateway.database().findProgress(id);
+        return row && levelFromTotalXp(row->totalXp).level == 289;
+    }));
+    const auto* row = c.gateway.database().findProgress(id);
+    CHECK(row != nullptr);
+    if (!row) return;
+    int eternals = 0;
+    for (const auto& key : row->inventory["unique"].keys())
+        eternals += PlayerRecord::stackCount(row->inventory["unique"][key]);
+    CHECK_EQ(eternals, 392);
+    const Entity body = GameServerPeer::bodyOf(*c.serverFor("desert"), "bobby");
+    CHECK_EQ(c.serverFor("desert")->world().get<PlayerProgress>(body).level, 289);
+}
+
 // Check that a biome moves between servers under the people in it.
 // Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
 TEST(a_biome_moves_between_servers_under_the_people_in_it) {

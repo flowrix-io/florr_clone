@@ -1293,6 +1293,13 @@ int GameServer::gwServerForCommand(Session& session, const std::vector<std::stri
         const Session* target = sessionForUser(player);
         return target != nullptr && target->elsewhere.slot != 0 ? target->elsewhere.slot : e.slot;
     };
+    // Replacing XP and a worn bar must run where that account's live body is.
+    // An offline account is edited on the gateway, which owns its saved row.
+    if (verb == "alt" && words.size() <= 2) {
+        if (words.size() == 1) return e.slot;
+        const Session* target = sessionForUser(words[1]);
+        return target != nullptr ? target->elsewhere.slot : 0;
+    }
     if (any({"spawn", "spawn_npc", "start_waves", "stop_waves", "control", "release", "god",
              "invulnerable", "phase", "sac_here"})) {
         return e.slot;

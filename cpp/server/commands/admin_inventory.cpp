@@ -3,6 +3,10 @@
 // n bounds the size of each input or loop range, including nested ranges.
 #include "server/commands/admin_command.h"
 
+#include <algorithm>
+#include <array>
+#include <utility>
+
 #include "server/game_server_internal.h"
 #include "server/commands/arguments.h"
 #include "server/text.h"
@@ -10,6 +14,107 @@
 
 namespace flix {
 using namespace command;
+
+// Replace the account's overworld level and possessions, never its permissions.
+// Time O(petalCount * tiers + copies * log(petalCount) + T), space O(petalCount * tiers + S).
+void GameServer::AdminCommand::alt() {
+    const bool toAnyone = server.adminMay(session, AdminPower::GivePetals);
+    if (!toAnyone && !session.admin) {
+        out("Temporary admins at this tier cannot replace inventories.");
+        return;
+    }
+    if (words.size() > 2) {
+        out("Usage: alt [username] (default: yourself; replaces level, inventory and equipped petals)");
+        return;
+    }
+    const Account* account = words.size() == 1
+        ? std::as_const(server.database_).findUserById(session.userId)
+        : std::as_const(server.database_).findUser(words[1]);
+    if (!toAnyone && (!account || account->id != session.userId)) {
+        out("Admins at this tier can use alt only on themselves.");
+        return;
+    }
+    if (!account) {
+        out("Player not found.");
+        return;
+    }
+    if (account->id != session.userId && account->admin &&
+        account->adminTier <= server.adminTier(session)) {
+        out("Only a higher-ranked admin can replace another admin's inventory.");
+        return;
+    }
+    const std::string userId = account->id;
+    const std::string username = account->username;
+    Session* target = server.sessionForUser(username);
+    // Remote and temporary run state must not restore an old bag after this edit.
+    if (target && (server.playingElsewhere(*target) || target->arena || target->eventKit ||
+                   target->customRun || target->playingIn(Realm::Maze))) {
+        out("Leave the run and join this server's overworld, or sign out, before using alt.");
+        return;
+    }
+
+    constexpr std::array<int, 9> totals = {
+        175406, 170517, 168702, 170698, 233829, 19856, 6308, 573, 392,
+    };
+    PlayerRecord replacement;
+    for (std::size_t tier = 0; tier < totals.size(); ++tier) {
+        const Rarity rarity = static_cast<Rarity>(tier);
+        std::vector<std::uint16_t> pool;
+        std::vector<double> cumulativeWeights;
+        double totalWeight = 0.0;
+        for (std::size_t i = 0; i < content().filePetalCount(); ++i) {
+            const auto index = static_cast<std::uint16_t>(i);
+            const PetalConfig& petal = content().petal(index);
+            if (rarity == Rarity::Eternal &&
+                (petal.id == "square" || petal.id == "splitter" ||
+                 petal.id == "c++" || petal.id == "c--")) continue;
+            // Use the normal loot pool: no admin/design petals, unobtainable eggs,
+            // restricted special sources, or forms outside their rarity gates.
+            if (petal.id != "sparkle" && !petal.creationRetired &&
+                petalIsMobLoot(content(), index) && petalComesAt(petal, rarity)) {
+                pool.push_back(index);
+                // Base price is a commonness proxy, not a simulated farming drop rate.
+                // Everyday petals get more copies; expensive and unusual ones stay scarce.
+                totalWeight += 10.0 / std::max(10.0, petal.price);
+                cumulativeWeights.push_back(totalWeight);
+            }
+        }
+        if (pool.empty()) {
+            out("No obtainable petals for one of the requested rarities. Nothing changed.");
+            return;
+        }
+        std::vector<int> counts(pool.size(), 0);
+        for (int copy = 0; copy < totals[tier]; ++copy) {
+            const auto selected = std::upper_bound(cumulativeWeights.begin(), cumulativeWeights.end(),
+                                                   server.rng_.unit() * totalWeight);
+            // Floating-point multiplication can round the last draw up to totalWeight.
+            const auto offset = static_cast<std::size_t>(selected - cumulativeWeights.begin());
+            ++counts[std::min(offset, pool.size() - 1)];
+        }
+        for (std::size_t i = 0; i < pool.size(); ++i)
+            if (counts[i] > 0)
+                replacement.addItem(rarity, "petal_" + content().petal(pool[i]).id, counts[i]);
+    }
+    double xp = 0;
+    for (int level = 1; level < 289; ++level) xp += xpForNextLevel(level);
+    if (target) server.persistPlayer(*target);
+    {
+        PlayerRecord& record = server.database_.progress(userId);
+        record.totalXp = xp;
+        record.inventory = std::move(replacement.inventory);
+        for (auto& worn : record.loadout) worn.reset();
+        record.loadoutPresets.clear();
+        record.loadoutPresetSkills.clear();
+        record.activeLoadoutPreset = -1;
+        // A lowered level cannot retain more spent talent points than it earns.
+        if (record.skills.spent() > 289) record.skills = SkillSet{};
+        server.database_.markDirty();
+    }
+    server.adminDbRefreshLive(userId);
+    out("Set " + username + " to level 289 and replaced their inventory with the randomized alt kit. "
+        "Equipped petals and saved loadouts were cleared.");
+    audit("replaced " + username + "'s overworld level and inventory with the level-289 alt kit");
+}
 
 // Give the XP.
 // Time O(bytes + T), space O(bytes + S).

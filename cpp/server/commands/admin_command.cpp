@@ -100,6 +100,7 @@ void GameServer::AdminCommand::run() {
 
         {"give_xp", &AdminCommand::giveXp},
         {"givexp", &AdminCommand::giveXp},
+        {"alt", &AdminCommand::alt},
         {"give", &AdminCommand::givePetals},
         {"take", &AdminCommand::takePetals},
 

@@ -141,6 +141,7 @@ std::string GameServer::commandHelp(const Session& session) const {
         command("give all &lt;rarity&gt; &lt;amount&gt; [username] [--exclude &lt;petal&gt; "
                 "...] - Every petal (same give permissions)");
         command("give_xp &lt;amount&gt; [username] - (same give permissions)");
+        command("alt [username] - Replace level with 289 and inventory with a randomized alt kit; clears equipped petals and saved loadouts (same give permissions)");
         command("take &lt;username&gt; &lt;petal&gt; &lt;rarity|all&gt; [amount|all] - Take "
                 "petals, from the bag then the bar (tiers 1-2)");
         command("set_skin &lt;username&gt; &lt;skin|none&gt;");

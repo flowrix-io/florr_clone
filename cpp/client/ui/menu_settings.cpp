@@ -120,6 +120,7 @@ constexpr hexcolor_32 kSurfaceActive = 0xFFFFFFu;
 /// hsvAdjust('#666666', 0.4).
 constexpr hexcolor_32 kTrackGrey = 0x888888u;
 constexpr hexcolor_32 kThumbFill = 0xDDDDDDu;
+constexpr hexcolor_32 kFooterGrey = 0xCCCCCCu;
 
 /// The address the client dials when nothing overrides it. Duplicated from
 /// AppConfig because the panel has no accessor for the live one; the browser
