@@ -1221,12 +1221,17 @@ bool GameServer::gwRouteChat(Session& session, net::Connection& connection, Byte
         gwForward(session, slot, frame);
         return true;
     }
-    if ((verb == "/admin" || verb == "/cmd") && words.size() == 2 &&
-        lowerCase(words[1]) == "sac_here" && !effectiveAdmin(session) && chatModerator(session)) {
-        // The one console command that is a moderator's too. Their cooldown is
-        // one for the whole game, so it is asked and spent here, whichever
-        // server the flower is on; what cannot go out is answered here as well
-        // (laySacrificeHere).
+    if (verb == "/mod" && words.size() == 2 && lowerCase(words[1]) == "sac" && chatModerates(session)) {
+        if (effectiveAdmin(session)) {
+            // The console's `sac_here`, sent on and logged as that is.
+            if (e.slot == 0) return false;
+            recordAdminCommand(session, "sac_here");
+            gwForward(session, e.slot, frame);
+            return true;
+        }
+        // The moderators' cooldown is one for the whole game, so it is asked
+        // and spent here, whichever server the flower is on; what cannot go
+        // out is answered here as well (laySacrificeHere).
         if (e.slot == 0 || !e.state.playing || e.state.dead || !isWorldRealm(e.state.realm) ||
             moderatorSacrificeWait() > 0.0) {
             return false;

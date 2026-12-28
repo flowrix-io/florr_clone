@@ -1145,7 +1145,7 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
         // above an integer survives the exact run of hits that empties it: a
         // rare stinger under the epic talent would hold 24.3 rather than 24,
         // and survive the fourth 6-damage hit that ought to break it.
-        stats.health = std::round(stats.health * petalHealthScale);
+        if (!config.mechanics.ignorePetalHealth) stats.health = std::round(stats.health * petalHealthScale);
         // A moon that is not the live one is a slot of zero copies: it serves
         // its equip reload like any other, then holds nothing. Counted rather
         // than skipped, so that the count changing -- the live moon taken off,

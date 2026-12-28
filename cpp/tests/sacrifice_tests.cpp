@@ -662,7 +662,7 @@ TEST(a_sacrifice_the_console_lays_runs_from_the_nearest_player_and_can_be_caught
     GameServerPeer::windSacrificeClock(h.server, h.clock + 24.0 * 3600.0 * 1000.0);
     alice.sendChat("/admin sacrifice");
     CHECK(h.stepUntil({&alice}, [&] { return sawText(alice, "Placed one in"); }));
-    CHECK(sawText(alice, "A sacrifice has spawned in Hel, go catch him!"));
+    CHECK(sawText(alice, "An Apex crawling sacrifice has spawned in Hel, go catch it!"));
 
     World& world = h.server.world();
     const Entity drop = GameServerPeer::sacrificeDrop(h.server);
@@ -680,13 +680,13 @@ TEST(a_sacrifice_the_console_lays_runs_from_the_nearest_player_and_can_be_caught
     world.get<Transform>(body).position = at;
     world.get<Transform>(drop).realm = Realm::Overworld;
     // In sight but not close: it does not stir.
-    const Vec2 waiting = at + Vec2{170.0, 0.0};
+    const Vec2 waiting = at + Vec2{330.0, 0.0};
     world.get<Transform>(drop).position = waiting;
     h.step(20, {&alice});
     CHECK(distance(world.get<Transform>(drop).position, waiting) < 1.0);
     world.get<Transform>(drop).position = at + Vec2{120.0, 0.0};
 
-    // Away, at nine tenths of a plain flower's speed however fast she is,
+    // Away, at two and a quarter times a plain flower's speed however fast she is,
     // and never into a wall.
     const Terrain& terrain = h.server.terrain();
     Vec2 before = world.get<Transform>(drop).position;
@@ -704,8 +704,9 @@ TEST(a_sacrifice_the_console_lays_runs_from_the_nearest_player_and_can_be_caught
     }
     // Her map walls it in here: it takes the far corner and stays in it.
     CHECK(ran > 120.0);
+    CHECK(fastest > kPlayerMaxSpeed * 2.0);
     CHECK(distance(before, world.get<Transform>(body).position) > 250.0);
-    CHECK(fastest <= kPlayerMaxSpeed * 0.9 * 1.05);
+    CHECK(fastest <= kPlayerMaxSpeed * 2.25 * 1.05);
 
     // The client is told it is the kind with legs.
     bool seen = false;
@@ -717,7 +718,7 @@ TEST(a_sacrifice_the_console_lays_runs_from_the_nearest_player_and_can_be_caught
 
     // Far enough from her it stops, short of catching her eye again.
     CHECK(world.get<SacrificeRunner>(drop).running);
-    world.get<Transform>(body).position = before - Vec2{520.0, 0.0};
+    world.get<Transform>(body).position = before - Vec2{900.0, 0.0};
     h.step(1, {&alice});
     CHECK(!world.get<SacrificeRunner>(drop).running);
 
@@ -737,6 +738,99 @@ TEST(a_sacrifice_the_console_lays_runs_from_the_nearest_player_and_can_be_caught
     CHECK(!sawText(alice, "Sacrifice has been collected by"));
 }
 
+// Check that a bolting sacrifice sends a fake off that turns away and is worth nothing.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_bolting_sacrifice_sends_a_fake_off_that_turns_away_and_is_worth_nothing) {
+    Harness h("sacrifice-decoy", {}, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    const std::uint16_t sacrifice = content().petalIndex(kSacrificePetalId);
+    NetClient alice;
+    CHECK(loginNew(h, alice, "alice", "hunter2!"));
+    alice.joinGame(1280, 720, {}, "alice");
+    CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
+    CHECK(h.server.grantAdmin(alice.sessionToken()));
+    GameServerPeer::windSacrificeClock(h.server, h.clock + 24.0 * 3600.0 * 1000.0);
+    alice.sendChat("/admin sacrifice");
+    CHECK(h.stepUntil({&alice}, [&] { return sawText(alice, "Placed one in"); }));
+    World& world = h.server.world();
+    const Entity drop = GameServerPeer::sacrificeDrop(h.server);
+    const Entity body = soleBody(world, "alice");
+    if (drop == NULL_ENTITY || body == NULL_ENTITY) { CHECK(false); return; }
+    const Terrain& terrain = h.server.terrain();
+
+    // Open ground, so both have room to part.
+    const auto openRound = [&](Vec2 at) {
+        for (int x = -10; x <= 10; ++x) {
+            for (int y = -10; y <= 10; ++y) {
+                const Vec2 spot = at + Vec2{x * 100.0, y * 100.0};
+                if (terrain.outside(spot, Realm::Overworld) || terrain.blocked(spot, Realm::Overworld)) return false;
+            }
+        }
+        return true;
+    };
+    Vec2 at;
+    bool open = false;
+    for (double x = -20000.0; x < 20000.0 && !open; x += 250.0) {
+        for (double y = -20000.0; y < 20000.0 && !open; y += 250.0) {
+            at = Vec2{x, y};
+            open = openRound(at);
+        }
+    }
+    CHECK(open);
+    if (!open) return;
+    world.get<Transform>(body).position = at;
+    world.get<Transform>(drop).realm = Realm::Overworld;
+    world.get<Transform>(drop).position = at + Vec2{200.0, 0.0};
+    h.step(1, {&alice});
+    const Entity fake = world.get<SacrificeRunner>(drop).decoy;
+    CHECK(world.isAlive(fake));
+    if (!world.isAlive(fake)) return;
+    CHECK(world.get<SacrificeRunner>(fake).decoyOf == drop);
+    CHECK(world.get<DropItem>(fake).pickableAtMillis == world.get<DropItem>(drop).pickableAtMillis);
+
+    // Together at first, whichever way they go; then well apart.
+    double clock = h.clock;
+    while (h.clock < clock + 350.0) h.step(1, {&alice});
+    CHECK(world.isAlive(fake));
+    if (!world.isAlive(fake)) return;
+    const double together = distance(world.get<Transform>(fake).position, world.get<Transform>(drop).position);
+    CHECK(together > 40.0 && together < 200.0);
+    CHECK(distance(world.get<Transform>(fake).position, at) > 350.0);
+    clock = h.clock;
+    double apart = 0.0;
+    while (h.clock < clock + 1200.0 && world.isAlive(fake)) {
+        apart = std::max(apart, distance(world.get<Transform>(fake).position, world.get<Transform>(drop).position));
+        h.step(1, {&alice});
+    }
+    CHECK(apart > 400.0);
+
+    // Near enough to scare it again: another goes with it. Grabbed, it says so,
+    // pays nothing, and the real one is still there to be had.
+    while (world.isAlive(world.get<SacrificeRunner>(drop).decoy)) {
+        world.get<Transform>(body).position = at + Vec2{0.0, 9000.0};
+        h.step(1, {&alice});
+    }
+    world.get<Transform>(body).position = at;
+    world.get<Transform>(drop).position = at + Vec2{200.0, 0.0};
+    h.step(1, {&alice});
+    const Entity second = world.get<SacrificeRunner>(drop).decoy;
+    CHECK(world.isAlive(second));
+    if (!world.isAlive(second)) return;
+    clock = h.clock;
+    while (h.clock < clock + 1000.0) h.step(1, {&alice});
+    CHECK(world.isAlive(second));
+    if (!world.isAlive(second)) return;
+    world.get<DropItem>(second).pickableAtMillis = 0.0;
+    for (int i = 0; i < 5 && world.isAlive(second); ++i) {
+        world.get<Transform>(body).position = world.get<Transform>(second).position;
+        h.step(1, {&alice});
+    }
+    CHECK(!world.isAlive(second));
+    h.step(20, {&alice});
+    CHECK_EQ(alice.profile().stackCount(sacrifice, Rarity::Apex), 0u);
+    CHECK(world.isAlive(drop));
+}
+
 namespace {
 
 // Seed a chat moderator.
@@ -753,9 +847,9 @@ void seedModerator(const std::string& path, const std::string& username, const s
 
 } // namespace
 
-// Check that sac_here is every admin's and the moderators' with one wait between them.
+// Check that sac_here is every admin's and /mod sac the moderators' with one wait between them.
 // Time O(setup + ticks * tickCost), space O(state).
-TEST(sac_here_is_every_admins_and_the_moderators_with_one_wait_between_them) {
+TEST(sac_here_is_every_admins_and_mod_sac_the_moderators_with_one_wait_between_them) {
     // Create the test accounts.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("sacrifice-here", [](const std::string& path) {
@@ -776,19 +870,21 @@ TEST(sac_here_is_every_admins_and_the_moderators_with_one_wait_between_them) {
     const auto runners = [&] {
         std::vector<Entity> found;
         Query<SacrificeRunner> query{world};
-        query.each([&](Entity e, SacrificeRunner&) { found.push_back(e); });
+        query.each([&](Entity e, SacrificeRunner& runner) {
+            if (runner.decoyOf == NULL_ENTITY) found.push_back(e);
+        });
         return found;
     };
     // Send a line and wait for its answer.
     // Callback time O(ticks * tickCost), space O(state).
-    const auto answered = [&](NetClient& from, const std::string& answer) {
+    const auto answered = [&](NetClient& from, const std::string& command, const std::string& answer) {
         const std::uint64_t mark = from.chatSequence();
-        from.sendChat("/admin sac_here");
+        from.sendChat(command);
         return h.stepUntil(all, [&] { return flix::testsupport::sawTextSince(from, mark, answer); }, 120);
     };
 
     // Nothing is laid, and no wait spent, from the title screen.
-    CHECK(answered(mona, "You have to be alive in a biome"));
+    CHECK(answered(mona, "/mod sac", "You have to be alive in a biome"));
     for (std::size_t i = 0; i < all.size(); ++i) all[i]->joinGame(1280, 720, {}, names[i]);
     CHECK(h.stepUntil(all, [&] {
         return std::all_of(all.begin(), all.end(),
@@ -807,15 +903,18 @@ TEST(sac_here_is_every_admins_and_the_moderators_with_one_wait_between_them) {
     };
 
     place("pat");
-    CHECK(answered(pat, "Command does not exist."));
+    CHECK(answered(pat, "/admin sac_here", "Command does not exist."));
+    CHECK(answered(pat, "/mod sac", "Command does not exist."));
     CHECK(runners().empty());
 
     // A moderator's, and the wait it leaves is every moderator's.
     place("mona");
-    CHECK(answered(mona, "Sacrifice summoned. It can be caught in 15 seconds, but not by moderators."));
-    CHECK(h.stepUntil(all, [&] { return sawText(pat, "A sacrifice has spawned in"); }));
+    CHECK(answered(mona, "/admin sac_here", "Command does not exist."));
+    CHECK(runners().empty());
+    CHECK(answered(mona, "/mod sac", "Sacrifice summoned. It can be caught in 15 seconds, but not by moderators."));
+    CHECK(h.stepUntil(all, [&] { return sawText(pat, "An Apex crawling sacrifice has spawned in"); }));
     CHECK_EQ(runners().size(), std::size_t(1));
-    CHECK(answered(mike, "The next one can be summoned in 32h 0m."));
+    CHECK(answered(mike, "/mod sac", "The next one can be summoned in 32h 0m."));
     CHECK_EQ(runners().size(), std::size_t(1));
     if (runners().size() != 1) return;
     const Entity first = runners().front();
@@ -823,8 +922,8 @@ TEST(sac_here_is_every_admins_and_the_moderators_with_one_wait_between_them) {
 
     // Every tier of admin's, with no wait and nobody turned away.
     place("boss");
-    CHECK(answered(boss, "Sacrifice summoned. It can be caught in 15 seconds."));
-    CHECK(answered(boss, "Sacrifice summoned. It can be caught in 15 seconds."));
+    CHECK(answered(boss, "/admin sac_here", "Sacrifice summoned. It can be caught in 15 seconds."));
+    CHECK(answered(boss, "/mod sac", "Sacrifice summoned. It can be caught in 15 seconds."));
     CHECK_EQ(runners().size(), std::size_t(3));
     for (const Entity e : runners()) {
         if (e == first) continue;

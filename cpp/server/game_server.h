@@ -2096,6 +2096,12 @@ class GameServer : public net::TransportHandler {
     /// Switch the split half.
     /// Time O(T), space O(S) (including armSplitterReload() and sendRealmChange()).
     void switchSplitHalf(Session&, double nowMillis);
+    /// Both halves of a split flower are one person to the AFK clock
+    /// (PlayerInput::stillMillis): the parked one reads what the steered one does,
+    /// so losing or switching a half never restarts it.
+    /// Keep the parked half on its person's AFK clock.
+    /// Time O(1), space O(1).
+    void shareAfkClock(const Session&);
     /// Stops a body where it stands: no input, no velocity, no knockback.
     /// Only the ACTIVE half is written by handleInput, so without this the
     /// parked one replays the last heading it was given and walks away.
@@ -2942,9 +2948,10 @@ class GameServer : public net::TransportHandler {
     /// Let the sacrifice run.
     /// Time O(bytes + sessions + T), space O(bytes + S).
     void letSacrificeRun(Entity drop, bool announced = true);
-    /// `/admin sac_here`: a running sacrifice in front of the caller. Every
-    /// admin's, whatever the tier, and the chat moderators', who share one
-    /// cooldown between them all and may not take what one of them laid.
+    /// `/admin sac_here` for every admin, whatever the tier, and `/mod sac` for
+    /// the chat moderators: a running sacrifice in front of the caller. The
+    /// moderators share one cooldown between them all and may not take what one
+    /// of them laid.
     /// Returns what to tell the caller.
     /// Lay a sacrifice here.
     /// Time O(bytes + sessions + T), space O(bytes + S).
@@ -2962,6 +2969,10 @@ class GameServer : public net::TransportHandler {
     /// Process the sacrifice runners.
     /// Time O(runners * (players + cells log cells + T)), space O(cells + S).
     void serviceSacrificeRunners(double nowMillis, double dt);
+    /// A fake that runs beside `real` for a moment and then turns off.
+    /// Send a fake off beside a sacrifice that has just bolted.
+    /// Time O(T), space O(S).
+    void sendSacrificeDecoy(Entity real, double nowMillis);
     /// Announce the sacrifice summon.
     /// Time O(bytes + T), space O(bytes + S).
     void announceSacrificeSummon(Entity mob, Realm realm);
