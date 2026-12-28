@@ -108,12 +108,16 @@ int accept(int listener);
 // Time O(1), space O(1).
 State state(int channel);
 
+/// True for incoming bytes, a close, or a write whose backlog still needs
+/// checking. The listener also services its own pending writes and closes.
+bool needsService(int channel);
+
 /// Copies up to `capacity` received bytes, all from the oldest delivery not
 /// yet read -- never from two at once -- and sets `ageMillis` to how long ago
 /// that delivery landed. Returns the count, 0 when nothing has arrived, and -1
 /// when the channel is closed and drained.
 /// Read the next network message.
-/// Time O(bytes + queued), space O(bytes).
+/// Time O(bytes) amortized, space O(1).
 int recv(int channel, void* buffer, int capacity, double& ageMillis);
 
 /// Queues `size` bytes. False when the channel is not open.

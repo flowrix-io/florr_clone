@@ -277,6 +277,17 @@
   // shared/net/web_channel.cpp): without them a no-cache fetch has nothing to
   // ask about, and every load was a full download.
   const fetchOptions = { cache: 'no-cache' };
+  const fetchBundle = async (name) => {
+    const response = await networkFetch(name, fetchOptions);
+    // This hint belongs only to the origin that served the game. A ?host=
+    // override or a transfer to another shard gets its own discovery.
+    if (response.ok && location.protocol === 'https:' &&
+        response.headers.get('X-Flowrix-Transport') === 'websocket' &&
+        new URL(response.url).origin === location.origin) {
+      game.flixWebSocketOrigin = 'https://' + location.hostname + ':' + (location.port || '443');
+    }
+    return response;
+  };
 
   // Said while the inflating is going on, which on a first visit over a real
   // connection is the whole of the wait. The browser client put up this same
@@ -302,7 +313,7 @@
   // compileStreaming if it had fetched an uncompressed .wasm itself.
   const load = async (name, contentType) => {
     if (canInflate) {
-      const packed = await networkFetch(name + '.bin', fetchOptions).catch(() => null);
+      const packed = await fetchBundle(name + '.bin').catch(() => null);
       if (packed && packed.ok) {
         announceInflating();
         const inflating = new DecompressionStream('deflate-raw');
@@ -310,7 +321,7 @@
                             { headers: { 'Content-Type': contentType } });
       }
     }
-    const plain = await networkFetch(name, fetchOptions);
+    const plain = await fetchBundle(name);
     if (!plain.ok) throw new Error(name + ': HTTP ' + plain.status);
     return plain;
   };
