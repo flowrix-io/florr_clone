@@ -516,6 +516,7 @@ const KeyRule kMobKeys[] = {
     {"reversed", keep},
     {"no_mob_collision", keep},
     {"collides_with_own_kind", keep},
+    {"pets_collide_with_own_kind", keep},
     {"hole", keep},
     {"colony", keep},
     {"stinger", keep},

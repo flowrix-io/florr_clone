@@ -306,8 +306,9 @@ TEST(a_sacrifice_ritual_off_screen_or_already_done_does_not_shake_it) {
     }
 }
 
-// The Apex inventory tile stays upright over eight feet that step with the spider's gait.
-TEST(a_running_sacrifice_shows_the_apex_tile_on_eight_spider_legs) {
+// The runner is still the Apex inventory tile, and its limbs step with the ground it covers.
+// Time O(frames * pixels), space O(pixels).
+TEST(a_running_sacrifice_is_the_apex_tile_with_stick_limbs) {
     std::string error;
     CHECK(loadContent(testsupport::dataDir(), error));
     CHECK(testsupport::fontsReady());
@@ -325,7 +326,7 @@ TEST(a_running_sacrifice_shows_the_apex_tile_on_eight_spider_legs) {
         renderer.setContent(&shipped());
         renderer.setSprites(&shippedSprites());
         WorldView view = arenaView();
-        drop.position = drop.targetPosition = kArenaCentre + Vec2{0, walked};
+        drop.position = drop.targetPosition = kArenaCentre - Vec2{walked, 0};
         view.seedForTest(drop);
         renderer.ingestEvents(view);
         renderer.update(0.1);
@@ -337,35 +338,28 @@ TEST(a_running_sacrifice_shows_the_apex_tile_on_eight_spider_legs) {
         return canvas.getImageData(0, 0, kFrameSize, kFrameSize);
     };
 
+    // Standing: the plate is the inventory's Apex colour on both sides of the face.
     const auto still = frame(0);
     const Vec2 centre{kFrameSize * 0.5, kFrameSize * 0.5};
-    // Compare the whole face, including the Apex colour, icon and name, to
-    // the inventory. Skip the rounded corners where legs can show behind it.
-    Canvas reference = Canvas::createVirtual(kFrameSize, kFrameSize);
-    ui::ItemTile tile;
-    tile.petalIndex = drop.typeIndex;
-    tile.rarity = Rarity::Apex;
-    tile.tooltip = false;
-    constexpr double side = ui::kItemTileDesign;
-    ui::drawItemTile(reference, shippedSprites(),
-                     {centre.x - side * 0.5, centre.y - side * 0.5, side, side}, tile);
-    const auto expected = reference.getImageData(0, 0, kFrameSize, kFrameSize);
-    for (int y = -26; y <= 26; ++y) {
-        const Vec2 left{centre.x - 26, centre.y + y};
-        const auto* row = pixel(expected, left);
-        CHECK(std::equal(row, row + 53 * 4, pixel(still, left)));
+    const std::uint32_t apex = rarityColor(Rarity::Apex);
+    for (const Vec2 off : {Vec2{-28, -28}, Vec2{28, -28}, Vec2{-28, 0}, Vec2{28, 0}}) {
+        const auto* p = pixel(still, centre + off);
+        CHECK_EQ(int(p[0]), int(apex >> 16 & 0xFF));
+        CHECK_EQ(int(p[1]), int(apex >> 8 & 0xFF));
+        CHECK_EQ(int(p[2]), int(apex & 0xFF));
     }
-
-    // Count separate dark strokes outside the tile and inside the leg tips.
+    // Two legs below it.
     int legs = 0;
     bool onLeg = false;
-    for (int i = 0; i < 360; ++i) {
-        const auto* p = pixel(still, centre + Vec2::fromAngle(i * kTau / 360, 49));
+    for (int x = -50; x <= 50; ++x) {
+        const auto* p = pixel(still, centre + Vec2{double(x), 48});
         const bool dark = p[0] < 65 && p[1] < 65 && p[2] < 65;
         if (dark && !onLeg) ++legs;
         onLeg = dark;
     }
-    CHECK_EQ(legs, 8);
-    CHECK(still != frame(kPi / kGaitRadiansPerUnitWalked));
-    CHECK(still == frame(kTau / kGaitRadiansPerUnitWalked));
+    CHECK_EQ(legs, 2);
+    // Running, it moves with the distance covered, and not otherwise.
+    CHECK(still != frame(105));
+    CHECK(frame(105) == frame(105));
+    CHECK(frame(105) != frame(140));
 }

@@ -384,6 +384,12 @@ class MovementSystem {
         /// The config's `collides_with_own_kind`: a noCollision mob that still
         /// pushes and is pushed by the same mob type on the same team.
         bool collidesWithOwnKind = false;
+        /// A pet whose config says `pets_collide_with_own_kind`: it and other
+        /// such pets of its type push each other.
+        bool petOwnKind = false;
+        /// Its owner, for one of those: it is not shoved far from them.
+        Entity petOwner = NULL_ENTITY;
+        double petCrowd = 0; ///< MobAi::petCrowd
         std::uint16_t configIndex = 0;
         Team team = Team::Hostiles;
         /// rarityMass() of the mob's tier: the lighter of a pair gives way more.

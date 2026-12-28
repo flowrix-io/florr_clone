@@ -1819,6 +1819,57 @@ TEST(a_sandstorm_pet_pulls_ahead_of_a_running_owner_but_stays_on_its_leash) {
     CHECK(farthest < kViewportHeight * 0.5);
 }
 
+// Check that storm pets stay side by side however many there are.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(storm_pets_stay_side_by_side_however_many_there_are) {
+    CHECK(contentReady());
+    // A few small ones, a crowd too big for the plain leash, and a full thirty.
+    struct Crowd { int count; double radius; };
+    for (const Crowd crowd : {Crowd{4, 44.0}, Crowd{8, 220.0}, Crowd{30, 130.0}}) {
+        for (const bool walking : {false, true}) {
+            Sim sim;
+            MovementSystem movement;
+            const Entity owner = sim.spawnPlayer(kOrigin);
+            sim.world.add<PlayerInput>(owner);
+            sim.world.add<Knockback>(owner);
+            sim.world.add<Afflictions>(owner);
+            std::vector<Entity> storms;
+            for (int i = 0; i < crowd.count; ++i) {
+                // Hatched in a heap.
+                const Entity storm =
+                    sim.spawnMob("sandstorm", kOrigin + Vec2::fromAngle(i * 1.0, 20.0 + i * 5.0), Rarity::Ultra);
+                sim.world.get<Body>(storm).radius = crowd.radius;
+                sim.world.get<Faction>(storm).team = Team::Players;
+                sim.world.add<Pet>(storm, Pet{owner, 0});
+                storms.push_back(storm);
+            }
+            double deepest = 0.0;
+            int turnedHome = 0;
+            for (int i = 0; i < 12 * net::kTicksPerSecond; ++i) {
+                if (walking) {
+                    PlayerInput& input = sim.world.get<PlayerInput>(owner);
+                    input.current.moveStrength = 1.0;
+                    input.current.moveAngle = std::floor(i * net::kTickSeconds / 1.5) * 1.9;
+                }
+                sim.tickIntent();
+                movement.run(sim.world, sim.terrain, sim.now, net::kTickSeconds);
+                if (i < 6 * net::kTicksPerSecond) continue;
+                for (std::size_t a = 0; a < storms.size(); ++a) {
+                    if (sim.brainOf(storms[a]).petReturning) ++turnedHome;
+                    CHECK(sim.gap(storms[a], owner) <= kSandstormPetCrowdMax + 100.0);
+                    for (std::size_t b = a + 1; b < storms.size(); ++b) {
+                        deepest = std::max(deepest, 1.0 - sim.gap(storms[a], storms[b]) / (2.0 * crowd.radius));
+                    }
+                }
+            }
+            // They lean on each other as any two mobs do, and never pile up.
+            CHECK(deepest < 0.5);
+            // Standing still, nobody is forever shoved out and running back.
+            if (!walking) CHECK_EQ(turnedHome, 0);
+        }
+    }
+}
+
 // Check that a pet fights the wild mob nearest its owner not itself.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_pet_fights_the_wild_mob_nearest_its_owner_not_itself) {

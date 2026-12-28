@@ -265,37 +265,130 @@ void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at, std:
 // Time O(T), space O(S) (including drawItemTile()).
 void WorldRenderer::drawSacrificeRunner(Canvas& canvas, const Camera& camera, Vec2 at,
                                         const DyingDrop& runner, double scale, double alpha) const {
-    constexpr double kRunnerSize = 1.5;
-    const double zoom = camera.zoom() * scale * kRunnerSize;
+    /// A little bigger than a drop lying about, so it is easy to pick out.
+    constexpr double kRunnerSize = 1.35;
+    /// The ground one full stride of both legs covers.
+    constexpr double kStride = 210.0;
+    constexpr std::uint32_t kStick = 0x1A1012u;
+    // Everything below is in the item tile's own units.
+    const double zoom = camera.zoom() * scale * kRunnerSize * kDropBackdropSide / ui::kItemTileDesign;
     if (!sprites_ || zoom <= 0.0 || alpha <= 0.0) return;
 
+    // Convert the number to a canvas coordinate.
+    // Callback time O(1), space O(1).
+    const auto f = [](double v) { return static_cast<float>(v); };
     const Vec2 screen = camera.worldToScreen(at);
     canvas.save();
-    canvas.translate(static_cast<float>(screen.x), static_cast<float>(screen.y));
-    canvas.scale(static_cast<float>(zoom), static_cast<float>(zoom));
+    canvas.translate(f(screen.x), f(screen.y));
+    canvas.scale(f(zoom), f(zoom));
 
-    // Fade the whole runner during pickup or despawn, so the leg roots
-    // cannot show through the petal. The feet reach 35 plus the round caps.
+    // Fade the whole runner during pickup or despawn, so the limbs cannot
+    // show through the tile.
     ui::LayerBox box;
-    if (alpha < 1.0 && !ui::beginLayer(canvas, runnerLayer_, {-40, -40, 80, 80}, box)) {
+    if (alpha < 1.0 && !ui::beginLayer(canvas, runnerLayer_, {-60, -60, 120, 125}, box)) {
         canvas.restore();
         return;
     }
     Canvas& target = alpha < 1.0 ? *runnerLayer_ : canvas;
 
-    // Only the legs turn. The Apex Sacrifice tile stays upright and readable.
-    target.save();
-    target.rotate(static_cast<float>(runner.heading));
-    paintSpiderLegs(target, runner.distance);
-    target.restore();
+    const double t = nowSeconds_;
+    const double pace = clamp(runner.pace, 0.0, 1.0);
+    const double still = 1.0 - pace;
+    const double stride = runner.distance / kStride * kTau;
+    // Which way it is headed, eased through the middle so a turn is no flip.
+    const double side = clamp(std::cos(runner.heading) * 1.6, -1.0, 1.0) * pace;
+    const double up = std::sin(runner.heading) * pace;
+    const double toes = side >= 0.0 ? 1.0 : -1.0;
+    const double bob = -std::fabs(std::cos(stride)) * 5.0 * pace;
 
-    // Use the inventory icon at normal drop size, independent of the leg scale.
-    constexpr double side = kDropBackdropSide / kRunnerSize;
+    target.save();
+    target.setLineCap("round");
+    target.setLineJoin("round");
+
+    // Start a stick limb; the caller strokes it.
+    // Callback time O(1), space O(1).
+    const auto stick = [&](Vec2 root, Vec2 joint, Vec2 end) {
+        ui::setStroke(target, kStick);
+        target.setLineWidth(3.6f);
+        target.beginPath();
+        target.moveTo(f(root.x), f(root.y));
+        target.lineTo(f(joint.x), f(joint.y));
+        target.lineTo(f(end.x), f(end.y));
+    };
+
+    for (const double leg : {-1.0, 1.0}) {
+        // The two half a stride apart, and the one coming forward off the ground.
+        const double phase = stride + (leg > 0.0 ? kPi : 0.0);
+        const double reach = std::sin(phase) * 18.0 * pace;
+        const double lift = std::max(0.0, std::cos(phase)) * 11.0 * pace;
+        const double hip = leg * 11.0;
+        const double knock = still * (leg * -2.5 + std::sin(t * 40.0 + leg) * 0.7);
+        const Vec2 foot{hip + reach * side, 50.0 - lift + reach * up * 0.35};
+        const Vec2 knee{hip + reach * side * 0.45 + toes * (3.0 + lift * 0.5) * pace * std::fabs(side) + knock,
+                        38.5 - lift * 0.6 + bob * 0.5};
+        stick({hip, 24.0 + bob}, knee, foot);
+        target.lineTo(f(foot.x + (pace > 0.3 ? toes * std::max(0.35, std::fabs(side)) : leg) * 6.0), f(foot.y));
+        target.stroke();
+    }
+
+    // The tile bobs over the legs and leans into the run.
+    target.translate(0.0f, f(bob));
+    target.rotate(f(side * 0.13));
+
+    for (const double arm : {-1.0, 1.0}) {
+        // Thrown up and flapping when it runs, hanging and shaking when not.
+        const double wave = std::sin(stride * 2.0 + (arm > 0.0 ? 1.3 : 0.0));
+        stick({arm * 25.0, 5.0},
+              {arm * ((39.0 + wave * 2.0) * pace + 36.0 * still), (wave * 3.0 + 1.0) * pace + 13.0 * still},
+              {arm * ((42.0 + wave * 6.0) * pace + 32.0 * still),
+               (wave * 4.0 - 21.0) * pace + (24.0 + std::sin(t * 45.0 + arm) * 0.7) * still});
+        target.stroke();
+    }
+
+    // The petal itself, as the inventory draws it: Apex plate, icon and name.
+    constexpr double tileSide = ui::kItemTileDesign;
     ui::ItemTile tile;
     tile.petalIndex = runner.typeIndex;
     tile.rarity = runner.rarity;
     tile.tooltip = false;
-    ui::drawItemTile(target, *sprites_, {-side * 0.5, -side * 0.5, side, side}, tile);
+    ui::drawItemTile(target, *sprites_, {-tileSide * 0.5, -tileSide * 0.5, tileSide, tileSide}, tile);
+
+    // A face on the drop: wide eyes with hardly any pupil, looking where it is
+    // going, or from side to side while it stands.
+    const double faceX = side * 2.0;
+    const double faceY = -4.5 + up * 1.2;
+    const double glance = still * std::sin(t * 2.2) * 0.9;
+    for (const double eye : {-1.0, 1.0}) {
+        const double x = faceX + eye * 5.4;
+        target.beginPath();
+        target.ellipse(f(x), f(faceY), 4.6f, 5.6f, 0.0f, 0.0f, f(kTau));
+        ui::setFill(target, 0xFFFFFFu);
+        target.fill();
+        ui::setStroke(target, kStick);
+        target.setLineWidth(1.3f);
+        target.stroke();
+        ui::setFill(target, kStick);
+        target.fillCircle(f(x + side * 1.9 + glance * 1.8), f(faceY + up * 2.2 + 0.3), 1.6f);
+    }
+    const double mouthY = faceY + 10.0;
+    ui::setStroke(target, kStick);
+    if (pace > 0.5) {
+        // Screaming.
+        target.beginPath();
+        target.ellipse(f(faceX), f(mouthY), 3.4f, f(2.6 + std::fabs(std::sin(stride)) * 1.1), 0.0f, 0.0f, f(kTau));
+        ui::setFill(target, 0x3A0208u);
+        target.fill();
+        target.stroke();
+    } else {
+        target.setLineWidth(1.6f);
+        target.beginPath();
+        target.moveTo(f(faceX - 4.4), f(mouthY + 0.6));
+        for (int i = 1; i <= 4; ++i)
+            target.lineTo(f(faceX - 4.4 + i * 2.2), f(mouthY + (i % 2 == 1 ? -0.8 : 0.6)));
+        target.stroke();
+    }
+
+    target.restore();
     if (alpha < 1.0) ui::endLayer(canvas, target, box, canvas.globalAlpha() * alpha);
     canvas.restore();
 }

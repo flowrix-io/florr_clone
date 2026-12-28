@@ -123,6 +123,9 @@ struct MobAi {
     /// kPetHomeDistance. Stored for the gap between the two: a pet that only
     /// came back while it was past the line would hover on it.
     bool petReturning = false;
+    /// How far out its owner's sandstorm pets reach with each one beside the
+    /// next, for one of those: its leash and its home grow with that.
+    double petCrowd = 0;
     /// The closest a returning (non-sandstorm) pet has come to its owner, and
     /// when it last closed by kPetProgressStep on that. A pet in sight of its
     /// owner that has not closed for kPetTrappedMillis is trapped.
@@ -282,8 +285,9 @@ struct Pet {
     /// squad's size and a squad being replaced does not recall it.
     double expiresAtMillis = 0;
     bool corruptedBeetle = false;
-    /// Hatched from an Egg petal. Egg wars: two players' egg pets that touch
-    /// fight each other unless their flowers share a squad (SquadBadge).
+    /// Hatched from an Egg petal, or by one whose summons fight like an egg's
+    /// (PetalMechanics::petsFight, the sticks). Egg wars: two players' egg pets
+    /// that touch fight each other unless their flowers share a squad (SquadBadge).
     bool fromEgg = false;
 };
 

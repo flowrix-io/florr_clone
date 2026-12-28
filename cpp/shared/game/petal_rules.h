@@ -54,6 +54,7 @@ struct PetalMechanics {
     bool sacrifice = false;
     bool lendBasic = false;
     bool soakOwnerDamage = false;
+    bool petsFight = false; ///< its summons fight other players' as egg pets do
     bool keepOnHatch = false;
     bool ricochet = false;
     bool additiveSpeed = false;

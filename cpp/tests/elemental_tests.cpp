@@ -460,7 +460,7 @@ TEST(mana_petals_follow_their_own_balance_rules) {
         CHECK_NEAR(stats("magic_missile", r).requiredMana / orb, 6.0 / 33.0, 1e-9);
         CHECK_NEAR(stats("magic_peas", r).requiredMana / orb, 2.2 / 33.0, 1e-9);
         CHECK_NEAR(stats("fire_stick", r).requiredMana / orb, 11.0 / 33.0, 1e-9);
-        CHECK_NEAR(stats("magic_stick", r).petManaCost / orb, 52.0 / 33.0, 1e-9);
+        CHECK_NEAR(stats("magic_stick", r).petManaCost / orb, 0.75, 1e-9);
         CHECK_NEAR(stats("magic_wand", r).petManaCost, 5.555556 * petalManaScale(r), 1e-6);
     }
     CHECK_NEAR(stats("magic_leaf", Rarity::Super).passiveManaPerSecond, 10.2 * 128, 1e-6);

@@ -922,6 +922,19 @@ inline constexpr double kSandstormPetSpeedFactor = 1.2;
 /// its owner's screen.
 inline constexpr double kSandstormPetLeash = 400.0;
 
+/// How far from its owner another storm may shove a sandstorm pet. Short of the
+/// leash, so storms crowding each other do not keep setting it off.
+inline constexpr double kSandstormPetShoveRange = 330.0;
+
+/// A crowd too big to stand side by side in that is given the room it needs
+/// (MobAi::petCrowd), up to this far, and its leash that much longer. The share
+/// is how much of a disc its storms fill once they have settled.
+inline constexpr double kSandstormPetCrowdMax = 900.0;
+inline constexpr double kSandstormPetCrowdFill = 0.7;
+/// A crowd's storms are home inside this share of its room: the middle of it
+/// is taken.
+inline constexpr double kSandstormPetCrowdHome = 0.7;
+
 /// How close a returning sandstorm pet comes before it goes back to shadowing
 /// its owner -- the reference's kReturning stops at the same 100.
 inline constexpr double kSandstormPetHomeDistance = 100.0;

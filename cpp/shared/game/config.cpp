@@ -1314,6 +1314,7 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
     m.reversed = ctx.boolean(src, "reversed");
     m.noMobCollision = ctx.boolean(src, "no_mob_collision");
     m.collidesWithOwnKind = ctx.boolean(src, "collides_with_own_kind");
+    m.petsCollideWithOwnKind = ctx.boolean(src, "pets_collide_with_own_kind");
     m.hole = ctx.boolean(src, "hole");
     m.intangible = ctx.boolean(src, "intangible");
     m.colony = ctx.boolean(src, "colony");
@@ -1322,6 +1323,7 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
     if (m.intangible) {
         m.noMobCollision = true;
         m.collidesWithOwnKind = false;
+        m.petsCollideWithOwnKind = false;
     }
     m.stingerShooter = ctx.boolean(src, "stinger");
     {
@@ -1668,6 +1670,7 @@ void parsePetalMechanics(Ctx& ctx, PetalMechanics& m, const Json& node,
         else if (key == "lendBasic") m.lendBasic = ctx.boolean(node, field);
         else if (key == "soakOwnerDamage") m.soakOwnerDamage = ctx.boolean(node, field);
         else if (key == "keepOnHatch") m.keepOnHatch = ctx.boolean(node, field);
+        else if (key == "petsFight") m.petsFight = ctx.boolean(node, field);
         else if (key == "ricochet") m.ricochet = ctx.boolean(node, field);
         else if (key == "additiveSpeed") m.additiveSpeed = ctx.boolean(node, field);
         else if (key == "adminInfiniteMana") m.adminInfiniteMana = ctx.boolean(node, field);

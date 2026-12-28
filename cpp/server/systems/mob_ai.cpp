@@ -2263,9 +2263,10 @@ Vec2 MobAiSystem::steerSandstormPet(World& world, const Terrain& terrain, Transf
     const double ownerSpeed = ownerMotion != nullptr ? ownerMotion->velocity.length() : 0.0;
     const Vec2 toOwner = ownerPosition - transform.position;
     const double gap = toOwner.length();
-    if (gap > kSandstormPetLeash) {
+    const double slack = kSandstormPetLeash - kSandstormPetShoveRange;
+    if (gap > std::max(kSandstormPetLeash, ai.petCrowd + slack)) {
         ai.petReturning = true;
-    } else if (gap < kSandstormPetHomeDistance) {
+    } else if (gap < std::max(kSandstormPetHomeDistance, ai.petCrowd * kSandstormPetCrowdHome)) {
         ai.petReturning = false;
     }
 
@@ -3049,10 +3050,23 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
     petList_.clear();
     // Collect matching pets.
     // Callback time O(1), space O(1) (amortized).
-    pets_.each([&](Entity self, Pet&, Transform& transform, Motion&, Body&, MobType&, MobAi&) {
+    stormRoom_.clear();
+    pets_.each([&](Entity self, Pet& pet, Transform& transform, Motion&, Body& body, MobType&, MobAi& ai) {
         if (!isStanding(world, self)) return;
         petList_.push_back(Candidate{self, transform.position, 0.0, transform.realm});
+        if (ai.kind == AiKind::Sandstorm) stormRoom_[pet.owner] += body.radius * body.radius;
     });
+    if (!stormRoom_.empty()) {
+        // Tell each storm how much room it and the rest take.
+        // Callback time O(1), space O(1) (expected).
+        pets_.each([&](Entity, Pet& pet, Transform&, Motion&, Body&, MobType&, MobAi& ai) {
+            if (ai.kind != AiKind::Sandstorm) return;
+            const auto room = stormRoom_.find(pet.owner);
+            ai.petCrowd = room == stormRoom_.end()
+                              ? 0.0
+                              : std::min(kSandstormPetCrowdMax, std::sqrt(room->second / kSandstormPetCrowdFill));
+        });
+    }
 
     // Collected rather than walked in place: a mob is handed the behaviour
     // components its type calls for on the first tick it thinks, and that --

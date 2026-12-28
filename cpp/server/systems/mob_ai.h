@@ -1235,6 +1235,8 @@ class MobAiSystem {
     std::vector<Entity> chainScratch_;
     std::vector<Entity> chainHeads_;
     std::unordered_map<Entity, Entity> followerOf_;
+    /// The summed radius squared of each flower's sandstorm pets, this tick.
+    std::unordered_map<Entity, double> stormRoom_;
     std::unordered_set<Entity> visited_;
 };
 
