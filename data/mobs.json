@@ -536,6 +536,7 @@
             "desert"
         ],
         "no_mob_collision": true,
+        "pets_collide_with_own_kind": true,
         "hideRotation": true,
         "noEggDrop": true
     },

@@ -1001,7 +1001,14 @@ void MovementSystem::buildSeparationSet(World& world) {
             entry.gardnChain = config.gardnChain;
         }
         if (const Faction* faction = world.tryGet<Faction>(e)) entry.team = faction->team;
-        entry.pet = world.has<Pet>(e);
+        const Pet* pet = world.tryGet<Pet>(e);
+        entry.pet = pet != nullptr;
+        if (const MobType* type = world.tryGet<MobType>(e);
+            pet != nullptr && type != nullptr && registry.mob(type->configIndex).petsCollideWithOwnKind) {
+            entry.petOwnKind = true;
+            entry.petOwner = pet->owner;
+            if (const MobAi* ai = world.tryGet<MobAi>(e)) entry.petCrowd = ai->petCrowd;
+        }
         if (const HoleTether* tether = world.tryGet<HoleTether>(e)) {
             if (tether->emerging) entry.emergingFrom = tether->hole;
         }
@@ -1027,7 +1034,7 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain, double d
     // the order the set happens to be walked in. The overlap comes from the
     // two radii; how it is split comes from their rarities' mass (rarityMass).
     for (SeparationEntry& self : separationSet_) {
-        if (self.noCollision && !self.collidesWithOwnKind) continue;
+        if (self.noCollision && !self.collidesWithOwnKind && !self.petOwnKind) continue;
         // The grid files a mob under every cell its own circle touches, so a
         // query of this mob's radius plus the buffer already returns every
         // neighbour that can be inside the sum of the two radii.
@@ -1054,11 +1061,13 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain, double d
             }
             // The exemption belongs to the PAIR: a mob flagged
             // no_mob_collision neither pushes nor is pushed -- unless both are
-            // the same collides_with_own_kind type on one team (a stick's
-            // storms against each other, never against an enemy or a wild
-            // storm). Symmetric, so both sides of the pair agree.
+            // the same collides_with_own_kind type on one team, or both pets of
+            // one pets_collide_with_own_kind type (a stick's storms against
+            // each other, never against a wild storm). Symmetric, so both
+            // sides of the pair agree.
             if (self.noCollision || other.noCollision) {
-                const bool ownKind = self.collidesWithOwnKind && other.collidesWithOwnKind &&
+                const bool ownKind = ((self.collidesWithOwnKind && other.collidesWithOwnKind) ||
+                                      (self.petOwnKind && other.petOwnKind)) &&
                                      self.configIndex == other.configIndex && self.team == other.team;
                 if (!ownKind) continue;
             }
@@ -1130,8 +1139,15 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain, double d
         // push is stepped, not resolved in one go: it can be longer than a
         // point is allowed to plunge into a thin wall in one substep.
         Vec2 position = entry.position;
-        stepCollide(terrain, entry.realm, position, entry.push.clampedLength(cap) + hard,
-                    kMobWallRadius, 1.0);
+        Vec2 shove = entry.push.clampedLength(cap) + hard;
+        if (const Transform* owner = world.tryGet<Transform>(entry.petOwner)) {
+            // Round its owner or in toward them, but no further out than this.
+            const Vec2 from = position - owner->position;
+            const double limit = std::max({kSandstormPetShoveRange, entry.petCrowd, from.length()});
+            const Vec2 to = (from + shove).clampedLength(limit);
+            shove = to - from;
+        }
+        stepCollide(terrain, entry.realm, position, shove, kMobWallRadius, 1.0);
         transform->position = position;
     }
 

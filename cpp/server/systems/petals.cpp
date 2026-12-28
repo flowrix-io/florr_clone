@@ -3231,20 +3231,11 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             // corpse moves a flower between archetypes, and the player's
             // columns move with it.
             if (config.petLifetimeMillis > 0.0) {
-                // A timed summon does not stack: only the best copy on the bar
-                // (bestCopySlot) hatches, and every other magic stick is a
-                // plain petal on the ring. Without this, a bar of sticks would
-                // pour out a storm per stick per action.
-                const Loadout* worn = world.tryGet<Loadout>(player);
-                // Look up the petal equipped in this slot.
-                // Callback time O(items * bytes), space O(bytes).
-                const bool summons = worn != nullptr && bestCopySlot(configIndex, [&](int i) {
-                                                            return equippedPetal(registry, *worn, i);
-                                                        }) == static_cast<int>(slot);
-                if (summons) {
-                    summonTimedPets(world, registry, player, slot, config, stats, rarity,
-                                    world.get<PetalSlotState>(player), nowMillis);
-                }
+                // Every copy on the bar summons, each on its own clock. What
+                // bounds a row of them is the mana each summon costs and the
+                // pet cap (kMaxPetEntitiesPerPlayer).
+                summonTimedPets(world, registry, player, slot, config, stats, rarity,
+                                world.get<PetalSlotState>(player), nowMillis);
             } else if (maintainPets(world, registry, player, slot, config, stats, rarity,
                                     world.get<PetalSlotState>(player)) &&
                        eggBreaksOnHatch(config)) {
@@ -4791,7 +4782,7 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
     world.add<ContactDamage>(pet, ContactDamage{mob.damage, kMobHitIntervalMillis});
     if (const Loadout* worn = world.tryGet<Loadout>(player); worn != nullptr && slot < worn->slots.size()) {
         const std::uint16_t from = worn->slots[slot].configIndex;
-        if (from < registry.petalCount() && registry.petal(from).egg) {
+        if (from < registry.petalCount() && (registry.petal(from).egg || registry.petal(from).mechanics.petsFight)) {
             world.get<Pet>(pet).fromEgg = true;
         }
     }

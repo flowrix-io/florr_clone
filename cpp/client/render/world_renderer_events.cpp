@@ -104,6 +104,8 @@ constexpr double kFramesPerSecond = 60.0;
 constexpr double kDropSpawnNear = ui::kDropLandNear;
 /// Ignore tiny position corrections when turning the runner's legs.
 constexpr double kRunnerStandSpeed = 20.0;
+/// How fast a runner breaks into a run or settles out of one, per second.
+constexpr double kRunnerPaceRate = 10.0;
 constexpr double kDropSpawnSpread = ui::kDropLandSpread;
 
 /// The high rarities glitter, florr's way, read out of its client: the drop
@@ -821,7 +823,11 @@ void WorldRenderer::ingestEvents(WorldView& view) {
             const Vec2 step = entity.position - record.position;
             const double covered = step.length();
             const double seconds = clamp(nowSeconds_ - lastIngestSeconds_, 0.0, 0.25);
-            if (seconds > 0.0 && covered > seconds * kRunnerStandSpeed) record.heading = step.angle();
+            if (seconds > 0.0) {
+                const double running = covered > seconds * kRunnerStandSpeed ? 1.0 : 0.0;
+                record.pace += (running - record.pace) * std::min(1.0, seconds * kRunnerPaceRate);
+                if (running > 0.0) record.heading = step.angle();
+            }
             record.distance += covered;
         }
         record.position = entity.position;

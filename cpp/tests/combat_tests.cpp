@@ -4874,51 +4874,103 @@ TEST(a_sandstorm_passes_through_other_mobs_and_its_pet_hits_on_the_way) {
         CHECK(a.health(pet) < 1e9);
     }
 }
-// Check that sandstorms pass through each other and other mobs.
+// Check that pet sandstorms push each other apart and nothing else.
 // Time O(T), space O(S) (including loadContent() and dataDir()).
-TEST(sandstorms_pass_through_each_other_and_other_mobs) {
-    // No collides_with_own_kind: a stick's storms overlap one another freely,
-    // as they do a ladybug and a storm of the other team.
+TEST(pet_sandstorms_push_each_other_apart_and_nothing_else) {
+    // pets_collide_with_own_kind: a stick's storms keep apart from one another,
+    // whoever's they are, while wild storms and ladybugs still pass through.
     std::string error;
     CHECK(loadContent(testsupport::dataDir(), error));
     if (!error.empty()) return;
     const std::uint16_t sandstorm = content().mobIndex("sandstorm");
     const std::uint16_t ladybug = content().mobIndex("ladybug");
+    CHECK(content().mob(sandstorm).petsCollideWithOwnKind);
     CHECK(!content().mob(sandstorm).collidesWithOwnKind);
+    CHECK(content().petal(content().petalIndex("stick")).mechanics.petsFight);
+    CHECK(content().petal(content().petalIndex("magic_stick")).mechanics.petsFight);
 
-    Arena a;
-    Terrain terrain;
-    MovementSystem movement;
-    a.combat.terrain = &terrain;
+    for (const bool sameOwner : {true, false}) {
+        Arena a;
+        Terrain terrain;
+        MovementSystem movement;
+        a.combat.terrain = &terrain;
 
-    const Vec2 at{3000.0, 3000.0};
-    const Entity owner = a.player({1000.0, 1000.0});
-    // Get the pet storm.
-    // Callback time O(1), space O(1).
-    const auto petStorm = [&](Vec2 where) {
-        const Entity pet = a.actor(where, 25.0, 1e9, Team::Players);
-        a.world.add<MobTag>(pet);
-        a.world.add<Pet>(pet, Pet{owner, 0});
-        a.world.add<MobType>(pet, MobType{sandstorm, Rarity::Common, 1.0});
-        return pet;
-    };
-    const Entity first = petStorm(at);
-    const Entity second = petStorm(at + Vec2{5.0, 0.0});
-    const Entity wildLadybug = a.mob(at + Vec2{0.0, 5.0}, 1e9, 0.0, 25.0);
-    a.world.add<MobType>(wildLadybug, MobType{ladybug, Rarity::Common, 1.0});
-    const Entity wildStorm = a.mob(at + Vec2{0.0, -5.0}, 1e9, 0.0, 25.0);
-    a.world.add<MobType>(wildStorm, MobType{sandstorm, Rarity::Common, 1.0});
+        const Vec2 at{3000.0, 3000.0};
+        const Entity owner = a.player({3000.0, 3100.0});
+        const Entity rival = a.player({3000.0, 2900.0});
+        // Get the pet storm.
+        // Callback time O(1), space O(1).
+        const auto petStorm = [&](Vec2 where, Entity whose) {
+            const Entity pet = a.actor(where, 25.0, 1e9, Team::Players);
+            a.world.add<MobTag>(pet);
+            a.world.add<Pet>(pet, Pet{whose, 0});
+            a.world.add<MobType>(pet, MobType{sandstorm, Rarity::Common, 1.0});
+            return pet;
+        };
+        const Entity first = petStorm(at, owner);
+        const Entity second = petStorm(at + Vec2{5.0, 0.0}, sameOwner ? owner : rival);
+        const Entity wildLadybug = a.mob(at + Vec2{0.0, 5.0}, 1e9, 0.0, 25.0);
+        a.world.add<MobType>(wildLadybug, MobType{ladybug, Rarity::Common, 1.0});
+        const Entity wildStorm = a.mob(at + Vec2{0.0, -5.0}, 1e9, 0.0, 25.0);
+        a.world.add<MobType>(wildStorm, MobType{sandstorm, Rarity::Common, 1.0});
+        const Entity otherWildStorm = a.mob(at + Vec2{3.0, -5.0}, 1e9, 0.0, 25.0);
+        a.world.add<MobType>(otherWildStorm, MobType{sandstorm, Rarity::Common, 1.0});
 
-    double nowMillis = 1000.0;
-    for (int tick = 0; tick < 30; ++tick) {
-        movement.run(a.world, terrain, nowMillis, net::kTickSeconds);
-        nowMillis += net::kTickMillis;
+        double nowMillis = 1000.0;
+        for (int tick = 0; tick < 60; ++tick) {
+            movement.run(a.world, terrain, nowMillis, net::kTickSeconds);
+            nowMillis += net::kTickMillis;
+        }
+        // Side by side, touching, not on top of each other.
+        CHECK(distance(a.world.get<Transform>(first).position,
+                       a.world.get<Transform>(second).position) > 48.0);
+        CHECK_NEAR(distance(a.world.get<Transform>(wildLadybug).position, at + Vec2{0.0, 5.0}), 0.0, 1e-9);
+        CHECK_NEAR(distance(a.world.get<Transform>(wildStorm).position, at + Vec2{0.0, -5.0}), 0.0, 1e-9);
+        CHECK_NEAR(distance(a.world.get<Transform>(otherWildStorm).position, at + Vec2{3.0, -5.0}), 0.0, 1e-9);
     }
-    // Nothing was pushed: every body stays where it was put.
-    CHECK_NEAR(distance(a.world.get<Transform>(first).position, at), 0.0, 1e-9);
-    CHECK_NEAR(distance(a.world.get<Transform>(second).position, at + Vec2{5.0, 0.0}), 0.0, 1e-9);
-    CHECK_NEAR(distance(a.world.get<Transform>(wildLadybug).position, at + Vec2{0.0, 5.0}), 0.0, 1e-9);
-    CHECK_NEAR(distance(a.world.get<Transform>(wildStorm).position, at + Vec2{0.0, -5.0}), 0.0, 1e-9);
+}
+
+// Check that two players' sandstorm pets fight unless they share a squad.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(two_players_sandstorm_pets_fight_unless_they_share_a_squad) {
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    if (!error.empty()) return;
+    enum class Case { Rivals, Squad, SameOwner };
+    // What a second of blowing against each other costs the first storm.
+    const auto lost = [&](Case which) {
+        Arena a;
+        Terrain terrain;
+        MovementSystem movement;
+        a.combat.terrain = &terrain;
+        const Entity owner = a.player({3000.0, 3200.0});
+        const Entity rival = a.player({3000.0, 2800.0});
+        a.world.add<SquadBadge>(owner, SquadBadge{7});
+        a.world.add<SquadBadge>(rival, SquadBadge{which == Case::Squad ? 7u : 0u});
+        const auto storm = [&](double x, Entity whose) {
+            const Entity pet = a.actor({x, 3000.0}, 25.0, 1000.0, Team::Players);
+            a.world.add<MobTag>(pet);
+            Pet tag{whose, 0};
+            tag.fromEgg = true;
+            a.world.add<Pet>(pet, tag);
+            a.world.add<MobType>(pet, MobType{content().mobIndex("sandstorm"), Rarity::Common, 1.0});
+            a.world.add<ContactDamage>(pet, ContactDamage{5.0, kMobHitIntervalMillis});
+            return pet;
+        };
+        const Entity first = storm(3000.0, owner);
+        const Entity second = storm(3010.0, which == Case::SameOwner ? owner : rival);
+        double nowMillis = 1000.0;
+        for (int tick = 0; tick < 60; ++tick) {
+            movement.run(a.world, terrain, nowMillis, net::kTickSeconds);
+            a.step(nowMillis, content());
+            nowMillis += net::kTickMillis;
+        }
+        CHECK_NEAR(a.health(first), a.health(second), 1e-9);
+        return 1000.0 - a.health(first);
+    };
+    CHECK(lost(Case::Rivals) > 0.0);
+    CHECK_NEAR(lost(Case::Squad), 0.0, 1e-9);
+    CHECK_NEAR(lost(Case::SameOwner), 0.0, 1e-9);
 }
 // Check that a spinning ring is decoration and bites nobody.
 // Time O(setup + ticks * tickCost), space O(state).

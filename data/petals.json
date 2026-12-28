@@ -1403,7 +1403,8 @@
         "size": 1.3,
         "cooldown": 4000,
         "mechanics": {
-            "keepOnHatch": true
+            "keepOnHatch": true,
+            "petsFight": true
         },
         "price": 10,
         "description": "A mysterious stick that summons the forces of the wind.",
@@ -1689,6 +1690,9 @@
         "health": 10,
         "size": 1.3,
         "cooldown": 3000,
+        "mechanics": {
+            "petsFight": true
+        },
         "price": 10,
         "element": "Electro",
         "description": "A mysterious stick that summons the forces of the wind... with magic.",

@@ -749,6 +749,9 @@ struct MobConfig {
     /// pushes and is pushed by other mobs of the same type on the same team,
     /// and by nothing else.
     bool collidesWithOwnKind = false;
+    /// The same for its summoned ones only (`pets_collide_with_own_kind`),
+    /// whoever's they are: a stick's storms, while wild storms still overlap.
+    bool petsCollideWithOwnKind = false;
     /// A hole in the ground (`hole`): drawn beneath every other mob, so what
     /// comes out of it stands on top of it rather than vanishing under it.
     /// gardn's `attributes.hole`, and a matter of draw order only (the client
@@ -1360,8 +1363,8 @@ struct PetalConfig {
     /// A TIMED summon: non-zero, each action hatches `petCount` fresh pets that
     /// last this long, on top of any still out, instead of keeping one squad
     /// topped up. Uncounted against the squad cap a plain egg has -- what
-    /// limits them is `petManaCost` and the reload. It does not stack: only
-    /// the best copy on the bar (bestCopySlot) summons. The magic stick.
+    /// limits them is `petManaCost`, the reload and the pet cap. Copies stack: each
+    /// one on the bar summons on its own clock. The magic stick.
     double petLifetimeMillis = 0;
     /// Mana one timed summon costs, before rarity: on the same doubling ladder
     /// as requiredMana. A summon that cannot be paid for is skipped until the

@@ -170,11 +170,13 @@ struct DyingDrop {
     /// Only meaningful in the live table: cleared every frame so a drop that
     /// stopped being sent can be told apart from one that is still there.
     bool seenThisFrame = false;
-    /// A running Sacrifice keeps its last heading and distance walked so
-    /// its spider legs hold their pose when it stops or is picked up.
+    /// A running Sacrifice keeps its last heading and distance walked so its
+    /// legs hold their pose when it is picked up, and how much of a run it is
+    /// in, 0 standing to 1.
     bool runner = false;
     double heading = -kPi * 0.5;
     double distance = 0;
+    double pace = 0;
 };
 
 /// A mob the server has already destroyed, kept alive locally for the 200 ms
@@ -1171,7 +1173,7 @@ class WorldRenderer {
     /// Combine the hit.
     /// Time O(hits), space O(1) (amortized).
     static void foldHit(std::vector<HitFlash>& hits, double share);
-    /// Render the Apex Sacrifice inventory tile on spider legs.
+    /// Render the Apex Sacrifice inventory tile running on stick legs, with a face.
     /// Time O(T), space O(S) (including drawItemTile()).
     void drawSacrificeRunner(Canvas&, const Camera&, Vec2 at, const DyingDrop&, double scale,
                              double alpha) const;

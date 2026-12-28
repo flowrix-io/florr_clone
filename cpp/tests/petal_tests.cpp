@@ -14,6 +14,7 @@
 #include "server/systems/shot_range.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -88,7 +89,7 @@ const char* const kPetalsJson = R"JSON({
   "briny":    {"name":"Briny","damage":1,"health":5,"size":1,"cooldown":2000,"count":1,"playerModifiers":{"damageReflection":0.25},"color":"#FFFFFF"},
   "brinier":  {"name":"Brinier","damage":1,"health":5,"size":1,"cooldown":2000,"count":1,"playerModifiers":{"damageReflection":0.4},"color":"#FFFFFF"},
   "summoner": {"name":"Summoner","damage":1,"health":4,"size":1,"cooldown":1000,"count":1,"petMobType":"critter","petMobRarity":"common","petCount":2,"color":"#AA00AA"},
-  "stormcaller":{"name":"Stormcaller","damage":1,"health":10,"size":1,"cooldown":1000,"count":1,"petMobType":"critter","petCount":1,"petLifetimeMs":20000,"petManaCost":20,"color":"#42E3F5"},
+  "stormcaller":{"mechanics":{"petsFight":true},"name":"Stormcaller","damage":1,"health":10,"size":1,"cooldown":1000,"count":1,"petMobType":"critter","petCount":1,"petLifetimeMs":20000,"petManaCost":20,"color":"#42E3F5"},
   "wand":     {"name":"Wand","damage":0,"health":null,"size":1,"cooldown":1000,"count":1,"petMobRandom":true,"petCount":1,"petCountMax":3,"ignoresMobs":true,"color":"#FF00FF"},
   "manawand": {"name":"Manawand","damage":0,"health":null,"size":1,"cooldown":1000,"count":1,"petMobRandom":true,"petCount":1,"petCountMax":3,"petManaCost":20,"ignoresMobs":true,"color":"#FF00FF"},
   "stormwand":{"name":"Stormwand","damage":0,"health":null,"size":1,"cooldown":1000,"count":1,"petMobRandom":true,"petCount":1,"petCountMax":3,"petLifetimeMs":20000,"petManaCost":20,"color":"#FF00FF"},
@@ -5882,32 +5883,39 @@ TEST(a_timed_summoner_hatches_one_per_reload_until_the_mana_runs_out) {
     CHECK(rig.tickUntil([&] { return rig.petCount() == 0; }, 30 * 10));
 }
 
-// Check that copies of a timed summoner do not stack.
-// Time O(pets + T), space O(pets + S).
-TEST(copies_of_a_timed_summoner_do_not_stack) {
+// Check that every copy of a timed summoner summons.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(every_copy_of_a_timed_summoner_summons) {
     if (!contentLoaded()) return;
     Rig rig;
-    // Three stormcallers summon no faster than one: only the best copy on the
-    // bar hatches, so a reload's worth of time brings one storm, not three.
+    // Three stormcallers on the bar, one storm from each a second.
     rig.equip(0, "vessel");
     rig.equip(1, "stormcaller");
     rig.equip(2, "stormcaller");
     rig.equip(3, "stormcaller");
     rig.settleEquips();
-    // Check whether the expected number of pets is present.
-    // Callback time O(archetypes), space O(1).
-    CHECK(rig.tickUntil([&] { return rig.petCount() >= 1; }));
-    const double first = rig.now;
-    CHECK_EQ(rig.petCount(), std::size_t(1));
-    // Check whether the expected number of pets is present.
-    // Callback time O(archetypes), space O(1).
-    CHECK(rig.tickUntil([&] { return rig.petCount() >= 2; }, 40));
-    CHECK_NEAR(rig.now - first, 1000.0, net::kTickMillis * 1.5);
-    CHECK_EQ(rig.petCount(), std::size_t(2));
+    // Mana is not what this is about.
+    const auto topUp = [&] {
+        if (ManaPool* pool = rig.world.tryGet<ManaPool>(rig.player)) pool->current = pool->max;
+    };
+    CHECK(rig.tickUntil([&] { topUp(); return rig.petCount() >= 3; }, 40));
+    std::array<int, 4> from{};
     Query<Pet> pets{rig.world};
     for (const Entity pet : pets.collect()) {
-        CHECK_EQ(int(rig.world.get<Pet>(pet).slot), 1);
+        const Pet& tag = rig.world.get<Pet>(pet);
+        if (tag.slot < from.size()) ++from[tag.slot];
+        // petsFight: marked for pet fights as an egg's are.
+        CHECK(tag.fromEgg);
     }
+    CHECK_EQ(from[1], 1);
+    CHECK_EQ(from[2], 1);
+    CHECK_EQ(from[3], 1);
+    // And never past the pet cap, however long they are left to it.
+    for (int i = 0; i < 15 * net::kTicksPerSecond; ++i) {
+        topUp();
+        rig.tick();
+    }
+    CHECK_EQ(rig.petCount(), std::size_t(30));
 }
 
 // Check that a timed summons price doubles per tier.
