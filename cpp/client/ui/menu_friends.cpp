@@ -167,15 +167,14 @@ TextStyle cardText(double size, Align align = Align::Left, Baseline baseline = B
 
 // Render the card button.
 // Time O(bytes + pixels), space O(bytes + pixels).
-void cardButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t face, std::uint32_t rim,
+void cardButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t face,
                 bool hovered, double textSize) {
     TextCaptureScope off(false);
     const double inset = r.h >= kButtonHeight ? 3.5 : 3.0;
-    fillRound(canvas, r, 6.0, rim);
-    fillRound(canvas, Rect{r.x + inset, r.y + inset, r.w - inset * 2, r.h - inset * 2}, 3.0,
-              hovered ? lighten(face, 0.18) : face);
-    text(canvas, label, r.x + r.w * 0.5, r.y + r.h * 0.5 + kMiddleNudge,
-         cardText(textSize, Align::Centre));
+    const Rect buttonRect{r.x + inset, r.y + inset, r.w - inset * 2, r.h - inset * 2};
+    ButtonStyle style;
+    style.fill = face;
+    button(canvas, buttonRect, label, hovered, false, style);
 }
 
 // Measure the button width.
@@ -350,7 +349,7 @@ bool FriendsPanel::render(MenuContext& ctx) {
                                    FriendAction action) {
             const double w = buttonWidth(label, kRowButtonTextSize, 20.0);
             const Rect r{right - w, midY - kRowButtonHeight * 0.5, w, kRowButtonHeight};
-            cardButton(canvas, r, label, face, rim, pointing && r.contains(mouse), kRowButtonTextSize);
+            cardButton(canvas, r, label, face, pointing && r.contains(mouse), kRowButtonTextSize);
             if (pointing) regions.push_back({r, action, entry.name});
             right = r.x - kRowButtonGap;
         };
@@ -428,7 +427,7 @@ bool FriendsPanel::render(MenuContext& ctx) {
     const auto footerButton = [&](double x, double w, const std::string& label, std::uint32_t face,
                                   std::uint32_t rim, FriendAction action) {
         const Rect r{x, buttonY, w, kButtonHeight};
-        cardButton(canvas, r, label, face, rim, r.contains(mouse), kFooterTextSize);
+        cardButton(canvas, r, label, face, r.contains(mouse), kFooterTextSize);
         regions.push_back({r, action, {}});
     };
     Rect field{};
