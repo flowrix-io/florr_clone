@@ -102,7 +102,7 @@ TEST(hel_magic_eye_spends_half_mana_on_attack_and_hits_only_seven_targets) {
     CHECK_EQ(bursts.size(), std::size_t{1});
     if (bursts.empty()) return;
     CHECK_EQ(rig.world.get<LightningBurst>(bursts.front()).targets.size(), std::size_t{7});
-    const double expected = mana * .5 * magicEyeDamagePerMana(Rarity::Mythic);
+    const double expected = mana * .5 * 2.6 * std::pow(1.5, 5);
     SpatialGrid grid;
     Query<Transform, Body> bodies{rig.world};
     // Add the body to the spatial grid.
@@ -132,7 +132,7 @@ TEST(hel_magic_eye_uses_the_best_copy_and_cannot_bypass_its_reload_with_spares) 
     CHECK_EQ(bursts.size(), std::size_t{1});
     if (bursts.empty()) return;
     CHECK_NEAR(rig.world.get<GroundEffect>(bursts.front()).damagePerHit,
-               mana * .5 * magicEyeDamagePerMana(Rarity::Super), .001);
+               mana * .5 * 2.6 * std::pow(1.5, 7), .001);
     rig.tick(5);
     CHECK_EQ(rig.bursts().size(), std::size_t{1});
     // The worn Orb can legitimately replenish mana during these ticks; the

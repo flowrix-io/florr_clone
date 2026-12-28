@@ -317,13 +317,72 @@ TEST(the_catalogue_is_the_files_own_order_with_the_eggs_appended) {
     }
 }
 
+TEST(petal_rules_follow_the_entry_instead_of_the_catalogue_name) {
+    ContentRegistry r;
+    CHECK(loadPetals(r, R"JSON({
+      "light": {"count":1}, "bomb": {"damage":2}, "mimic": {"count":1},
+      "seed": {"mechanics":{"contactSummon":"plain","summonCount":2,"mimickedAs":"hybrid"}},
+      "hybrid": {
+        "cooldown":800, "count":1, "rarityCounts":{"uncommon":2},
+        "effect":{"onCollision":true,"lightning":"all","blastDamage":41},
+        "mechanics":{"mimicLeft":true,"charges":2,"slamIntervalMs":300},
+        "scaling":{"reloadFactor":0.5,"minReloadMs":150},
+        "rarityStats":{"speed":[null,1.5,2,3,4,5,6,7,8,9]}
+      }
+    })JSON"));
+    CHECK_EQ(r.petalStats(r.petalIndex("light"), Rarity::Apex).count, 1);
+    CHECK(!r.petal(r.petalIndex("bomb")).effect.onCollision);
+    CHECK(!petalMimicsLeft(r.petal(r.petalIndex("mimic"))));
+    const auto index = r.petalIndex("hybrid");
+    const auto& seed = r.petal(r.petalIndex("seed")).mechanics;
+    CHECK_EQ(seed.contactSummon, r.mobIndex("plain"));
+    CHECK_EQ(seed.summonCount, 2);
+    CHECK_EQ(seed.mimickedAs, index);
+    const auto& config = r.petal(index);
+    CHECK(petalMimicsLeft(config));
+    CHECK(config.effect.onCollision);
+    CHECK(config.effect.lightning == PetalEffect::Lightning::All);
+    CHECK_NEAR(config.effect.blastDamage, 41.0, 1e-9);
+    CHECK_EQ(config.mechanics.initialCharges(Rarity::Admin), 6);
+    CHECK_EQ(r.petalStats(index, Rarity::Uncommon).count, 2);
+    CHECK_NEAR(r.petalStats(index, Rarity::Common).modifiers.speed, 1.0, 1e-9);
+    CHECK_NEAR(r.petalStats(index, Rarity::Uncommon).modifiers.speed, 1.5, 1e-9);
+    CHECK_NEAR(r.petalStats(index, Rarity::Rare).reloadMillis, 200.0, 1e-9);
+    CHECK_NEAR(r.petalStats(index, Rarity::Apex).reloadMillis, 150.0, 1e-9);
+    CHECK_NEAR(r.petalStats(index, Rarity::Universal).modifiers.speed,
+               r.petalStats(index, Rarity::Apex).modifiers.speed, 1e-9);
+}
+
+TEST(invalid_petal_rules_fail_at_content_load) {
+    for (const char* rule : {
+             R"("effect":{"onSpawn":true,"consumeOnCollision":true,"shield":2})",
+             R"("effect":{"onCollision":true,"lightning":"typo"})",
+             R"("effect":{"onCollision":true,"heal":1},"mechanics":{"contactSummon":"plain"})",
+             R"("effect":{"onBreak":true,"blastDamge":50})",
+             R"("mechanics":{"maxCharge":3})",
+             R"("mechanics":{"wardHitScale":0.02,"charges":2,"slamIntervalMs":50})",
+             R"("scaling":{"reloadFactor":-0.5})",
+             R"("rarityStats":{"cameraZoom":[1,1,1,1,1,1,1,1,1,0]})",
+             R"("rarityStats":{"speed":[1,2]})"}) {
+        ContentRegistry r;
+        Synthetic files;
+        files.mobs = R"({"plain":{"health":3,"damage":1,"size":1}})";
+        files.petals = std::string(R"({"invalid":{)") + rule + "}}";
+        std::string error;
+        CHECK(!loadSynthetic(r, files, error));
+        CHECK(error.find("petal 'invalid'") != std::string::npos);
+    }
+}
+
 // Check that light and pollen gain petals with rarity.
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(light_and_pollen_gain_petals_with_rarity) {
     ContentRegistry r;
     CHECK(loadPetals(r, R"JSON({
-      "light": {"name": "Light", "health": 5, "damage": 7, "size": 1, "cooldown": 800, "count": 1},
-      "pollen": {"name": "Pollen", "health": 5, "damage": 8, "size": 1, "cooldown": 1000, "count": 1},
+      "light": {"rarityCounts":{"uncommon":2,"epic":3,"mythic":5},
+          "name": "Light", "health": 5, "damage": 7, "size": 1, "cooldown": 800, "count": 1},
+      "pollen": {"rarityCounts":{"epic":2,"legendary":3},
+          "name": "Pollen", "health": 5, "damage": 8, "size": 1, "cooldown": 1000, "count": 1},
       "plain": {"name": "Plain", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 2}
     })JSON"));
     const std::uint16_t light = r.petalIndex("light");
@@ -354,8 +413,10 @@ TEST(light_and_pollen_gain_petals_with_rarity) {
 TEST(a_glitch_light_gains_petals_with_rarity_as_a_light_does) {
     ContentRegistry r;
     CHECK(loadPetals(r, R"JSON({
-      "light": {"name": "Light", "health": 5, "damage": 7, "size": 1, "cooldown": 800, "count": 1},
-      "glitch_light": {"name": "Glitch Light", "health": 5, "damage": 7, "size": 1, "cooldown": 800, "count": 1}
+      "light": {"rarityCounts":{"uncommon":2,"epic":3,"mythic":5},
+          "name": "Light", "health": 5, "damage": 7, "size": 1, "cooldown": 800, "count": 1},
+      "glitch_light": {"rarityCounts":{"uncommon":2,"epic":3,"mythic":5},
+          "name": "Glitch Light", "health": 5, "damage": 7, "size": 1, "cooldown": 800, "count": 1}
     })JSON"));
     const std::uint16_t light = r.petalIndex("light");
     const std::uint16_t glitch = r.petalIndex("glitch_light");
@@ -954,11 +1015,13 @@ TEST(no_mob_is_universal) {
 TEST(player_modifiers_scale_by_kind) {
     ContentRegistry r;
     CHECK(loadPetals(r, R"JSON({
-      "clover": {"name": "Clover", "health": 10, "damage": 10, "size": 1, "cooldown": 2500,
+      "clover": {"rarityStats":{"luck":[0.08,0.12,0.17,0.24,0.35,0.5,0.72,1.04,1.5,2]},
+          "name": "Clover", "health": 10, "damage": 10, "size": 1, "cooldown": 2500,
         "count": 1, "playerModifiers": {"luck": 0.08}},
       "cactus": {"name": "Cactus", "health": 15, "damage": 15, "size": 1, "cooldown": 1000,
         "count": 1, "playerModifiers": {"maxHealth": 1.1}},
-      "yin_yang": {"name": "Yin Yang", "health": 10, "damage": 10, "size": 1, "cooldown": 1000,
+      "yin_yang": {"mechanics":{"cycleRingSpin":true,"invertCpp":true},
+          "name": "Yin Yang", "health": 10, "damage": 10, "size": 1, "cooldown": 1000,
         "count": 1},
       "basic": {"name": "Basic", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1}
     })JSON"));
@@ -1109,7 +1172,12 @@ TEST(special_petal_geometry_and_timers_follow_rarity_overrides) {
         "webRadius": 90, "defendOnly": true},
       "sponge": {"name": "Sponge", "health": 10, "damage": 10, "size": 1, "cooldown": 2000,
         "count": 1, "spongeDamageDuration": 1000, "defendOnly": true},
-      "lentil": {"name": "Lentil", "health": 10, "damage": 10, "size": 1, "cooldown": 1000,
+      "lentil": {"scaling":{"adminAttractionWorldFraction":0.2},
+        "rarityStats":{
+          "petalAttractionRadius":[20,29,38,47,56,64,73,82,91,100],
+          "attractionForce":[2000,2889,3778,4667,5556,6444,7333,8222,9111,10000]
+        },
+          "name": "Lentil", "health": 10, "damage": 10, "size": 1, "cooldown": 1000,
         "count": 1, "attractionForce": 2000, "playerModifiers": {"petalAttractionRadius": 20}}
     })JSON"));
     const std::uint16_t web = r.petalIndex("web");
@@ -1157,11 +1225,11 @@ TEST(a_kill_heal_rides_the_heal_ladder_and_its_duration_is_flat) {
 // Time O(T), space O(S) (including loadPetals() and petalIndex()).
 TEST(basil_boosts_healing_by_a_fifth_and_five_percent_more_a_tier) {
     // florr's Heal Bonus, 20% at common and 5% more a tier: 45% at mythic and
-    // 50% at ultra, the two tiers florr makes it at. A rule of the basil's,
-    // not a number its entry states.
+    // 50% at ultra, the two tiers florr makes it at.
     ContentRegistry r;
     CHECK(loadPetals(r, R"JSON({
-      "basil": {"name": "Basil", "health": 15, "damage": 5, "size": 1.3, "cooldown": 2500,
+      "basil": {"scaling":{"healBonus":0.2,"healBonusPerTier":0.05},
+          "name": "Basil", "health": 15, "damage": 5, "size": 1.3, "cooldown": 2500,
         "count": 1, "defendOnly": true, "ignoresMobs": true, "minRarity": "mythic"},
       "plain": {"name": "Plain", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1}
     })JSON"));
@@ -1479,24 +1547,30 @@ TEST(enums_and_colours_are_parsed_not_stored_as_text) {
     CHECK(loadPetals(p, R"JSON({
       "bubble": {"name": "Bubble", "health": 1, "damage": 0, "size": 1, "cooldown": 2000,
         "count": 1, "color": "rgba(255, 255, 255, 0)"},
-      "cutter": {"name": "Cutter", "health": null, "damage": 0, "size": 4, "cooldown": 1,
+      "cutter": {"mechanics":{"bestCopyOnly":true},
+          "name": "Cutter", "health": null, "damage": 0, "size": 4, "cooldown": 1,
         "count": 0, "bodyDamage": 10, "equipFlags": "Cutter", "noPhysics": true},
-      "lightning_cutter": {"name": "Lightning Cutter", "health": null, "damage": 1, "size": 4,
+      "lightning_cutter": {"mechanics":{"wornStrikeIntervalMs":500,"bestCopyOnly":true},
+          "name": "Lightning Cutter", "health": null, "damage": 1, "size": 4,
         "cooldown": 1, "count": 0, "bodyDamage": 10, "equipFlags": "Cutter", "noPhysics": true},
       "third_eye": {"name": "Third Eye", "health": null, "damage": 0, "size": 1, "cooldown": 1,
         "count": 0, "equipFlags": "ThirdEye", "noPhysics": true},
-      "observer": {"name": "Observer", "health": null, "damage": 0, "size": 1, "cooldown": 1,
+      "observer": {"mechanics":{"bestCopyOnly":true},
+          "name": "Observer", "health": null, "damage": 0, "size": 1, "cooldown": 1,
         "count": 0, "equipFlags": "Observer", "noPhysics": true},
       "antennae": {"name": "Antennae", "health": null, "damage": 0, "size": 1, "cooldown": 1,
         "count": 0, "equipFlags": "Antennae", "noPhysics": true},
       "sparkle": {"name": "Sparkle", "health": 10, "damage": 10, "size": 1, "cooldown": 500,
         "count": 1, "equipFlags": "Test1"},
       "basic": {"name": "Basic", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
-      "disc": {"name": "Disc", "health": null, "damage": 0, "size": 1, "cooldown": 1, "count": 0,
+      "disc": {"scaling":{"collisionResistPerTier":0.09},
+          "name": "Disc", "health": null, "damage": 0, "size": 1, "cooldown": 1, "count": 0,
         "equipFlags": "Disc", "noPhysics": true},
-      "bandage": {"name": "Bandage", "health": null, "damage": 0, "size": 1, "cooldown": 1,
+      "bandage": {"scaling":{"undeadMs":1500,"undeadGrowth":1.4,"unrevivableMs":30000,"undeadBodyDamageCut":0.75},
+          "name": "Bandage", "health": null, "damage": 0, "size": 1, "cooldown": 1,
         "count": 0, "equipFlags": "Bandage", "noPhysics": true},
-      "champion_crown": {"name": "Crown", "health": null, "damage": 0, "size": 1, "cooldown": 1,
+      "champion_crown": {"mechanics":{"lendBasic":true},
+          "name": "Crown", "health": null, "damage": 0, "size": 1, "cooldown": 1,
         "count": 0, "equipFlags": "Crown", "noPhysics": true}
     })JSON"));
 
@@ -1505,10 +1579,7 @@ TEST(enums_and_colours_are_parsed_not_stored_as_text) {
     CHECK_EQ(p.petal(p.petalIndex("bubble")).colorRgba, 0xFFFFFF00u);
 
     CHECK_EQ(p.petal(p.petalIndex("cutter")).equipFlags, std::uint16_t(EquipCutter));
-    // Both bits, and the second one is DERIVED from the id: petals.json says
-    // plain "Cutter" because the TypeScript build's loader, which read the same
-    // file, threw on a name its frozen enum lacked. Losing this leaves the cyan
-    // blade painted black.
+    // A cutter with a worn strike carries both bits for the cyan blade.
     CHECK_EQ(p.petal(p.petalIndex("lightning_cutter")).equipFlags,
              std::uint16_t(EquipCutter | EquipLightningCutter));
     // The body-damage grant rides the petal damage ladder: 3x a tier, so an
@@ -1567,7 +1638,8 @@ TEST(dirty_null_damage_and_health_are_caught) {
     CHECK(loadPetals(r, R"JSON({
       "infinity": {"name": "Infinity", "health": null, "damage": null, "size": 3,
         "cooldown": 1000, "count": 1},
-      "cutter": {"name": "Cutter", "health": null, "damage": 0, "size": 4, "cooldown": 1,
+      "cutter": {"mechanics":{"bestCopyOnly":true},
+          "name": "Cutter", "health": null, "damage": 0, "size": 4, "cooldown": 1,
         "count": 0, "noPhysics": true},
       "gas": {"name": "Gas", "damage": 0, "size": 1, "cooldown": 10000, "count": 1},
       "basic": {"name": "Basic", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1}
@@ -1608,7 +1680,8 @@ TEST(finite_negative_damage_keeps_typescript_semantics) {
 TEST(dirty_enormous_cooldown_is_caught) {
     ContentRegistry r;
     CHECK(loadPetals(r, R"JSON({
-      "yggdrasil": {"name": "Yggdrasil", "health": 1, "damage": 0, "size": 1, "cooldown": 2048000,
+      "yggdrasil": {"scaling":{"reloadBaseMs":512000,"reloadFactor":0.5},
+          "name": "Yggdrasil", "health": 1, "damage": 0, "size": 1, "cooldown": 2048000,
         "count": 1},
       "slow": {"name": "Slow", "health": 1, "damage": 1, "size": 1, "cooldown": 2048000,
         "count": 1}
@@ -1619,8 +1692,7 @@ TEST(dirty_enormous_cooldown_is_caught) {
     CHECK(r.petal(r.petalIndex("slow")).cooldownMillis <= 60000.0);
     CHECK_NEAR(r.petalStats(r.petalIndex("slow"), Rarity::Common).reloadMillis,
                r.petal(r.petalIndex("slow")).cooldownMillis, 1e-9);
-    // The derived TypeScript rarity table deliberately overrides the clamped
-    // authored value with its 512s / 2^tier sequence.
+    // The explicit reload curve overrides the clamped base cooldown.
     CHECK_NEAR(r.petalStats(yggdrasil, Rarity::Common).reloadMillis, 512000.0, 1e-9);
     CHECK(warned(r, "petal 'yggdrasil': cooldown is 2.048e+06"));
 }
@@ -2696,7 +2768,8 @@ TEST(the_content_hash_covers_the_staged_maps) {
 TEST(a_stinger_clump_splits_its_slots_damage_rather_than_multiplying_it) {
     ContentRegistry r;
     CHECK(loadPetals(r, R"JSON({
-      "stinger": {"name": "Stinger", "health": 2, "damage": 100, "size": 1, "cooldown": 10000,
+      "stinger": {"rarityCounts":{"mythic":3,"ultra":5,"apex":7},
+          "name": "Stinger", "health": 2, "damage": 100, "size": 1, "cooldown": 10000,
         "count": 1, "clumped": true}
     })JSON"));
     const std::uint16_t stinger = r.petalIndex("stinger");
@@ -2761,19 +2834,26 @@ TEST(only_the_best_copy_counts_names_worn_petals_and_the_moon) {
     // file wears them is the author's to decide.
     ContentRegistry r;
     CHECK(loadPetals(r, R"JSON({
-      "moon": {"name": "Moon", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
+      "moon": {"mechanics":{"anchorRing":true},"scaling":{"radiusPerTier":30},
+          "name": "Moon", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
       "wax": {"name": "Wax", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
-      "disc": {"name": "Disc", "health": null, "damage": 0, "size": 1, "cooldown": 1, "count": 0,
+      "disc": {"scaling":{"collisionResistPerTier":0.09},
+          "name": "Disc", "health": null, "damage": 0, "size": 1, "cooldown": 1, "count": 0,
         "equipFlags": "Disc", "noPhysics": true},
-      "bandage": {"name": "Bandage", "health": null, "damage": 0, "size": 1, "cooldown": 1,
+      "bandage": {"scaling":{"undeadMs":1500,"undeadGrowth":1.4,"unrevivableMs":30000,"undeadBodyDamageCut":0.75},
+          "name": "Bandage", "health": null, "damage": 0, "size": 1, "cooldown": 1,
         "count": 0, "equipFlags": "Bandage", "noPhysics": true},
-      "champion_crown": {"name": "Crown", "health": null, "damage": 0, "size": 1, "cooldown": 1,
+      "champion_crown": {"mechanics":{"lendBasic":true},
+          "name": "Crown", "health": null, "damage": 0, "size": 1, "cooldown": 1,
         "count": 0, "equipFlags": "Crown", "noPhysics": true},
-      "cutter": {"name": "Cutter", "health": null, "damage": 0, "size": 4, "cooldown": 1,
+      "cutter": {"mechanics":{"bestCopyOnly":true},
+          "name": "Cutter", "health": null, "damage": 0, "size": 4, "cooldown": 1,
         "count": 0, "bodyDamage": 10, "equipFlags": "Cutter", "noPhysics": true},
-      "lightning_cutter": {"name": "Lightning Cutter", "health": null, "damage": 1, "size": 4,
+      "lightning_cutter": {"mechanics":{"wornStrikeIntervalMs":500,"bestCopyOnly":true},
+          "name": "Lightning Cutter", "health": null, "damage": 1, "size": 4,
         "cooldown": 1, "count": 0, "bodyDamage": 10, "equipFlags": "Cutter", "noPhysics": true},
-      "observer": {"name": "Observer", "health": null, "damage": 0, "size": 1, "cooldown": 1,
+      "observer": {"mechanics":{"bestCopyOnly":true},
+          "name": "Observer", "health": null, "damage": 0, "size": 1, "cooldown": 1,
         "count": 0, "equipFlags": "Observer", "noPhysics": true},
       "basic": {"name": "Basic", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1}
     })JSON"));
@@ -2858,7 +2938,12 @@ TEST(admin_petals_boost_universal_combat_and_utility_effects) {
     }
     ContentRegistry fixture;
     CHECK(loadPetals(fixture, R"JSON({
-      "lentil": {"name": "Lentil", "health": 10, "damage": 10, "size": 1, "cooldown": 1000,
+      "lentil": {"scaling":{"adminAttractionWorldFraction":0.2},
+        "rarityStats":{
+          "petalAttractionRadius":[20,29,38,47,56,64,73,82,91,100],
+          "attractionForce":[2000,2889,3778,4667,5556,6444,7333,8222,9111,10000]
+        },
+          "name": "Lentil", "health": 10, "damage": 10, "size": 1, "cooldown": 1000,
         "count": 1, "attractionForce": 2000, "playerModifiers": {"petalAttractionRadius": 20}}
     })JSON"));
     CHECK_NEAR(fixture.petalStats(fixture.petalIndex("lentil"), Rarity::Admin)
@@ -2889,7 +2974,8 @@ TEST(icosahedron_has_rarity_scaled_petal_armor) {
 TEST(admin_golden_leaf_stacks_cannot_erase_reload_times) {
     ContentRegistry registry;
     CHECK(loadPetals(registry, R"JSON({
-      "golden_leaf": {"name": "Golden Leaf", "health": 100, "damage": 1, "size": 1.2,
+      "golden_leaf": {"scaling":{"reloadCutPerTier":0.025},
+        "name": "Golden Leaf", "health": 100, "damage": 1, "size": 1.2,
         "cooldown": 200, "count": 1}
     })JSON"));
     const auto leaf = registry.petalIndex("golden_leaf");
@@ -2932,7 +3018,8 @@ TEST(admin_secondary_effects_are_stronger_without_changing_ordinary_petals) {
 TEST(admin_sparkle_has_two_to_64_health_damage_and_armor) {
     ContentRegistry registry;
     CHECK(loadPetals(registry, R"JSON({
-      "sparkle": {"name": "Sparkle", "health": 99999, "damage": 9999999999, "size": 1,
+      "sparkle": {"scaling":{"adminPower":18446744073709551616},
+        "name": "Sparkle", "health": 99999, "damage": 9999999999, "size": 1,
         "cooldown": 500, "count": 1, "equipFlags": "Test1", "isAdminPetal": true}
     })JSON"));
     const auto sparkle = registry.petalIndex("sparkle");

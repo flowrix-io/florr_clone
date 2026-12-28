@@ -84,18 +84,19 @@ struct TerrainScene {
 
     // Advance the terrain scene by one frame.
     // Time O(T), space O(S) (including draw()).
-    std::vector<std::uint8_t> frame(Vec2 centre, double zoom) {
-        Canvas canvas = Canvas::createVirtual(kPixelWidth, kPixelHeight);
+    std::vector<std::uint8_t> frame(Vec2 centre, double zoom, int width = kPixelWidth) {
+        const int height = width * kDesignHeight / kDesignWidth;
+        Canvas canvas = Canvas::createVirtual(width, height);
         canvas.setLogicalSize(kDesignWidth, kDesignHeight);
         canvas.resetTransform();
-        const float scale = static_cast<float>(kPixelWidth) / kDesignWidth;
+        const float scale = static_cast<float>(width) / kDesignWidth;
         canvas.scale(scale, scale);
         Camera camera;
         camera.setViewport(kDesignWidth, kDesignHeight);
         camera.userZoom = zoom;
         camera.snapTo(centre);
         renderer.draw(canvas, view, camera, centre, 0.0);
-        return canvas.getImageData(0, 0, kPixelWidth, kPixelHeight);
+        return canvas.getImageData(0, 0, width, height);
     }
 };
 
@@ -106,6 +107,36 @@ using testsupport::differingPixels;
 constexpr int kFramesToBakeAll = 40;
 
 } // namespace
+
+TEST(terrain_chunks_reuse_the_settled_density_during_a_resize) {
+    TerrainScene scene;
+    CHECK(scene.load());
+    scene.renderer.setTerrainCache(true);
+    const Vec2 walls{22272.3, 13440.7};
+    constexpr int start = 960;
+    scene.renderer.setTerrainCacheDensity(static_cast<float>(start) / kDesignWidth);
+    for (int i = 0; i < kFramesToBakeAll; ++i) scene.frame(walls, 1.0, start);
+    CHECK(scene.renderer.takeTerrainStats().chunksBaked > 0);
+
+    // Same world view, stretched across progressively larger backing stores.
+    for (int width = start + 64; width <= kPixelWidth; width += 64) {
+        const auto pixels = scene.frame(walls, 1.0, width);
+        CHECK_EQ(scene.renderer.takeTerrainStats().chunksBaked, 0);
+        if (width == kPixelWidth) {
+            CHECK_EQ(blackLines(pixels, true), 0);
+            CHECK_EQ(blackLines(pixels, false), 0);
+        }
+    }
+
+    // Once settled, the result must match a fresh cache at the new density.
+    scene.renderer.setTerrainCacheDensity(static_cast<float>(kPixelWidth) / kDesignWidth);
+    std::vector<std::uint8_t> settled;
+    for (int i = 0; i < kFramesToBakeAll; ++i) settled = scene.frame(walls, 1.0);
+    CHECK(scene.renderer.takeTerrainStats().chunksBaked > 0);
+    scene.renderer.dropCanvasCaches();
+    scene.renderer.setTerrainCacheDensity(0.0f);
+    CHECK_EQ(differingPixels(settled, scene.frame(walls, 1.0), 1), 0);
+}
 
 // Check that terrain chunks look the same before and after their bitmap arrives.
 // Time O(T), space O(S) (including load() and frame()).

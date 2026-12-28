@@ -35,7 +35,7 @@ namespace {
 constexpr double kMaxBaseStat = 1e12;
 
 /// A petal whose slot takes longer than this to come back is a dead slot, not
-/// a slow one. `yggdrasil` ships 2048000 (34 minutes).
+/// a slow one. Explicit scaling can supply a longer base for special effects.
 constexpr double kMaxCooldownMillis = 60000.0;
 
 constexpr double kMinSize = 0.01;
@@ -1598,12 +1598,266 @@ std::vector<PetalConfig::RarityBuff> parseRarityBuffs(Ctx& ctx, const Json& src)
     return buffs;
 }
 
+// Only catalogue entries can opt into mechanics that affect other entities.
+// Resolve the fields and links here, before building either set of stat rows.
+void parsePetalEffect(Ctx& ctx, PetalEffect& effect, const Json& node) {
+    if (!node.isObject()) {
+        ctx.fail("effect must be an object");
+        return;
+    }
+    for (const std::string& key : node.keys()) {
+        const char* field = key.c_str();
+        if (key == "onSpawn") effect.onSpawn = ctx.boolean(node, field);
+        else if (key == "requireAttackOnSpawn") effect.requireAttackOnSpawn = ctx.boolean(node, field);
+        else if (key == "onCollision") effect.onCollision = ctx.boolean(node, field);
+        else if (key == "consumeOnCollision") effect.consumeOnCollision = ctx.boolean(node, field);
+        else if (key == "onBreak") effect.onBreak = ctx.boolean(node, field);
+        else if (key == "intervalMs") effect.intervalMs = ctx.required(node, field, 1, kMaxDurationMillis);
+        else if (key == "blastDamage") effect.blastDamage = ctx.required(node, field, 0, kMaxBaseStat);
+        else if (key == "heal") effect.heal = ctx.required(node, field, -kMaxBaseStat, kMaxBaseStat);
+        else if (key == "selfDamage") effect.selfDamage = ctx.required(node, field, 0, kMaxBaseStat);
+        else if (key == "shield") effect.shield = ctx.required(node, field, 0, kMaxBaseStat);
+        else if (key == "lightning") {
+            const auto target = ctx.text(node, field);
+            if (target == "all") effect.lightning = PetalEffect::Lightning::All;
+            else if (target == "nearest") effect.lightning = PetalEffect::Lightning::Nearest;
+            else ctx.fail("effect.lightning must be 'all' or 'nearest'");
+        } else ctx.fail("unknown effect field '" + key + "'");
+    }
+    if (!effect.onSpawn && !effect.onCollision && !effect.onBreak && !effect.intervalMs)
+        ctx.fail("effect has no trigger");
+    if (effect.consumeOnCollision && !effect.onCollision)
+        ctx.fail("effect.consumeOnCollision requires onCollision");
+    if (effect.requireAttackOnSpawn && !effect.onSpawn)
+        ctx.fail("effect.requireAttackOnSpawn requires onSpawn");
+    if (effect.lightning == PetalEffect::Lightning::None && !effect.blastDamage && !effect.heal &&
+        !effect.shield && !effect.selfDamage)
+        ctx.fail("effect has no action");
+}
+
+using ContentIds = std::unordered_map<std::string, std::uint16_t>;
+
+void parsePetalMechanics(Ctx& ctx, PetalMechanics& m, const Json& node,
+                         const ContentIds& mobs, const ContentIds& petals) {
+    if (!node.isObject()) {
+        ctx.fail("mechanics must be an object");
+        return;
+    }
+    for (const std::string& key : node.keys()) {
+        const char* field = key.c_str();
+        if (key == "splitOnClick") m.splitOnClick = ctx.boolean(node, field);
+        else if (key == "looseBody") m.looseBody = ctx.boolean(node, field);
+        else if (key == "anchorRing") m.anchorRing = ctx.boolean(node, field);
+        else if (key == "ignoreGoldenLeaf") m.ignoreGoldenLeaf = ctx.boolean(node, field);
+        else if (key == "ignorePetalHealth") m.ignorePetalHealth = ctx.boolean(node, field);
+        else if (key == "latchOntoMobs") m.latchOntoMobs = ctx.boolean(node, field);
+        else if (key == "shoveMobs") m.shoveMobs = ctx.boolean(node, field);
+        else if (key == "mimicLeft") m.mimicLeft = ctx.boolean(node, field);
+        else if (key == "bounceShots") m.bounceShots = ctx.boolean(node, field);
+        else if (key == "soakLightning") m.soakLightning = ctx.boolean(node, field);
+        else if (key == "shareFlowerDamage") m.shareFlowerDamage = ctx.boolean(node, field);
+        else if (key == "spentOnHit") m.spentOnHit = ctx.boolean(node, field);
+        else if (key == "cycleRingSpin") m.cycleRingSpin = ctx.boolean(node, field);
+        else if (key == "invertCpp") m.invertCpp = ctx.boolean(node, field);
+        else if (key == "divideMobs") m.divideMobs = ctx.boolean(node, field);
+        else if (key == "compass") m.compass = ctx.boolean(node, field);
+        else if (key == "glitchCompass") m.glitchCompass = ctx.boolean(node, field);
+        else if (key == "controlPets") m.controlPets = ctx.boolean(node, field);
+        else if (key == "disguise") m.disguise = ctx.boolean(node, field);
+        else if (key == "sacrifice") m.sacrifice = ctx.boolean(node, field);
+        else if (key == "lendBasic") m.lendBasic = ctx.boolean(node, field);
+        else if (key == "soakOwnerDamage") m.soakOwnerDamage = ctx.boolean(node, field);
+        else if (key == "keepOnHatch") m.keepOnHatch = ctx.boolean(node, field);
+        else if (key == "ricochet") m.ricochet = ctx.boolean(node, field);
+        else if (key == "additiveSpeed") m.additiveSpeed = ctx.boolean(node, field);
+        else if (key == "adminInfiniteMana") m.adminInfiniteMana = ctx.boolean(node, field);
+        else if (key == "rarityShove") m.rarityShove = ctx.boolean(node, field);
+        else if (key == "randomForm") m.randomForm = ctx.boolean(node, field);
+        else if (key == "unrestrictedZoom") m.unrestrictedZoom = ctx.boolean(node, field);
+        else if (key == "bestCopyOnly") m.bestCopyOnly = ctx.boolean(node, field);
+        else if (key == "aimPop") m.aimPop = ctx.boolean(node, field);
+        else if (key == "growthStepMs") m.growthStepMs = ctx.required(node, field, 1, kMaxDurationMillis);
+        else if (key == "maxGrowth") m.maxGrowth = ctx.required(node, field, 1, 1000);
+        else if (key == "throwSpeed") m.throwSpeed = ctx.required(node, field, 1, kMaxSpeedUnits);
+        else if (key == "throwFriction") m.throwFriction = ctx.required(node, field, 0.01, 1000);
+        else if (key == "throwDistance") m.throwDistance = ctx.required(node, field, 1, kWorldSize);
+        else if (key == "recallGlideMs")
+            m.recallGlideMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "wardHitScale") m.wardHitScale = ctx.required(node, field, 0, 1);
+        else if (key == "manaStrikeTargets") m.manaStrikeTargets = ctx.integer(node, field, 0, 1, 64);
+        else if (key == "manaStrikeFraction") m.manaStrikeFraction = ctx.required(node, field, 0, 1);
+        else if (key == "damagePerMana") m.damagePerMana = ctx.required(node, field, 0, kMaxBaseStat);
+        else if (key == "damagePerManaGrowth")
+            m.damagePerManaGrowth = ctx.required(node, field, 0.01, 10);
+        else if (key == "corruptChance") m.corruptChance = ctx.required(node, field, 0, 1);
+        else if (key == "slamIntervalMs")
+            m.slamIntervalMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "slamDamageScale") m.slamDamageScale = ctx.required(node, field, 0, 1000);
+        else if (key == "chargePerMs") m.chargePerMs = ctx.required(node, field, 0, kMaxBaseStat);
+        else if (key == "maxCharge") m.maxCharge = ctx.required(node, field, 0, kMaxBaseStat);
+        else if (key == "chargeWindowMs")
+            m.chargeWindowMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "wornStrikeIntervalMs")
+            m.wornStrikeIntervalMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "lungeReach") m.lungeReach = ctx.required(node, field, 0, kWorldSize);
+        else if (key == "lungeRate") m.lungeRate = ctx.required(node, field, 0, 1000);
+        else if (key == "puffRadiusPerSize") m.puffRadiusPerSize = ctx.required(node, field, 0, 1000);
+        else if (key == "puffLifetimeMs")
+            m.puffLifetimeMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "popDistance") m.popDistance = ctx.required(node, field, 0, kWorldSize);
+        else if (key == "armDelayMs") m.armDelayMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "armReductionMs")
+            m.armReductionMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "reviveRadius") m.reviveRadius = ctx.required(node, field, 0, kWorldSize);
+        else if (key == "evasion") m.evasion = ctx.required(node, field, 0, 1);
+        else if (key == "auraRadius") m.auraRadius = ctx.required(node, field, 0, kWorldSize);
+        else if (key == "auraRadiusPerTier")
+            m.auraRadiusPerTier = ctx.required(node, field, 0, kWorldSize);
+        else if (key == "auraIntervalMs")
+            m.auraIntervalMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "lureRadius") m.lureRadius = ctx.required(node, field, 0, kWorldSize);
+        else if (key == "lureRadiusPerTier")
+            m.lureRadiusPerTier = ctx.required(node, field, 0, kWorldSize);
+        else if (key == "shotDamageScale") m.shotDamageScale = ctx.required(node, field, 0, 1000);
+        else if (key == "aloneDamageScale") m.aloneDamageScale = ctx.required(node, field, 0, 1000);
+        else if (key == "damagePerCopy") m.damagePerCopy = ctx.required(node, field, 0, 1000);
+        else if (key == "critChance") m.critChance = ctx.required(node, field, 0, 1);
+        else if (key == "critChancePerLuck") m.critChancePerLuck = ctx.required(node, field, 0, 1);
+        else if (key == "critMultiplier") m.critMultiplier = ctx.required(node, field, 0, 1000);
+        else if (key == "charges") m.charges = ctx.integer(node, field, 0, 1, 85);
+        else if (key == "summonCount") m.summonCount = ctx.integer(node, field, 1, 1, 64);
+        else if (key == "mimickedAs")
+            m.mimickedAs = ctx.link(petals, ctx.text(node, field), field);
+        else if (key == "contactSummon")
+            m.contactSummon = ctx.link(mobs, ctx.text(node, field), field);
+        else if (key == "reloadRoll") {
+            const auto kind = ctx.text(node, field);
+            if (kind == "domino") m.reloadRoll = ReloadRoll::Domino;
+            else if (kind == "card") m.reloadRoll = ReloadRoll::Card;
+            else ctx.fail("mechanics.reloadRoll must be 'domino' or 'card'");
+        } else ctx.fail("unknown mechanics field '" + key + "'");
+    }
+    // Admin triples charges in a byte. Ward and slam share that counter.
+    if (m.wardHitScale < 1 && m.slamIntervalMs > 0)
+        ctx.fail("wardHitScale and slamIntervalMs cannot share charges");
+    if ((m.wardHitScale < 1 || m.slamIntervalMs > 0) != (m.charges > 0))
+        ctx.fail("charges require a ward or a slam and vice versa");
+    if ((m.maxCharge > 0) != (m.chargePerMs > 0) || (m.maxCharge > 0) != (m.chargeWindowMs > 0))
+        ctx.fail("a discharge needs maxCharge, chargePerMs and chargeWindowMs");
+    if ((m.puffRadiusPerSize > 0) != (m.puffLifetimeMs > 0))
+        ctx.fail("a puff needs puffRadiusPerSize and puffLifetimeMs");
+    if ((m.auraRadius > 0) != (m.auraIntervalMs > 0))
+        ctx.fail("an aura needs auraRadius and auraIntervalMs");
+    if ((m.throwSpeed > 0) != (m.throwFriction > 0) || (m.throwSpeed > 0) != (m.throwDistance > 0))
+        ctx.fail("a throw needs throwSpeed, throwFriction and throwDistance");
+    if ((m.manaStrikeTargets > 0) != (m.damagePerMana > 0) ||
+        (m.manaStrikeTargets > 0) != (m.manaStrikeFraction > 0))
+        ctx.fail("a mana strike needs manaStrikeTargets, manaStrikeFraction and damagePerMana");
+    if ((m.growthStepMs > 0) != (m.maxGrowth > 1))
+        ctx.fail("damage growth needs growthStepMs and maxGrowth");
+    if ((m.lungeReach > 0) != (m.lungeRate > 0))
+        ctx.fail("a lunge needs lungeReach and lungeRate");
+}
+
+void parsePetalScaling(Ctx& ctx, PetalScaling& s, const Json& node) {
+    if (!node.isObject()) {
+        ctx.fail("scaling must be an object");
+        return;
+    }
+    for (const std::string& key : node.keys()) {
+        const char* field = key.c_str();
+        if (key == "flatDamage") s.flatDamage = ctx.boolean(node, field);
+        else if (key == "poisonArmorByStrength") s.poisonArmorByStrength = ctx.boolean(node, field);
+        else if (key == "reloadBaseMs")
+            s.reloadBaseMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "reloadFactor") s.reloadFactor = ctx.required(node, field, 0.01, 10);
+        else if (key == "reloadStepMs")
+            s.reloadStepMs = ctx.required(node, field, -kMaxDurationMillis, kMaxDurationMillis);
+        else if (key == "minReloadMs") s.minReloadMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "surfaceMs") s.surfaceMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "radiusPerTier") s.radiusPerTier = ctx.required(node, field, 0, kWorldSize);
+        else if (key == "slowDurationGrowth") s.slowDurationGrowth = ctx.required(node, field, 0, 1000);
+        else if (key == "flowerKnockbackPerTier")
+            s.flowerKnockbackPerTier = ctx.required(node, field, 0, 1000);
+        else if (key == "overhealShieldPerTier")
+            s.overhealShieldPerTier = ctx.required(node, field, 0, 1000);
+        else if (key == "healBonus") s.healBonus = ctx.required(node, field, 0, 1000);
+        else if (key == "healBonusPerTier") s.healBonusPerTier = ctx.required(node, field, 0, 1000);
+        else if (key == "manaRestoreBonus") s.manaRestoreBonus = ctx.required(node, field, 0, 1000);
+        else if (key == "manaRestoreBonusPerTier")
+            s.manaRestoreBonusPerTier = ctx.required(node, field, 0, 1000);
+        else if (key == "reloadCutPerTier") s.reloadCutPerTier = ctx.required(node, field, 0, 1);
+        else if (key == "collisionResistPerTier")
+            s.collisionResistPerTier = ctx.required(node, field, 0, 1);
+        else if (key == "undeadMs") s.undeadMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "undeadGrowth") s.undeadGrowth = ctx.required(node, field, 0.01, 10);
+        else if (key == "unrevivableMs")
+            s.unrevivableMs = ctx.required(node, field, 0, kMaxDurationMillis);
+        else if (key == "undeadBodyDamageCut") s.undeadBodyDamageCut = ctx.required(node, field, 0, 1);
+        else if (key == "maxHealthPerTier") s.maxHealthPerTier = ctx.required(node, field, 0, 1000);
+        else if (key == "adminAttractionWorldFraction")
+            s.adminAttractionWorldFraction = ctx.required(node, field, 0, 1);
+        else if (key == "adminPower") s.adminPower = ctx.required(node, field, 0, 1e20);
+        else if (key == "reloadCapTier") s.reloadCapTier = ctx.rarity(node, field, Rarity::Apex);
+        else ctx.fail("unknown scaling field '" + key + "'");
+    }
+}
+
+void parsePetalCurves(Ctx& ctx, PetalConfig& p, const Json& node) {
+    if (!node.isObject()) {
+        ctx.fail("rarityStats must be an object");
+        return;
+    }
+    for (const std::string& key : node.keys()) {
+        PetalStatCurve curve;
+        if (key == "knockback") curve.stat = &PetalStats::knockback;
+        else if (key == "attractionForce") curve.stat = &PetalStats::attractionForce;
+        else if (key == "cameraZoom") curve.stat = &PetalStats::cameraZoom;
+        else if (key == "luck") curve.modifier = &PetalModifiers::luck;
+        else if (key == "rotationSpeed") curve.modifier = &PetalModifiers::rotationSpeed;
+        else if (key == "speed") curve.modifier = &PetalModifiers::speed;
+        else if (key == "playerRadius") curve.modifier = &PetalModifiers::playerRadius;
+        else if (key == "petalAttractionRadius") curve.modifier = &PetalModifiers::petalAttractionRadius;
+        else {
+            ctx.fail("unknown rarityStats field '" + key + "'");
+            continue;
+        }
+        const auto& values = node[key];
+        if (!values.isArray() || values.size() != curve.values.size()) {
+            ctx.fail("rarityStats." + key + " needs one value per tier from Common through Apex");
+            continue;
+        }
+        // Use the same bounds as the corresponding base stat or modifier.
+        double lo = curve.stat ? -kMaxBaseStat : -100.0;
+        double hi = curve.stat ? kMaxBaseStat : 100.0;
+        if (curve.stat == &PetalStats::cameraZoom) {
+            lo = 0.1;
+            hi = 10.0;
+        } else if (curve.modifier == &PetalModifiers::petalAttractionRadius) {
+            lo = 0;
+            hi = kWorldSize;
+        }
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            const Json& v = values[i];
+            if (v.isNull()) continue;
+            const double n = v.asDouble();
+            if (!v.isNumber() || !std::isfinite(n) || n < lo || n > hi) {
+                ctx.fail("invalid rarityStats." + key + " at " + kRarityNames[i]);
+                continue;
+            }
+            curve.values[i] = n;
+        }
+        p.rarityStats.push_back(curve);
+    }
+}
+
 // Parse the petal.
 // Time O(bytes + log fields + T), space O(bytes + S).
 PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
-                       const std::unordered_map<std::string, std::uint16_t>& mobIds) {
+                       const ContentIds& mobIds, const ContentIds* petalIds = nullptr) {
     PetalConfig p;
     p.id = id;
+    p.egg = isEggPetalId(id);
     p.name = ctx.text(src, "name", id);
     p.description = ctx.text(src, "description");
     p.image = ctx.text(src, "image");
@@ -1647,6 +1901,10 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.count = ctx.integer(src, "count", 1, 0, 64);
     p.isAdminPetal = ctx.boolean(src, "isAdminPetal");
     p.ownSource = ctx.boolean(src, "ownSource");
+    if (ctx.boolean(src, "inDevelopment") || ctx.boolean(src, "unobtainable"))
+        p.obtainable = false;
+    else if (src.contains("obtainable"))
+        p.obtainable = ctx.boolean(src, "obtainable");
     p.faceOutward = ctx.boolean(src, "faceOutward");
     p.forgesInto = ctx.text(src, "forgesInto");
     p.minRarity = ctx.rarity(src, "minRarity");
@@ -1672,12 +1930,17 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     // the bound only keeps a typo from reading as a full heal on every graze.
     p.lifesteal = ctx.range(src, "lifesteal", 0.0, 0.0, 100.0);
     p.equipFlags = parseEquipFlags(ctx.text(src, "equipFlags"));
-    // The lightning cutter carries a second bit so the client can tell the two
-    // blades apart and paint the cyan one. It is derived from the id rather
-    // than written in petals.json because that file was shared verbatim with
-    // the TypeScript build, whose loader THREW on an equipFlags name its own
-    // EquipmentFlags enum did not have; the rule has stayed in code since.
-    if (p.id == "lightning_cutter") p.equipFlags |= EquipLightningCutter;
+    if (petalIds) {
+        if (src.contains("effect")) parsePetalEffect(ctx, p.effect, src["effect"]);
+        if (src.contains("mechanics"))
+            parsePetalMechanics(ctx, p.mechanics, src["mechanics"], mobIds, *petalIds);
+        if (src.contains("scaling")) parsePetalScaling(ctx, p.scaling, src["scaling"]);
+        if (src.contains("rarityStats")) parsePetalCurves(ctx, p, src["rarityStats"]);
+        if (p.mechanics.wornStrikeIntervalMs > 0 && (p.equipFlags & EquipCutter))
+            p.equipFlags |= EquipLightningCutter;
+        if (p.effect.onCollision && src["mechanics"].contains("contactSummon"))
+            ctx.fail("contactSummon and effect.onCollision cannot share the first collision");
+    }
 
     p.poisonPerSecond = ctx.range(src, "poison", 0.0, 0.0, kMaxPoisonPerMillis) * 1000.0;
     p.poisonDurationMillis = ctx.range(src, "poisonDuration", 0.0, 0.0, kMaxDurationMillis);
@@ -1877,9 +2140,10 @@ inline constexpr double kEggReloadMillis = 10000.0;
 /// Get the egg petal.
 /// Time O(bytes), space O(bytes) (expected).
 PetalConfig eggPetal(const std::string& mobId, const MobConfig& mob,
-                     const std::unordered_map<std::string, std::uint16_t>& mobIds) {
+                     const ContentIds& mobIds) {
     PetalConfig p;
     p.id = mobId + "_egg";
+    p.egg = true;
     p.name = mob.name + " Egg";
     p.description = "A petal that spawns a " + lowerCase(mob.name) + " pet";
     p.color = "#000000";
@@ -2150,7 +2414,7 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
     for (const std::string& key : petalIdList) {
         if (std::binary_search(petalKeys.sorted.begin(), petalKeys.sorted.end(), key)) {
             ctx.subject = "petal '" + key + "'";
-            petals.push_back(parsePetal(ctx, key, petalsRoot[key], mobIds));
+            petals.push_back(parsePetal(ctx, key, petalsRoot[key], mobIds, &petalIds));
             const std::string& bonusGroup = petals.back().bonusMobGroup;
             if (!bonusGroup.empty() && mobGroupIds.find(bonusGroup) == mobGroupIds.end()) {
                 ctx.fail("bonusMobGroup '" + bonusGroup + "' is no mob's group");
@@ -2837,7 +3101,7 @@ double petalCameraZoom(const ContentRegistry& registry, std::uint16_t petalIndex
     const double asked = registry.petalStats(petalIndex, rarity).cameraZoom;
     // No positive-only guard: a tier that takes the figure through zero lands
     // on the floor, not back on 1.
-    return registry.petal(petalIndex).id == "antennae" ? asked : std::max(kFloor, asked);
+    return registry.petal(petalIndex).mechanics.unrestrictedZoom ? asked : std::max(kFloor, asked);
 }
 
 // Get the content.

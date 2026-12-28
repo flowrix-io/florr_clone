@@ -262,6 +262,7 @@ void ClientInfo::write(ByteWriter& w) const {
     w.str(grantedBy);
     w.str(elsewhere);
     w.boolean(universalDamageElsewhere);
+    w.f64(petalSpinFraction);
 }
 
 // Read the client info.
@@ -279,6 +280,7 @@ ClientInfo ClientInfo::read(ByteReader& r) {
     c.grantedBy = r.str();
     c.elsewhere = r.str();
     c.universalDamageElsewhere = r.boolean();
+    c.petalSpinFraction = r.f64();
     return c;
 }
 

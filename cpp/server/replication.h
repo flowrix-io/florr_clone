@@ -130,6 +130,7 @@ class ClientView {
     struct SelfSent {
         float health = 0, maxHealth = 0;
         float mana = 0, maxMana = 0;
+        float petalSpinFraction = 1, petalSpinRate = 0;
         double totalXp = 0;
         std::uint16_t level = 0;
         double stars = 0;
@@ -533,7 +534,7 @@ class Replicator {
         Realm realm;
         bool drop;                   ///< carries a DropItem, whose claims are per viewer
         bool market;                 ///< a market NPC, streamed from any distance
-        double customMobReach = 0.0; ///< scaled mobs can overlap a view from outside its bounds
+        double bodyReach = 0.0; ///< an apex, a Universal or a scaled mob: seen by its edge, not its centre
     };
     // Index the entities that can appear in snapshots.
     // Time O(entities + cells), space O(entities + cells).

@@ -523,7 +523,7 @@ void paintTerrainCells(Canvas& canvas, const Map& map, const std::vector<const S
 }
 
 /// The chunk cache's sizes. A chunk is a square run of cells, a power of two
-/// on a side, as many as fit in kChunkPixels device pixels at the scale the
+/// on a side, sized in device pixels by chunkCellsAt at the scale the
 /// frame is drawn at -- and never fewer than one, so at a close zoom on a
 /// dense display a chunk is a single cell bigger than that.
 ///
@@ -1158,6 +1158,7 @@ void WorldRenderer::dropCanvasCaches() {
     dropTerrainChunks();
     radiationSprite_.reset();
     radiationLayer_.reset();
+    runnerLayer_.reset();
 #ifdef __EMSCRIPTEN__
     glitchAtlas_ = GlitchAtlas{};
     glitchCells_.clear();
@@ -1180,7 +1181,7 @@ bool sameScale(double a, double b) {
 }
 
 /// Cells along a chunk's side at `bakeScale` device pixels per world unit:
-/// the most, by powers of two, that keep a chunk within kChunkPixels.
+/// the most, by powers of two, that fit the pixel budget for this zoom.
 /// Choose the chunk size for this zoom level.
 /// Time O(pixels), space O(1).
 int chunkCellsAt(double bakeScale) {
@@ -1188,6 +1189,12 @@ int chunkCellsAt(double bakeScale) {
     while (cells < kMaxChunkCells && kTileSize * bakeScale * cells * 2.0 <= kChunkPixels) {
         cells *= 2;
     }
+#ifdef __EMSCRIPTEN__
+    // At typical browser densities the limit above can mean one drawImage
+    // per tile. Double the run for small groups only. At wide zoom a single
+    // bake already paints many cells and must still fit in one frame.
+    if (cells < 4 && kTileSize * bakeScale * cells * 2.0 <= 1024.0) cells *= 2;
+#endif
     return cells;
 }
 
@@ -1251,8 +1258,11 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, cons
     // so the middle of the screen, where the view was, stays sharp and only
     // the edges the ease is uncovering are softer, for a moment.
     const bool easing = zoomEasingTarget_ > 0.0;
-    const double want = easing ? zoomEasingTarget_ * toPixels : scale;
-    double aheadWant = anticipatedZoom_ > 0.0 ? anticipatedZoom_ * toPixels : 0.0;
+    // A window drag changes the blit scale every frame. Keep the chunk grids
+    // at the last settled density, as we do for intermediate zoom steps.
+    const double density = terrainCacheDensity_ > 0.0f ? terrainCacheDensity_ : toPixels;
+    const double want = (easing ? zoomEasingTarget_ : zoom) * density;
+    double aheadWant = anticipatedZoom_ > 0.0 ? anticipatedZoom_ * density : 0.0;
     if (sameScale(aheadWant, want)) aheadWant = 0.0;
 
     // Another map's chunks are no use to this one.

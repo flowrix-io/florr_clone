@@ -178,6 +178,8 @@ class GameServer::AdminCommand {
     // Give the XP.
     // Time O(bytes + T), space O(bytes + S).
     void giveXp();
+    // Replace overworld XP and possessions with the randomized level-289 kit.
+    void alt();
     // Give the petals.
     // Time O(n^3 + T), space O(bytes + S).
     void givePetals();
@@ -278,6 +280,9 @@ class GameServer::AdminCommand {
     // Handle the sacrifice command.
     // Time O(T), space O(S) (including lacks() and out()).
     void sacrifice();
+    // Handle the sacrifice here command.
+    // Time O(T), space O(S) (including laySacrificeHere() and out()).
+    void sacrificeHere();
 };
 
 } // namespace flix

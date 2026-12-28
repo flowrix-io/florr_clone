@@ -40,6 +40,13 @@ inline constexpr std::uint32_t kMinimapSelfColor = 0xF3D95Du;
 
 namespace flix {
 
+/// Rasterizing the entire collision map is expensive on the web. A 400px
+/// bitmap covers the usual range of window sizes, even on dense screens.
+/// Round larger scales up so the corner never has to magnify the bitmap.
+inline double webMinimapDensity(double density) {
+    return std::max(2.0, std::ceil(density));
+}
+
 /// The spawn bands' tints, one per rarity, drawn at 0.4 alpha while ALT is
 /// held, and the discovered areas' on the Infinite's fullscreen map.
 /// MINIMAP_SPAWN_COLORS (src/graphics/minimap.ts:11-22) is its own table and

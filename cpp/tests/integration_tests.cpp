@@ -2771,7 +2771,8 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
     // the rule under test is the one keyed on the id, whatever the shipped
     // divider's numbers are.
     const std::string dir = flix::testsupport::stageDataDirWithPetals("divider", R"JSON({
-      "divider": {"name": "Test Divider", "damage": 0, "health": null, "size": 1,
+      "divider": {"mechanics":{"divideMobs":true},
+        "name": "Test Divider", "damage": 0, "health": null, "size": 1,
         "cooldown": 1500, "count": 1}
     })JSON");
     if (dir.empty()) { CHECK(false); return; }
@@ -2956,7 +2957,8 @@ TEST(a_divider_splits_a_mob_through_the_real_server_loop) {
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_divider_leaves_a_mob_above_its_own_rarity_whole) {
     const std::string dir = flix::testsupport::stageDataDirWithPetals("divider-cap", R"JSON({
-      "divider": {"name": "Test Divider", "damage": 0, "health": null, "size": 1,
+      "divider": {"mechanics":{"divideMobs":true},
+        "name": "Test Divider", "damage": 0, "health": null, "size": 1,
         "cooldown": 1500, "count": 1}
     })JSON");
     if (dir.empty()) { CHECK(false); return; }

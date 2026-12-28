@@ -33,6 +33,7 @@
 #include "shared/ecs/components/bounty.h"
 #include "shared/ecs/components/mob.h"
 #include "shared/ecs/world.h"
+#include "shared/game/kill_coins.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/npc.h"
 #include "shared/game/skin_likeness.h"
@@ -44,6 +45,10 @@
 #include "shared/net/transport.h"
 
 namespace flix {
+
+/// When each petal was last forged into a universal, and by whom:
+/// { petalId: { at, by } }. See GameServer::forgeCooldownLeft.
+inline constexpr const char* kUniversalForgesTable = "universalForges";
 
 class MovementSystem;
 class MobAiSystem;
@@ -194,6 +199,7 @@ struct ServerConfig {
     /// takes its servers' links as well as its players -- and a name for logs.
     std::string gatewayHost = "127.0.0.1";
     std::uint16_t gatewayPort = 2096;
+    bool gatewaySecure = false;
     std::string shardName;
     /// What proves either end to the other. Both refuse an empty one.
     std::string clusterSecret;
@@ -208,9 +214,9 @@ struct ServerConfig {
     /// A shard: the gateway's own simulation, in its process (ServerHost).
     bool localShard = false;
     /// Where clients that come through the game's proxy (Cloudflare) reach
-    /// this server: its own hostname there. A port of 0 is whichever port the
-    /// client already uses (443 behind Cloudflare). With no host, only clients
-    /// that dial straight to the ports can be sent to it: a shard is reached at
+    /// this server: its own hostname there. A port of 0 means 443.
+    /// With no host, only clients that dial straight to the ports can be
+    /// sent to it. A shard is reached at
     /// the address its link comes from on `port`, a gateway at the one its
     /// servers dial. Behind Cloudflare, every server needs one.
     std::string publicHost;
@@ -721,7 +727,7 @@ class GameServer : public net::TransportHandler {
     void gwPlace(double nowMillis);
     // Start hosting the cluster.
     // Time O(items + bytes + T), space O(bytes + S).
-    void gwHost(std::size_t biome, int slot);
+    void gwHost(std::size_t biome, int slot, bool sendTables = true);
     // Transfer the player to another server.
     // Time O(bytes + T), space O(bytes + S) (including gwSend()).
     void gwHandOver(std::size_t biome, int toSlot);
@@ -1288,6 +1294,9 @@ class GameServer : public net::TransportHandler {
     // Apply the player's controls.
     // Time O(items * bytes), space O(bytes).
     void handleInput(Session&, ByteReader&);
+    /// Apply /rot-speed to this session and any live halves of its flower.
+    /// Time O(1), space O(1).
+    bool setPetalSpinFraction(Session&, double fraction);
     // Route a chat message.
     // Time O(T), space O(S) (including sanitizeChat() and sendNotice()).
     void handleChat(Session&, net::Connection&, ByteReader&);
@@ -1387,6 +1396,19 @@ class GameServer : public net::TransportHandler {
     /// Handle the request for the Titan holder.
     /// Time O(bytes + T), space O(bytes + S).
     void handleTitanHolder(Session&, net::Connection&, ByteReader&);
+    // Send the titan holder.
+    // Time O(bytes + frames), space O(bytes).
+    void sendTitanHolder(net::Connection&, std::uint16_t petalIndex, const std::string& holder,
+                         double waitMillis);
+    /// Milliseconds until anybody can forge `petalIndex` again, 0 when they
+    /// can now: kTitanForgeCooldownMillis from the last player's forge of it,
+    /// kept by petal id in kUniversalForgesTable so a restart does not end it.
+    /// Get the forge cooldown left.
+    /// Time O(bytes * log fields), space O(1).
+    double forgeCooldownLeft(std::uint16_t petalIndex) const;
+    // Start the forge cooldown.
+    // Time O(bytes * log fields), space O(bytes).
+    void startForgeCooldown(std::uint16_t petalIndex, const std::string& username);
     /// Whether the one-of-each rule sees this account's universals: every
     /// account but a database admin's. An admin's are neither named by the
     /// titan nor taken by another player's forge, and an admin's forge takes
@@ -2074,6 +2096,12 @@ class GameServer : public net::TransportHandler {
     /// Switch the split half.
     /// Time O(T), space O(S) (including armSplitterReload() and sendRealmChange()).
     void switchSplitHalf(Session&, double nowMillis);
+    /// Both halves of a split flower are one person to the AFK clock
+    /// (PlayerInput::stillMillis): the parked one reads what the steered one does,
+    /// so losing or switching a half never restarts it.
+    /// Keep the parked half on its person's AFK clock.
+    /// Time O(1), space O(1).
+    void shareAfkClock(const Session&);
     /// Stops a body where it stands: no input, no velocity, no knockback.
     /// Only the ACTIVE half is written by handleInput, so without this the
     /// parked one replays the last heading it was given and walks away.
@@ -2856,6 +2884,8 @@ class GameServer : public net::TransportHandler {
     /// Start the background save.
     /// Time O(T), space O(S) (including noteStandingBosses() and persistBossClocks()).
     bool startBackgroundSave();
+    void advanceBackgroundSave(double nowMillis);
+    bool storageWorkPending() const;
 
     // --- Universal events (server/universal_spawn.cpp) ---------------------
     /// The gateway (or a standalone server) alone owns the global 72-hour
@@ -2910,6 +2940,39 @@ class GameServer : public net::TransportHandler {
     std::string adminPlaceSacrifice();
     /// "A <tier> <mob> has been summoned[ somewhere]!", per recipient: no
     /// "somewhere" for a player standing in the summon's own biome.
+    /// Gives a sacrifice lying on the ground its legs (SacrificeRunner). For
+    /// the ones a command lays; Hel's own never runs.
+    /// Everybody is told which biome it is in and nobody can take it for its
+    /// first fifteen seconds, unless `announced` is false: one that crossed
+    /// from another server, which brings its own wait.
+    /// Let the sacrifice run.
+    /// Time O(bytes + sessions + T), space O(bytes + S).
+    void letSacrificeRun(Entity drop, bool announced = true);
+    /// `/admin sac_here` for every admin, whatever the tier, and `/mod sac` for
+    /// the chat moderators: a running sacrifice in front of the caller. The
+    /// moderators share one cooldown between them all and may not take what one
+    /// of them laid.
+    /// Returns what to tell the caller.
+    /// Lay a sacrifice here.
+    /// Time O(bytes + sessions + T), space O(bytes + S).
+    std::string laySacrificeHere(Session&);
+    /// How long until a moderator may lay the next one, in milliseconds. In the
+    /// database, so a restart does not end it.
+    /// Get the moderator sacrifice wait.
+    /// Time O(log fields), space O(1).
+    double moderatorSacrificeWait() const;
+    // Start the moderator sacrifice wait.
+    // Time O(bytes), space O(bytes).
+    void startModeratorSacrificeWait(const Session&);
+    /// Moves every running sacrifice away from the nearest player, round walls
+    /// (server/sacrifice_runner.cpp).
+    /// Process the sacrifice runners.
+    /// Time O(runners * (players + cells log cells + T)), space O(cells + S).
+    void serviceSacrificeRunners(double nowMillis, double dt);
+    /// A fake that runs beside `real` for a moment and then turns off.
+    /// Send a fake off beside a sacrifice that has just bolted.
+    /// Time O(T), space O(S).
+    void sendSacrificeDecoy(Entity real, double nowMillis);
     /// Announce the sacrifice summon.
     /// Time O(bytes + T), space O(bytes + S).
     void announceSacrificeSummon(Entity mob, Realm realm);
@@ -2948,6 +3011,50 @@ class GameServer : public net::TransportHandler {
     /// Send the guild state.
     /// Time O(log fields + T), space O(S).
     void sendGuildState(const Session&, net::Connection&);
+
+    // --- friends (friends.cpp) ---------------------------------------------
+    //
+    // The "friends" table, by account id, so a rename loses nobody:
+    // { friends: [id], starred: [id], blocked: [id], asked: [id] }, where
+    // `asked` holds who is waiting on that account's answer. The gateway's, or
+    // a server of one's: no shard reads it.
+
+    /// Whether `userId` has blocked `otherId`: they are shown none of its
+    /// chat, and it can neither whisper to them nor ask to be a friend.
+    /// Check for a block.
+    /// Time O(bytes * (log fields + entries)), space O(1).
+    bool hasBlocked(const std::string& userId, const std::string& otherId) const;
+    /// Whether `userId` has starred `otherId`, which lets that friend read a
+    /// private profile.
+    /// Check for a starred friend.
+    /// Time O(bytes * (log fields + entries)), space O(1).
+    bool hasStarred(const std::string& userId, const std::string& otherId) const;
+    /// The account behind a chat line's author, or empty for the server.
+    /// Get the author ID.
+    /// Time O(bytes), space O(bytes) (expected).
+    std::string chatAuthorId(const std::string& author) const;
+    /// /friend, /unfriend, /block and the rest. False for any other verb.
+    /// Handle the friend command.
+    /// Time O(entries * bytes + T), space O(bytes + S).
+    bool handleFriendCommand(Session&, net::Connection&, const std::string& verb,
+                             const std::string& argument);
+    /// This account's three lists, to every client signed in to it.
+    /// Send the friends.
+    /// Time O(entries * bytes + sessions + T), space O(bytes + S).
+    void sendFriends(const std::string& userId);
+    /// As sendGuildState: this account's lists to it, on sign-in, and the news
+    /// to its friends.
+    /// Send the friends state.
+    /// Time O(entries * bytes + T), space O(bytes + S).
+    void sendFriendsState(const Session&, net::Connection&);
+    /// Refreshes the list of everyone who has one of `names` (lower case) as a
+    /// friend: they came, went or walked into another biome.
+    /// Tell the friends.
+    /// Time O(names * entries + T), space O(entries * bytes + S).
+    void tellFriendsOf(const std::vector<std::string>& names);
+    // Build the friends message.
+    // Time O(entries * bytes + T), space O(bytes + S).
+    ByteWriter friendsMessage(const std::string& userId) const;
     /// This client's standing, the skin its account is wearing (the id, and
     /// the skin itself), and its votes and favourites. Sent once per
     /// authentication, beside the profile, and again when the standing
@@ -3367,7 +3474,8 @@ class GameServer : public net::TransportHandler {
     /// and only at universal, the one there is.
     /// Announce the rare pickup.
     /// Time O(bytes + T), space O(bytes + S).
-    void announceRarePickup(const Session&, std::uint16_t petalIndex, Rarity rarity);
+    void announceRarePickup(const Session&, std::uint16_t petalIndex, Rarity rarity,
+                            bool caught = false);
     /// The world half of a yggdrasil revival has already happened when this is
     /// called; the SESSION half is here -- a body whose death was announced
     /// needs that announcement retracted, or its next death is silent, and the
@@ -4005,6 +4113,9 @@ class GameServer : public net::TransportHandler {
         double atMillis = 0;
     };
     std::unordered_map<std::uint16_t, HolderMemo> universalHolders_;
+    /// When each petal was last forged by this process, on the wall clock.
+    /// Only a shard needs it: see forgeCooldownLeft.
+    std::unordered_map<std::uint16_t, double> forgedHere_;
 
     /// Positions of every live flower, bots included, each with the realm it
     /// stands in, rebuilt each tick: what the band spawner wakes and sleeps
@@ -4127,6 +4238,7 @@ class GameServer : public net::TransportHandler {
     /// rather than a local in run(), because the loop is no longer
     /// necessarily this object's.
     double nextTickMillis_ = 0;
+    double nextStorageMillis_ = 0;
     /// Simulation delta, low-pass filtered over the real elapsed time between
     /// ticks and clamped to three nominal steps.
     ///
@@ -4290,6 +4402,7 @@ class GameServer : public net::TransportHandler {
     /// seed: a roll must not be predictable from the server's config, and it
     /// must not move what rng_ hands every other system.
     Rng killCoinRng_;
+    KillCoinPool killCoinPool_;
     ByteWriter scratch_;
 
     /// One line broadcastChat sent, kept for sendChatHistory.

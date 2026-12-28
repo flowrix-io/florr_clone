@@ -298,30 +298,42 @@ const Fixture& fixture() {
               "frost":{"name":"Frost","damage":1,"health":5,"size":1,"slowFactor":0.5,"slowDuration":1000},
               "sting":{"name":"Sting","damage":10,"health":5,"size":1,"knockback":2,"damageCooldown":500},
               "plain":{"name":"Plain","damage":10,"health":5,"size":1},
-              "jelly":{"name":"Jelly","damage":1,"health":5,"size":1,"knockback":15},
+              "jelly":{"mechanics":{"rarityShove":true},"rarityStats":{"knockback":[10.5,35,70,175,350,1260,7000,17500,35000,70000]},
+                  "name":"Jelly","damage":1,"health":5,"size":1,"knockback":15},
               "dart":{"name":"Dart","damage":100,"health":10,"size":1,"unshotDamage":0.05},
               "full":{"name":"Full","damage":100,"health":10,"size":1},
               "dud":{"name":"Dud","damage":100,"health":10,"size":1,"unshotDamage":0},
-              "honey":{"name":"Honey","damage":10,"health":10,"size":1},
+              "honey":{"mechanics":{"lureRadius":400,"lureRadiusPerTier":50},"scaling":{"slowDurationGrowth":0.375},
+                  "name":"Honey","damage":10,"health":10,"size":1},
               "venom":{"name":"Venom","damage":1,"health":5,"size":1,"poison":0.01,"poisonDuration":2000},
               "spore":{"name":"Spore","damage":0,"health":6,"size":1,"knockback":3,"poison":0.01,"poisonDuration":2000},
               "burr":{"name":"Burr","damage":5,"health":5,"size":1,"armorReduction":1.5},
               "taproot":{"name":"Taproot","damage":10,"health":10,"size":1,"armorPerStack":12},
               "dandy":{"name":"Dandy","damage":8,"health":8,"size":1,"noHealDuration":10000},
-              "privet":{"name":"Privet","damage":0,"health":50,"size":0.6,"cooldown":4000,"extraPoisonDuration":200},
+              "privet":{"mechanics":{"spentOnHit":true},"flatHealth":true,"scaling":{"reloadFactor":0.7,"reloadCapTier":"eternal"},
+                  "name":"Privet","damage":0,"health":50,"size":0.6,"cooldown":4000,"extraPoisonDuration":200},
               "boney":{"name":"Boney","damage":14,"health":10,"size":1,"petalArmor":10},
               "clawy":{"name":"Clawy","damage":5,"health":10,"size":1,"clawCritDamage":100},
-              "dice":{"name":"Dice","damage":5,"health":10,"size":1},
-              "bean":{"name":"Bean","damage":5,"health":10,"size":1},
+              "dice":{"mechanics":{"critChance":0.05,"critChancePerLuck":0.04,"critMultiplier":35},
+                  "name":"Dice","damage":5,"health":10,"size":1},
+              "bean":{"mechanics":{"aloneDamageScale":2},
+                  "name":"Bean","damage":5,"health":10,"size":1},
               "fangy":{"name":"Fangy","damage":15,"health":1,"size":1,"lifesteal":0.35},
-              "moon":{"name":"Moon","damage":10,"health":1000,"size":2.6},
-              "plank":{"name":"Plank","damage":18,"health":15,"size":3},
-              "tomato":{"name":"Tomato","damage":5,"health":10,"size":1},
-              "basil":{"name":"Basil","damage":5,"health":15,"size":1.3,"defendOnly":true,"ignoresMobs":true},
+              "moon":{"mechanics":{"anchorRing":true},"scaling":{"radiusPerTier":30},
+                  "name":"Moon","damage":10,"health":1000,"size":2.6},
+              "plank":{"mechanics":{"shotDamageScale":20},
+                  "name":"Plank","damage":18,"health":15,"size":3},
+              "tomato":{"mechanics":{"growthStepMs":1000,"maxGrowth":14},
+                  "name":"Tomato","damage":5,"health":10,"size":1},
+              "basil":{"scaling":{"healBonus":0.2,"healBonusPerTier":0.05},
+                  "name":"Basil","damage":5,"health":15,"size":1.3,"defendOnly":true,"ignoresMobs":true},
               "saucer":{"name":"Saucer","damage":10,"health":5,"size":1,"projectile":{"speed":300,"distance":500,"summonMobType":"grunt","summonMax":3}},
-              "yin_yang":{"name":"Yin Yang","damage":10,"health":10,"size":1},
-              "divider":{"name":"Divider","damage":0,"health":null,"size":1},
-              "triangle":{"name":"Triangle","damage":10,"health":1000,"size":1},
+              "yin_yang":{"mechanics":{"cycleRingSpin":true,"invertCpp":true},
+                  "name":"Yin Yang","damage":10,"health":10,"size":1},
+              "divider":{"mechanics":{"divideMobs":true},
+                  "name":"Divider","damage":0,"health":null,"size":1},
+              "triangle":{"mechanics":{"damagePerCopy":0.8},
+                  "name":"Triangle","damage":10,"health":1000,"size":1},
               "clip":{"name":"Clip","damage":10,"health":1000,"size":1,"bonusMobGroup":"computer","bonusMobGroupDamage":3}
             })",
             f.error);
@@ -2666,11 +2678,12 @@ TEST(a_mob_resting_on_a_flower_bites_on_every_other_bite_at_any_tick_rate) {
 // Check that a triangle hits harder for every other triangle worn.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_triangle_hits_harder_for_every_other_triangle_worn) {
-    // Each OTHER triangle on the active row adds half of the petal's own
-    // damage: one hits for 10, two for 15 each, three for 20 each.
+    // Each OTHER triangle on the active row adds 80% of the petal's own
+    // damage: one hits for 10, two for 18 each, three for 26 each.
     const Fixture& f = fixture();
     CHECK(f.ok);
     if (!f.ok) return;
+    const auto& triangle = f.registry.petal(f.triangle).mechanics;
     for (int worn = 1; worn <= 3; ++worn) {
         Arena a;
         const Entity player = a.player({1000, 1000});
@@ -2683,13 +2696,13 @@ TEST(a_triangle_hits_harder_for_every_other_triangle_worn) {
         const Entity mob = a.mob({1040, 1000}, 1000.0);
         equipPetal(a, player, f.triangle, Rarity::Common, {1025, 1000});
         a.step(0.0, f.registry);
-        CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 10.0 * triangleStackScale(worn), 1e-9);
+        CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 10.0 * triangle.copyMultiplier(worn), 1e-9);
     }
-    CHECK_NEAR(triangleStackScale(1), 1.0, 1e-12);
+    CHECK_NEAR(triangle.copyMultiplier(1), 1.0, 1e-12);
     // florr's +4 a triangle on a 5 base: each other triangle adds 0.8.
-    CHECK_NEAR(triangleStackScale(2), 1.8, 1e-12);
-    CHECK_NEAR(triangleStackScale(3), 2.6, 1e-12);
-    CHECK_NEAR(5.0 * triangleStackScale(10), 41.0, 1e-9);
+    CHECK_NEAR(triangle.copyMultiplier(2), 1.8, 1e-12);
+    CHECK_NEAR(triangle.copyMultiplier(3), 2.6, 1e-12);
+    CHECK_NEAR(5.0 * triangle.copyMultiplier(10), 41.0, 1e-9);
 }
 
 // Check that a petal hits with its config stats and its own cooldown.
@@ -4752,6 +4765,47 @@ TEST(a_mob_cannot_squish_a_flower_into_a_wall) {
     }
 }
 
+// Check that petals still hit a mob that a pinned flower holds off.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(petals_hit_a_mob_that_is_squishing_their_flower_into_a_wall) {
+    const Fixture& f = fixture();
+    CHECK(f.ok);
+    if (!f.ok) return;
+    // The wall refuses the flower its share of the overlap, so contact throws
+    // the mob back instead -- before the petals swing. Petals are laid on the
+    // edge the mob had when the tick placed them, and one on the flower's side
+    // of it was left swinging at the gap, tick after tick.
+    Terrain terrain;
+    for (int ty = 0; ty < terrain.tileRows(); ++ty) terrain.setTile(10, ty, Tile::Solid);
+    const double face = 10.0 * kTileSize;
+
+    Arena a;
+    a.combat.terrain = &terrain;
+    const Entity player = a.player({face - 20.0, 5000.0});
+    a.world.get<Health>(player).invulnerableUntilMillis = 1e18;
+    const double mobRadius = 100.0;
+    const Entity mob = a.mob({face - 20.0 - (mobRadius + 20.0), 5000.0}, 1e9, 0.0, mobRadius);
+    a.world.get<Body>(mob).mass = bodyMassForRadius(mobRadius);
+    a.world.add<ContactDamage>(mob, ContactDamage{5.0, kMobHitIntervalMillis});
+    const Entity petal = equipPetal(a, player, f.plain, Rarity::Common, {0, 0});
+    const double charge = a.world.get<Body>(petal).radius + 5.0;
+
+    int missed = 0;
+    for (int tick = 0; tick < 20; ++tick) {
+        Vec2& at = a.world.get<Transform>(mob).position;
+        at.x += charge;
+        const Vec2 before = at;
+        // On the mob's edge, a little round from the flower.
+        a.world.get<Transform>(petal).position = before + Vec2::fromAngle(0.3, mobRadius);
+        const double health = a.health(mob);
+        a.step(1000.0 + tick * net::kTickMillis, f.registry);
+        // The premise: the flower did hold it off.
+        CHECK(a.world.get<Transform>(mob).position.x < before.x);
+        if (!(a.health(mob) < health)) ++missed;
+    }
+    CHECK_EQ(missed, 0);
+}
+
 // Check that a sandstorm passes through other mobs and its pet hits on the way.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_sandstorm_passes_through_other_mobs_and_its_pet_hits_on_the_way) {
@@ -5076,12 +5130,12 @@ TEST(a_dice_with_enough_luck_always_lands_its_multiplier) {
     const Entity player = a.player({1000, 1000});
     // Enough luck points that the chance passes 100%.
     PlayerModifiers modifiers;
-    modifiers.luck = kNeutralSpawnLuck + (1.0 - kDiceChance) / kDiceChancePerLuck + 1.0;
+    modifiers.luck = kNeutralSpawnLuck + (1.0 - 0.05) / 0.04 + 1.0;
     a.world.add<PlayerModifiers>(player, modifiers);
     const Entity mob = a.mob({1040, 1000}, 500.0);
     equipPetal(a, player, f.dice, Rarity::Common, {1025, 1000});
     a.step(0.0, f.registry);
-    CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * 5.0 * kDiceDamageScale, 1e-9);
+    CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * 5.0 * 35.0, 1e-9);
 }
 
 // Check that the luck talent adds its points to a dice roll.
@@ -5097,14 +5151,14 @@ TEST(the_luck_talent_adds_its_points_to_a_dice_roll) {
     // points carry the chance past 100%.
     const double apex = kLuckSkillBonus[kLadderRarityCount - 1];
     PlayerModifiers modifiers;
-    modifiers.luck = kNeutralSpawnLuck + (1.0 - kDiceChance) / kDiceChancePerLuck - apex + 0.5;
+    modifiers.luck = kNeutralSpawnLuck + (1.0 - 0.05) / 0.04 - apex + 0.5;
     a.world.add<PlayerModifiers>(player, modifiers);
     a.world.add<PlayerSkillTree>(player);
     a.world.get<PlayerSkillTree>(player).skills.set(SkillId::Luck, kLadderRarityCount - 1);
     const Entity mob = a.mob({1040, 1000}, 500.0);
     equipPetal(a, player, f.dice, Rarity::Common, {1025, 1000});
     a.step(0.0, f.registry);
-    CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * 5.0 * kDiceDamageScale, 1e-9);
+    CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * 5.0 * 35.0, 1e-9);
     // Dice-only: the flower's luck, which spawns and drops read, is untouched.
     CHECK_NEAR(a.world.get<PlayerModifiers>(player).luck, modifiers.luck, 1e-12);
 }
@@ -5215,7 +5269,7 @@ TEST(a_bean_hits_harder_only_while_no_other_player_is_in_view) {
         const Entity other = a.player({1000, 1100});
         a.world.add<Dead>(other);
     });
-    CHECK_NEAR(alone, kPetalContactExchanges * 5.0 * kBeanAloneDamageScale, 1e-9);
+    CHECK_NEAR(alone, kPetalContactExchanges * 5.0 * 2.0, 1e-9);
     CHECK_NEAR(company, kPetalContactExchanges * 5.0, 1e-9);
     CHECK_NEAR(outOfView, alone, 1e-9);
     CHECK_NEAR(narrowView, alone, 1e-9);
@@ -5472,6 +5526,9 @@ Entity wearCotton(Arena& a, Entity flower, double health, std::uint8_t slot = 0)
 
 namespace {
 
+constexpr int kNazarCharges = 3;
+constexpr double kNazarHitScale = 0.02;
+
 /// A nazar on `flower`'s ring, as the petal system spawns one: no health pool,
 /// a handful of charges.
 /// Wear the nazar.
@@ -5482,7 +5539,7 @@ Entity wearNazar(Arena& a, Entity flower, std::uint8_t charges = kNazarCharges) 
     a.world.add<PetalTag>(e);
     PetalInstance instance;
     instance.owner = flower;
-    instance.wardsOwnerHits = true;
+    instance.wardHitScale = kNazarHitScale;
     instance.charges = charges;
     a.world.add<PetalInstance>(e, instance);
     a.world.add<Transform>(e, Transform{a.world.get<Transform>(flower).position, 0.0});
@@ -5783,6 +5840,59 @@ TEST(a_moon_hits_the_mobs_pressed_against_it_and_pays_only_their_bites) {
     CHECK_NEAR(arena.health(rival), 100.0, 1e-9);
 }
 
+// Check that an eternal or above breaks a moon in one hit whatever its health.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(an_eternal_or_above_breaks_a_moon_in_one_hit) {
+    const Fixture& f = fixture();
+    CHECK(f.ok);
+    if (!f.ok) return;
+    enum class By { Body, Shot, Pet };
+    // What one hit from a mob of this tier leaves of a moon with a billion health.
+    const auto left = [&](Rarity tier, By by) {
+        Arena arena;
+        const Entity owner = arena.player({-1000, 0});
+        const Entity mob = arena.mob({by == By::Shot ? 5000.0 : 0.0, 0}, 1e12);
+        arena.world.add<MobType>(mob, MobType{0, tier, 1.0});
+        const Entity moon = arena.actor({50.0, 0}, 30.0, 1e9, Team::Players, 1.0);
+        arena.world.add<PetalTag>(moon);
+        PetalInstance instance;
+        instance.owner = owner;
+        instance.configIndex = f.moon;
+        arena.world.add<PetalInstance>(moon, instance);
+        arena.world.add<LoosePetal>(moon);
+        arena.world.add<RingAnchor>(moon);
+        Entity source = mob;
+        if (by == By::Body) {
+            // Through the contact pass itself.
+            arena.world.add<ContactDamage>(mob, ContactDamage{7.0, 500.0});
+            arena.step(1000.0, f.registry);
+            return arena.health(moon);
+        }
+        if (by == By::Shot) {
+            source = arena.world.create();
+            Projectile shot;
+            shot.owner = mob;
+            arena.world.add<Projectile>(source, shot);
+            arena.world.add<Faction>(source, Faction{Team::Hostiles, false});
+        } else {
+            // Somebody else's pet is no boss.
+            Pet pet;
+            pet.owner = arena.player({-2000, 0});
+            arena.world.add<Pet>(mob, pet);
+        }
+        arena.combat.applyDamage(arena.world, moon, source, 7.0, 1000.0, DamageKind::Direct);
+        return arena.health(moon);
+    };
+    for (const Rarity tier : {Rarity::Eternal, Rarity::Apex, Rarity::Universal}) {
+        CHECK(left(tier, By::Body) <= 0.0);
+        CHECK(left(tier, By::Shot) <= 0.0);
+        CHECK(left(tier, By::Pet) > 9e8);
+    }
+    // A super still has to chew through it.
+    CHECK(left(Rarity::Super, By::Body) > 9e8);
+    CHECK(left(Rarity::Super, By::Shot) > 9e8);
+}
+
 // Check that a colony shares a hit only with the termites in reach of the struck one.
 // Time O(T), space O(S) (including applyDamage()).
 TEST(a_colony_shares_a_hit_only_with_the_termites_in_reach_of_the_struck_one) {
@@ -5988,8 +6098,8 @@ TEST(a_plank_hits_a_shot_twenty_times_as_hard_as_a_mob) {
         CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 18.0, 1e-9);
     }
     // Against a shot, 20x -- where a plain petal of the same damage is not.
-    CHECK(shotLossFrom(f.plank) >= 18.0 * kPlankShotDamageScale - 1e-9);
-    CHECK(shotLossFrom(f.plain) < 18.0 * kPlankShotDamageScale);
+    CHECK(shotLossFrom(f.plank) >= 18.0 * 20.0 - 1e-9);
+    CHECK(shotLossFrom(f.plain) < 18.0 * 20.0);
 }
 
 // Check that a basil and a mob pass through each other.
@@ -6050,11 +6160,12 @@ TEST(a_basil_and_a_mob_pass_through_each_other) {
 // Check that a tomato grows a base hit a second up to fourteen.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_tomato_grows_a_base_hit_a_second_up_to_fourteen) {
-    CHECK_NEAR(tomatoGrowth(0.0), 1.0, 1e-12);
-    CHECK_NEAR(tomatoGrowth(999.0), 1.0, 1e-12);
-    CHECK_NEAR(tomatoGrowth(1000.0), 2.0, 1e-12);
-    CHECK_NEAR(tomatoGrowth(13000.0), 14.0, 1e-12);
-    CHECK_NEAR(tomatoGrowth(600000.0), 14.0, 1e-12);
+    const auto& growth = fixture().registry.petal(fixture().tomato).mechanics;
+    CHECK_NEAR(growth.damageGrowth(0.0), 1.0, 1e-12);
+    CHECK_NEAR(growth.damageGrowth(999.0), 1.0, 1e-12);
+    CHECK_NEAR(growth.damageGrowth(1000.0), 2.0, 1e-12);
+    CHECK_NEAR(growth.damageGrowth(13000.0), 14.0, 1e-12);
+    CHECK_NEAR(growth.damageGrowth(600000.0), 14.0, 1e-12);
 
     const Fixture& f = fixture();
     CHECK(f.ok);

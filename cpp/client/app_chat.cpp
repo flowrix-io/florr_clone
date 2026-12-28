@@ -345,7 +345,18 @@ constexpr ChatCommand kChatCommands[] = {
     {"/biome", "Show the most populated biome", kForAll},
     {"/boss-timers", "Show each biome's eternal/apex cooldown", kForAll},
     {"/players-online", "Show how many players are online", kForAll},
+    {"/rot-speed", "Set petal rotation from 0 (0.75 rad/s) to 1 (2.5 rad/s)", kForAll},
     {"/profile", "Show a player's level, stats, loadout and inventory: /profile [username]", kForAll},
+    {"/friend", "Send a friend request, or accept theirs: /friend <player>", kForAll},
+    {"/friend-accept", "Accept a friend request: /friend-accept <player>", kForAll},
+    {"/friend-decline", "Decline a friend request: /friend-decline <player>", kForAll},
+    {"/friend-star", "Star or unstar a friend, who can see your private profile", kForAll},
+    {"/friend-list", "List your friends", kForAll},
+    {"/friend-menu", "Toggle the friends menu", kForAll},
+    {"/unfriend", "Remove a friend: /unfriend <player>", kForAll},
+    {"/block", "Stop seeing a player's messages: /block <player>", kForAll},
+    {"/unblock", "See a blocked player's messages again: /unblock <player>", kForAll},
+    {"/block-list", "List the players you blocked", kForAll},
     {"/admin createpoll", "Open the standalone poll creator", kForAdmins},
     {"/admin history", "Open the admin log: every admin command run: /admin history [filter]",
      kForAdmins},
@@ -402,6 +413,7 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin arena", "Host games: bring/return/map/empty/build/wall/floor/pvp", kForAdmins},
     {"/admin phase", "Toggle walking through walls: [on|off|toggle]", kForAdmins},
     {"/admin give_xp", "Give XP: <amount> [username], default yourself", kForAdmins},
+    {"/admin alt", "Replace level and inventory with level-289 alt kit: [username]", kForAdmins},
     {"/admin give",
      "Give petals: /admin give <player> <item> <rarity> [amount], or /admin give all <rarity> <amount> [player] [--exclude <petal> ...]",
      kForAdmins},
@@ -437,6 +449,7 @@ constexpr ChatCommand kChatCommands[] = {
     {"/mod unmute", "Let a muted player chat again: /mod unmute <player>", kForMods},
     {"/mod muted", "List muted accounts", kForMods},
     {"/mod afk", "Send a player an AFK check (60s to finish it): /mod afk <player>", kForMods},
+    {"/mod sac", "Summon a running sacrifice in front of you (moderators: one every 32h)", kForMods},
     {"/mod terms", "The chat filter: what was changed here, and how to change it", kForMods},
     {"/mod terms list", "Every term the chat filter blocks, and the words it allows", kForMods},
     {"/mod terms block", "Block a term: /mod terms block <word> [word|start|anywhere]", kForMods},
@@ -521,7 +534,8 @@ constexpr ChatCommand kChatCommands[] = {
      kForAdmins},
     {"/admin change-maze", "Change the maze: change-maze [next|garden|desert|ocean|<dayNumber>]",
      kForAdmins},
-    {"/admin sacrifice", "Lay Hel's Apex Sacrifice now, or say where it lies", kForAdmins},
+    {"/admin sac_here", "Summon a running sacrifice in front of you", kForAdmins},
+    {"/admin sacrifice", "Lay an Apex Sacrifice in Hel that runs away, or say where one is", kForAdmins},
     {"/level-from-string", "Show what level a player named <name> would roll", kForAll},
     {"/loadout-from-string", "Show the loadout a player named <name> would roll", kForAll},
 };
@@ -808,7 +822,8 @@ std::string withSpaces(std::string word) {
 /// yet.
 /// Split the chat line into tokens.
 /// Time O(bytes^3 + T), space O(bytes^2 + S) (amortized).
-std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = true) {
+std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = true,
+                                      bool* dynamic = nullptr) {
     std::vector<ChatToken> tokens;
     const int tab = chatTabOf(line.channel);
     std::uint32_t bodyFill = kPaper;
@@ -861,6 +876,7 @@ std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = t
     // words; parseMarkup turns them back into styling.
     bool afterWhitespace = true;
     for (const MarkupSpan& span : parseMarkup(line.text)) {
+        if (dynamic && (span.blink || !span.image.empty())) *dynamic = true;
         if (span.lineBreak) {
             ChatToken token{{}, kChatTextSize, kPaper, false, false, false, true, false};
             token.code = span.code;
@@ -1075,6 +1091,25 @@ bool foldFlags(const NamedFlag (&table)[N], const std::vector<std::string>& name
 
 } // namespace
 
+// The newest lines usually stay in the same slots for many frames. Compare
+// the actual layout inputs since deletes and backlogs can change the list
+// without advancing the new-message counter.
+struct App::ChatTranscript {
+    struct Message {
+        ChatLine line;
+        Rect textColumn;
+        std::uint64_t deleteId = 0;
+        std::vector<ChatRow> rows;
+        double height = 0;
+        bool dynamic = true;
+    };
+    std::vector<Message> newestFirst;
+    std::unique_ptr<Canvas> layer;
+    std::uint64_t revision = 0;
+    std::uint64_t painted = 0;
+    double bottom = 0;
+};
+
 // Check whether the player pressed the chat box.
 // Time O(buttons), space O(1).
 bool App::pressedChatBox() const {
@@ -1159,6 +1194,19 @@ void App::openChatWithSlash() {
     // top row when the draft CHANGES -- and the draft does not change on
     // the frames after this one, so the list would otherwise stay hidden).
     chatSuggestion_ = 0;
+}
+
+// Open the chat on the Whisper tab, addressed to one player.
+// Time O(bytes), space O(bytes).
+void App::openWhisperTo(const std::string& name) {
+    net_.setWhisperPartner(name);
+    chatSendTab_ = kTabWhisper;
+    chatOpen_ = true;
+    // A command half typed is not something to say to a friend.
+    if (!chatDraft_.empty() && chatDraft_[0] == '/') chatDraft_.clear();
+    chatField_.focusAtEnd(chatDraft_, timeSeconds_);
+    chatSuggestion_ = -1;
+    chatHistoryAt_ = -1;
 }
 
 // Open the profile of the player whose name in the chat was clicked.
@@ -1487,6 +1535,15 @@ bool App::handleClientCommand(const std::string& message) {
         return true;
     }
 
+    if (typedEnd != std::string::npos && message.compare(0, typedEnd + 1, "/friend-menu") == 0) {
+        if (screen_ == Screen::Lobby || screen_ == Screen::Playing || screen_ == Screen::Dead) {
+            menus_.toggle(MenuId::Friends);
+        } else {
+            net_.addSystemMessage("The friends menu is only available in-game.");
+        }
+        return true;
+    }
+
     if (message.rfind("/forcelocalplayerflags", 0) != 0) return false;
 
     std::vector<std::string> words;
@@ -1691,13 +1748,11 @@ void App::drawChat(Canvas& canvas, double time) {
         // Walked in two goes, the second only when a new line moves the
         // offset, so the walk back is resumed rather than started again.
         const bool moderating = chatOpen_ && (net_.isSkinAdmin() || net_.isChatModerator());
-        struct LaidOutMessage {
-            std::vector<ChatRow> rows;
-            std::uint64_t deleteId;
-            Rect textColumn;
-            const ChatLine* line;
-        };
-        std::vector<LaidOutMessage> newestFirst;
+        if (!chatTranscript_) chatTranscript_ = std::make_shared<ChatTranscript>();
+        ChatTranscript& transcript = *chatTranscript_;
+        auto& newestFirst = transcript.newestFirst;
+        std::size_t count = 0;
+        bool dynamic = false;
         double content = 0;        // every laid-out row, in pixels
         double arrivedContent = 0; // the part of it that just landed
         std::uint64_t walked = 0;  // lines walked past, shown or not
@@ -1713,11 +1768,23 @@ void App::drawChat(Canvas& canvas, double time) {
                 const std::uint64_t deleteId = moderating ? it->messageId : 0;
                 Rect textColumn = column;
                 if (deleteId != 0) textColumn.w -= kChatDeleteWidth + kChatTextInset * 2;
-                newestFirst.push_back(
-                    {layoutChatMessage(chatLineTokens(*it), textColumn.w), deleteId, textColumn, &*it});
-                const double height = messageHeight(newestFirst.back().rows);
-                content += height;
-                if (landed) arrivedContent += height;
+                if (count == newestFirst.size()) newestFirst.emplace_back();
+                auto& message = newestFirst[count++];
+                if (message.dynamic || message.textColumn.w != textColumn.w ||
+                    message.line.channel != it->channel || message.line.author != it->author ||
+                    message.line.text != it->text) {
+                    message.line = *it;
+                    message.dynamic = !Fonts::ready();
+                    message.rows = layoutChatMessage(chatLineTokens(*it, true, &message.dynamic),
+                                                     textColumn.w);
+                    message.height = messageHeight(message.rows);
+                    ++transcript.revision;
+                }
+                message.deleteId = deleteId;
+                message.textColumn = textColumn;
+                dynamic |= message.dynamic;
+                content += message.height;
+                if (landed) arrivedContent += message.height;
             }
         };
         // The lines that arrived are laid out whether or not they are in view:
@@ -1746,20 +1813,41 @@ void App::drawChat(Canvas& canvas, double time) {
         // aimed across the corner still swings.
         if (slack > 0 || chatScroll_ > 0) ui::TouchScrollRegions::instance().record(panel);
 
+        if (count != newestFirst.size() || bottom != transcript.bottom) {
+            newestFirst.resize(count);
+            transcript.bottom = bottom;
+            ++transcript.revision;
+        }
         if (!newestFirst.empty()) {
             const double above = ascent(kChatTextSize);
             const double below = -descent(kChatTextSize);
-            canvas.save();
-            canvas.beginPath();
-            canvas.rect(static_cast<float>(panel.x), static_cast<float>(panel.y),
-                        static_cast<float>(panel.w), static_cast<float>(panel.h));
-            canvas.clip();
+            const Vec2 pointer{window_.mouseX(), window_.mouseY()};
+            LayerBox box;
+            LayerStart layer = LayerStart::Off;
+#ifdef __EMSCRIPTEN__
+            // One blit for the resting transcript. Keep live draws for
+            // interactions, loading images, blinking text and resize drags.
+            if (!dynamic && !chatOpen_ && chatScroll_ == 0 && !panel.contains(pointer) &&
+                cacheDensity_ == window_.uiScale()) {
+                layer = beginKeptLayer(canvas, transcript.layer, panel, box, transcript.revision,
+                                       transcript.painted);
+            }
+#endif
+            Canvas& target = layer == LayerStart::Paint ? *transcript.layer : canvas;
+            if (layer == LayerStart::Keep) {
+                blitLayer(canvas, *transcript.layer, box, 1.0);
+            } else {
+                target.save();
+                target.beginPath();
+                target.rect(static_cast<float>(panel.x), static_cast<float>(panel.y),
+                            static_cast<float>(panel.w), static_cast<float>(panel.h));
+                target.clip();
+            }
             // The baseline of the message's LAST row; its others stack above.
             double baseline = newestBaseline + chatScroll_;
-            const Vec2 pointer{window_.mouseX(), window_.mouseY()};
-            for (const LaidOutMessage& message : newestFirst) {
+            for (const auto& message : newestFirst) {
                 const auto& rows = message.rows;
-                const double firstRow = baseline - (messageHeight(rows) - rows.front().height);
+                const double firstRow = baseline - (message.height - rows.front().height);
                 // One button beside the author, including for wrapped text and images.
                 if (message.deleteId != 0) {
                     const double top = firstRow + below - rows.front().height;
@@ -1791,15 +1879,20 @@ void App::drawChat(Canvas& canvas, double time) {
                     const double cellBottom = rowBaseline + below;
                     const double cellTop = cellBottom - std::max(row.height, above + below);
                     if (cellBottom < panel.y || cellTop > panel.bottom()) continue;
-                    drawChatRow(canvas, row, message.textColumn, rowBaseline, time);
+                    if (layer != LayerStart::Keep)
+                        drawChatRow(target, row, message.textColumn, rowBaseline, time);
                     // The speaker's name is a link to their profile.
                     for (const ChatPlacedRun& run : row.runs) {
+                        // A cached row still participates in selection and hit testing.
+                        if (layer == LayerStart::Keep)
+                            TextSelect::instance().record(run.text, message.textColumn.x + run.x,
+                                                          rowBaseline, run.size);
                         if (!run.author) continue;
                         const double top = std::max(cellTop, panel.y);
                         const Rect name{message.textColumn.x + run.x, top, run.width,
                                         std::min(cellBottom, panel.bottom()) - top};
                         if (name.h <= 0) continue;
-                        chatNameHits_.push_back({name, message.line->author});
+                        chatNameHits_.push_back({name, message.line.author});
                         if (!name.contains(pointer) || menus_.capturesMouse(pointer)) continue;
                         setFill(canvas, run.fill);
                         canvas.fillRect(static_cast<float>(name.x), static_cast<float>(rowBaseline + 2.0),
@@ -1810,7 +1903,8 @@ void App::drawChat(Canvas& canvas, double time) {
                 baseline = firstRow - rows.front().height;
                 if (baseline + below < panel.y) break;
             }
-            canvas.restore();
+            if (layer != LayerStart::Keep) target.restore();
+            if (layer == LayerStart::Paint) endLayer(canvas, target, box, 1.0);
         }
     }
 

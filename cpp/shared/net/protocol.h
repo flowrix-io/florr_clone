@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    134; // RefundSkill removes an owned talent and its dependents.
+    138; // FriendsUpdate, and TitanHolder says how long until the petal can be forged again.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.
@@ -362,6 +362,7 @@ enum class ClientMessage : std::uint8_t {
     DeleteChat,             ///< u64 messageId -- remove a received player message
                             ///< as an admin or chat moderator. (Version 130.)
     RefundSkill,            ///< u8 skillId, u8 tier -- refund this tier and its dependents
+    SetPetalSpin,           ///< f32 fraction in [0, 1], same setting as /rot-speed
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -549,9 +550,11 @@ enum class ServerMessage : std::uint8_t {
                           ///< petal that was forged, or offered on a refusal;
                           ///< a success is always one universal of it. Its own
                           ///< reply for OracleResult's reason. (Version 47.)
-    TitanHolder,          ///< u16 itemType, str username -- the answer to
-                          ///< ClientMessage::TitanHolder: the account holding that
-                          ///< petal at universal, or empty for nobody. (Version 47.)
+    TitanHolder,          ///< u16 itemType, str username, u32 waitSeconds -- the
+                          ///< answer to ClientMessage::TitanHolder: the account
+                          ///< holding that petal at universal, or empty for
+                          ///< nobody (version 47), and how long until anybody can
+                          ///< forge it again, 0 when they can now (version 138).
     AdminDashboard,       ///< u8 AdminDashboardReply, then that reply's payload --
                           ///< the admin dashboard's answers, and the flower
                           ///< control state the server pushes whenever it starts
@@ -737,6 +740,21 @@ enum class ServerMessage : std::uint8_t {
                          ///< whenever a design is published, edited or
                          ///< deleted (no skin: only retired). (Version 127.)
     ChatDeleted,         ///< u64 messageId -- remove the line and its bubble.
+    FriendsUpdate,       ///< Three lists one after another -- the friends, the
+                         ///< players asking to be one, the players blocked --
+                         ///< each u16 count, { str username, u8 flags
+                         ///< (FriendFlags), u8 nameStyle, str skinId, u16
+                         ///< equipFlags, str location }*. `location` is a
+                         ///< friend's biome, as GuildUpdate's, and empty in the
+                         ///< other two lists. Whole every time: sent at sign-in
+                         ///< and whenever any of it changes. (Version 138.)
+};
+
+/// FriendsUpdate's per-entry flags.
+enum FriendFlags : std::uint8_t {
+    kFriendOnline = 1u << 0,
+    /// Starred by this account: listed first, and let past a private profile.
+    kFriendStarred = 1u << 1,
 };
 
 /// Achievements' per-entry flags.
@@ -1038,6 +1056,7 @@ enum SelfFields : std::uint8_t {
     SelfHealth = 1 << 0,   ///< f32 health, f32 maxHealth
     SelfMana = 1 << 1,     ///< f32 mana, f32 maxMana (0 max: no mana bar)
     SelfProgress = 1 << 2, ///< f64 totalXp, u16 level, f64 stars
+    SelfPetalSpin = 1 << 3, ///< f32 setting, f32 signed orbit speed in rad/s
 };
 
 /// What a networked entity is, which decides how the client draws it.
@@ -1110,6 +1129,8 @@ enum SpawnFlags : std::uint8_t {
     /// A mob a sacrifice summoned -- or a body segment or ring seed of one. It
     /// keeps its colour under its ritual's grey star, which greys every other
     /// mob under it. (Version 52.)
+    ///
+    /// On a Drop, marks a running Sacrifice drawn as the petal on spider legs.
     SpawnSacrificed = 1 << 7,
 };
 

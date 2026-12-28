@@ -873,15 +873,15 @@ void App::drawLobby(Canvas& canvas, double time) {
         "Hold space to extend petals",
         "Press Z to open the inventory.",
         "Click a loadout slot to swap it with secondary loadout",
-        "Press number keys 1-9 to swap items with secondary loadout",
+        "Press 1-9 or 0 to swap with the secondary row",
         "Press K to switch between mouse and keyboard controls",
-        "Use Q and E to swap petals",
+        menus_.settings().classicLoadoutBar
+            ? "Use Q or E to select a petal, then a number to swap"
+            : "Hold Q to slow petal rotation or E to speed it up",
         "Use T to unequip the selected petal",
     };
-    // The last two lines name the keys that arm and empty the trash slot,
-    // which only the classic bar has. The modern one leaves Q/E/T unbound, so
-    // it must not go on advertising them.
-    const std::size_t shown = std::size(lines) - (menus_.settings().classicLoadoutBar ? 0u : 2u);
+    // Only the final hint needs the classic bar's trash slot.
+    const std::size_t shown = std::size(lines) - (menus_.settings().classicLoadoutBar ? 0u : 1u);
     // Below the loadout bar, which occupies centreY+50 to centreY+260 and
     // paints a different amount of that box depending on which shape it is in
     // -- the modern metrics hang the number captions under the second row,

@@ -38,6 +38,14 @@ void NetClient::swapLoadoutRows() {
     send(w);
 }
 
+// Time O(bytes + frames), space O(bytes).
+void NetClient::setPetalSpinFraction(double fraction) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SetPetalSpin);
+    w.f32(static_cast<float>(fraction));
+    send(w);
+}
+
 // Save the loadout preset.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::saveLoadoutPreset(int preset) {
@@ -161,7 +169,15 @@ void NetClient::requestTitanHolder(std::uint16_t petalIndex) {
 // Time O(1), space O(1) (expected).
 const std::string* NetClient::titanHolder(std::uint16_t petalIndex) const {
     const auto found = titanHolders_.find(petalIndex);
-    return found == titanHolders_.end() ? nullptr : &found->second;
+    return found == titanHolders_.end() ? nullptr : &found->second.name;
+}
+
+// Get the titan forge wait.
+// Time O(1), space O(1) (expected).
+double NetClient::titanForgeWait(std::uint16_t petalIndex) const {
+    const auto found = titanHolders_.find(petalIndex);
+    if (found == titanHolders_.end()) return 0.0;
+    return std::max(0.0, found->second.readyAtMillis - static_cast<double>(wallClockMillis()));
 }
 
 // Request a skill upgrade.
@@ -309,8 +325,10 @@ void NetClient::handleAbsorbResult(ByteReader& reader) {
 void NetClient::handleTitanHolder(ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     std::string holder = reader.str();
+    const double waitMillis = reader.u32() * 1000.0;
     if (!reader.ok()) return;
-    titanHolders_[petalIndex] = std::move(holder);
+    titanHolders_[petalIndex] = {std::move(holder),
+                                 static_cast<double>(wallClockMillis()) + waitMillis};
 }
 
 // Handle the shop result message.

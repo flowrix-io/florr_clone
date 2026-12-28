@@ -286,6 +286,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     double health = self_.health, maxHealth = self_.maxHealth;
     double mana = self_.mana, maxMana = self_.maxMana;
     double totalXp = self_.totalXp, stars = self_.stars;
+    double spinFraction = self_.petalSpinFraction, spinRate = self_.petalSpinRate;
     int level = self_.level;
     if (selfMask & net::SelfHealth) {
         health = reader.f32();
@@ -299,6 +300,10 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         totalXp = reader.f64();
         level = reader.u16();
         stars = reader.f64();
+    }
+    if (selfMask & net::SelfPetalSpin) {
+        spinFraction = reader.f32();
+        spinRate = reader.f32();
     }
 
     // The viewer's own reloading and damaged slots, in wire order with the rest
@@ -540,6 +545,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     self_.totalXp = totalXp;
     self_.level = level;
     self_.stars = stars;
+    self_.petalSpinFraction = spinFraction;
+    self_.petalSpinRate = spinRate;
     self_.slotReloadRemainingMillis = slotReload;
     self_.slotReloadHeld = slotHeld;
     self_.slotHealthFraction = slotHealth;

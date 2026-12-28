@@ -14,8 +14,12 @@ Module.createWebPush = (databasePath) => {
     // The endpoint is untrusted input, never a general-purpose URL to fetch.
     // Accept only browser push services on their default HTTPS port, with no
     // credentials or redirects. Check the public point before storing it.
-    function parseSubscription(text) {
-        const { endpoint, keys: { p256dh, auth } } = JSON.parse(text);
+    function parseSubscription({ endpoint, keys: { p256dh, auth }, muted }) {
+        // One bit per net::NotificationKind, Generic through UniversalSpawn.
+        // Older clients and stored subscriptions omit the mask.
+        if (muted !== undefined && (!Number.isInteger(muted) || muted < 0 || muted > 0x7f)) {
+            throw new Error();
+        }
         if (typeof endpoint !== 'string' || endpoint.length > 2048 ||
             typeof auth !== 'string' || typeof p256dh !== 'string') throw new Error();
         const url = new URL(endpoint);
@@ -30,7 +34,7 @@ Module.createWebPush = (databasePath) => {
         if (point.length !== 65 || point[0] !== 4 || point.toString('base64url') !== p256dh ||
             secret.length !== 16 || secret.toString('base64url') !== auth) throw new Error();
         crypto.ECDH.convertKey(point, 'prime256v1');
-        return { endpoint, keys: { p256dh, auth } };
+        return { endpoint, keys: { p256dh, auth }, muted };
     }
 
     let privateKey, publicKey;
@@ -58,7 +62,7 @@ Module.createWebPush = (databasePath) => {
                 if (!name.endsWith('.json')) continue;
                 try {
                     const file = path.join(directory, name);
-                    const sub = parseSubscription(fs.readFileSync(file, 'utf8'));
+                    const sub = parseSubscription(JSON.parse(fs.readFileSync(file, 'utf8')));
                     if (fileFor(sub.endpoint) === file) subscriptions.set(sub.endpoint, sub);
                 } catch {
                     console.warn('[push] Skipping invalid subscription');
@@ -75,36 +79,50 @@ Module.createWebPush = (databasePath) => {
         subscriptions.delete(sub.endpoint);
     }
 
-    // Bound the cost of anonymous signups to the public feed. Refreshing
-    // the same subscription is idempotent and never rewrites the file.
+    // Bound writes for anonymous signups and preference changes. A refresh
+    // without preferences must never clear a newer client's choices.
     let resetAt = 0;
-    const signups = new Map();
-    function update(req, text) {
-        let sub;
+    const writes = new Map();
+    function update(req, text, reply) {
+        let sub, sync;
         try {
-            sub = parseSubscription(text);
+            const data = JSON.parse(text);
+            sub = parseSubscription(data);
+            sync = data.sync === true;
         } catch {
-            return 400;
+            return reply(400);
         }
         const old = subscriptions.get(sub.endpoint);
-        if (old && (sub.keys.auth !== old.keys.auth || sub.keys.p256dh !== old.keys.p256dh)) return 403;
+        if (old && (sub.keys.auth !== old.keys.auth || sub.keys.p256dh !== old.keys.p256dh)) {
+            return reply(403);
+        }
         if (req.method === 'DELETE') {
             if (old) remove(old);
-        } else if (!old) {
+            return reply(204);
+        }
+        // At startup the browser's copy is only a fallback for a rotated
+        // endpoint. A stale tab must not overwrite a saved preference.
+        if (old && sync) return reply(200, String(old.muted ?? 0));
+        if (!old || (sub.muted !== undefined && sub.muted !== (old.muted ?? 0))) {
             const now = Date.now();
             if (now >= resetAt) {
-                signups.clear();
+                writes.clear();
                 resetAt = now + 60000;
             }
             const ip = req.socket.remoteAddress;
-            const count = signups.get(ip) || 0;
-            if (count >= 30 || subscriptions.size >= 4096) return 429;
-            signups.set(ip, count + 1);
+            const count = writes.get(ip) || 0;
+            if (count >= 30 || (!old && subscriptions.size >= 4096)) return reply(429);
+            writes.set(ip, count + 1);
             loadKey();
-            fs.writeFileSync(fileFor(sub.endpoint), JSON.stringify(sub), { mode: 0o600 });
-            subscriptions.set(sub.endpoint, sub);
+            const file = fileFor(sub.endpoint);
+            fs.writeFileSync(file + '.tmp', JSON.stringify(sub), { mode: 0o600 });
+            fs.renameSync(file + '.tmp', file);
+            // Queued deliveries refer to this object. Keep unrelated alerts
+            // in flight when just one category changes.
+            if (old) old.muted = sub.muted;
+            else subscriptions.set(sub.endpoint, sub);
         }
-        return 204;
+        return sync ? reply(200, String(sub.muted ?? 0)) : reply(204);
     }
 
     function handle(req, res, url) {
@@ -136,7 +154,7 @@ Module.createWebPush = (databasePath) => {
         req.on('end', () => {
             if (size > 4096) return reply(413);
             try {
-                reply(update(req, Buffer.concat(chunks).toString('utf8')));
+                update(req, Buffer.concat(chunks).toString('utf8'), reply);
             } catch {
                 reply(503);
             }
@@ -192,7 +210,8 @@ Module.createWebPush = (databasePath) => {
         const batch = pending[0];
         const sub = batch.recipients.pop();
         if (!batch.recipients.length) pending.shift();
-        if (subscriptions.get(sub.endpoint) !== sub || Date.now() > batch.deadline) return;
+        if (subscriptions.get(sub.endpoint) !== sub || (sub.muted & batch.bit) ||
+            Date.now() > batch.deadline) return;
         try {
             const response = await fetch(sub.endpoint, {
                 method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -222,11 +241,16 @@ Module.createWebPush = (databasePath) => {
             });
         }
     }
-    function publish(message) {
+    function publish(message, kind = 0) {
         if (!subscriptions.size) return;
+        const bit = 1 << kind;
+        const recipients = [];
+        for (const sub of subscriptions.values()) {
+            if (!(sub.muted & bit)) recipients.push(sub);
+        }
+        if (!recipients.length) return;
         if (pending.length >= 16) pending.shift();
-        pending.push({ recipients: Array.from(subscriptions.values()),
-                       message: message.slice(0, 512), deadline: Date.now() + 300000 });
+        pending.push({ recipients, bit, message: message.slice(0, 512), deadline: Date.now() + 300000 });
         setImmediate(pump);
     }
     return { handle, publish, get size() { return subscriptions.size; } };

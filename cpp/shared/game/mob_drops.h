@@ -1,0 +1,40 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+
+#include "shared/game/config.h"
+
+namespace flix {
+
+/// A successful row pays a batch on bosses. Universal normal rows pay
+/// 50 guaranteed Eternal copies and 10 graded ones.
+inline constexpr int kApexDropCopies = 10;
+inline constexpr int kUniversalDropCopies = 60;
+inline constexpr int kUniversalBonusCopies = 100;
+inline constexpr int kUniversalGuaranteedEternalCopies = 50;
+
+/// The mob's own egg. Explicit rewards such as an ant hole's soldier ant
+/// eggs are separate rows with their own rules.
+inline std::uint16_t mobEggPetal(const ContentRegistry& content, const MobConfig& mob) {
+    if (mob.noEggDrop || (mob.id.size() >= 4 && mob.id.compare(mob.id.size() - 4, 4, "_pet") == 0))
+        return kInvalidIndex;
+    return content.petalIndex(mob.id + "_egg");
+}
+
+/// One chance per species, using its most common spawn group (or replacement
+/// chance) and the same threefold penalty per minimum tier as mobSourceWeight.
+/// Each tenfold decrease in frequency adds 25 percentage points.
+inline double mobEggDropChance(const MobConfig& mob) {
+    double weight = 0.0;
+    if (mob.replacesMobs()) {
+        weight = *std::max_element(mob.replaceChance.begin(), mob.replaceChance.end());
+    } else {
+        for (const auto& group : mob.groups) weight = std::max(weight, group.weight);
+        if (weight <= 0.0) weight = mob.spawnWeight;
+    }
+    const double frequency = weight / std::pow(3.0, ladderIndex(mob.minRarity));
+    return 0.25 * (1.0 - std::log10(std::clamp(frequency, 0.001, 1.0)));
+}
+
+} // namespace flix

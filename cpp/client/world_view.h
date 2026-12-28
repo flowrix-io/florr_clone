@@ -316,6 +316,8 @@ inline std::array<int, kLoadoutActiveSlots> noSlotCounters() {
 /// `position`.
 struct SelfState {
     std::uint32_t netId = 0;
+    double petalSpinFraction = 1.0;
+    double petalSpinRate = kPetalSpinRate;
     Vec2 position;
     double health = 0;
     double maxHealth = 0;

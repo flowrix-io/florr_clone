@@ -132,7 +132,7 @@ const char* const kShopFixturePetals = R"JSON({
   "plain_10": {"name": "Plain 10", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
   "plain_11": {"name": "Plain 11", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
   "plain_12": {"name": "Plain 12", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
-  "sacrifice": {"name": "Sacrifice", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
+  "sacrifice": {"mechanics":{"sacrifice":true}, "name": "Sacrifice", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1},
   "floored": {"name": "Floored", "health": 5, "damage": 15, "size": 1, "cooldown": 5000, "count": 1,
     "minRarity": "super"},
   "staff_only": {"name": "Staff Only", "health": 10, "damage": 10, "size": 1, "cooldown": 2500,
@@ -454,6 +454,50 @@ TEST(poison_is_a_root_branch_on_the_petal_damage_curve) {
     // A corrupt tier grants nothing.
     skills.set(SkillId::Poison, kLadderRarityCount);
     CHECK_NEAR(skills.poisonScale(), 1.0, 1e-12);
+}
+
+// Time O(setup + tiers * ticks * tickCost), space O(state).
+TEST(petal_rotation_upgrades_and_refunds_change_the_live_orbit_speed) {
+    Harness h("talent-rotation", [](const std::string& path) {
+        seedAccount(path, "spinner", "password7", 0, 1e15);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(testsupport::loginAs(h, client, "spinner", "password7"));
+    client.joinGame(1280, 720, {}, "spinner");
+    CHECK(h.stepUntil({&client}, [&] { return client.selfPlaced(); }));
+    const auto& self = client.view().self();
+    client.setPetalSpinFraction(0.5);
+    CHECK(h.stepUntil({&client}, [&] { return self.petalSpinFraction == 0.5; }));
+    CHECK_NEAR(self.petalSpinRate, 1.625, 1e-6);
+
+    constexpr SkillId id = SkillId::PetalRotation;
+    constexpr int mythic = rarityIndex(Rarity::Mythic);
+    const int points = client.profile().talentPoints();
+    CHECK_EQ(skillTierCount(id), mythic + 1);
+    const int cost = skillPurchaseCost(client.profile().skills, id, mythic);
+    CHECK(skillPurchasePath(client.profile().skills, id, mythic + 1).empty());
+    for (int tier = 0; tier <= mythic; ++tier) {
+        const double before = self.petalSpinRate;
+        client.requestUpgradeSkill(id, tier);
+        const double expected = 1.625 * scaleAt(kPetalRotationSkillScale, tier);
+        CHECK(h.stepUntil({&client}, [&] {
+            return client.profile().skills.level(id) == tier &&
+                   std::abs(self.petalSpinRate - expected) < 1e-6;
+        }));
+        CHECK(self.petalSpinRate > before);
+    }
+    CHECK_NEAR(self.petalSpinRate, 1.625 * 3.0, 1e-6);
+    client.requestUpgradeSkill(id, rarityIndex(Rarity::Ultra));
+    h.step(10, {&client});
+    CHECK_EQ(client.profile().skills.level(id), mythic);
+    CHECK_EQ(client.profile().talentPoints(), points - cost);
+    client.requestRefundSkill(id, 0);
+    CHECK(h.stepUntil({&client}, [&] {
+        return client.profile().skills.level(id) == -1 && self.petalSpinRate == 1.625;
+    }));
+    CHECK_EQ(client.profile().talentPoints(), points);
+    CHECK_NEAR(self.petalSpinFraction, 0.5, 1e-6);
 }
 
 // Check that magnetism is bought over the wire after legendary absorption.
@@ -1968,6 +2012,9 @@ TEST(a_talent_tree_round_trips_through_the_database) {
         record.skills.set(SkillId::Reload, rarityIndex(Rarity::Eternal));
         record.skills.set(SkillId::PetHealth, rarityIndex(Rarity::Legendary));
         record.skills.set(SkillId::Duplicator, 1);
+        record.skills.set(SkillId::PetalRotation, rarityIndex(Rarity::Mythic));
+        // A save from the longer branch should keep Mythic and refund higher tiers.
+        record.mazeSkills.set(SkillId::PetalRotation, rarityIndex(Rarity::Apex));
         db.markDirty();
         CHECK(db.save());
     }
@@ -1985,8 +2032,9 @@ TEST(a_talent_tree_round_trips_through_the_database) {
             CHECK_EQ(record->skills.level(SkillId::Absorbing), rarityIndex(Rarity::Common));
             CHECK_EQ(record->skills.level(SkillId::Reload), rarityIndex(Rarity::Eternal));
             CHECK_NEAR(record->skills.reloadScale(), 0.292, 1e-12);
-            // The newest branch, at the tier the tree's own key table has to
-            // spell correctly for a saved account to keep it.
+            CHECK_NEAR(record->skills.petalRotationScale(), 3.0, 1e-12);
+            CHECK_EQ(record->mazeSkills.level(SkillId::PetalRotation), rarityIndex(Rarity::Mythic));
+            CHECK_EQ(record->mazeSkills.spent(), 19);
             CHECK_EQ(record->skills.level(SkillId::PetHealth), rarityIndex(Rarity::Legendary));
             CHECK_NEAR(record->skills.healthScale(SkillId::PetHealth), 1.6, 1e-12);
             // Triplicator, stored as the Duplicator branch's second tier.

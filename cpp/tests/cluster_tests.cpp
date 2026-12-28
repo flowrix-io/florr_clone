@@ -11,6 +11,7 @@
 #include "server/cluster/link.h"
 #include "server/cluster/membership.h"
 #include "server/cluster/placement.h"
+#include "server/cluster/replication_codec.h"
 #include "server/cluster/row_merge.h"
 #include "server/game_server.h"
 #include "server_harness.h"
@@ -493,6 +494,43 @@ TEST(every_biome_has_one_server_and_no_server_has_them_all) {
     CHECK(!c.gateway.hostsRealm(Realm::Overworld));
 }
 
+TEST(a_pipelined_gateway_attach_never_overtakes_the_welcome) {
+    Cluster c("cluster-attach-order", 2, seedTwo);
+    CHECK(c.ready);
+    struct Returning : net::TransportHandler {
+        bool welcomed = false;
+        bool answered = false;
+        void onConnect(net::Connection& connection) override {
+            ByteWriter hello;
+            hello.u8(static_cast<std::uint8_t>(net::ClientMessage::Hello));
+            hello.u16(net::kProtocolVersion);
+            hello.u32(content().contentHash());
+            hello.boolean(true);
+            connection.send(hello);
+            ByteWriter attach;
+            attach.u8(static_cast<std::uint8_t>(net::ClientMessage::Attach));
+            attach.str("expired-ticket");
+            connection.send(attach);
+        }
+        void onMessage(net::Connection&, ByteReader& reader) override {
+            const auto message = static_cast<net::ServerMessage>(reader.u8());
+            if (message == net::ServerMessage::Welcome) welcomed = true;
+            if (message == net::ServerMessage::Attached) {
+                CHECK(welcomed);
+                CHECK(!reader.boolean() && reader.ok());
+                answered = true;
+            }
+        }
+    } visitor;
+    net::Dialer dialer;
+    std::string error;
+    CHECK(dialer.connect("127.0.0.1", c.port, error));
+    CHECK(c.stepUntil({}, [&] {
+        dialer.poll(visitor, 1);
+        return visitor.answered;
+    }));
+}
+
 // Check that a player joins moves and sees mobs through the gateway.
 // Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
 TEST(a_player_joins_moves_and_sees_mobs_through_the_gateway) {
@@ -616,6 +654,10 @@ TEST(a_pad_to_another_servers_biome_carries_the_flower_across) {
     GameServer& garden = *c.serverFor("garden");
     GameServer& desert = *c.serverFor("desert");
     const Entity before = GameServerPeer::bodyOf(garden, "alice");
+    alice.sendChat("/rot-speed 0.25");
+    CHECK(c.stepUntil({&alice}, [&] {
+        return garden.world().get<PlayerInput>(before).petalSpinFraction == 0.25;
+    }));
     Health& health = garden.world().get<Health>(before);
     health.invulnerableUntilMillis = 0;
     health.current = health.max * 0.5;
@@ -632,6 +674,7 @@ TEST(a_pad_to_another_servers_biome_carries_the_flower_across) {
     CHECK((desert.world().get<Transform>(after).position - at).length() < 300.0);
     CHECK(desert.world().get<Health>(after).fraction() < 0.7);
     CHECK_NEAR(desert.world().get<PlayerProgress>(after).totalXp, 12345.0, 1.0);
+    CHECK_NEAR(desert.world().get<PlayerInput>(after).petalSpinFraction, 0.25, 1e-9);
     // Check which realm the client sees.
     // Callback time O(1), space O(1).
     CHECK(c.stepUntil({&alice}, [&] { return alice.view().realm() == to && alice.view().self().netId != 0; }));
@@ -641,6 +684,10 @@ TEST(a_pad_to_another_servers_biome_carries_the_flower_across) {
     c.step(3, {&alice});
     CHECK_EQ(desert.world().get<Loadout>(GameServerPeer::bodyOf(desert, "alice")).spawned.size(),
              std::size_t{3});
+    CHECK_NEAR(alice.view().self().petalSpinFraction, 0.25, 1e-6);
+    alice.setPetalSpinFraction(0.75);
+    CHECK(c.stepUntil({&alice}, [&] { return alice.view().self().petalSpinFraction == 0.75; }));
+    CHECK_NEAR(desert.world().get<PlayerInput>(after).petalSpinFraction, 0.75, 1e-9);
 }
 
 // A corrupted flower stays corrupted on the next server, inside the same
@@ -752,6 +799,21 @@ TEST(chat_deletion_on_a_shard_reaches_the_original_audience) {
     CHECK(c.join(admin, {&alice, &bobby}));
     CHECK(c.join(bobby, {&alice, &admin}, "desert"));
     const std::vector<NetClient*> all{&alice, &admin, &bobby};
+    // Local chat only reaches the speaker's viewport. Independent garden
+    // spawns can be several screens apart.
+    GameServer* garden = c.serverFor("garden");
+    CHECK(garden != nullptr);
+    if (!garden) return;
+    const Entity speaker = GameServerPeer::bodyOf(*garden, "alice");
+    const Entity listener = GameServerPeer::bodyOf(*garden, "admin1");
+    CHECK(speaker != NULL_ENTITY && listener != NULL_ENTITY);
+    if (speaker == NULL_ENTITY || listener == NULL_ENTITY) return;
+    World& world = garden->world();
+    const auto& from = world.get<Transform>(speaker);
+    int x = 0, y = 0;
+    CHECK(garden->terrain().nearestOpenTile({from.position.x + 150.0, from.position.y}, x, y, from.realm));
+    world.get<Transform>(listener).position = Terrain::tileCenter(x, y);
+    c.step(3, all);
     alice.sendChat("/l garden only");
     // Check for the expected chat message.
     // Callback time O(bytes^2), space O(1).
@@ -1000,6 +1062,73 @@ TEST(universal_here_routes_to_the_operators_current_shard) {
     CHECK_EQ(c.gateway.database().storedTable("universalBypassRequests").size(),std::size_t(0));
 }
 
+namespace {
+
+// Seed a chat moderator.
+// Time O(bytes * log records), space O(bytes).
+void seedModerator(const std::string& path, const std::string& username, const std::string& password) {
+    flix::testsupport::seedUser(path, username, password);
+    Database db;
+    std::string error;
+    db.load(path, error);
+    db.findUser(username)->chatModerator = true;
+    db.markDirty();
+    db.save();
+}
+
+} // namespace
+
+// Check that the moderators sacrifice wait is one across every server.
+// Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
+TEST(the_moderators_sacrifice_wait_is_one_across_every_server) {
+    // Create the test accounts.
+    // Callback time O(bytes * log records), space O(bytes).
+    Cluster c("cluster-sac-here", 2, [](const std::string& path) {
+        seedModerator(path, "mona", kPassword);
+        seedModerator(path, "mike", kPassword);
+        seedUser(path, "boss", kPassword, true, 4);
+    });
+    CHECK(apart(c));
+    if (!c.ready) return;
+    NetClient first, second;
+    CHECK(c.signIn(first, "mona"));
+    CHECK(c.signIn(second, "mike"));
+    CHECK(c.join(first, {&second}));
+    CHECK(c.join(second, {&first}, "desert"));
+    first.sendChat("/mod sac");
+    CHECK(c.stepUntil({&first, &second}, [&] { return heard(first, "Sacrifice summoned."); }));
+    CHECK(c.stepUntil({&first, &second}, [&] { return heard(second, "An Apex crawling sacrifice has spawned in"); }));
+    second.sendChat("/mod sac");
+    CHECK(c.stepUntil({&first, &second}, [&] { return heard(second, "A moderator has already summoned"); }));
+    int runners = 0;
+    for (const auto& server : c.servers) {
+        Query<SacrificeRunner> running{server->world()};
+        // Count the running sacrifices.
+        // Callback time O(1), space O(1).
+        running.each([&](Entity, SacrificeRunner& runner) {
+            if (runner.decoyOf == NULL_ENTITY) ++runners;
+        });
+    }
+    CHECK_EQ(runners, 1);
+
+    // The console's name for it is not theirs; an admin has both, and no wait.
+    const std::uint64_t asked = second.chatSequence();
+    second.sendChat("/admin sac_here");
+    CHECK(c.stepUntil({&first, &second}, [&] {
+        return flix::testsupport::sawTextSince(second, asked, "Command does not exist.");
+    }));
+    NetClient boss;
+    CHECK(c.signIn(boss, "boss"));
+    CHECK(c.join(boss, {&first, &second}));
+    for (const char* line : {"/mod sac", "/admin sac_here"}) {
+        const std::uint64_t mark = boss.chatSequence();
+        boss.sendChat(line);
+        CHECK(c.stepUntil({&first, &second, &boss}, [&] {
+            return flix::testsupport::sawTextSince(boss, mark, "Sacrifice summoned. It can be caught in 15 seconds.");
+        }));
+    }
+}
+
 // Check that players online counts a sharded game and lets go of who left.
 // Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
 TEST(players_online_counts_a_sharded_game_and_lets_go_of_who_left) {
@@ -1082,6 +1211,32 @@ TEST(an_admins_give_reaches_a_flower_on_any_server) {
     // Check for the expected chat message.
     // Callback time O(bytes^2), space O(1).
     CHECK(c.stepUntil({&admin, &bobby}, [&] { return heard(admin, "tick"); }));
+}
+
+TEST(admin_alt_reaches_the_live_shard_and_syncs_the_gateway) {
+    Cluster c("cluster-alt", 2, seedTwo);
+    CHECK(apart(c));
+    NetClient admin, bobby;
+    CHECK(c.signIn(admin, "admin1"));
+    CHECK(c.signIn(bobby, "bobby"));
+    CHECK(c.join(admin, {&bobby}));
+    CHECK(c.join(bobby, {&admin}, "desert"));
+    admin.sendChat("/admin alt bobby");
+    CHECK(c.stepUntil({&admin, &bobby}, [&] { return bobby.profile().level == 289; }));
+    const std::string id = c.gateway.database().findUser("bobby")->id;
+    CHECK(c.stepUntil({&admin, &bobby}, [&] {
+        const auto* row = c.gateway.database().findProgress(id);
+        return row && levelFromTotalXp(row->totalXp).level == 289;
+    }));
+    const auto* row = c.gateway.database().findProgress(id);
+    CHECK(row != nullptr);
+    if (!row) return;
+    int eternals = 0;
+    for (const auto& key : row->inventory["unique"].keys())
+        eternals += PlayerRecord::stackCount(row->inventory["unique"][key]);
+    CHECK_EQ(eternals, 392);
+    const Entity body = GameServerPeer::bodyOf(*c.serverFor("desert"), "bobby");
+    CHECK_EQ(c.serverFor("desert")->world().get<PlayerProgress>(body).level, 289);
 }
 
 // Check that a biome moves between servers under the people in it.
@@ -1258,6 +1413,35 @@ TEST(an_admin_gives_a_server_the_domain_proxied_players_reach_it_at) {
     // Callback time O(bytes^2), space O(1).
     CHECK(c.stepUntil({&alice, &admin}, [&] { return heard(admin, "The gateway is play.example.com"); }));
     CHECK_EQ(c.gateway.database().storedTable("cluster")["address"].asString(), std::string("play.example.com"));
+
+    // The link was already open when the domain changed. Inspect the
+    // redirect directly, without trying to resolve a public test name.
+    struct Visitor : net::TransportHandler {
+        std::string host;
+        std::uint16_t port = 0;
+        void onConnect(net::Connection& c) override {
+            ByteWriter hello;
+            hello.u8(static_cast<std::uint8_t>(net::ClientMessage::Hello));
+            hello.u16(net::kProtocolVersion);
+            hello.u32(content().contentHash());
+            c.send(hello);
+        }
+        void onMessage(net::Connection&, ByteReader& r) override {
+            if (static_cast<net::ServerMessage>(r.u8()) != net::ServerMessage::Redirect) return;
+            host = r.str();
+            port = r.u16();
+            CHECK(r.str().empty() && r.ok());
+        }
+    } visitor;
+    net::Dialer dialer;
+    std::string error;
+    CHECK(dialer.connect("127.0.0.1", c.serverPorts[at], error));
+    CHECK(c.stepUntil({&alice, &admin}, [&] {
+        dialer.poll(visitor, 1);
+        return !visitor.host.empty();
+    }));
+    CHECK_EQ(visitor.host, std::string("play.example.com"));
+    CHECK_EQ(visitor.port, 443);
 }
 
 // Check that a domain that leads elsewhere or nowhere takes no biomes.
@@ -1560,6 +1744,102 @@ TEST(an_admin_assigns_biomes_and_the_assignment_outlives_the_server) {
 // The link itself
 // ---------------------------------------------------------------------------
 
+TEST(cluster_gateway_urls_keep_the_same_transport_after_a_restart) {
+    HarnessFiles files("gateway-url");
+    const std::string path = cluster::membershipPathFor(files.dbPath);
+    cluster::Membership m;
+    m.role = cluster::Membership::Role::Shard;
+    m.key = "a secret between servers";
+    const auto address = [&](const std::string& text, const std::string& host, int port, bool tls) {
+        m.gatewayPort = 3000;
+        CHECK(cluster::parseGateway(text, m.gatewayHost, m.gatewayPort, m.gatewaySecure));
+        std::string note;
+        CHECK(m.save(path, note));
+        const auto saved = cluster::Membership::load(path, note);
+        CHECK(note.empty());
+        CHECK_EQ(saved.gatewayHost, host);
+        CHECK_EQ(saved.gatewayPort, port);
+        CHECK_EQ(saved.gatewaySecure, tls);
+    };
+    address("play.example.org", "play.example.org", 443, true);
+    address("WSS://Play.Example.org:9443/link", "play.example.org", 9443, true);
+    address("https://play.example.org/", "play.example.org", 443, true);
+    address("play.example.org:2096", "play.example.org", 2096, true);
+    address("play.example.org:3000", "play.example.org", 3000, false);
+    address("ws://play.example.org:2096", "play.example.org", 2096, false);
+    address("http://lan", "lan", 80, false);
+    address("127.0.0.1:2096", "127.0.0.1", 2096, false);
+    address("localhost", "localhost", 3000, false);
+    address("10.0.0.1", "10.0.0.1", 3000, false);
+    for (const char* bad : {"", "wss://", "ftp://a", "https://a/ws", "a:0", "a:65536",
+                            "a:443x", "a:-1", "a..b", "x@a", "a?query", "a#port", "a\\b", "a b"}) {
+        CHECK(!cluster::parseGateway(bad, m.gatewayHost, m.gatewayPort, m.gatewaySecure));
+    }
+}
+
+TEST(cluster_row_deltas_send_only_the_changed_bytes_and_round_trip_exactly) {
+    std::string base(10000, 'a');
+    base += "99";
+    base.append(15000, 'b');
+    std::string next = base;
+    next.replace(10000, 2, "100");
+    const auto check = [&](const std::string& after) {
+        ByteWriter w;
+        cluster::writeRowDelta(w, base, after, true);
+        w.u32(123);
+        ByteReader r(w.buffer());
+        std::string row;
+        CHECK(cluster::readRowDelta(r, base, row));
+        CHECK_EQ(row, after);
+        CHECK_EQ(r.u32(), 123u);
+        CHECK(r.ok() && r.remaining() == 0);
+        base = after;
+        return w.size() - 4;
+    };
+    CHECK(check(next) < 20);
+    CHECK(check(next) < 12);
+    next.erase(10000, 3);
+    CHECK(check(next) < 12);
+    check("");
+    check(std::string("a\0b", 3));
+    CHECK(check(std::string(15000, 'z')) < 200);
+    ByteWriter invalid;
+    invalid.varU32(10000);
+    invalid.varU32(5001);
+    invalid.blob("");
+    ByteReader bad(invalid.buffer());
+    std::string row;
+    CHECK(!cluster::readRowDelta(bad, base, row));
+}
+
+TEST(cluster_replication_packs_large_batches_and_rejects_bad_lengths) {
+    std::string batch;
+    for (int i = 0; i < 1000; ++i)
+        batch += "{\"inventory\":{\"rare\":{\"petal_rose\":3}},\"xp\":" + std::to_string(i) + "}";
+    ByteWriter w;
+    cluster::writeBlock(w, "small");
+    CHECK_EQ(w.size(), std::size_t{9});
+    const auto offset = w.size();
+    cluster::writeBlock(w, batch);
+    CHECK(w.size() < batch.size() / 4);
+    ByteReader r(w.buffer());
+    std::string decoded;
+    CHECK(cluster::readBlock(r, decoded) && decoded == "small");
+    CHECK(cluster::readBlock(r, decoded) && decoded == batch);
+    CHECK(r.ok() && r.remaining() == 0);
+    ByteReader truncated(w.data() + offset, w.size() - offset - 1);
+    CHECK(!cluster::readBlock(truncated, decoded));
+    w.buffer().back() ^= std::byte{1};
+    ByteReader damaged(w.data() + offset, w.size() - offset);
+    CHECK(!cluster::readBlock(damaged, decoded));
+    ByteWriter huge;
+    huge.u32(0x80000001u);
+    huge.u32(cluster::kLinkMaxFrame + 1);
+    huge.u8(0);
+    ByteReader oversize(huge.buffer());
+    CHECK(!cluster::readBlock(oversize, decoded));
+}
+
 // Check that a membership from when servers linked on a port of their own says so.
 // Time O(bytes + T), space O(bytes + S).
 TEST(a_membership_from_when_servers_linked_on_a_port_of_their_own_says_so) {
@@ -1579,6 +1859,7 @@ TEST(a_membership_from_when_servers_linked_on_a_port_of_their_own_says_so) {
     CHECK(note.empty());
     CHECK(m.role == cluster::Membership::Role::Shard);
     CHECK(m.oldLinkPort);
+    CHECK(!m.gatewaySecure);
     CHECK_EQ(m.gatewayPort, std::uint16_t{3100});
     // Written again, it is of now: the gateway's port is its game port.
     m.gatewayPort = 3000;
@@ -1692,6 +1973,94 @@ TEST(a_sealed_frame_opens_once_in_order_and_only_for_the_other_end) {
 // The database on every server
 // ---------------------------------------------------------------------------
 
+TEST(two_replicas_catch_changes_before_and_after_their_snapshot_cursor) {
+    HarnessFiles second("cluster-overlapping-copy");
+    Cluster c("cluster-copy-cursor", 2, [](const std::string& path) {
+        Database db;
+        std::string error;
+        CHECK(db.load(path, error));
+        db.setPasswordCost(crypto::kBcryptMinCost);
+        CHECK(db.createUser("alice", kPassword).ok());
+        db.progress(db.findUser("alice")->id).stars = 1;
+        // More than ten batches, even with very compressible data.
+        const std::string row = "{\"extra\":\"" + std::string(16384, 'x') + "\"}";
+        for (int i = 0; i < 200; ++i)
+            db.putProgressText("sample" + std::to_string(i), row, false);
+        CHECK(db.createUser("bobby", kPassword).ok());
+        db.progress(db.findUser("bobby")->id).stars = 2;
+        CHECK(db.save());
+    });
+    CHECK(c.ready);
+    const std::string first = c.files.dbPath + ".replica";
+    const std::string late = second.dbPath + ".replica";
+    const Database& main = c.gateway.database();
+    GameServer& a = c.addServer("C", "a secret between servers", first);
+    GameServer& b = c.addServer("D", "a secret between servers", late);
+    CHECK(c.stepUntil({}, [&] { return a.linked() && b.linked(); }));
+    c.step(2, {});
+    CHECK(::access(first.c_str(), F_OK) != 0 && ::access(late.c_str(), F_OK) != 0);
+    GameServerPeer::record(c.gateway, "alice").stars = 100;
+    GameServerPeer::record(c.gateway, "bobby").stars = 200;
+    c.step(1, {});
+    ::usleep(140000);
+    CHECK(c.stepUntil({}, [&] {
+        return ::access(first.c_str(), F_OK) == 0 && ::access(late.c_str(), F_OK) == 0;
+    }));
+    c.step(5, {});
+    for (const auto& path : {first, late}) {
+        Database copy;
+        std::string error;
+        CHECK(copy.load(path, error));
+        for (const auto& key : main.playerIds()) {
+            const auto* player = copy.findProgress(key);
+            CHECK(player != nullptr);
+            if (player) CHECK_EQ(copy.progressText(key), main.progressText(key));
+        }
+        CHECK_EQ(copy.playerIds().size(), main.playerIds().size());
+    }
+}
+
+TEST(cluster_updates_survive_crossed_edits_and_a_new_replica) {
+    HarnessFiles second("cluster-late-copy");
+    Cluster c("cluster-active-copy", 2, seedTwo);
+    CHECK(c.ready);
+    NetClient alice;
+    CHECK(c.signIn(alice, "alice"));
+    CHECK(c.join(alice, {}));
+    GameServer* garden = c.serverFor("garden");
+    CHECK(garden != nullptr);
+    if (!garden || alice.status() != NetClient::Status::Playing) return;
+    const std::string first = c.files.dbPath + ".replica";
+    const std::string late = second.dbPath + ".replica";
+    const auto addCopy = [&](const char* name, const std::string& path) {
+        GameServer& replica = c.addServer(name, "a secret between servers", path);
+        CHECK(c.stepUntil({&alice}, [&] { return replica.linked() && ::access(path.c_str(), F_OK) == 0; }));
+    };
+    addCopy("C", first);
+    // Both writers change the same stack before either polls its socket.
+    // The gateway's merged row differs from the base of the next delta.
+    GameServerPeer::record(c.gateway, "alice").addItem(Rarity::Rare, "petal_bone", 10);
+    GameServerPeer::record(*garden, "alice").addItem(Rarity::Rare, "petal_bone", 5);
+    for (int i = 0; i < 4; ++i) {
+        if (i == 2) addCopy("D", late);
+        GameServerPeer::record(*garden, "alice").addItem(Rarity::Rare, "petal_bone", 1);
+        c.step(8, {&alice});
+        CHECK_EQ(owned(c, "alice", "petal_bone", Rarity::Rare), 16 + i);
+        ::usleep(140000); // Shared changes are flushed every 125 ms of wall time.
+        c.step(8, {&alice});
+    }
+    CHECK(garden->linked());
+    for (const auto& path : {first, late}) {
+        Database db;
+        std::string error;
+        CHECK(db.load(path, error));
+        const Account* account = std::as_const(db).findUser("alice");
+        const PlayerRecord* record = account ? db.findProgress(account->id) : nullptr;
+        CHECK(record != nullptr);
+        if (record) CHECK_EQ(record->itemCount(Rarity::Rare, "petal_bone"), 19);
+    }
+}
+
 // Check that every server keeps the whole database and every change to it.
 // Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
 TEST(every_server_keeps_the_whole_database_and_every_change_to_it) {
@@ -1730,8 +2099,8 @@ TEST(every_server_keeps_the_whole_database_and_every_change_to_it) {
     std::string why;
     CHECK(c.gateway.assignBiomes({"desert"}, "A", why));
     for (int i = 0; i < 4; ++i) {
-        // Copies go out half a second apart by the wall clock.
-        ::usleep(300000);
+        // One full change interval, measured by the wall clock.
+        ::usleep(140000);
         c.step(10, {&carol, &admin});
     }
     CHECK(copied());
@@ -1977,7 +2346,7 @@ TEST(a_server_keeps_a_long_name_and_its_domain_by_it) {
     CHECK(p.say(boss, "/admin cluster key " + std::string(kKey), "Key set"));
     // Longer than a player's name may be, as a hostname-like name is.
     const std::string name = "us-east-shard-number-one";
-    boss.sendChat("/admin cluster connect 127.0.0.1:" + std::to_string(p.a.port) + " " + name);
+    boss.sendChat("/admin cluster connect ws://127.0.0.1:" + std::to_string(p.a.port) + "/link " + name);
     // Check whether the name has changed.
     // Callback time O(servers * bytes), space O(bytes).
     CHECK(p.until({&admin, &boss}, [&] {

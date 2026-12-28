@@ -216,7 +216,7 @@ void GameServer::bankPickups() {
             takeCustomUniversals(pickup.petalIndex, session->userId, UniversalTaken::Found);
         }
         if (universal && !tracked) continue;
-        announceRarePickup(*session, pickup.petalIndex, pickup.rarity);
+        announceRarePickup(*session, pickup.petalIndex, pickup.rarity, pickup.caught);
     }
 }
 
@@ -523,7 +523,8 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
 
 // Announce the rare pickup.
 // Time O(bytes + T), space O(bytes + S).
-void GameServer::announceRarePickup(const Session& session, std::uint16_t petalIndex, Rarity rarity) {
+void GameServer::announceRarePickup(const Session& session, std::uint16_t petalIndex, Rarity rarity,
+                                    bool caught) {
     if (petalIndex >= content().petalCount()) return;
     // Whatever a flower picks up in the Custom mode, nobody is told.
     if (session.customRun) return;
@@ -542,7 +543,8 @@ void GameServer::announceRarePickup(const Session& session, std::uint16_t petalI
     // petal at universal.
     const char* article = rarity == Rarity::Universal ? "The" : "An";
     const std::string line = rarityBoldTag(rarity) + article + " " + rarityLabel(rarity) + " " +
-                             content().petal(petalIndex).name + " has been collected by " +
+                             content().petal(petalIndex).name +
+                             (caught ? " has been caught by " : " has been collected by ") +
                              creditedPlayerMarkup(session) + "!</b>";
     broadcastChat(net::ChatChannel::System, "", line);
 }

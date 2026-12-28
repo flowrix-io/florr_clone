@@ -249,6 +249,29 @@ double quadParamAtY(Pt p0, Pt p1, Pt p2, double y) {
 
 } // namespace
 
+// Four curves per flank. Neighbouring legs alternate between sine and cosine.
+// Time O(1), space O(1).
+void paintSpiderLegs(Canvas& canvas, double distance, bool hel) {
+    const double gait = distance * kGaitRadiansPerUnitWalked;
+    const double s = std::sin(gait) * 0.2;
+    const double c = std::cos(gait) * 0.2;
+    const double legAngles[8] = {
+        -kPi + 0.9 + s, -kPi + 0.3 + c, -kPi - 0.3 + s, -kPi - 0.9 - c,
+        -0.9 - s,       -0.3 + c,       0.3 - s,        0.9 - c,
+    };
+    ui::setStroke(canvas, hel ? 0x1F1F1Fu : 0x333333u);
+    roundStrokes(canvas, 5.0);
+    canvas.beginPath();
+    for (const double angle : legAngles) {
+        const double x = std::sin(angle) * 35.0;
+        const double y = std::cos(angle) * 35.0;
+        canvas.moveTo(0.0f, 0.0f);
+        canvas.quadraticCurveTo(static_cast<float>(x * 0.8), static_cast<float>(y * 0.5),
+                                static_cast<float>(x), static_cast<float>(y));
+    }
+    canvas.stroke();
+}
+
 // Render the flower eyes.
 // Time O(1), space O(1).
 void paintFlowerEyes(Canvas& canvas, double eyeX, double eyeY) {
@@ -1009,31 +1032,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             canvas.scale(static_cast<float>(attr.radius / designRadius),
                          static_cast<float>(attr.radius / designRadius));
 
-            // --- legs ------------------------------------------------------
-            // Eight curves out of the centre, all one path under the body. As
-            // on the scorpion, the endpoint takes the sine on X and the cosine
-            // on Y, which splays four down each flank; the pairs swing on
-            // alternating sine and cosine so neighbours never move together.
-            // They step on the ground the spider covers: one standing still
-            // holds its legs still.
-            const double gait = attr.distance * kGaitRadiansPerUnitWalked;
-            const double s = std::sin(gait) * 0.2;
-            const double c = std::cos(gait) * 0.2;
-            const double legAngles[8] = {
-                -kPi + 0.9 + s, -kPi + 0.3 + c, -kPi - 0.3 + s, -kPi - 0.9 - c,
-                -0.9 - s,       -0.3 + c,       0.3 - s,        0.9 - c,
-            };
-            ui::setStroke(canvas, hel ? 0x1F1F1Fu : 0x333333u);
-            roundStrokes(canvas, 5.0);
-            canvas.beginPath();
-            for (const double angle : legAngles) {
-                const double x = std::sin(angle) * 35.0;
-                const double y = std::cos(angle) * 35.0;
-                canvas.moveTo(0.0f, 0.0f);
-                canvas.quadraticCurveTo(static_cast<float>(x * 0.8), static_cast<float>(y * 0.5),
-                                        static_cast<float>(x), static_cast<float>(y));
-            }
-            canvas.stroke();
+            paintSpiderLegs(canvas, attr.distance, hel);
 
             if (!hel) {
                 // --- body --------------------------------------------------

@@ -1,6 +1,7 @@
 {
     "basic": {
         "name": "Basic",
+        "obtainable": true,
         "damage": 10,
         "health": 10,
         "size": 1,
@@ -33,6 +34,11 @@
         "health": 2,
         "size": 1,
         "cooldown": 10000,
+        "rarityCounts": {
+            "mythic": 3,
+            "ultra": 5,
+            "apex": 7
+        },
         "price": 20,
         "description": "It really hurts, but it's very fragile.",
         "color": "#FFD700",
@@ -48,6 +54,15 @@
         "health": 2,
         "size": 1,
         "cooldown": 7500,
+        "rarityCounts": {
+            "mythic": 3,
+            "ultra": 5,
+            "apex": 7
+        },
+        "effect": {
+            "onSpawn": true,
+            "selfDamage": 5
+        },
         "price": 20,
         "description": "It really hurts, but it's very fragile. Costs its flower 5 health each time it grows back.",
         "color": "#9C1010",
@@ -62,6 +77,11 @@
         "health": 5,
         "size": 1,
         "cooldown": 800,
+        "rarityCounts": {
+            "uncommon": 2,
+            "epic": 3,
+            "mythic": 5
+        },
         "price": 12,
         "description": "Weaker than most petals, but recharges very quickly.",
         "color": "#90EE90",
@@ -96,12 +116,20 @@
     },
     "yggdrasil": {
         "name": "Yggdrasil",
-        "damage": 0,
+        "damage": 1,
         "health": 1,
         "size": 1,
-        "cooldown": 2048000,
+        "cooldown": 60000,
+        "mechanics": {
+            "reviveRadius": 80
+        },
+        "flatHealth": true,
+        "scaling": {
+            "flatDamage": true,
+            "reloadBaseMs": 512000,
+            "reloadFactor": 0.5
+        },
         "price": 119,
-        "cooldownScale": "2048000/(2^r)",
         "description": "A dried leaf from the Yggdrasil tree.Rumored to be able to bring the fallen back to life.",
         "color": "#FFD700",
         "count": 1,
@@ -131,6 +159,9 @@
         "health": 10,
         "size": 1,
         "cooldown": 2500,
+        "rarityStats": {
+            "luck": [0.08, 0.12, 0.17, 0.24, 0.35, 0.5, 0.72, 1.04, 1.5, 2]
+        },
         "price": 16,
         "description": "Increases your luck.Luck is used by specific petals to change their stats.Luck also increases the rarity of mobs that spawn around you.",
         "color": "#FFD700",
@@ -214,6 +245,11 @@
         "size": 1,
         "visual_scale": 1.85,
         "cooldown": 15000,
+        "scaling": {
+            "reloadStepMs": -1625,
+            "reloadCapTier": "eternal",
+            "surfaceMs": 1000
+        },
         "price": 20,
         "burrowDuration": 2000,
         "description": "Becomes untargetable but unable to use petals for a limited time.",
@@ -228,6 +264,11 @@
         "health": 10,
         "size": 1,
         "cooldown": 2500,
+        "mechanics": {
+            "critChance": 0.05,
+            "critChancePerLuck": 0.04,
+            "critMultiplier": 35
+        },
         "price": 20,
         "description": "Has a 5% chance of dealing 35x damage. Chance increases by 4% per point in luck.",
         "color": "#CFCFCF",
@@ -241,6 +282,9 @@
         "health": 12,
         "size": 0.7,
         "cooldown": 2000,
+        "mechanics": {
+            "aloneDamageScale": 2
+        },
         "price": 20,
         "description": "Deals more damage if there are no allied flowers around you.",
         "color": "#F5D9B5",
@@ -255,6 +299,14 @@
         "size": 0.6,
         "visual_scale": 1.25,
         "cooldown": 4000,
+        "mechanics": {
+            "spentOnHit": true
+        },
+        "flatHealth": true,
+        "scaling": {
+            "reloadFactor": 0.7,
+            "reloadCapTier": "eternal"
+        },
         "price": 18,
         "extraPoisonDuration": 200,
         "description": "Deals extra <c val=\"#CE76DB\">Poison</c> damage based on the existing <c val=\"#CE76DB\">Poison</c> damage per second.",
@@ -270,6 +322,12 @@
         "damage": 24,
         "health": 10,
         "cooldown": 2500,
+        "effect": {
+            "onCollision": true,
+            "onBreak": true,
+            "consumeOnCollision": true,
+            "lightning": "nearest"
+        },
         "price": 25,
         "size": 1,
         "visual_scale": 1.05,
@@ -303,6 +361,12 @@
         "health": 100,
         "size": 1,
         "cooldown": 1000,
+        "mechanics": {
+            "rarityShove": true
+        },
+        "rarityStats": {
+            "knockback": [10.5, 35, 70, 175, 350, 1260, 7000, 17500, 35000, 70000]
+        },
         "price": 20,
         "knockback": 10,
         "description": "No one likes touching this.",
@@ -346,6 +410,9 @@
         "health": null,
         "size": 4,
         "cooldown": 1,
+        "mechanics": {
+            "bestCopyOnly": true
+        },
         "price": 50,
         "description": "A friend used to own this... now it's time for revenge.Increases body damage.",
         "color": "#000000",
@@ -365,6 +432,10 @@
         "health": null,
         "size": 4,
         "cooldown": 1,
+        "mechanics": {
+            "wornStrikeIntervalMs": 500,
+            "bestCopyOnly": true
+        },
         "price": 60,
         "description": "It increases your body damage and has lightning",
         "color": "#000000",
@@ -383,6 +454,10 @@
         "health": 20,
         "size": 1,
         "cooldown": 2500,
+        "mechanics": {
+            "lungeReach": 120,
+            "lungeRate": 2.5
+        },
         "price": 23,
         "speed": 5,
         "description": "It comes and goes.",
@@ -432,6 +507,9 @@
         "health": 100,
         "size": 1.2,
         "cooldown": 200,
+        "scaling": {
+            "reloadCutPerTier": 0.025
+        },
         "price": 18,
         "description": "A very special leaf, seems to allow you to use your other petals even more.",
         "color": "#000000",
@@ -446,6 +524,13 @@
         "health": 500,
         "size": 1.5,
         "cooldown": 1500,
+        "effect": {
+            "onSpawn": true,
+            "requireAttackOnSpawn": true,
+            "onBreak": true,
+            "blastDamage": 70,
+            "heal": -1
+        },
         "price": 24,
         "description": "Explodes and damages the player",
         "color": "#000000",
@@ -620,6 +705,12 @@
         "speed": 0,
         "range": 0,
         "cooldown": 1,
+        "mechanics": {
+            "unrestrictedZoom": true
+        },
+        "rarityStats": {
+            "cameraZoom": [null, null, 0.8, 0.75, 0.7, 0.5, 0.35, 0.2, 0.1, 0.1]
+        },
         "price": 10,
         "fixedDirection": 0,
         "visualOffsetY": -1e+100,
@@ -640,6 +731,9 @@
         "speed": 0,
         "range": 0,
         "cooldown": 1,
+        "mechanics": {
+            "bestCopyOnly": true
+        },
         "price": 75,
         "fixedDirection": 0,
         "visualOffsetY": -1e+100,
@@ -658,6 +752,9 @@
         "health": 5,
         "size": 0.5,
         "cooldown": 500,
+        "rarityStats": {
+            "rotationSpeed": [1.1, 1.2, 1.3, 1.4, 1.6, 1.8, 2.1, 2.7, 3.5, 4.5]
+        },
         "price": 10,
         "description": "It's so light it makes your other petals spin faster.",
         "color": "#000000",
@@ -674,6 +771,14 @@
         "health": 10,
         "size": 1,
         "cooldown": 1000,
+        "rarityCounts": {
+            "epic": 2,
+            "legendary": 3
+        },
+        "mechanics": {
+            "puffRadiusPerSize": 6,
+            "puffLifetimeMs": 5000
+        },
         "price": 10,
         "description": "Asthmatics beware.",
         "color": "#000000",
@@ -701,6 +806,9 @@
         "health": 10,
         "size": 1,
         "cooldown": 1000,
+        "rarityStats": {
+            "speed": [1.1, 1.1, 1.4, 1.6, 1.8, 2, 2.2, 2.4, 2.6, 2.8]
+        },
         "price": 10,
         "description": "Increases movement speed.",
         "color": "#000000",
@@ -789,6 +897,10 @@
         "health": 10,
         "size": 1,
         "cooldown": 1000,
+        "rarityStats": {
+            "speed": [0.95, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.6],
+            "playerRadius": [1.05, 1.05, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8]
+        },
         "price": 10,
         "description": "Increases health, but also increases flower size and decreases movement speed.",
         "color": "#000000",
@@ -808,6 +920,9 @@
         "health": 0,
         "size": 1,
         "cooldown": 1000,
+        "rarityStats": {
+            "playerRadius": [1.1, 1.2, 1.6, 1.8, 2, 2.2, 2.4, 2.6, 2.8, 3]
+        },
         "price": 10,
         "description": "It's literally nothing.",
         "color": "#000000",
@@ -843,6 +958,10 @@
         "health": 10,
         "size": 1,
         "cooldown": 1000,
+        "mechanics": {
+            "cycleRingSpin": true,
+            "invertCpp": true
+        },
         "price": 10,
         "description": "This mysterious petal affects the rotation of your petals in unpredictable ways.",
         "color": "#000000",
@@ -856,6 +975,13 @@
         "health": 10,
         "size": 1,
         "cooldown": 1000,
+        "scaling": {
+            "adminAttractionWorldFraction": 0.2
+        },
+        "rarityStats": {
+            "petalAttractionRadius": [20, 29, 38, 47, 56, 64, 73, 82, 91, 100],
+            "attractionForce": [2000, 2889, 3778, 4667, 5556, 6444, 7333, 8222, 9111, 10000]
+        },
         "price": 10,
         "description": "Increases petal attraction to enemies.",
         "color": "#000000",
@@ -873,9 +999,16 @@
         "health": 1,
         "size": 1,
         "cooldown": 700,
+        "mechanics": {
+            "popDistance": 175,
+            "armDelayMs": 800,
+            "armReductionMs": 100
+        },
+        "scaling": {
+            "reloadFactor": 0.85,
+            "minReloadMs": 50
+        },
         "price": 10,
-        "secondaryCooldown": 300,
-        "cooldownScale": "2000-250r",
         "description": "Physics are for the weak.",
         "color": "rgba(255, 255, 255, 0)",
         "count": 1,
@@ -908,6 +1041,12 @@
         "health": 10,
         "size": 2,
         "cooldown": 1500,
+        "effect": {
+            "onCollision": true,
+            "onBreak": true,
+            "consumeOnCollision": true,
+            "blastDamage": 30
+        },
         "price": 10,
         "description": "Boom",
         "color": "#000000",
@@ -922,6 +1061,11 @@
         "health": 15,
         "size": 1,
         "cooldown": 50000,
+        "mechanics": {
+            "contactSummon": "glitch_flower",
+            "summonCount": 3,
+            "corruptChance": 0.05
+        },
         "price": 197,
         "description": "Why is it whole???",
         "color": "#9B59B6",
@@ -936,6 +1080,11 @@
         "health": 15,
         "size": 1,
         "cooldown": 2000,
+        "mechanics": {
+            "auraRadius": 180,
+            "auraRadiusPerTier": 18,
+            "auraIntervalMs": 500
+        },
         "price": 10,
         "description": "The grass grows and damages mobs around you",
         "color": "#00ffff",
@@ -981,6 +1130,9 @@
         "health": 99999,
         "size": 1,
         "cooldown": 500,
+        "scaling": {
+            "adminPower": 18446744073709551616
+        },
         "price": 10,
         "description": "A petal that shines brightly",
         "color": "#FFD700",
@@ -995,6 +1147,12 @@
         "health": 15,
         "size": 1.2,
         "cooldown": 2000,
+        "effect": {
+            "onSpawn": true,
+            "onBreak": true,
+            "intervalMs": 2000,
+            "heal": 20
+        },
         "price": 10,
         "description": "A petal that heals the player when spawned",
         "color": "#FF69B4",
@@ -1008,6 +1166,12 @@
         "health": 5,
         "size": 1,
         "cooldown": 3000,
+        "effect": {
+            "onCollision": true,
+            "onBreak": true,
+            "consumeOnCollision": true,
+            "blastDamage": 30
+        },
         "price": 10,
         "description": "A petal that explodes when it hits an enemy",
         "color": "#FF4500",
@@ -1021,6 +1185,12 @@
         "health": 10,
         "size": 1,
         "cooldown": 2000,
+        "effect": {
+            "onSpawn": true,
+            "onBreak": true,
+            "intervalMs": 3000,
+            "blastDamage": 50
+        },
         "price": 10,
         "description": "A test petal that explodes immediately",
         "color": "#FF0000",
@@ -1034,6 +1204,12 @@
         "health": 20,
         "size": 1.1,
         "cooldown": 5000,
+        "effect": {
+            "onSpawn": true,
+            "onBreak": true,
+            "intervalMs": 10000,
+            "shield": 50
+        },
         "price": 10,
         "description": "A petal that provides shield when spawned",
         "color": "#4169E1",
@@ -1047,6 +1223,9 @@
         "health": 15,
         "size": 1,
         "cooldown": 10000,
+        "mechanics": {
+            "splitOnClick": true
+        },
         "price": 562,
         "description": "Fractures your soul into two.<c val=\"#FFE763\">Select this petal again to control the other half.</c>",
         "color": "#9B59B6",
@@ -1223,6 +1402,9 @@
         "health": null,
         "size": 1.3,
         "cooldown": 4000,
+        "mechanics": {
+            "keepOnHatch": true
+        },
         "price": 10,
         "description": "A mysterious stick that summons the forces of the wind.",
         "color": "#8c6239",
@@ -1239,6 +1421,9 @@
         "health": 5,
         "size": 1,
         "cooldown": 2500,
+        "scaling": {
+            "slowDurationGrowth": 0.375
+        },
         "price": 10,
         "poison": 0.02,
         "poisonDuration": 750,
@@ -1254,9 +1439,17 @@
     "moon": {
         "name": "Moon",
         "damage": 3,
-        "health": 5000,
+        "health": 1500,
         "size": 2.6,
-        "cooldown": 10000,
+        "cooldown": 40000,
+        "mechanics": {
+            "anchorRing": true,
+            "ignoreGoldenLeaf": true,
+            "ignorePetalHealth": true
+        },
+        "scaling": {
+            "radiusPerTier": 30
+        },
         "price": 211,
         "description": "This thing is so big your petals orbit it instead.Where did you find this anyway?",
         "color": "#878787",
@@ -1270,12 +1463,15 @@
         "health": null,
         "size": 1.2,
         "cooldown": 2000,
+        "scaling": {
+            "poisonArmorByStrength": true
+        },
         "price": 10,
         "description": "Absorbs poison damage taken by the flower.",
         "color": "#ce76db",
         "count": 1,
         "playerModifiers": {
-            "poisonArmor": 14
+            "poisonArmor": 5
         },
         "element": "Toxo",
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-11 -11 22 22\" xmlns=\"http://www.w3.org/2000/svg\">  <path d=\"M 0 -10           C 1.44 -7.11 2.05 -5.89 1.83 -4.41           C 2.72 -5.62 4.01 -6.05 7.07 -7.07           C 6.05 -4.01 5.62 -2.72 4.41 -1.83           C 5.89 -2.05 7.11 -1.44 10 0           C 7.11 1.44 5.89 2.05 4.41 1.83           C 5.62 2.72 6.05 4.01 7.07 7.07           C 4.01 6.05 2.72 5.62 1.83 4.41           C 2.05 5.89 1.44 7.11 0 10           C -1.44 7.11 -2.05 5.89 -1.83 4.41           C -2.72 5.62 -4.01 6.05 -7.07 7.07           C -6.05 4.01 -5.62 2.72 -4.41 1.83           C -5.89 2.05 -7.11 1.44 -10 0           C -7.11 -1.44 -5.89 -2.05 -4.41 -1.83           C -5.62 -2.72 -6.05 -4.01 -7.07 -7.07           C -4.01 -6.05 -2.72 -5.62 -1.83 -4.41           C -2.05 -5.89 -1.44 -7.11 0 -10 Z\"        fill=\"#ce76db\"        stroke=\"#a760b1\"        stroke-width=\"2\"        stroke-linecap=\"round\"        stroke-linejoin=\"round\" />  <circle cx=\"0\" cy=\"0\" r=\"1.74\" fill=\"#a760b1\" /></svg>",
@@ -1287,6 +1483,9 @@
         "health": 150,
         "size": 1.3,
         "cooldown": 15000,
+        "mechanics": {
+            "shoveMobs": true
+        },
         "price": 10,
         "knockback": 5,
         "description": "This thing is so heavy that nothing gets in the way",
@@ -1336,6 +1535,13 @@
         "health": 10,
         "size": 1.1,
         "cooldown": 1700,
+        "mechanics": {
+            "lureRadius": 400,
+            "lureRadiusPerTier": 50
+        },
+        "scaling": {
+            "slowDurationGrowth": 0.375
+        },
         "price": 10,
         "description": "Sticky and sweet. Lures every mob around you to you for 30s.",
         "color": "#f7cf2f",
@@ -1366,6 +1572,11 @@
         "health": null,
         "size": 1.0,
         "cooldown": 2500,
+        "mechanics": {
+            "charges": 3,
+            "slamIntervalMs": 500,
+            "slamDamageScale": 3
+        },
         "price": 60,
         "description": "Discharges electricity whenever the flower gets hit.",
         "color": "#fcdd86",
@@ -1411,6 +1622,9 @@
         "health": 10,
         "size": 0.9,
         "cooldown": 1200,
+        "mechanics": {
+            "adminInfiniteMana": true
+        },
         "price": 10,
         "description": "Creates mana.",
         "color": "#90EE90",
@@ -1663,9 +1877,15 @@
         "health": 1,
         "size": 1,
         "cooldown": 1000,
+        "mechanics": {
+            "popDistance": 175,
+            "aimPop": true
+        },
+        "scaling": {
+            "reloadFactor": 0.75,
+            "minReloadMs": 50
+        },
         "price": 10,
-        "secondaryCooldown": 700,
-        "cooldownScale": "2000-250r",
         "description": "Physics are for the magicless.",
         "color": "rgba(255, 255, 255, 0)",
         "count": 1,
@@ -1760,6 +1980,9 @@
         "health": 12,
         "size": 1,
         "cooldown": 1500,
+        "mechanics": {
+            "soakOwnerDamage": true
+        },
         "price": 12,
         "visual_scale": 1.5,
         "description": "Absorbs damage taken by the flower.",
@@ -1774,6 +1997,12 @@
         "health": 50,
         "size": 1.25,
         "cooldown": 4000,
+        "mechanics": {
+            "throwSpeed": 900,
+            "throwFriction": 5,
+            "throwDistance": 1000,
+            "recallGlideMs": 300
+        },
         "price": 34,
         "visual_scale": 1.5,
         "description": "Just drop it off somewhere and use your kinetic powers so you don't lose it.",
@@ -1818,6 +2047,11 @@
         "health": null,
         "size": 1.25,
         "cooldown": 2498,
+        "mechanics": {
+            "chargePerMs": 1,
+            "maxCharge": 90,
+            "chargeWindowMs": 1000
+        },
         "price": 85,
         "element": "Electro",
         "visual_scale": 1.5,
@@ -1845,6 +2079,12 @@
         "health": 1000,
         "size": 1,
         "cooldown": 30000,
+        "mechanics": {
+            "looseBody": true
+        },
+        "scaling": {
+            "radiusPerTier": 30
+        },
         "price": 65,
         "description": "Don't ask where it came from.",
         "color": "#ffff00",
@@ -1858,6 +2098,9 @@
         "health": 10,
         "size": 1,
         "cooldown": 1000,
+        "mechanics": {
+            "damagePerCopy": 0.8
+        },
         "price": 30,
         "description": "Each other Triangle equipped adds +2.5 damage to every Triangle.",
         "color": "#FFD700",
@@ -1870,6 +2113,9 @@
         "health": 0,
         "size": 1,
         "cooldown": 10000,
+        "mechanics": {
+            "mimicLeft": true
+        },
         "price": 562,
         "description": "Copies the petal to the left of this, with the same rarity as this.",
         "color": "#FFA500",
@@ -1882,6 +2128,9 @@
         "health": 15,
         "size": 3,
         "cooldown": 2500,
+        "mechanics": {
+            "shotDamageScale": 20
+        },
         "price": 25,
         "visual_scale": 0.742,
         "description": "Does 20x damage vs projectiles and petals, but normal damage to Universal encounter projectiles.",
@@ -1897,6 +2146,12 @@
         "speed": 0,
         "range": 0,
         "cooldown": 1,
+        "mechanics": {
+            "shareFlowerDamage": true
+        },
+        "scaling": {
+            "maxHealthPerTier": 0.1
+        },
         "price": 60,
         "fixedDirection": 0,
         "visualOffsetY": -1e+100,
@@ -1916,6 +2171,9 @@
         "health": 18,
         "size": 1.4,
         "cooldown": 1000,
+        "mechanics": {
+            "bounceShots": true
+        },
         "price": 25,
         "visual_scale": 2.146,
         "description": "Sturdy and reliable. Can be shot and bounces off walls and mobs.",
@@ -1935,6 +2193,10 @@
         "health": 10,
         "size": 1,
         "cooldown": 2500,
+        "mechanics": {
+            "growthStepMs": 1000,
+            "maxGrowth": 14
+        },
         "price": 30,
         "visual_scale": 1.975,
         "description": "Gets stronger over time.",
@@ -1948,6 +2210,12 @@
         "health": 30,
         "size": 1.2,
         "cooldown": 2500,
+        "mechanics": {
+            "soakLightning": true
+        },
+        "scaling": {
+            "flowerKnockbackPerTier": 0.3
+        },
         "price": 25,
         "visual_scale": 0.979,
         "description": "Increases knockback received. Also absorbs lightning damage dealt to the flower.",
@@ -1962,6 +2230,9 @@
         "health": 10,
         "size": 1,
         "cooldown": 2000,
+        "scaling": {
+            "overhealShieldPerTier": 0.05
+        },
         "price": 40,
         "visual_scale": 1.15,
         "description": "Converts a percentage of overheal into shields.",
@@ -1976,6 +2247,9 @@
         "health": 40,
         "size": 1.4,
         "cooldown": 2500,
+        "mechanics": {
+            "compass": true
+        },
         "price": 100,
         "visual_scale": 1.018,
         "description": "This crappy thing might be able to find something interesting...",
@@ -1991,6 +2265,9 @@
         "speed": 0,
         "range": 0,
         "cooldown": 1,
+        "scaling": {
+            "collisionResistPerTier": 0.09
+        },
         "price": 40,
         "visual_scale": 1.5,
         "description": "Reduces damage taken from collisions with mobs and flowers.",
@@ -2008,6 +2285,9 @@
         "speed": 0,
         "range": 0,
         "cooldown": 1,
+        "mechanics": {
+            "sacrifice": true
+        },
         "price": 211,
         "fixedDirection": 0,
         "visualOffsetY": -1e+100,
@@ -2026,6 +2306,9 @@
         "size": 1,
         "element": "Crypto",
         "cooldown": 3000,
+        "mechanics": {
+            "mimickedAs": "sawblade"
+        },
         "price": 100,
         "visual_scale": 1.0,
         "description": "Computer memory. It is expensive but it might have a secret use.",
@@ -2040,6 +2323,9 @@
         "size": 1,
         "element": "Crypto",
         "cooldown": 1,
+        "mechanics": {
+            "controlPets": true
+        },
         "price": 178,
         "visual_scale": 1.0,
         "description": "A cursor that can be used to control pets of the same rarity or lower.",
@@ -2085,6 +2371,9 @@
         "speed": 0,
         "range": 0,
         "cooldown": 1,
+        "mechanics": {
+            "lendBasic": true
+        },
         "price": 211,
         "visual_scale": 2.08,
         "description": "Gives flowers around you a {rarity} Basic.You receive credit for damage dealt using it.",
@@ -2102,6 +2391,12 @@
         "speed": 0,
         "range": 0,
         "cooldown": 1,
+        "scaling": {
+            "undeadMs": 1500,
+            "undeadGrowth": 1.4,
+            "unrevivableMs": 30000,
+            "undeadBodyDamageCut": 0.75
+        },
         "price": 60,
         "visual_scale": 1.56,
         "description": "Turns the flower <c val=\"#83B05D\">Undead</c> for a limited time on death.Delays death until expiration.Flower <c val=\"#FF6666\">Body Damage</c> is reduced during this period.Prevents revival for some time afterwards.",
@@ -2117,6 +2412,14 @@
         "health": null,
         "size": 1,
         "cooldown": 60000,
+        "mechanics": {
+            "charges": 3,
+            "wardHitScale": 0.02
+        },
+        "scaling": {
+            "reloadFactor": 0.7,
+            "reloadCapTier": "eternal"
+        },
         "price": 60,
         "visual_scale": 1.52,
         "description": "When the flower receives damage, reduces it by 98% and consumes a charge.",
@@ -2131,6 +2434,10 @@
         "health": 15,
         "size": 1.3,
         "cooldown": 2500,
+        "scaling": {
+            "healBonus": 0.2,
+            "healBonusPerTier": 0.05
+        },
         "price": 40,
         "visual_scale": 1.615,
         "description": "Increases all healing received.",
@@ -2147,6 +2454,10 @@
         "health": 15,
         "size": 1.3,
         "cooldown": 2500,
+        "scaling": {
+            "manaRestoreBonus": 0.2,
+            "manaRestoreBonusPerTier": 0.05
+        },
         "price": 40,
         "visual_scale": 1.615,
         "description": "Increases mana restored by petals.",
@@ -2176,6 +2487,9 @@
         "petalArmor": 10,
         "size": 2,
         "cooldown": 2500,
+        "mechanics": {
+            "ricochet": true
+        },
         "price": 100,
         "description": "19kisme's armored special shape",
         "color": "#8B5CF6",
@@ -2261,6 +2575,9 @@
         "health": null,
         "size": 1,
         "cooldown": 1500,
+        "mechanics": {
+            "divideMobs": true
+        },
         "price": 80,
         "description": "Divides mobs into two unless Apex rarity, which divides into four",
         "color": "#000000",
@@ -2288,6 +2605,12 @@
         "size": 0.9,
         "cooldown": 1200,
         "element": "Crypto",
+        "effect": {
+            "onCollision": true,
+            "onBreak": true,
+            "lightning": "all"
+        },
+        "flatHealth": true,
         "price": 10,
         "description": "Lightning, but it can glitch mobs and petals.",
         "color": "#00ff00",
@@ -2320,6 +2643,11 @@
         "health": 5,
         "size": 1,
         "cooldown": 400,
+        "rarityCounts": {
+            "uncommon": 2,
+            "epic": 3,
+            "mythic": 5
+        },
         "price": 12,
         "element": "Crypto",
         "description": "Weaker than most petals, but recharges very quickly.",
@@ -2572,6 +2900,9 @@
         "health": 40,
         "size": 1.4,
         "cooldown": 2500,
+        "mechanics": {
+            "glitchCompass": true
+        },
         "price": 100,
         "visual_scale": 1.018,
         "description": "This crappy thing might be able to find something lucky or out of this world... Also reduces mob cooldown for Apex mobs by 10 seconds.",
@@ -2666,6 +2997,9 @@
         "health": 16,
         "size": 1.1,
         "cooldown": 800,
+        "mechanics": {
+            "reloadRoll": "domino"
+        },
         "price": 35,
         "count": 1,
         "color": "#FFFFFF",
@@ -2678,6 +3012,9 @@
         "health": 36,
         "size": 1.1,
         "cooldown": 2000,
+        "mechanics": {
+            "reloadRoll": "card"
+        },
         "price": 45,
         "count": 1,
         "minRarity": "rare",
@@ -2691,6 +3028,9 @@
         "health": 1,
         "size": 1.1,
         "cooldown": 2000,
+        "mechanics": {
+            "evasion": 0.9
+        },
         "price": 35,
         "count": 1,
         "color": "#CFCFCF",
@@ -2703,6 +3043,12 @@
         "health": null,
         "size": 1.0,
         "cooldown": 1000,
+        "mechanics": {
+            "manaStrikeTargets": 7,
+            "manaStrikeFraction": 0.5,
+            "damagePerMana": 2.6,
+            "damagePerManaGrowth": 1.5
+        },
         "price": 80,
         "count": 1,
         "minRarity": "mythic",
@@ -2723,6 +3069,9 @@
         "speed": 0,
         "range": 0,
         "cooldown": 20000,
+        "mechanics": {
+            "disguise": true
+        },
         "price": 50,
         "fixedDirection": 0,
         "visualOffsetY": -1e+100,
@@ -2754,6 +3103,9 @@
         "speed": 0,
         "range": 0,
         "cooldown": 0,
+        "mechanics": {
+            "randomForm": true
+        },
         "price": 0,
         "fixedDirection": 0,
         "visualOffsetY": 0,
@@ -2775,6 +3127,9 @@
         "health": 250,
         "size": 1,
         "cooldown": 3000,
+        "mechanics": {
+            "latchOntoMobs": true
+        },
         "price": 10,
         "color": "#90EE90",
         "count": 1,
@@ -2820,6 +3175,12 @@
         "health": 10,
         "size": 1,
         "cooldown": 1000,
+        "mechanics": {
+            "additiveSpeed": true
+        },
+        "rarityStats": {
+            "speed": [1.1, 1.1, 1.4, 1.6, 1.8, 2, 2.2, 2.4, 2.6, 2.8]
+        },
         "price": 10,
         "description": "Deals damage and increases your movement speed (stacking)",
         "color": "#000000",

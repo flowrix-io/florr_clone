@@ -365,7 +365,7 @@ void GameServer::handleRollKillCoins(Session& session, net::Connection& connecti
         refuse("Not enough Kill Coins.");
         return;
     }
-    const KillCoinRoll roll = rollKillCoinPetal(killCoinRng_);
+    const KillCoinRoll roll = rollKillCoinPetal(killCoinRng_, killCoinPool_);
     if (roll.petalIndex == kNoPetal) {
         refuse("There is nothing to roll.");
         return;

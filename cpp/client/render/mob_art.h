@@ -357,6 +357,11 @@ std::uint32_t outlineOf(std::uint32_t rgb);
 inline constexpr double kFlowerEyeTravelX = 2.0;
 inline constexpr double kFlowerEyeTravelY = 4.4;
 
+/// Eight legs in the spider's radius-15 art space, facing +X. The spider
+/// and running Sacrifice both step with the distance travelled in world units.
+/// Time O(1), space O(1).
+void paintSpiderLegs(Canvas&, double distance, bool hel = false);
+
 /// A flower's two round eyes, in its radius-25 art space: the black sockets,
 /// the white pupils `eyeX`, `eyeY` off the sockets' middles and clipped to
 /// them, and a hairline rim over the pupils' edge. The one drawing of them --

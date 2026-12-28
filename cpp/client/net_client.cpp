@@ -120,6 +120,8 @@ const char* clientMessageName(std::uint8_t id) {
             return "oracleCraft";
         case net::ClientMessage::SwapLoadoutRows:
             return "swapLoadoutRows";
+        case net::ClientMessage::SetPetalSpin:
+            return "setPetalSpin";
         case net::ClientMessage::SaveLoadoutPreset:
             return "saveLoadoutPreset";
         case net::ClientMessage::LoadLoadoutPreset:
@@ -206,6 +208,8 @@ const char* serverMessageName(std::uint8_t id) {
             return "chat";
         case net::ServerMessage::ChatDeleted:
             return "chatDeleted";
+        case net::ServerMessage::FriendsUpdate:
+            return "friendsUpdate";
         case net::ServerMessage::Notice:
             return "notice";
         case net::ServerMessage::Died:
@@ -634,6 +638,7 @@ void NetClient::forgetAccount() {
     ++notificationsRevision_;
     squad_ = SquadState{};
     guild_ = GuildState{};
+    friends_ = FriendsState{};
     guildInvite_ = GuildInvite{};
     squadInvite_ = SquadInvite{};
     checkpoints_.reset();
@@ -1045,6 +1050,9 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
             break;
         case net::ServerMessage::GuildMapUpdate:
             handleGuildMapUpdate(reader);
+            break;
+        case net::ServerMessage::FriendsUpdate:
+            handleFriendsUpdate(reader);
             break;
         case net::ServerMessage::SquadInviteReceived:
             handleSquadInviteReceived(reader);

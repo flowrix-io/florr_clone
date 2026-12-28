@@ -6,8 +6,16 @@
 #include "server/systems/loot.h"
 #include "shared/game/collection.h"
 #include "shared/game/daily_reward.h"
+#include "shared/game/kill_coins.h"
 #include <cmath>
 namespace flix {
+
+/// Relative frequency of a mob at the first tier that can supply a drop.
+inline double mobSourceWeight(const MobConfig& mob, int tier) {
+    const double weight = mob.replacesMobs() ? mob.replaceChance[tier] : mob.spawnWeight;
+    return std::clamp(weight, 0.000001, 1.0) / std::pow(3.0, tier);
+}
+
 // An acquisition-difficulty INDEX, not a literal drop probability. Prefer
 // the easiest source, with minimum mob tier, spawn/replacement weight, drop
 // chance, and quantity all contributing. Special/conversion-only forms are
@@ -19,20 +27,17 @@ inline std::vector<int> collectionBaseRanks(const ContentRegistry& content, cons
     for (std::uint16_t mob = 0; mob < content.mobCount(); ++mob) {
         const auto& m = content.mob(mob);
         if (m.npc.service != NpcService::None || m.creation) continue;
-        const int tier = ladderIndex(m.minRarity);
-        double weight = std::clamp(m.spawnWeight, 0.000001, 1.0);
-        if (m.replacesMobs()) weight = std::clamp(m.replaceChance[tier], 0.000001, 1.0);
-        weight /= std::pow(3.0, tier);
+        const double weight = mobSourceWeight(m, ladderIndex(m.minRarity));
         for (const auto& row : drops.forMob(mob)) {
             const double chance = weight * std::clamp(row.probability, 0.0, 1.0) *
                                   std::max(1.0, (row.minCount + row.maxCount) * .5);
             if (row.kind == DropTables::Kind::Petal && row.petalIndex < availability.size())
                 availability[row.petalIndex] = std::max(availability[row.petalIndex], chance);
-            else if (row.kind == DropTables::Kind::RandomPetal && !drops.droppablePetals().empty())
-                for (const auto index : drops.droppablePetals())
-                    availability[index] =
-                        std::max(availability[index], chance / drops.droppablePetals().size());
-            else if (row.kind == DropTables::Kind::ElementalStick && !drops.elementalSticks().empty())
+            else if (row.kind == DropTables::Kind::RandomPetal) {
+                const auto& pool = drops.droppablePetals(mob);
+                for (const auto index : pool)
+                    availability[index] = std::max(availability[index], chance / pool.size());
+            } else if (row.kind == DropTables::Kind::ElementalStick && !drops.elementalSticks().empty())
                 for (const auto index : drops.elementalSticks())
                     availability[index] =
                         std::max(availability[index], chance / drops.elementalSticks().size());
@@ -100,6 +105,42 @@ inline DailyRewardPool dailyRewardPool(const ContentRegistry& content, const Dro
         if (index < pool.size() && index < ranks.size() && !content.petal(index).isAdminPetal &&
             ranks[index] <= kDailyRewardMaxRank) {
             pool[index] = true;
+        }
+    }
+    return pool;
+}
+
+/// Count every mob that drops a petal. A random row favours no particular
+/// petal, and elemental sticks have their own source, so only named rows count.
+inline KillCoinPool buildKillCoinPool(const DropTables& drops) {
+    const auto& data = content();
+    // Keep even a sellable petal with no named drop in the draw. Its starting
+    // weight is one hundredth of a guaranteed drop from an ordinary common mob.
+    constexpr double kBaseWeight = 0.01;
+    std::vector<double> weights(data.filePetalCount(), kBaseWeight);
+    for (std::uint16_t mob = 0; mob < data.fileMobCount(); ++mob) {
+        const auto& config = data.mob(mob);
+        if (config.npc.present) continue;
+        const auto addDrop = [&](const DropTables::Entry& row) {
+            if (row.kind != DropTables::Kind::Petal || row.petalIndex >= weights.size()) return;
+            const int tier = std::max(ladderIndex(config.minRarity), ladderIndex(row.minMobRarity));
+            if (tier > ladderIndex(row.maxMobRarity)) return;
+            weights[row.petalIndex] += mobSourceWeight(config, tier) * row.probability;
+        };
+        // The merged table includes generated eggs and counts each regular
+        // petal once per mob. Bonus drops have independent chances.
+        for (const auto& row : drops.guaranteedForMob(mob)) addDrop(row);
+        for (const auto& row : drops.bonusForMob(mob)) addDrop(row);
+    }
+
+    KillCoinPool pool;
+    for (const auto index : data.petalDisplayOrder()) {
+        if (!petalSellable(index)) continue;
+        for (int tier = 0; tier < kLadderRarityCount; ++tier) {
+            if (!petalComesAt(data.petal(index), static_cast<Rarity>(tier))) continue;
+            auto& candidates = pool[static_cast<std::size_t>(tier)];
+            const double total = candidates.empty() ? 0.0 : candidates.back().cumulativeWeight;
+            candidates.push_back({index, total + weights[index]});
         }
     }
     return pool;

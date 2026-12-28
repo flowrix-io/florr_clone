@@ -367,7 +367,10 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
                                            double flowerHealth) {
     const PetalConfig& config = content().petal(petalIndex);
     const PetalStats stats = content().petalStats(petalIndex, rarity);
-    const double health = std::round(stats.health * skills.healthScale(SkillId::PetalHealth));
+    const auto& mechanics = config.mechanics;
+    const auto& effect = config.effect;
+    const double health = std::round(
+        stats.health * (mechanics.ignorePetalHealth ? 1.0 : skills.healthScale(SkillId::PetalHealth)));
     // A slot that fields several pieces -- sand, peas, grapes, a mythic
     // stinger, and Duplicator's extras -- shows what the whole slot hits for:
     // every piece's damage added up, not one piece's. HP stays per piece,
@@ -428,8 +431,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
             : config.hatchesPets() ? stats.reloadMillis * config.petSummonIntervalScale
             : config.projectile.present ? config.projectile.armMillis
-            : config.id == "bubble"     ? bubbleArmMillis(rarity)
-                                   : 0.0;
+            : mechanics.popDelay(rarity);
         if (charge > 0.0) {
             reload += " + " + reloadSeconds(charge);
             exactReload += " + " + exactReloadSeconds(charge);
@@ -449,10 +451,10 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
                 description = "Fully heals touched mobs. Healing lockouts still apply.";
             else if (config.id == "powder")
                 description = "Grants extreme movement speed.";
-            else if (config.id == "magic_orb")
+            else if (mechanics.adminInfiniteMana)
                 description =
                     "Grants unlimited mana while equipped. Mana stays full and abilities cost no mana.";
-            else if (config.id == "cursor")
+            else if (petalControlsPets(config))
                 description =
                     "Admins: hold left-click to drag mobs or non-admin players. Release to let go. Players are protected while held and briefly after release. Requires spawn privileges.";
             else if (config.id == "faster")
@@ -463,14 +465,14 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
                 description = "Creates a huge, long-lasting web that slows mobs to 5% movement speed.";
         }
         // The triangle's description is its numbers: what each other one
-        // worn adds to it at this tier (triangleStackScale).
+        // worn adds to it at this tier (copyMultiplier).
         if (petalStacksWithCopies(config)) {
-            const double bonus = pieceDamage * kTriangleStackBonus;
-            description = "Each other Triangle equipped adds +" +
+            const double bonus = pieceDamage * mechanics.damagePerCopy;
+            description = "Each other " + config.name + " equipped adds +" +
                           (bonus < 1000.0 ? oneDecimal(bonus) : abbreviate(bonus)) +
-                          " damage to every Triangle.";
+                          " damage to every " + config.name + ".";
         }
-        if (config.id == "icosahedron") {
+        if (mechanics.ricochet) {
             description += "\nRicochets through up to " + std::to_string(icosahedronMaxHits(rarity)) +
                            " mobs. The second target can be anywhere in the same realm.";
         }
@@ -508,11 +510,11 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     hit.alpha = 0.56;
     hit.labelColor = kStatDamage;
     hit.altText = damageLabel + exactNumber(damage);
-    if (config.id == "domino") {
+    if (mechanics.reloadRoll == ReloadRoll::Domino) {
         const double maximum = std::round(stats.damage * talentDamage * pieces * 36);
         hit.text = damageLabel + "0 ~ " + abbreviate(maximum);
         hit.altText = damageLabel + "0 ~ " + exactNumber(maximum) + " (rolled each reload)";
-    } else if (config.id == "card") {
+    } else if (mechanics.reloadRoll == ReloadRoll::Card) {
         const double maximum = std::round(stats.damage * talentDamage * pieces * 4);
         hit.text = damageLabel + abbreviate(damage) + " ~ " + abbreviate(maximum);
         hit.altText = damageLabel + exactNumber(damage) + " ~ " + exactNumber(maximum) + " (by suit)";
@@ -522,14 +524,14 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // A tomato's hit grows while it is out, so the card gives the range it
     // grows through, as florr's does.
     if (petalGrowsOverTime(config)) {
-        const double grown = std::round(damage * kTomatoMaxGrowth);
+        const double grown = std::round(damage * mechanics.maxGrowth);
         hit.text = damageLabel + abbreviate(damage) + " ~ " + abbreviate(grown);
         hit.altText = damageLabel + exactNumber(damage) + " ~ " + exactNumber(grown);
     }
     // A bean hits harder with no other flower in view (CombatSystem's
     // standsAlone), so the card gives both figures.
     if (petalHitsHarderAlone(config)) {
-        const double alone = damage * kBeanAloneDamageScale;
+        const double alone = damage * mechanics.aloneDamageScale;
         hit.text = damageLabel + abbreviate(damage) + " (" + abbreviate(alone) + " when alone)";
         hit.altText = damageLabel + exactNumber(damage) + " (" + exactNumber(alone) + " when alone)";
     }
@@ -553,11 +555,11 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     }
     // A worn lightning cutter's damage is a strike round the flower twice a
     // second, not a hit with its body.
-    if (config.id == "lightning_cutter") {
+    if (mechanics.wornStrikeIntervalMs > 0) {
         hit.text = "Lightning: " + abbreviate(damage) + " every " +
-                   oneDecimal(kLightningCutterIntervalMillis / 1000.0) + "s";
+                   oneDecimal(mechanics.wornStrikeIntervalMs / 1000.0) + "s";
         hit.altText = "Lightning: " + exactNumber(damage) + " every " +
-                      oneDecimal(kLightningCutterIntervalMillis / 1000.0) + "s";
+                      oneDecimal(mechanics.wornStrikeIntervalMs / 1000.0) + "s";
     }
     if (rarity == Rarity::Admin && config.id == "glitch") {
         hit.text = "Healing: Full mob health";
@@ -583,19 +585,20 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         if ((!typed && (stats.damage != 0.0 || config.damageFromMobBody)) || stats.damage < 0.0) {
             lines.push_back(hit);
         }
-        const bool hasSeparateDamageLine = config.id == "bomb" || config.id == "explosive" ||
-                                           config.id == "battery" || config.id == "capacitor";
+        const bool hasSeparateDamageLine =
+            (effect.blastDamage > 0 && (stats.damage == 0 || config.elementalDamage)) ||
+            mechanics.slamIntervalMs > 0 || mechanics.maxCharge > 0;
         if (typed && !hasSeparateDamageLine && (stats.damage > 0.0 || !hasPoison)) {
             std::string suffix;
             double base = std::max(0.0, stats.damage);
-            const bool cutter = config.id == "lightning_cutter";
-            if (cutter || config.id == "lightning" || config.id == "glitch_lightning") {
+            const bool cutter = mechanics.wornStrikeIntervalMs > 0;
+            if (cutter || effect.lightning != PetalEffect::Lightning::None) {
                 if (base == 0.0 && !config.elementalDamage) {
                     base = kLightningFallbackDamage * petalStrengthScale(rarity);
                 }
-                suffix = cutter ? " every " + oneDecimal(kLightningCutterIntervalMillis / 1000.0) + "s"
+                suffix = cutter ? " every " + oneDecimal(mechanics.wornStrikeIntervalMs / 1000.0) + "s"
                                 : " per strike";
-            } else if (config.id == "raindrop") {
+            } else if (mechanics.auraRadius > 0) {
                 suffix = " per aura hit";
             } else if (config.radiation.present) {
                 suffix = " max per pulse";
@@ -604,7 +607,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         }
         // The plain lightning's strike lands on this many mobs, its nearest
         // (florr's Petal/Attribute/Bounces). Its glitch form is uncapped.
-        if (config.id == "lightning") {
+        if (effect.lightning == PetalEffect::Lightning::Nearest) {
             TooltipLine reach{"Targets: " + std::to_string(lightningStrikeTargets(rarity)), 12.0};
             reach.alpha = 0.56;
             reach.labelColor = kStatGeneric;
@@ -612,8 +615,8 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         }
         // Every other strike -- the glitch lightning's, a battery's, a
         // capacitor's, a lightning cutter's -- lands on everything in reach.
-        if (config.id == "glitch_lightning" || config.id == "battery" || config.id == "capacitor" ||
-            config.id == "lightning_cutter") {
+        if (effect.lightning == PetalEffect::Lightning::All || mechanics.slamIntervalMs > 0 ||
+            mechanics.maxCharge > 0 || mechanics.wornStrikeIntervalMs > 0) {
             TooltipLine reach{
                 "Targets: All within " + abbreviate(kLightningRadius * adminReachScale(rarity)), 12.0};
             reach.alpha = 0.56;
@@ -623,7 +626,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     } else {
         // A nazar has neither a health pool nor a hit: florr's card shows its
         // charges in their place. An admin petal holds three times as many.
-        const int held = kNazarCharges * (rarity == Rarity::Admin ? 3 : 1);
+        const int held = mechanics.initialCharges(rarity);
         TooltipLine charges{"Charges: " + std::to_string(held), 12.0};
         charges.alpha = 0.56;
         charges.labelColor = kStatGeneric;
@@ -977,18 +980,19 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         lines.push_back(regen);
     }
 
-    if (config.id == kMagicEyePetalId) {
-        const double coefficient = magicEyeDamagePerMana(rarity) * skills.effectScale(SkillId::Damage);
+    if (mechanics.manaStrikeTargets > 0) {
+        const double coefficient = mechanics.strikeDamagePerMana(rarity) * skills.effectScale(SkillId::Damage);
         TooltipLine power{"Damage / mana: " + oneDecimal(coefficient), 12.0};
         power.alpha = 0.56;
         power.labelColor = kStatLightning;
         power.altText = "Damage / mana: " + exactNumber(coefficient);
         lines.push_back(power);
-        TooltipLine cost{"Mana cost: 50% of current mana", 12.0};
+        TooltipLine cost{"Mana cost: " + percentNumber(mechanics.manaStrikeFraction) +
+                         "% of current mana", 12.0};
         cost.alpha = 0.56;
         cost.labelColor = kStatMana;
         lines.push_back(cost);
-        TooltipLine targets{"Lightning targets: 7", 12.0};
+        TooltipLine targets{"Lightning targets: " + std::to_string(mechanics.manaStrikeTargets), 12.0};
         targets.alpha = 0.56;
         targets.labelColor = kStatLightning;
         lines.push_back(targets);
@@ -1125,8 +1129,8 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             return std::string(buffer);
         };
 
-        if (config.id == "bomb" || config.id == "explosive") {
-            const double base = config.elementalDamage ? stats.damage : kBombBlastDamage * strength;
+        if (effect.blastDamage > 0) {
+            const double base = config.elementalDamage ? stats.damage : effect.blastDamage * strength;
             if (typed) {
                 addElementalDamage(base, " per blast");
             } else {
@@ -1137,19 +1141,19 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             effectLine("Blast Radius: " + abbreviate(stats.size * reach * kExplosionRadiusPerSize),
                        kStatGeneric);
         }
-        if (config.id == "battery") {
+        if (mechanics.slamIntervalMs > 0) {
             const double base = stats.damage > 0.0 ? stats.damage : kLightningFallbackDamage * strength;
-            const double strike = config.elementalDamage ? stats.damage : base * kBatteryStrikeScale;
+            const double strike = config.elementalDamage ? stats.damage : base * mechanics.slamDamageScale;
             if (typed) {
                 addElementalDamage(strike, " per discharge");
             } else {
                 effectLine("Lightning: " + abbreviate(strike * talentDamage), kStatLightning,
                            "Lightning: " + exactNumber(strike * talentDamage));
             }
-            effectLine("Charges: " + std::to_string(kBatteryCharges), kStatGeneric);
+            effectLine("Charges: " + std::to_string(mechanics.initialCharges(rarity)), kStatGeneric);
         }
-        if (config.id == "capacitor") {
-            const double base = config.elementalDamage ? stats.damage : kCapacitorMaxCharge * strength;
+        if (mechanics.maxCharge > 0) {
+            const double base = config.elementalDamage ? stats.damage : mechanics.maxCharge * strength;
             if (typed) {
                 addElementalDamage(base, " max per discharge");
             } else {
@@ -1158,10 +1162,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
                            "Lightning: up to " + exactNumber(strike));
             }
         }
-        if (config.id == "raindrop") {
-            const double radius =
-                (kRaindropAuraBaseRadius + ladderIndex(rarity) * kRaindropAuraRadiusPerRarity) * reach;
-            effectLine("Aura: every " + secs(kRaindropAuraDamageIntervalMillis) + ", radius " +
+        if (mechanics.auraRadius > 0) {
+            const double radius = mechanics.auraReach(rarity) * reach;
+            effectLine("Aura: every " + secs(mechanics.auraIntervalMs) + ", radius " +
                            abbreviate(radius),
                        kStatGeneric);
         }
@@ -1178,27 +1181,13 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
                            kStatDanger);
             }
         }
-        if (config.id == "blood_leaf") {
-            const double base =
-                config.elementalDamage ? stats.damage : kBloodLeafBlastDamage * strength;
-            if (typed) {
-                addElementalDamage(base, " per blast");
-                effectLine("Blast Radius: " + abbreviate(stats.size * reach * kExplosionRadiusPerSize),
-                           kStatGeneric);
-            } else {
-                const double blast = std::round(base * talentDamage);
-                effectLine("Explosion: " + abbreviate(blast) + ", radius " +
-                               abbreviate(stats.size * reach * kExplosionRadiusPerSize),
-                           kStatDamage);
-            }
-            if (rarity != Rarity::Admin) {
-                const double cost = std::pow(std::sqrt(3.0), ladderIndex(rarity)) *
-                                    skills.effectScale(SkillId::Healing) * kBehaviourHealScale;
-                effectLine("Self Damage: " + oneDecimal(cost), kStatDanger);
-            }
+        if (effect.heal < 0 && rarity != Rarity::Admin) {
+            const double cost = -effect.heal * std::pow(std::sqrt(3.0), ladderIndex(rarity)) *
+                                skills.effectScale(SkillId::Healing) * kBehaviourHealScale;
+            effectLine("Self Damage: " + oneDecimal(cost), kStatDanger);
         }
-        if (config.id == "blood_stinger" && rarity != Rarity::Admin) {
-            effectLine("Self Damage: " + abbreviate(kBloodStingerSelfDamage * strength), kStatDanger);
+        if (effect.selfDamage > 0 && rarity != Rarity::Admin) {
+            effectLine("Self Damage: " + abbreviate(effect.selfDamage * strength), kStatDanger);
         }
         if (stats.webRadius > 0.0) {
             const double slow = rarity == Rarity::Admin ? kAdminWebSlowFactor : kWebSlowFactor;
@@ -1249,7 +1238,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             // A squad hatches three at apex (an egg five, a universal egg ten)
             // and three times over at Admin; the flower's crack is always its
             // fixed three.
-            const int multiple = scaled ? (apex ? apexPetCountFor(config.id, rarity) : 1) *
+            const int multiple = scaled ? (apex ? apexPetCountFor(config.egg, rarity) : 1) *
                                               (rarity == Rarity::Admin ? 3 : 1)
                                         : 1;
             effectLine("Pets: " + std::to_string(count * multiple + (scaled ? stats.extraPets : 0)) +
@@ -1267,7 +1256,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         if (config.petMobRandom) {
             const bool apex = ladderRarity(rarity) == Rarity::Apex;
             const int multiple =
-                (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1);
+                (apex ? apexPetCountFor(config.egg, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1);
             const int least = std::max(0, config.petCount);
             effectLine(
                 "Pets: " + std::to_string(least * multiple + stats.extraPets) + "-" +
@@ -1277,9 +1266,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         } else if (config.petMobIndex != kInvalidIndex) {
             petLines(config.petMobIndex, std::max(0, config.petCount), true);
         }
-        if (config.id == "flower") {
-            petLines(content().mobIndex(kFlowerPetMobId), kFlowerPetCount, false);
-            effectLine("Corrupt Chance: " + exactNumber(kFlowerCorruptChance * 100.0) + "%",
+        if (mechanics.contactSummon != kInvalidIndex) {
+            petLines(mechanics.contactSummon, mechanics.summonCount, false);
+            effectLine("Corrupt Chance: " + exactNumber(mechanics.corruptChance * 100.0) + "%",
                        kStatDanger);
         }
     }

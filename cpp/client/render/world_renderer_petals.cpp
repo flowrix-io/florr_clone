@@ -261,4 +261,43 @@ void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at, std:
     canvas.restore();
 }
 
+// Render the running sacrifice.
+// Time O(T), space O(S) (including drawItemTile()).
+void WorldRenderer::drawSacrificeRunner(Canvas& canvas, const Camera& camera, Vec2 at,
+                                        const DyingDrop& runner, double scale, double alpha) const {
+    constexpr double kRunnerSize = 1.5;
+    const double zoom = camera.zoom() * scale * kRunnerSize;
+    if (!sprites_ || zoom <= 0.0 || alpha <= 0.0) return;
+
+    const Vec2 screen = camera.worldToScreen(at);
+    canvas.save();
+    canvas.translate(static_cast<float>(screen.x), static_cast<float>(screen.y));
+    canvas.scale(static_cast<float>(zoom), static_cast<float>(zoom));
+
+    // Fade the whole runner during pickup or despawn, so the leg roots
+    // cannot show through the petal. The feet reach 35 plus the round caps.
+    ui::LayerBox box;
+    if (alpha < 1.0 && !ui::beginLayer(canvas, runnerLayer_, {-40, -40, 80, 80}, box)) {
+        canvas.restore();
+        return;
+    }
+    Canvas& target = alpha < 1.0 ? *runnerLayer_ : canvas;
+
+    // Only the legs turn. The Apex Sacrifice tile stays upright and readable.
+    target.save();
+    target.rotate(static_cast<float>(runner.heading));
+    paintSpiderLegs(target, runner.distance);
+    target.restore();
+
+    // Use the inventory icon at normal drop size, independent of the leg scale.
+    constexpr double side = kDropBackdropSide / kRunnerSize;
+    ui::ItemTile tile;
+    tile.petalIndex = runner.typeIndex;
+    tile.rarity = runner.rarity;
+    tile.tooltip = false;
+    ui::drawItemTile(target, *sprites_, {-side * 0.5, -side * 0.5, side, side}, tile);
+    if (alpha < 1.0) ui::endLayer(canvas, target, box, canvas.globalAlpha() * alpha);
+    canvas.restore();
+}
+
 } // namespace flix

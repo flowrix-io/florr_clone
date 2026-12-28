@@ -132,6 +132,8 @@ struct Session {
     /// frame. Zero for a player without either setting, which is a parked
     /// half with its petals at rest.
     std::uint8_t parkedInputFlags = 0;
+    /// /rot-speed applies to both halves and to new bodies for this login.
+    double petalSpinFraction = 1.0;
 
     /// The last body taken out of the world, and the account it was playing
     /// for, until spawnPlayer makes the next one.
@@ -421,6 +423,10 @@ struct Session {
     std::uint32_t lease = 0;
     /// The last of the gateway's edits to that row taken.
     std::uint32_t patchAck = 0;
+    /// Last exact bytes sent on this lease, initially the grant. A gateway
+    /// edit only changes this base once it has travelled back in a row.
+    std::string sentRow;
+    std::uint32_t sentPatchAck = 0;
     /// The biome this client's body is in, when another server has it.
     std::string elsewhereBiome;
     /// A live Universal on another shard still has damage credited to this account.

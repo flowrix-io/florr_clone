@@ -114,9 +114,9 @@ void GameServer::rebuildHostedRules() {
         const auto& petal = content().petal(i);
         const bool healing = petal.burstHeal > 0 || petal.passiveHeal > 0 || petal.killHeal > 0 ||
                              petal.lifesteal > 0 || petalBoostsHealing(petal) ||
-                             petal.id == "yggdrasil";
+                             petal.mechanics.reviveRadius > 0;
         const bool summon = petal.hatchesPets() || petal.projectile.summonMobIndex != kInvalidIndex ||
-                            petal.id == kSacrificePetalId;
+                            petalIsSacrifice(petal);
         bool banned = (hostedArenaRules_["noHealing"].asBool() && healing) ||
                       (hostedArenaRules_["noProjectiles"].asBool() && petal.projectile.present) ||
                       (hostedArenaRules_["noSummons"].asBool() && summon) ||

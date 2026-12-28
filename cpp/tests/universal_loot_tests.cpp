@@ -39,15 +39,16 @@ struct RewardFixture {
             "event_mob":{"name":"Event Mob","health":100,"damage":1,"size":1,
                          "speed":1,"noEggDrop":true}
         })", R"({
-            "basic":{"name":"Basic","damage":5,"health":5,"size":1,"cooldown":1000},
-            "rose":{"name":"Rose","damage":5,"health":5,"size":1,"cooldown":1000},
+            "basic":{"name":"Basic","damage":5,"health":5,"size":1,"cooldown":1000,"obtainable":true},
+            "rose":{"name":"Rose","damage":5,"health":5,"size":1,"cooldown":1000,"obtainable":true},
             "corruption":{"name":"Corruption","damage":5,"health":5,"size":1,
                           "cooldown":1000,"minRarity":"super","ownSource":true},
             "apex_only":{"name":"Apex Only","damage":5,"health":5,"size":1,
                          "cooldown":1000,"minRarity":"apex"},
             "magic_orb":{"name":"Magic Orb","damage":0,"health":5,"size":1,"cooldown":1000},
             "magic_rose":{"name":"Magic Rose","damage":5,"health":5,"size":1,"cooldown":1000},
-            "champion_crown":{"name":"Champion's Crown","damage":0,"health":null,"size":1,
+            "champion_crown":{"mechanics":{"lendBasic":true},
+                "name":"Champion's Crown","damage":0,"health":null,"size":1,
                               "cooldown":1,"count":0,"equipFlags":"Crown",
                               "noPhysics":true,"ownSource":true}
         })", error));
@@ -562,7 +563,9 @@ TEST(universal_random_rows_choose_a_petal_for_each_of_sixty_copies) {
         CHECK(drop.configIndex != fixture.content.petalIndex("magic_rose"));
         CHECK(drop.configIndex != fixture.content.petalIndex(kChampionCrownPetalId));
     }
-    CHECK(types.size() > 1);
+    CHECK_EQ(types.size(), std::size_t{2});
+    CHECK(types.count(fixture.content.petalIndex("basic")));
+    CHECK(types.count(fixture.content.petalIndex("rose")));
 }
 
 // Check that universal bonus rows keep apex chances ranges and fixed single copy rewards.

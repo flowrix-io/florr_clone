@@ -14,13 +14,13 @@
 // (a DNS record with an origin rule for the port, or a tunnel), and tell the
 // gateway which is which, in the game (`/admin shards domain shard-1
 // s1.example.com`, kept in its database) or here, in order, with
-// --shard-hosts; they are sent there on the port they already use (443).
+// --shard-hosts; each hostname defaults to port 443.
 // Without them, only players who dial the ports straight can play.
 // Any that exits is started again (a server of a sharded game exits to
 // be restarted whenever the gateway is updated), with a growing wait if it
 // will not stay up. Servers on OTHER machines are not this script's: start
-// them there with `--role shard --gateway host:P` (the gateway's game port,
-// which takes servers as well as players) and the same secret, and give each
+// them there with `--role shard --gateway wss://play.example.com` (or
+// host:P for a direct link) and the same secret, and give each
 // its domain with `/admin shards domain`.
 //
 // The secret is FLIX_CLUSTER_SECRET, or one made up for this run; it reaches

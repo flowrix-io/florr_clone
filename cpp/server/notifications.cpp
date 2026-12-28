@@ -152,7 +152,8 @@ void GameServer::addNotification(const std::string& type, const std::string& mes
     // journal replay or a shard forwarding this notice must never send it.
     if (EM_ASM_INT({ return Module.flixPush && Module.flixPush.size ? 1 : 0; }) &&
         database_.flushJournal()) {
-        EM_ASM({ Module.flixPush.publish(UTF8ToString($0)); }, message.c_str());
+        EM_ASM({ Module.flixPush.publish(UTF8ToString($0), $1); }, message.c_str(),
+               static_cast<int>(notificationKind(type)));
     }
 #endif
 }

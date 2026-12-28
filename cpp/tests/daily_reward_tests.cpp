@@ -46,7 +46,7 @@ constexpr const char* kRewardPetals = R"({
     "late":      {"name": "Late",      "damage": 1, "health": 1, "size": 1, "minRarity": "mythic"},
     "operator":  {"name": "Operator",  "damage": 1, "health": 1, "size": 1, "isAdminPetal": true},
     "bespoke":   {"name": "Bespoke",   "damage": 1, "health": 1, "size": 1, "ownSource": true},
-    "sacrifice": {"name": "Sacrifice", "damage": 1, "health": 1, "size": 1},
+    "sacrifice": {"mechanics":{"sacrifice":true}, "name": "Sacrifice", "damage": 1, "health": 1, "size": 1},
     "forged":    {"name": "Forged",    "damage": 1, "health": 1, "size": 1, "minRarity": "universal"}
 })";
 

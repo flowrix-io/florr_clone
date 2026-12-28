@@ -16,6 +16,17 @@ function run(file, globals) {
 
 function browser(answer, accept = true) {
     const calls = [];
+    const posts = [];
+    let serverMuted;
+    const entries = new Map();
+    const caches = {
+        async open(name) {
+            return {
+                match: async key => entries.get(name + key)?.clone(),
+                put: async (key, value) => entries.set(name + key, value),
+            };
+        },
+    };
     let subscription;
     const Notification = {
         permission: 'default',
@@ -24,7 +35,8 @@ function browser(answer, accept = true) {
             return this.permission = answer;
         },
     };
-    const window = { Notification, PushManager: {}, isSecureContext: true, addEventListener() {} };
+    const window = { Notification, PushManager: {}, isSecureContext: true,
+                     addEventListener(name, listener) { this[name] = listener; } };
     window.top = window;
     const registration = {
         active: {
@@ -53,17 +65,28 @@ function browser(answer, accept = true) {
         getRegistration: async () => registration,
         ready: Promise.resolve(registration),
     } };
-    async function fetch(url, { method = 'GET' }) {
+    async function fetch(url, { method = 'GET', body }) {
         calls.push(method + ' ' + url);
+        if (method === 'POST') {
+            const sub = JSON.parse(body);
+            posts.push(sub);
+            if (accept && sub.sync) {
+                serverMuted ??= sub.muted;
+                return { ok: true, status: 200, text: async () => String(serverMuted) };
+            }
+            if (accept) serverMuted = sub.muted;
+        }
+        if (method === 'DELETE') serverMuted = undefined;
         return { ok: method === 'GET' || accept, text: async () => 'public-key' };
     }
     function load(origin = 'https://game.example') {
         const Module = {};
-        run('client/web/push.js', { Module, window, navigator, Notification, fetch, AbortSignal,
+        run('client/web/push.js', { Module, window, navigator, Notification, fetch, AbortSignal, caches, Response,
                                     setTimeout, clearTimeout, location: new URL(origin) });
         return Module.webPush;
     }
-    return { calls, load, window, worker: navigator.serviceWorker };
+    return { calls, posts, load, window, worker: navigator.serviceWorker, caches,
+             rejectSaves() { accept = false; }, clearCache() { entries.clear(); } };
 }
 
 test('worker certificate failures point only localhost players to the local HTTP URL', async () => {
@@ -104,6 +127,66 @@ test('only an explicit click prompts, and disabling survives a reload with permi
     assert.equal(push.enabled, false);
     assert.deepEqual(calls, ['update', 'POST /push/subscription', 'unsubscribe',
                              'DELETE /push/subscription', 'update']);
+});
+
+test('alert types persist for this browser across tabs, reloads and disabling push', async () => {
+    const { calls, posts, load, window } = browser('granted');
+    const first = load();
+    await first.toggleKind(1);
+    assert.deepEqual(calls, []);
+    await first.toggle();
+    assert.equal(first.muted, 0);
+    const second = load();
+    await turn();
+    await first.toggleKind(1); // Super craft
+    await window.focus();
+    assert.equal(second.muted, 2);
+    await second.toggleKind(6); // Universal spawn
+    assert.deepEqual(posts.at(-1), { endpoint: 'test', muted: 66 });
+    const reloaded = load();
+    await turn();
+    assert.equal(reloaded.muted, 66);
+    assert.equal(posts.at(-1).muted, 66);
+    await reloaded.toggleKind(1);
+    await reloaded.toggle();
+    await reloaded.toggle();
+    assert.equal(reloaded.muted, 64);
+    assert.equal(posts.at(-1).muted, 64);
+    assert.equal(calls.filter(call => call === 'permission').length, 1);
+});
+
+test('a rejected preference change keeps the confirmed choices and subscription', async () => {
+    const { load, rejectSaves, posts } = browser('granted');
+    const push = load();
+    await push.toggle();
+    await push.toggleKind(4);
+    rejectSaves();
+    await push.toggleKind(3);
+    assert.equal(posts.at(-1).muted, 24);
+    assert.equal(push.enabled, true);
+    assert.equal(push.busy, false);
+    assert.equal(push.muted, 16);
+    assert.match(push.hint, /Could not save/);
+    const reloaded = load();
+    await turn();
+    assert.equal(reloaded.muted, 16);
+});
+
+test('a startup sync restores server choices after the browser cache is cleared', async () => {
+    const { load, posts, clearCache } = browser('granted');
+    const push = load();
+    await push.toggle();
+    await push.toggleKind(6);
+    clearCache();
+    const reloaded = load();
+    await turn();
+    assert.deepEqual(posts.at(-1), { endpoint: 'test', muted: 0, sync: true });
+    assert.equal(reloaded.muted, 64);
+    await reloaded.toggle();
+    const next = load();
+    await turn();
+    await next.toggle();
+    assert.equal(posts.at(-1).muted, 64);
 });
 
 test('only an opted-in game accepts alerts from its own notification worker', async () => {
@@ -173,7 +256,7 @@ test('worker displays the feed text and focuses the game or opens it', async () 
     await fire('notificationclick', { notification });
     windows.push({ url: 'https://game.example/', focus: () => calls.push('focus') });
     await fire('notificationclick', { notification });
-    assert.deepEqual(calls, [['Flowrix', 'A Universal has spawned'], 'close', '/', 'close', 'focus']);
+    assert.deepEqual(calls, [['flowrix.sussybite.dev', 'A Universal has spawned'], 'close', '/', 'close', 'focus']);
 });
 
 test('distinct system alerts, a private display test and a fallback when display fails', async () => {
@@ -211,16 +294,20 @@ test('distinct system alerts, a private display test and a fallback when display
     assert.ok(alerts.every(alert => !alert.tag));
 });
 
-test('the worker forwards a browser renewal and never recreates a removed subscription', async () => {
+test('the worker carries alert types through renewal and never recreates a removed subscription', async () => {
+    const { caches, load } = browser('granted');
+    const push = load();
+    await push.toggle();
+    await push.toggleKind(5);
     const calls = [];
     const handlers = {};
     const self = { addEventListener(name, fn) { handlers[name] = fn; } };
     async function fetch(url, options) {
-        calls.push([url, options.method, JSON.parse(options.body).endpoint]);
+        calls.push([url, options.method, JSON.parse(options.body)]);
     }
-    run('client/web/push-worker.js', { self, fetch });
+    run('client/web/push-worker.js', { self, fetch, caches });
     const old = { endpoint: 'before' };
-    const next = { endpoint: 'after' };
+    const next = { toJSON: () => ({ endpoint: 'after' }) };
     for (const [oldSubscription, newSubscription] of [[old, next], [next, null]]) {
         let pending;
         handlers.pushsubscriptionchange({
@@ -229,9 +316,9 @@ test('the worker forwards a browser renewal and never recreates a removed subscr
         await pending;
     }
     assert.deepEqual(calls, [
-        ['/push/subscription', 'DELETE', 'before'],
-        ['/push/subscription', 'POST', 'after'],
-        ['/push/subscription', 'DELETE', 'after'],
+        ['/push/subscription', 'DELETE', { endpoint: 'before' }],
+        ['/push/subscription', 'POST', { endpoint: 'after', muted: 32 }],
+        ['/push/subscription', 'DELETE', { endpoint: 'after' }],
     ]);
 });
 
@@ -283,9 +370,9 @@ function server(t) {
     }
     return {
         request, sends, restart() { push = start(); },
-        async publish(code) {
+        async publish(code, kind) {
             status = code;
-            push.publish('When I grow up, I want to be a watermelon');
+            push.publish('When I grow up, I want to be a watermelon', kind);
             await turn();
         },
     };
@@ -298,14 +385,52 @@ test('only validated browser endpoints and matching keys can change a subscripti
         assert.equal(await request('POST', { ...subscription, endpoint }), 400);
     }
     assert.equal(await request('POST', { ...subscription, keys: {} }), 400);
+    for (const muted of [-1, 128, 2.5, null, '1', false]) {
+        assert.equal(await request('POST', { ...subscription, muted }), 400);
+    }
     assert.equal(await request('POST', subscription, 'cross-site'), 403);
     assert.equal(await request('POST', { data: 'x'.repeat(4096) }), 413);
     assert.equal(await request('POST', subscription), 204);
     const keys = { ...subscription.keys, auth: crypto.randomBytes(16).toString('base64url') };
+    assert.equal(await request('POST', { ...subscription, keys, muted: 127 }), 403);
     assert.equal(await request('DELETE', { ...subscription, keys }), 403);
     assert.equal(await request('DELETE', subscription), 204);
     await publish();
     assert.equal(sends.length, 0);
+});
+
+test('each browser receives only its chosen kinds, even after a legacy refresh and restart', async t => {
+    const { request, sends, restart, publish } = server(t);
+    const other = { ...subscription, endpoint: subscription.endpoint + '-other' };
+    assert.equal(await request('POST', subscription), 204);
+    assert.equal(await request('POST', { ...other, muted: 0b1010101, sync: true }), '85');
+    await publish(201, 6);
+    assert.deepEqual(sends.map(s => s.url), [subscription.endpoint]);
+    assert.equal(await request('POST', { ...subscription, muted: 0b0101010 }), 204);
+    assert.equal(await request('POST', subscription), 204);
+    restart();
+    assert.equal(await request('POST', { ...subscription, muted: 0, sync: true }), '42');
+    for (let kind = 0; kind < 7; ++kind) {
+        sends.length = 0;
+        await publish(201, kind);
+        assert.deepEqual(sends.map(s => s.url), [kind % 2 ? other.endpoint : subscription.endpoint]);
+    }
+    assert.equal(await request('POST', { ...subscription, muted: 127 }), 204);
+    sends.length = 0;
+    await publish(201, 0);
+    assert.equal(sends.length, 0);
+    assert.equal(await request('POST', { ...subscription, muted: 0 }), 204);
+    await publish(201, 0);
+    assert.deepEqual(sends.map(s => s.url), [subscription.endpoint]);
+});
+
+test('changing a preference suppresses only that kind of queued delivery', async t => {
+    const { request, sends, publish } = server(t);
+    await request('POST', subscription);
+    const queued = [publish(201, 1), publish(201, 6)];
+    assert.equal(await request('POST', { ...subscription, muted: 2 }), 204);
+    await Promise.all(queued);
+    assert.equal(sends.length, 1);
 });
 
 test('restart preserves opt-in and VAPID identity, delivery matches RFC 8291, expired endpoints retire', async t => {

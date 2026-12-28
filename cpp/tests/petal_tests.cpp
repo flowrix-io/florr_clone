@@ -15,7 +15,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 #include "fixture_content.h"
 
@@ -29,12 +31,15 @@ namespace {
 // allowed to change.
 
 const char* const kPetalsJson = R"JSON({
-  "magic_orb": {"name":"Orb","damage":1,"health":5,"size":1,"cooldown":3500,"count":1,"burstMana":10,"burstManaChargeMs":1000,"color":"#42E3F5"},
-  "sparkle": {"name":"Sparkle","damage":9999999999,"health":99999,"size":1,"cooldown":500,"count":1,"color":"#FFD700"},
+  "magic_orb": {"mechanics":{"adminInfiniteMana":true},
+      "name":"Orb","damage":1,"health":5,"size":1,"cooldown":3500,"count":1,"burstMana":10,"burstManaChargeMs":1000,"color":"#42E3F5"},
+  "sparkle": {"scaling":{"adminPower":18446744073709551616},
+      "name":"Sparkle","damage":9999999999,"health":99999,"size":1,"cooldown":500,"count":1,"color":"#FFD700"},
   "pair":     {"name":"Pair","damage":1,"health":10,"size":1,"cooldown":500,"count":1,"maxEquipped":2,"color":"#90EE90"},
   "basic":    {"name":"Basic","damage":10,"health":10,"size":2,"cooldown":1200,"count":1,"color":"#90EE90"},
   "prism_mirror":{"name":"Prism Mirror Petal","damage":0,"damageFromMobBody":true,"health":null,"size":1.25,"cooldown":3000,"knockback":0,"damageCooldown":1000,"count":1,"projectileReflection":{"speedMultiplier":1.5,"speedMultiplierPerRarity":0.25,"damageMultiplier":0.1,"damageMultiplierPerRarity":0.1,"reloadDivisorPerRarity":1.35,"reloadReductionMillisByRarity":{"super":100,"eternal":100,"apex":100}},"color":"#B8F4FF"},
-  "icosahedron":{"name":"Icosahedron","damage":10,"health":10,"petalArmor":10,"size":2,"cooldown":2500,"count":1,"color":"#8B5CF6"},
+  "icosahedron":{"mechanics":{"ricochet":true},
+      "name":"Icosahedron","damage":10,"health":10,"petalArmor":10,"size":2,"cooldown":2500,"count":1,"color":"#8B5CF6"},
   "sandy":    {"name":"Sandy","damage":4,"health":12,"size":1,"cooldown":800,"count":4,"clumped":true,"color":"#8B0000"},
   "spready":  {"name":"Spready","damage":4,"health":12,"size":1,"cooldown":800,"count":3,"clumped":true,"clumpSpacing":2.5,"color":"#F0BD48"},
   "hanging":  {"name":"Hanging","damage":4,"health":12,"size":1,"cooldown":800,"count":3,"clumped":true,"clumpSpacing":2.5,"clumpOutsideRing":true,"color":"#F0BD48"},
@@ -43,14 +48,21 @@ const char* const kPetalsJson = R"JSON({
   "rock":     {"name":"Rock","damage":1,"size":2,"cooldown":1000,"count":1,"color":"#777777"},
   "healer":   {"name":"Healer","damage":1,"health":5,"size":1,"cooldown":3500,"count":1,"burstHeal":10,"burstHealChargeMs":1000,"defendOnly":true,"color":"#FF69B4"},
   "shell":    {"name":"Shell","damage":1,"health":5,"size":1,"cooldown":3500,"count":1,"burstShield":22,"burstHealChargeMs":1000,"defendOnly":true,"color":"#FCDD86"},
-  "bubble":   {"name":"Bubble","damage":0,"health":1,"size":1,"cooldown":1000,"count":1,"color":"#FFFFFF"},
+  "bubble":   {"mechanics":{"popDistance":175,"armDelayMs":800,"armReductionMs":100},"scaling":{"reloadFactor":0.85,"minReloadMs":50},
+      "name":"Bubble","damage":0,"health":1,"size":1,"cooldown":1000,"count":1,"color":"#FFFFFF"},
   "web":      {"name":"Web","damage":5,"health":10,"size":1.2,"cooldown":3000,"count":1,"defendOnly":true,"webRadius":90,"color":"#FFFFFF"},
-  "pollen":   {"name":"Pollen","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"color":"#FFE763"},
+  "pollen":   {"rarityCounts":{"epic":2,"legendary":3},"mechanics":{"puffRadiusPerSize":6,"puffLifetimeMs":5000},
+      "name":"Pollen","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"color":"#FFE763"},
   "uranium":  {"name":"Uranium","damage":4,"health":10,"size":1,"cooldown":2500,"count":1,"radiation":{"radius":160,"intervalMs":1000,"poisonDurationMs":2000,"selfPoisonScale":1},"color":"#63bf2e"},
   "sponge":   {"name":"Sponge","damage":0,"size":1,"cooldown":2000,"count":1,"spongeDamageDuration":3000,"color":"#FF96E0"},
   "root":     {"name":"Root","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"armorPerStack":12,"defendOnly":true,"color":"#B86C32"},
   "wide_eye": {"name":"Wide Eye","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"noPhysics":true,"playerModifiers":{"attackRange":120},"color":"#000000"},
-  "lentil":   {"name":"Lentil","damage":1,"health":1,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"petalAttractionRadius":20},"color":"#000000"},
+  "lentil":   {"scaling":{"adminAttractionWorldFraction":0.2},
+        "rarityStats":{
+          "petalAttractionRadius":[20,29,38,47,56,64,73,82,91,100],
+          "attractionForce":[2000,2889,3778,4667,5556,6444,7333,8222,9111,10000]
+        },
+      "name":"Lentil","damage":1,"health":1,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"petalAttractionRadius":20},"color":"#000000"},
   "peas":     {"name":"Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000,"armDelay":0},"color":"#00FF00"},
   "armedpeas":{"name":"Armed Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000},"color":"#00FF00"},
   "fan":      {"name":"Fan","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":64,"fanAngle":0.2617993877991494,"speed":800,"distance":1000},"color":"#00FF00"},
@@ -59,11 +71,15 @@ const char* const kPetalsJson = R"JSON({
   "emitter":  {"name":"Emitter","damage":2,"health":null,"size":1,"cooldown":1000,"count":1,"projectile":{"count":2,"spreadAngle":0.3,"speed":400,"distance":400},"color":"#00FF00"},
   "lucky":    {"name":"Lucky","damage":1,"health":5,"size":1,"cooldown":2000,"count":1,"playerModifiers":{"luck":2,"speed":1.5,"magnetism":50},"color":"#FFD700"},
   "reacher":  {"name":"Reacher","damage":1,"health":5,"size":1,"cooldown":2000,"count":1,"playerModifiers":{"attackRange":50},"color":"#00FFFF"},
-  "faster": {"name":"Faster","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"noPhysics":true,"playerModifiers":{"rotationSpeed":1.1},"color":"#FFFFFF"},
-  "powder": {"name":"Powder","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"speed":1.1},"color":"#000000"},
-  "stardust": {"name":"Stardust","damage":25,"health":10,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"speed":1.1},"color":"#000000"},
+  "faster": {"rarityStats":{"rotationSpeed":[1.1,1.2,1.3,1.4,1.6,1.8,2.1,2.7,3.5,4.5]},
+      "name":"Faster","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"noPhysics":true,"playerModifiers":{"rotationSpeed":1.1},"color":"#FFFFFF"},
+  "powder": {"rarityStats":{"speed":[1.1,1.1,1.4,1.6,1.8,2,2.2,2.4,2.6,2.8]},
+      "name":"Powder","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"speed":1.1},"color":"#000000"},
+  "stardust": {"mechanics":{"additiveSpeed":true},"rarityStats":{"speed":[1.1,1.1,1.4,1.6,1.8,2,2.2,2.4,2.6,2.8]},
+      "name":"Stardust","damage":25,"health":10,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"speed":1.1},"color":"#000000"},
   "anchor":   {"name":"Anchor","damage":1,"health":5,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"rotationSpeed":0},"color":"#888888"},
-  "yin_yang": {"name":"Yin Yang","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"color":"#000000"},
+  "yin_yang": {"mechanics":{"cycleRingSpin":true,"invertCpp":true},
+      "name":"Yin Yang","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"color":"#000000"},
   "inflator": {"name":"Inflator","damage":1,"health":5,"size":1,"cooldown":2000,"count":1,"playerModifiers":{"playerRadius":1.5},"color":"#FF00FF"},
   "stinky":   {"name":"Stinky","damage":0,"health":1,"size":1,"cooldown":2000,"count":1,"playerModifiers":{"aggroRange":0.75},"color":"#8B4513"},
   "glowy":    {"name":"Glowy","damage":1,"health":5,"size":1,"cooldown":2000,"count":1,"playerModifiers":{"aggroRadius":150},"color":"#FFFF00"},
@@ -80,21 +96,39 @@ const char* const kPetalsJson = R"JSON({
   "blade":    {"name":"Blade","damage":0,"health":null,"size":4,"cooldown":1,"count":0,"range":0,"bodyDamage":10,"equipFlags":"Cutter","noPhysics":true,"color":"#111111"},
   "sparkblade":{"name":"Spark Blade","damage":1,"health":null,"size":4,"cooldown":1,"count":0,"range":0,"bodyDamage":10,"equipFlags":"Cutter","noPhysics":true,"color":"#00FFFF"},
   "gazer":    {"name":"Gazer","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"fixedDirection":0,"equipFlags":"ThirdEye","noPhysics":true,"color":"#000000"},
-  "lightning":{"name":"Lightning","damage":25,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#FFFFFF"},
-  "glitch_lightning":{"name":"Glitch Lightning","damage":25,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#00FF00"},
-  "blood_stinger":{"name":"Blood Stinger","damage":100,"health":2,"size":1,"cooldown":1000,"count":1,"color":"#9C1010"},
-  "bomb":     {"name":"Bomb","damage":0,"health":10,"size":2,"cooldown":1500,"count":1,"color":"#000000"},
-  "test_explosive":{"name":"Test Explosive","damage":15,"health":10,"size":1,"cooldown":2000,"count":1,"color":"#FF0000"},
-  "battery":  {"name":"Battery","damage":0,"health":null,"size":1,"cooldown":2500,"count":1,"color":"#FCDD86"},
-  "nazar":    {"name":"Nazar","damage":0,"health":null,"size":1,"cooldown":60000,"count":1,"defendOnly":true,"color":"#1213BD"},
-  "capacitor":{"name":"Capacitor","damage":0,"health":null,"size":1.25,"cooldown":2500,"count":1,"color":"#000000"},
-  "wing":     {"name":"Wing","damage":15,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#FFFFFF"},
-  "pearl":    {"name":"Pearl","damage":20,"health":50,"size":1.25,"cooldown":4000,"count":1,"color":"#FFFFFF"},
-  "bramble":  {"name":"Bramble","damage":5,"health":250,"size":1,"cooldown":3000,"knockback":0,"slowFactor":0.5,"slowDuration":250,"color":"#90EE90"},
-  "wax":      {"name":"Wax","damage":0,"health":1000,"size":1,"cooldown":30000,"count":1,"color":"#FFFF00"},
-  "moon":     {"name":"Moon","damage":1,"health":1000,"size":2.6,"cooldown":10000,"count":1,"color":"#878787"},
-  "heaviest": {"name":"Heaviest","damage":10,"health":600,"size":1.3,"cooldown":1000,"count":1,"color":"#333333"},
-  "cotton":   {"name":"Cotton","damage":0,"health":2,"size":1,"cooldown":1500,"count":1,"defendOnly":true,"color":"#FFFFFF"},
+  "lightning":{"effect":{"onCollision":true,"onBreak":true,"consumeOnCollision":true,"lightning":"nearest"},
+      "name":"Lightning","damage":25,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#FFFFFF"},
+  "glitch_lightning":{"effect":{"onCollision":true,"onBreak":true,"lightning":"all"},"flatHealth":true,
+      "name":"Glitch Lightning","damage":25,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#00FF00"},
+  "blood_stinger":{"rarityCounts":{"mythic":3,"ultra":5,"apex":7},"effect":{"onSpawn":true,"selfDamage":5},
+      "name":"Blood Stinger","damage":100,"health":2,"size":1,"cooldown":1000,"count":1,"color":"#9C1010"},
+  "bomb":     {"effect":{"onCollision":true,"onBreak":true,"consumeOnCollision":true,"blastDamage":30},
+      "name":"Bomb","damage":0,"health":10,"size":2,"cooldown":1500,"count":1,"color":"#000000"},
+  "pulse": {"name":"Pulse","damage":0,"health":10,"size":1,"cooldown":500,
+      "effect":{"onSpawn":true,"requireAttackOnSpawn":true,"onBreak":true,
+                "intervalMs":250,"blastDamage":13,"shield":17}},
+  "test_explosive":{"effect":{"onSpawn":true,"onBreak":true,"intervalMs":3000,"blastDamage":50},
+      "name":"Test Explosive","damage":15,"health":10,"size":1,"cooldown":2000,"count":1,"color":"#FF0000"},
+  "battery":  {"mechanics":{"charges":3,"slamIntervalMs":500,"slamDamageScale":3},
+      "name":"Battery","damage":0,"health":null,"size":1,"cooldown":2500,"count":1,"color":"#FCDD86"},
+  "nazar":    {"mechanics":{"charges":3,"wardHitScale":0.02},"scaling":{"reloadFactor":0.7,"reloadCapTier":"eternal"},
+      "name":"Nazar","damage":0,"health":null,"size":1,"cooldown":60000,"count":1,"defendOnly":true,"color":"#1213BD"},
+  "capacitor":{"mechanics":{"chargePerMs":1,"maxCharge":90,"chargeWindowMs":1000},
+      "name":"Capacitor","damage":0,"health":null,"size":1.25,"cooldown":2500,"count":1,"color":"#000000"},
+  "wing":     {"mechanics":{"lungeReach":120,"lungeRate":2.5},
+      "name":"Wing","damage":15,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#FFFFFF"},
+  "pearl":    {"mechanics":{"throwSpeed":900,"throwFriction":5,"throwDistance":1000,"recallGlideMs":300},
+      "name":"Pearl","damage":20,"health":50,"size":1.25,"cooldown":4000,"count":1,"color":"#FFFFFF"},
+  "bramble":  {"mechanics":{"latchOntoMobs":true},
+      "name":"Bramble","damage":5,"health":250,"size":1,"cooldown":3000,"knockback":0,"slowFactor":0.5,"slowDuration":250,"color":"#90EE90"},
+  "wax":      {"mechanics":{"looseBody":true},"scaling":{"radiusPerTier":30},
+      "name":"Wax","damage":0,"health":1000,"size":1,"cooldown":30000,"count":1,"color":"#FFFF00"},
+  "moon":     {"mechanics":{"anchorRing":true,"ignoreGoldenLeaf":true,"ignorePetalHealth":true},"scaling":{"radiusPerTier":30},
+      "name":"Moon","damage":1,"health":1000,"size":2.6,"cooldown":10000,"count":1,"color":"#878787"},
+  "heaviest": {"mechanics":{"shoveMobs":true},
+      "name":"Heaviest","damage":10,"health":600,"size":1.3,"cooldown":1000,"count":1,"color":"#333333"},
+  "cotton":   {"mechanics":{"soakOwnerDamage":true},
+      "name":"Cotton","damage":0,"health":2,"size":1,"cooldown":1500,"count":1,"defendOnly":true,"color":"#FFFFFF"},
   "bone":     {"name":"Bone","damage":14,"health":10,"size":1,"cooldown":1500,"count":1,"petalArmor":10,"color":"#FFFFFF"},
   "vessel":   {"name":"Vessel","damage":1,"health":5,"size":1,"cooldown":1000,"count":1,"baseMaxMana":100,"color":"#42E3F5"},
   "orb":      {"name":"Orb","damage":1,"health":5,"size":1,"cooldown":3500,"count":1,"burstMana":10,"burstManaChargeMs":1000,"color":"#42E3F5"},
@@ -104,27 +138,45 @@ const char* const kPetalsJson = R"JSON({
   "yuccaish": {"name":"Yuccaish","damage":1,"health":5,"size":1,"cooldown":1000,"count":1,"passiveHeal":1,"passiveHealDefendOnly":true,"color":"#74B53F"},
   "totem":    {"name":"Totem","damage":10,"health":10,"size":1.3,"cooldown":2500,"count":1,"killHeal":1,"killHealDuration":10000,"color":"#A88642"},
   "magicmissile":{"name":"Magic Missile","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"requiredMana":30,"projectile":{"count":1,"spreadAngle":0,"speed":800,"distance":1000},"color":"#42E3F5"},
-  "spade":    {"name":"Spade","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"burrowDuration":2000,"color":"#7D5B1F"},
-  "magic_bubble":{"name":"Magic Bubble","damage":0,"health":1,"size":1,"cooldown":1000,"count":1,"requiredMana":40,"color":"#42E3F5"},
-  "mimic":    {"name":"Mimic","damage":0,"health":0,"size":1,"cooldown":10000,"count":1,"color":"#FFA500"},
-  "terminal": {"name":"Terminal","damage":0,"health":null,"size":1,"cooldown":0,"count":0,"noPhysics":true,"minRarity":"universal","ownSource":true,"color":"#FFD700"},
+  "spade":    {"scaling":{"reloadBaseMs":15000,"reloadStepMs":-1625,"reloadCapTier":"eternal","surfaceMs":1000},
+      "name":"Spade","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"burrowDuration":2000,"color":"#7D5B1F"},
+  "magic_bubble":{"mechanics":{"popDistance":175,"aimPop":true},"scaling":{"reloadFactor":0.75,"minReloadMs":50},
+      "name":"Magic Bubble","damage":0,"health":1,"size":1,"cooldown":1000,"count":1,"requiredMana":40,"color":"#42E3F5"},
+  "mimic":    {"mechanics":{"mimicLeft":true},
+      "name":"Mimic","damage":0,"health":0,"size":1,"cooldown":10000,"count":1,"color":"#FFA500"},
+  "terminal": {"mechanics":{"randomForm":true},
+      "name":"Terminal","damage":0,"health":null,"size":1,"cooldown":0,"count":0,"noPhysics":true,"minRarity":"universal","ownSource":true,"color":"#FFD700"},
   "berries":  {"name":"Berries","damage":8,"health":10,"size":1,"cooldown":50,"count":4,"clumped":true,"defendOnly":true,"requiredMana":10,"lightningDamage":true,"projectile":{"count":1,"spreadAngle":1.5708,"speed":800,"distance":1000},"color":"#42E3F5"},
-  "compass":  {"name":"Compass","damage":1,"health":40,"size":1.4,"cooldown":2500,"count":1,"color":"#3498DB"},
-  "glitch_compass":{"name":"Glitch Compass","damage":1,"health":40,"size":1.4,"cooldown":2500,"count":1,"color":"#3498DB"},
+  "compass":  {"mechanics":{"compass":true},
+      "name":"Compass","damage":1,"health":40,"size":1.4,"cooldown":2500,"count":1,"color":"#3498DB"},
+  "glitch_compass":{"mechanics":{"glitchCompass":true},
+      "name":"Glitch Compass","damage":1,"health":40,"size":1.4,"cooldown":2500,"count":1,"color":"#3498DB"},
   "magnet":   {"name":"Magnet","damage":1,"health":5,"size":1,"cooldown":2000,"count":1,"color":"#000000"},
-  "relic":    {"name":"Relic","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"fixedDirection":0,"noPhysics":true,"playerModifiers":{"maxHealth":1.1},"color":"#C7A138"},
-  "champion_crown":{"name":"Champion's Crown","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"equipFlags":"Crown","noPhysics":true,"color":"#FFDC06"},
-  "rubber":   {"name":"Rubber","damage":1,"health":30,"size":1.2,"cooldown":2500,"count":1,"color":"#EEEEEE"},
-  "amulet":   {"name":"Amulet","damage":0,"health":10,"size":1,"cooldown":2000,"count":1,"defendOnly":true,"color":"#FF94C9"},
-  "basil":    {"name":"Basil","damage":5,"health":15,"size":1.3,"cooldown":2500,"count":1,"defendOnly":true,"ignoresMobs":true,"color":"#319E40"},
-  "magic_basil":{"name":"Magic Basil","damage":5,"health":15,"size":1.3,"cooldown":2500,"count":1,"defendOnly":true,"ignoresMobs":true,"color":"#42E3F5"},
-  "disc":     {"name":"Disc","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"equipFlags":"Disc","noPhysics":true,"color":"#111111"},
-  "bandage":  {"name":"Bandage","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"noPhysics":true,"color":"#E5DAA1"},
-  "golden_leaf":{"name":"Golden Leaf","damage":1,"health":100,"size":1.2,"cooldown":200,"count":1,"color":"#EBEB34"},
-  "cursor":   {"name":"Cursor","damage":0,"health":null,"size":1,"cooldown":1,"count":1,"color":"#EEEEEE"},
-  "ram":      {"name":"RAM","damage":10,"health":2,"size":1,"cooldown":3000,"count":1,"color":"#3498DB"},
+  "relic":    {"mechanics":{"shareFlowerDamage":true},"scaling":{"maxHealthPerTier":0.1},
+      "name":"Relic","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"fixedDirection":0,"noPhysics":true,"playerModifiers":{"maxHealth":1.1},"color":"#C7A138"},
+  "champion_crown":{"mechanics":{"lendBasic":true},
+      "name":"Champion's Crown","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"equipFlags":"Crown","noPhysics":true,"color":"#FFDC06"},
+  "rubber":   {"mechanics":{"soakLightning":true},"scaling":{"flowerKnockbackPerTier":0.3},
+      "name":"Rubber","damage":1,"health":30,"size":1.2,"cooldown":2500,"count":1,"color":"#EEEEEE"},
+  "amulet":   {"scaling":{"overhealShieldPerTier":0.05},
+      "name":"Amulet","damage":0,"health":10,"size":1,"cooldown":2000,"count":1,"defendOnly":true,"color":"#FF94C9"},
+  "basil":    {"scaling":{"healBonus":0.2,"healBonusPerTier":0.05},
+      "name":"Basil","damage":5,"health":15,"size":1.3,"cooldown":2500,"count":1,"defendOnly":true,"ignoresMobs":true,"color":"#319E40"},
+  "magic_basil":{"scaling":{"manaRestoreBonus":0.2,"manaRestoreBonusPerTier":0.05},
+      "name":"Magic Basil","damage":5,"health":15,"size":1.3,"cooldown":2500,"count":1,"defendOnly":true,"ignoresMobs":true,"color":"#42E3F5"},
+  "disc":     {"scaling":{"collisionResistPerTier":0.09},
+      "name":"Disc","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"equipFlags":"Disc","noPhysics":true,"color":"#111111"},
+  "bandage":  {"scaling":{"undeadMs":1500,"undeadGrowth":1.4,"unrevivableMs":30000,"undeadBodyDamageCut":0.75},
+      "name":"Bandage","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"noPhysics":true,"color":"#E5DAA1"},
+  "golden_leaf":{"scaling":{"reloadCutPerTier":0.025},
+      "name":"Golden Leaf","damage":1,"health":100,"size":1.2,"cooldown":200,"count":1,"color":"#EBEB34"},
+  "cursor":   {"mechanics":{"controlPets":true},
+      "name":"Cursor","damage":0,"health":null,"size":1,"cooldown":1,"count":1,"color":"#EEEEEE"},
+  "ram":      {"mechanics":{"mimickedAs":"sawblade"},
+      "name":"RAM","damage":10,"health":2,"size":1,"cooldown":3000,"count":1,"color":"#3498DB"},
   "sawblade": {"name":"Sawblade","damage":20,"health":10,"size":1,"cooldown":2500,"count":1,"defendOnly":true,"color":"#AAAAAA"},
-  "carrot":   {"name":"Carrot","damage":18,"health":18,"size":1.4,"cooldown":1000,"count":1,"projectile":{"count":1,"distance":500,"speed":300,"spreadAngle":0},"color":"#F09148"},
+  "carrot":   {"mechanics":{"bounceShots":true},
+      "name":"Carrot","damage":18,"health":18,"size":1.4,"cooldown":1000,"count":1,"projectile":{"count":1,"distance":500,"speed":300,"spreadAngle":0},"color":"#F09148"},
   "starfish": {"name":"Starfish","damage":10,"health":10,"size":1,"cooldown":2000,"count":1,"passiveHeal":2.25,"passiveHealBelow":0.75,"color":"#A9403E"},
   "saucer":   {"name":"Saucer","damage":15,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":1,"distance":700,"speed":350,"spreadAngle":0,"summonMobType":"critter","summonMax":3},"color":"#7C7C7C"},
   "stacked":  {"name":"Stacked","damage":10,"health":10,"size":1,"cooldown":3000,"count":1,"color":"#123456","rarityBuffs":{"apex":{"damage":3},"eternal":{"damage":2,"health":1.5,"reloadMs":1500}}},
@@ -171,6 +223,11 @@ bool contentLoaded() {
                                  "fixture content failed to load: " + fixture().error);
     }
     return fixture().ok;
+}
+
+double bubbleArmMillis(Rarity rarity) {
+    const auto& registry = fixture().registry;
+    return registry.petal(registry.petalIndex("bubble")).mechanics.popDelay(rarity);
 }
 
 // Get the petal ID.
@@ -532,6 +589,77 @@ TEST(petal_ring_rotates_at_the_spin_rate) {
     // carry the whole ring, not slide one petal along it.
     CHECK_NEAR(angularGap(rig.angleOf(rig.petals(0).front()), rig.angleOf(rig.petals(1).front())),
                kPi, 1e-9);
+}
+
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(rot_speed_bounds_the_base_orbit_before_applying_server_equipment) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "basic");
+    rig.settleEquips();
+    const auto rate = [&](double setting) {
+        rig.world.get<PlayerInput>(rig.player).petalSpinFraction = setting;
+        const double before = rig.ring().spin;
+        rig.tick();
+        return wrapAngle(rig.ring().spin - before) / net::kTickSeconds;
+    };
+    CHECK_NEAR(rate(-1.0), 0.75, 1e-9);
+    CHECK_NEAR(rate(std::numeric_limits<double>::quiet_NaN()), 0.75, 1e-9);
+    CHECK_NEAR(rate(std::numeric_limits<double>::infinity()), 2.5, 1e-9);
+    CHECK_NEAR(rate(2.0), 2.5, 1e-9);
+    rig.equip(1, "faster");
+    CHECK_NEAR(rate(2.0), 2.75, 1e-9);
+    rig.unequip(1);
+    CHECK_NEAR(rate(2.0), 2.5, 1e-9);
+}
+
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(rot_speed_scales_the_modified_ring_and_clumps_without_resetting_their_angles) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "yin_yang");
+    rig.equip(1, "faster");
+    rig.equip(2, "sandy");
+    rig.settleEquips();
+    for (const auto& [fraction, rate] : {std::pair{0.25, 1.1875}, {0.0, 0.75}, {1.0, 2.5}}) {
+        rig.world.get<PlayerInput>(rig.player).petalSpinFraction = fraction;
+        const PetalRing before = rig.ring();
+        rig.tick(5);
+        const double turn = -1.1 * rate * net::kTickSeconds * 5;
+        CHECK_NEAR(wrapAngle(rig.ring().spin - before.spin), turn, 1e-9);
+        CHECK_NEAR(wrapAngle(rig.ring().clumpSpin - before.clumpSpin),
+                   turn * kPetalClumpSpinShare, 1e-9);
+    }
+}
+
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(petal_rotation_scales_the_equipped_ring_once_and_preserves_yin_yang) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "basic");
+    rig.equip(1, "faster");
+    rig.world.add<PlayerSkillTree>(rig.player).skills.set(SkillId::PetalRotation,
+                                                         rarityIndex(Rarity::Mythic));
+    rig.settleEquips();
+    rig.settleRing();
+    const double rate = kPetalSpinRate * 1.1 * 3.0;
+    const double before = rig.angleOf(rig.petals(0).front());
+    rig.tick(5);
+    CHECK_NEAR(wrapAngle(rig.angleOf(rig.petals(0).front()) - before),
+               rate * net::kTickSeconds * 5, 1e-9);
+
+    rig.equip(2, "yin_yang");
+    rig.tick();
+    CHECK_NEAR(rig.ring().spinRate, -rate, 1e-9);
+    rig.equip(3, "yin_yang");
+    rig.tick();
+    CHECK_NEAR(rig.ring().spinRate, 0.0, 1e-9);
+
+    // The talent cannot push an Admin Faster past the ring's speed limit.
+    rig.unequip(3);
+    rig.equip(1, "faster", Rarity::Admin);
+    rig.tick();
+    CHECK_NEAR(rig.ring().spinRate, -6.0 * kPetalSpinRate, 1e-9);
 }
 
 /// gardn's yin yang (Server/Process/Flower.cc): the number worn, mod 3, turns
@@ -1967,6 +2095,34 @@ TEST(a_blast_climbs_the_rarity_ladder_and_takes_the_damage_talent) {
     CHECK_NEAR(talented, common * talentScale, 1e-6);
 }
 
+TEST(configured_petal_combines_actions_and_only_guards_its_spawn) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "pulse");
+    rig.settleEquips();
+    CHECK(explosions(rig).empty());
+    CHECK_NEAR(rig.world.get<ShieldState>(rig.player).amount, 0.0, 1e-9);
+    const double spawned = rig.now;
+    CHECK(rig.tickUntil([&] { return !explosions(rig).empty(); }, 20));
+    CHECK_NEAR(rig.now - spawned, 250.0, net::kTickMillis);
+    CHECK_NEAR(blastBurstDamage(rig), 13.0, 1e-9);
+    CHECK_NEAR(rig.world.get<ShieldState>(rig.player).amount, 17.0, 1e-9);
+
+    // A break bypasses the spawn guard and preserves an existing larger shield.
+    rig.world.get<ShieldState>(rig.player).amount = 27;
+    rig.world.get<Health>(rig.petals(0).front()).current = 0;
+    rig.tick();
+    CHECK_EQ(explosions(rig).size(), std::size_t(2));
+    CHECK_NEAR(rig.world.get<ShieldState>(rig.player).amount, 27.0, 1e-9);
+
+    Rig attacking;
+    attacking.setFlags(net::InputAttack);
+    attacking.equip(0, "pulse");
+    attacking.settleEquips();
+    CHECK_EQ(explosions(attacking).size(), std::size_t(1));
+    CHECK_NEAR(attacking.world.get<ShieldState>(attacking.player).amount, 17.0, 1e-9);
+}
+
 // Check that a test explosive goes off by itself and the client is told.
 // Time O(T), space O(S) (including contentLoaded() and equip()).
 TEST(a_test_explosive_goes_off_by_itself_and_the_client_is_told) {
@@ -1994,11 +2150,12 @@ TEST(a_test_explosive_goes_off_by_itself_and_the_client_is_told) {
 // The battery
 // ---------------------------------------------------------------------------
 
-/// PetalSystem's own kBatteryCharges and kBatteryStrikeIntervalMillis, which
+/// The fixture's charge count and strike interval, which
 /// are private to it. Spelt out here for the reason kStrikeRadius is: a test
 /// that hard-codes them is what notices a battery quietly growing a fourth
 /// charge or losing its pacing.
 constexpr int kBatteryCharges = 3;
+constexpr int kNazarCharges = 3;
 constexpr double kBatteryIntervalMillis = 500.0;
 
 // Count the strikes.
@@ -4622,7 +4779,7 @@ TEST(a_shovels_time_is_flat_and_its_reload_runs_florrs_line) {
         const PetalStats s = fixture().registry.petalStats(spade, clampRarity(t));
         CHECK_NEAR(s.burrowMillis, config.burrowMillis, 1e-9);
         CHECK_NEAR(s.reloadMillis,
-                   kShovelReloadMillis - kShovelReloadStepMillis * std::min(t, 8), 1e-6);
+                   15000.0 - 1625.0 * std::min(t, 8), 1e-6);
     }
 }
 
@@ -6821,7 +6978,7 @@ TEST(a_wing_lunges_past_the_ring_and_comes_back_while_attacking) {
     // little inside the bottom.
     const double low = *std::min_element(reach.begin(), reach.end());
     const double high = *std::max_element(reach.begin(), reach.end());
-    CHECK_NEAR(high, ring + kWingOrbitLungeReach, 8.0);
+    CHECK_NEAR(high, ring + 120.0, 8.0);
     CHECK_NEAR(low, ring, 8.0);
 
     // And it does it REPEATEDLY, on gardn's period: squaring the sine halves
@@ -6833,7 +6990,7 @@ TEST(a_wing_lunges_past_the_ring_and_comes_back_while_attacking) {
         }
     }
     CHECK(crests.size() >= 2);
-    const double period = (kPi / kWingOrbitLungeRate) / net::kTickSeconds;
+    const double period = (kPi / 2.5) / net::kTickSeconds;
     CHECK_NEAR(period * net::kTickSeconds, 1.2566, 0.001);
     for (std::size_t i = 1; i < crests.size(); ++i) {
         CHECK_NEAR(static_cast<double>(crests[i] - crests[i - 1]), period, 2.0);
@@ -6884,7 +7041,7 @@ namespace {
 /// Get the pearl leash.
 /// Time O(1), space O(1).
 double pearlLeash(Rig& rig) {
-    return kPearlMaxDistance + rig.world.get<Body>(rig.player).radius - kPlayerBaseRadius;
+    return 1000.0 + rig.world.get<Body>(rig.player).radius - kPlayerBaseRadius;
 }
 
 /// A rig holding attack with its pearl already shot out and at rest.
@@ -6937,7 +7094,7 @@ TEST(a_pearl_is_shot_out_and_comes_to_rest_on_the_ground_while_attacking) {
         previous = reach;
     }
     // It slid its authored distance, which puts it well past the extended ring.
-    CHECK_NEAR(previous, start + kPearlLaunchSpeed / kPearlGroundFriction, 1.5);
+    CHECK_NEAR(previous, start + 900.0 / 5.0, 1.5);
     CHECK(previous > kAttackOrbit + 80.0);
     CHECK(rig.world.get<PetalInstance>(pearl).flightVelocity.lengthSq() == 0.0);
 
@@ -7433,6 +7590,29 @@ TEST(a_moon_is_a_loose_body_thirty_units_a_tier_like_wax) {
     CHECK_NEAR(rig.position(body).x,
                flower.x - (kPlayerBaseRadius + 150.0 + kLoosePetalSpawnGap), 1e-9);
     CHECK_NEAR(rig.position(body).y, flower.y, 1e-9);
+}
+
+// Check that golden leaves and the petal health talent leave the moon alone.
+// Time O(T), space O(S) (including contentLoaded() and equip()).
+TEST(golden_leaves_and_petal_health_leave_the_moon_alone) {
+    if (!contentLoaded()) return;
+    const ContentRegistry& registry = fixture().registry;
+    const PetalStats& moon = registry.petalStats(petalId("moon"), Rarity::Common);
+    const PetalStats& basic = registry.petalStats(petalId("basic"), Rarity::Common);
+    // The talent still shortens it; the leaves shorten only the rest.
+    const ReloadScale scale(0.5, 0.4);
+    CHECK_NEAR(scale.apply(moon, 10000.0), 5000.0, 1e-9);
+    CHECK_NEAR(scale.apply(basic, 10000.0), 3000.0, 1e-9);
+
+    Rig rig;
+    rig.world.add<PlayerSkillTree>(rig.player);
+    rig.world.get<PlayerSkillTree>(rig.player)
+        .skills.set(SkillId::PetalHealth, rarityIndex(Rarity::Apex));
+    rig.equip(0, "moon");
+    rig.settleEquips(kMoonEquipTicks);
+    const Entity body = moonOf(rig);
+    CHECK(body != NULL_ENTITY);
+    if (body != NULL_ENTITY) CHECK_NEAR(rig.world.get<Health>(body).max, 1000.0, 1e-9);
 }
 
 // Check that a flower walks straight through its moon.
@@ -9340,7 +9520,7 @@ TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
         CHECK_NEAR(reload, std::max(s.reloadMillis * 0.25, s.minReloadMillis) * 0.1, 1e-9);
         if (t < rarityIndex(Rarity::Apex)) {
             CHECK_NEAR(ReloadScale(0.25).apply(s, s.reloadMillis),
-                       std::max(s.reloadMillis * 0.25, s.burrowMillis + kShovelSurfaceMillis),
+                       std::max(s.reloadMillis * 0.25, s.burrowMillis + 1000.0),
                        1e-9);
             CHECK(ReloadScale(0.25, 0.5).apply(s, s.reloadMillis) <
                   ReloadScale(0.25).apply(s, s.reloadMillis));

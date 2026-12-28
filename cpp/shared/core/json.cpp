@@ -333,6 +333,22 @@ class Parser {
     // Time O(bytes), space O(bytes).
     bool parseNumber(Json& out) {
         const char* begin = s_.c_str() + pos_;
+        // Inventory stacks and timestamps are mostly short decimal integers.
+        // Up to 15 digits are exact in a double. Leave all other syntax,
+        // including fractions and exponents, to the existing converter.
+        const bool negative = *begin == '-';
+        const char* digits = begin + negative;
+        const char* p = digits;
+        std::uint64_t integer = 0;
+        while (*p >= '0' && *p <= '9' && p - digits < 15) {
+            integer = integer * 10 + static_cast<unsigned>(*p++ - '0');
+        }
+        if (p != digits && (*p == ',' || *p == '}' || *p == ']' || *p == '\0')) {
+            const double value = static_cast<double>(integer);
+            out = Json(negative ? -value : value);
+            pos_ += static_cast<std::size_t>(p - begin);
+            return true;
+        }
         char* end = nullptr;
         const double v = std::strtod(begin, &end);
         if (end == begin) {
@@ -354,16 +370,14 @@ class Parser {
         ++pos_;
         out.clear();
         while (true) {
+            const auto first = pos_;
+            while (pos_ < s_.size() && s_[pos_] != '"' && s_[pos_] != '\\') ++pos_;
             if (pos_ >= s_.size()) {
                 fail("unterminated string");
                 return false;
             }
-            const char c = s_[pos_++];
-            if (c == '"') return true;
-            if (c != '\\') {
-                out += c;
-                continue;
-            }
+            out.append(s_, first, pos_ - first);
+            if (s_[pos_++] == '"') return true;
             if (pos_ >= s_.size()) {
                 fail("unterminated escape");
                 return false;

@@ -93,7 +93,10 @@ inline constexpr PanelSkin kNotificationsSkin{0x4A90E2u};
 /// The guild card is the mythic cyan, its frame -- which is also the roster
 /// band and the description box -- that cyan's border shade, and the scroll
 /// thumb one step darker again.
-inline constexpr PanelSkin kGuildSkin{0x1FDBDEu, borderOf(borderOf(0x1FDBDEu))};
+inline constexpr PanelSkin kGuildSkin{kRarityColors[5], borderOf(kRarityColors[5])};
+/// The friends card: a pink of its own beside the guild's cyan, laid out the
+/// same way.
+inline constexpr PanelSkin kFriendsSkin{0xF27BA5u, borderOf(borderOf(0xF27BA5u))};
 /// The database editor: a slate no player-facing panel wears, because it is not
 /// one -- an admin should never mistake it for the settings card beside it.
 inline constexpr PanelSkin kAdminDbSkin{0x55606Bu, 0x7A8794u};

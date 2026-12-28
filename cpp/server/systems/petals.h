@@ -256,7 +256,7 @@ class PetalSystem {
     /// rides along here rather than growing the component.
     struct Aggregate {
         PlayerModifiers modifiers;
-        double spinScale = 1.0;
+        double spinRate = kPetalSpinRate; ///< signed radians per second
     };
 
     // Bind to the requested address.
@@ -591,7 +591,7 @@ class PetalSystem {
     /// Get the revive player.
     /// Time O(entities + T), space O(S).
     bool revivePlayerNear(World& world, Entity reviver, Realm realm, Vec2 at, double nowMillis,
-                          Rarity rarity);
+                          Rarity rarity, double radius);
     /// The field laid, or NULL_ENTITY when it would be nothing.
     /// Emit the ground effect.
     /// Time O(T), space O(S) (including assignNetId()).
@@ -718,7 +718,8 @@ class PetalSystem {
     /// the flower is corrupted or a squad of glitch flowers lands on the mob.
     /// Crack the flower petal.
     /// Time O(bytes + T), space O(bytes + S).
-    void crackFlowerPetal(World& world, const ContentRegistry& registry, Entity player, Entity petal,
+    void crackFlowerPetal(World& world, const ContentRegistry& registry,
+                          const PetalMechanics& mechanics, Entity player, Entity petal,
                           std::uint8_t slot, Rarity rarity, Vec2 at, double nowMillis);
 
     /// A petal that broke this tick, held until its scripted break effect can

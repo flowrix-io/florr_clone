@@ -1011,6 +1011,43 @@ std::string withoutJournalId(std::string file) {
 
 } // namespace
 
+TEST(session_pruning_during_a_save_keeps_the_cursor_and_replays_every_removal) {
+    const std::string path = journalScratch("bulk-expiry");
+    Json root = Json::object();
+    for (int i = 0; i < 120; ++i) {
+        auto& session = root["sessions"]["token" + std::to_string(i)];
+        session["username"] = i % 3 ? "kept" : "revoked";
+        session["expiresAt"] = i % 2 ? 300 : 150;
+    }
+    testsupport::writeText(path, root.dump());
+    Database db;
+    db.setClock([]() -> std::int64_t { return 100; });
+    std::string error;
+    CHECK(db.load(path, error));
+    CHECK(!db.journalPending());
+    CHECK(db.beginBackgroundSave());
+    CHECK(runSave(db, [&](int slice) {
+        if (slice != 2) return;
+        db.setClock([]() -> std::int64_t { return 200; });
+        CHECK_EQ(db.pruneExpiredSessions(), 60);
+        CHECK_EQ(db.revokeSessionsForUser("revoked"), 20);
+        CHECK(db.flushJournal());
+    }) == Database::SaveProgress::Saved);
+    const std::string copy = journalScratch("bulk-expiry-replay");
+    copyAsKilled(path, copy);
+    Database restored;
+    restored.setClock([]() -> std::int64_t { return 200; });
+    CHECK(restored.load(copy, error));
+    CHECK_EQ(restored.serialise(), db.serialise());
+    const Json after = restored.toJson();
+    CHECK_EQ(after["sessions"].size(), std::size_t(40));
+    std::size_t at = 0;
+    for (int i = 0; i < 120; ++i) {
+        if (i % 2 && i % 3 && at < after["sessions"].size())
+            CHECK_EQ(after["sessions"].keys()[at++], "token" + std::to_string(i));
+    }
+}
+
 // Check that a background save writes the file a whole save would.
 // Time O(bytes + T), space O(state + S) (including database operations).
 TEST(a_background_save_writes_the_file_a_whole_save_would) {

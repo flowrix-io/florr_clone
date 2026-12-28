@@ -110,6 +110,7 @@ void GameServer::signInAs(Session& session, const std::string& userId, const std
     if (session.userId != userId) session.receivedChat.clear();
     session.userId = userId;
     session.username = username;
+    session.petalSpinFraction = 1.0;
     // Assigned whether or not the lookup lands, and never left as it was: a
     // flag left on this socket by whoever was signed in on it before must not
     // ride along -- not even into an account that socket has just made.
@@ -128,6 +129,7 @@ void GameServer::welcomeSignedIn(Session& session, net::Connection& connection) 
     sendFullProfile(session, connection);
     sendSkinCatalog(session, connection);
     sendGuildState(session, connection);
+    sendFriendsState(session, connection);
     sendChatHistory(session, connection);
     sendTrialProgress(session, &connection);
     sendAchievements(session, connection);

@@ -183,7 +183,7 @@
         "queen": "queen_ant",
         "death_spawn": {
             "mobType": "digger",
-            "chance": 1,
+            "chance": 0.1,
             "count": 1,
             "sameRarity": true
         },
@@ -269,6 +269,12 @@
         "noEggDrop": true,
         "no_mob_collision": true,
         "queen": "soldier_fire_ant",
+        "death_spawn": {
+            "mobType": "digger",
+            "chance": 0.05,
+            "count": 1,
+            "sameRarity": true
+        },
         "hole": true,
         "intangible": true,
         "ambush": {
@@ -2616,6 +2622,12 @@
         "noEggDrop": true,
         "no_mob_collision": true,
         "queen": "termite_overmind",
+        "death_spawn": {
+            "mobType": "digger",
+            "chance": 0.1,
+            "count": 1,
+            "sameRarity": true
+        },
         "hole": true,
         "intangible": true,
         "dungeon": {

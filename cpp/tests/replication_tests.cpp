@@ -555,6 +555,33 @@ TEST(a_big_mob_half_on_screen_is_current_every_snapshot) {
     }
 }
 
+// Check that an apex or a universal is streamed for as long as its body can be seen.
+// Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
+TEST(an_apex_or_a_universal_is_streamed_for_as_long_as_its_body_can_be_seen) {
+    // One of these can be wider than the whole streamed box. Tested on its
+    // centre, it vanished off the screen it was still filling.
+    Fixture f;
+    f.replicator.maxEntities = 6;
+    const Vec2 centre = f.world.get<Transform>(f.viewer).position;
+    const double radius = 4000.0;
+    // Its edge reaches 200 units into the screen; its centre is past the box.
+    const Vec2 at = centre + Vec2{0.0, kViewportHeight * 0.5 + radius - 200.0};
+    CHECK(at.y - centre.y > kViewportHeight * 2.0);
+    const Entity apex = f.addMob(at, Rarity::Apex, radius);
+    const Entity universal = f.addMob(at, Rarity::Universal, radius);
+    // Small ones near by, to fill a snapshot that only has room for six.
+    for (int i = 0; i < 20; ++i) f.addMob(centre + Vec2{10.0 * i, 50.0});
+    WorldView client;
+    f.tick(client, 1, 1000);
+    CHECK_EQ(client.entities().count(netIdOf(f.world, apex)), std::size_t(1));
+    CHECK_EQ(client.entities().count(netIdOf(f.world, universal)), std::size_t(1));
+
+    // And gone once no part of it could be.
+    f.world.get<Transform>(apex).position = centre + Vec2{0.0, 40000.0};
+    f.tick(client, 2, 1050);
+    CHECK_EQ(client.entities().count(netIdOf(f.world, apex)), std::size_t(0));
+}
+
 // Check that destroyed entities are removed.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(destroyed_entities_are_removed) {
@@ -1433,7 +1460,8 @@ const ContentRegistry& moonContent() {
 })JSON",
                                       R"JSON({
   "basic": {"name":"Basic","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"color":"#FFFFFF"},
-  "moon":  {"name":"Moon","damage":1,"health":1000,"size":2.6,"cooldown":10000,"count":1,"color":"#878787"},
+  "moon":  {"mechanics":{"anchorRing":true},"scaling":{"radiusPerTier":30},
+      "name":"Moon","damage":1,"health":1000,"size":2.6,"cooldown":10000,"count":1,"color":"#878787"},
   "gazer": {"name":"Gazer","damage":0,"health":null,"size":1,"cooldown":1,"count":1,"range":0,"fixedDirection":0,"noPhysics":true,"color":"#000000"}
 })JSON",
                                       error)) {

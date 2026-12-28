@@ -20,6 +20,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "server/replication.h"
@@ -36,6 +37,7 @@
 #include "shared/ecs/world.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
+#include "shared/game/mob_drops.h"
 #include "shared/game/rarity.h"
 #include "shared/game/spatial.h"
 #include "shared/game/terrain.h"
@@ -74,8 +76,8 @@ class DropTables {
     /// What one authored row hands out.
     ///
     /// The `random` sentinel names no petal at all, yet stays in the table: a
-    /// row is a drop this mob HAS, and above common every drop it has comes
-    /// out. Mobs drop no consumables; load skips a `consumable` row outright.
+    /// row is a drop this mob HAS. Mobs drop no consumables; load skips a
+    /// `consumable` row outright.
     enum class Kind : std::uint8_t {
         Petal = 0,      ///< `petalIndex` names the item outright
         RandomPetal,    ///< resolved per copy against droppablePetals()
@@ -89,11 +91,14 @@ class DropTables {
         /// unusual mob, and on the one graded row of a rarer one; above
         /// unusual that row is graded against the mob that left it instead.
         int rarityOffset = 0;
-        /// On a common mob, the chance the row drops at all. On every mob
-        /// above one the row always drops, and above an unusual one this is
-        /// its WEIGHT in the draw for which row is the graded drop -- see
-        /// LootSystem::pickFeatured.
+        /// The chance of a drop on Common mobs, and for eggs and bonuses at
+        /// every tier. Other rows always drop above Common and use this as
+        /// their weight in the featured draw above Uncommon.
         double probability = 0.0;
+        /// Only the mob's own egg. Once it drops it keeps its original unit
+        /// weight, so the chance of finding it isn't applied twice.
+        bool mobEgg = false;
+        double featuredWeight() const { return mobEgg ? 1.0 : probability; }
         int minCount = 1;
         int maxCount = 1;
         /// `"bonus": true` -- a roll of its own on top of the mob's table,
@@ -116,6 +121,8 @@ class DropTables {
         /// Bonus rows only: an event-specific chance; ordinary kills keep
         /// `probability`. Missing means the same chance for both.
         std::optional<double> universalProbability;
+        /// A random row cannot use its own mob as the only source of a petal.
+        std::uint16_t randomMob = kInvalidIndex;
     };
 
     /// Parses `path`, then resolves its ids against `content`. The JSON's
@@ -150,7 +157,7 @@ class DropTables {
 
     /// The same table with one row per drop TYPE, for every mob above common.
     ///
-    /// Those mobs hand out every row they have, so the authored habit of
+    /// Those mobs hand out every regular row except a missed egg, so the habit of
     /// giving one petal two lines -- "rose common 0.5" beside "rose uncommon
     /// 0.1", which used to be two independent chances at one item -- would
     /// otherwise pay out two roses per kill. The lines merge into one drop
@@ -187,24 +194,20 @@ class DropTables {
     /// Time O(1), space O(1).
     const std::vector<std::string>& unresolved() const { return unresolved_; }
 
-    /// The petals a `random` row may hand out, in catalogue order: everything
-    /// except admin petals, the two cutters, magic forms (converted into,
-    /// never dropped) and the eggs of mobs marked noEggDrop. One list, because
-    /// the reference keeps one -- the item spawner used to re-derive the rule
-    /// and got it wrong.
-    /// Get the droppable petals.
+    /// Ordinary loot with a named source or an explicit opt-in, in catalogue
+    /// order. Pass the mob rolling a random row to exclude its exclusive drops.
     /// Time O(1), space O(1).
-    const std::vector<std::uint16_t>& droppablePetals() const { return droppable_; }
+    const std::vector<std::uint16_t>& droppablePetals(std::uint16_t mob = kInvalidIndex) const {
+        const auto found = randomByMob_.find(mob);
+        return found == randomByMob_.end() ? droppable_ : found->second;
+    }
 
     /// One uniformly chosen droppable petal, for the `random` sentinel rows.
     /// Rolled per COPY rather than per row, so an apex garbage leaves ten
-    /// different petals rather than ten of one. Only one that comes at
-    /// `rarity` (petalComesAt): a pick that does not is drawn again, so every
-    /// other petal's odds -- and every draw that never hits one -- are as
-    /// they were.
-    /// Choose a random petal.
-    /// Time O(1), space O(1).
-    std::uint16_t randomPetal(Rng& rng, Rarity rarity) const;
+    /// different petals rather than ten of one. Returns kNoPetal when no
+    /// eligible petal comes at this rarity.
+    /// Expected time O(1) for the shipped pool, worst O(petals), space O(1).
+    std::uint16_t randomPetal(Rng& rng, Rarity rarity, std::uint16_t mob = kInvalidIndex) const;
 
     /// The petals an `elemental_stick` row may hand out (petalIsElementalStick),
     /// in catalogue order.
@@ -257,8 +260,8 @@ class DropTables {
     std::vector<std::vector<Entry>> bonusByMob_;
     std::vector<std::string> unresolved_;
     std::vector<std::uint16_t> droppable_;
+    std::unordered_map<std::uint16_t, std::vector<std::uint16_t>> randomByMob_;
     std::vector<std::uint16_t> elementalSticks_;
-    std::uint16_t basicPetal_ = kNoPetal; ///< the fallback when nothing is droppable
     const ContentRegistry* content_ = nullptr;
     std::uint32_t contentHash_ = 0;
     /// ContentRegistry::creationRevision() as of the last resolve: a design
@@ -278,11 +281,6 @@ class DropTables {
 inline constexpr double kApexUniversalCrownChance = 0.001;
 /// Each eligible Universal event looter's chance at the same exclusive Crown.
 inline constexpr double kUniversalEventCrownChance = 0.01;
-/// Universal normal rows pay 60 copies: 50 guaranteed Eternal, 10 graded.
-inline constexpr int kApexDropCopies = 10;
-inline constexpr int kUniversalDropCopies = 60;
-inline constexpr int kUniversalBonusCopies = 100;
-inline constexpr int kUniversalGuaranteedEternalCopies = 50;
 
 /// How long a fresh drop lies on the ground before a magnet may pull it in.
 /// A flower walking over it still takes it at once.
@@ -316,6 +314,8 @@ class LootSystem {
         /// Off an Eternal or Apex: see DropItem::fromBoss.
         bool fromBoss = false;
         Realm sourceRealm = Realm::Overworld; ///< The ground drop's or the corpse's realm.
+        /// It had legs (SacrificeRunner): run down rather than found.
+        bool caught = false;
     };
 
     /// Wire ids for the drops this system creates. Null in a unit test; the
@@ -351,6 +351,14 @@ class LootSystem {
     /// gone body alone, that share could never be seen or picked up by the
     /// body they come back in. The server answers this from Session::lastBody.
     std::function<net::ConnectionId(Entity)> ownerOfGoneBody;
+
+    /// Whether a flower's player is a chat moderator and no admin: who
+    /// DropItem::notForModerators turns away. Null means nobody is.
+    std::function<bool(Entity)> playerIsModerator;
+
+    /// Told of a flower that grabbed a sacrifice's fake (SacrificeRunner::decoyOf).
+    std::function<void(Entity)> onDecoyTouched;
+
     /// Whether a body that is no longer in the world still makes a kill pay
     /// out, as the credited flower. Null, or false, keeps the reference's
     /// gate: a mob whose credit has left pays nothing. A server of a sharded
@@ -514,12 +522,11 @@ class LootSystem {
                         Realm sourceRealm, EventQueue& events);
     /// One full pass of a mob's table into `selected_`. The caller picks
     /// which table: the authored rows for a common mob, the merged one for
-    /// every mob above it, since those drop one of everything they have.
+    /// every mob above it. The mob's egg rolls once in either table.
     /// Roll for the table.
     /// Time O(entries), space O(1) (amortized).
     void rollTable(const std::vector<DropTables::Entry>& table, Rarity mobRarity, Rng& rng);
-    /// Which row of `selected_` is the kill's graded drop, drawn weighted by
-    /// `probability` exactly as the single pre-guaranteed-drops item was.
+    /// Which row of `selected_` is the kill's graded drop, drawn by featuredWeight().
     /// Only meaningful above uncommon, where one item per kill is graded and
     /// the rest are chaff; below that every row is graded.
     /// Pick the featured.

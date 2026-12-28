@@ -5,6 +5,8 @@
 #include <cmath>
 #include <algorithm>
 
+#define hexcolor_32 std::uint32_t
+
 namespace flix {
 
 // ---------------------------------------------------------------------------

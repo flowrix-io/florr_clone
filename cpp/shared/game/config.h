@@ -28,6 +28,7 @@
 #include "shared/ecs/components/loadout.h"
 #include "shared/game/constants.h"
 #include "shared/game/npc.h"
+#include "shared/game/petal_rules.h"
 #include "shared/game/realm.h"
 #include "shared/game/rarity.h"
 #include "shared/game/skin_format.h"
@@ -1009,6 +1010,11 @@ struct MobConfig {
 /// One entry of petals.json, at its base (common) tier.
 struct PetalConfig {
     std::string id;
+    PetalMechanics mechanics;
+    bool egg = false; ///< Generated eggs and explicit <mob>_egg entries.
+    PetalEffect effect;
+    PetalScaling scaling;
+    std::vector<PetalStatCurve> rarityStats;
     std::string name;
     std::string description;
     std::string color;
@@ -1095,6 +1101,10 @@ struct PetalConfig {
 
     bool isAdminPetal = false;
     bool ownSource = false;
+    /// Random drops normally require another mob to drop this petal by name.
+    /// True waives that requirement, false excludes it even with a source.
+    /// Development and unobtainable flags resolve to false at load time.
+    std::optional<bool> obtainable;
     /// `"faceOutward": true`: on a flower's ring the artwork's TOP (its -Y
     /// end) always points away from the flower, turning with the orbit -- a
     /// hammer's head out, its handle in. Drawing only.
@@ -1566,6 +1576,8 @@ struct PetalStats {
     /// none: a shovel below apex reloads slower than it keeps its flower
     /// underground. The bar's golden leaves still cut below it (ReloadScale).
     double minReloadMillis = 0;
+    /// The bar's golden leaves do not shorten this one's reload (the moon).
+    bool ignoresReloadCut = false;
     /// Pets added to the squad on top of the tier's multiple (rarityBuffs).
     int extraPets = 0;
     /// Glitch from eternal up: heals its wearer's pets on contact and no
@@ -1603,14 +1615,7 @@ struct PetalStats {
     PetalModifiers modifiers; ///< already scaled for this tier
 };
 
-/// The petal that splits its wearer in two, by id.
-///
-/// Named once here because three layers have to agree about it: the server's
-/// splitter service, the client's loadout bar (which turns a click on the
-/// slot into a UsePetal), and the tooltip that says so. The reference
-/// identifies its special petals by id too -- see behaviourOf() in
-/// server/systems/petals.cpp -- rather than by a flag in the JSON, because the
-/// mechanic lives in code and a flag would only be a second place to forget.
+/// Catalogue identifiers used by grants, saves and artwork.
 inline constexpr const char* kSplitterPetalId = "splitter";
 
 /// Whether this petal DOES something when its slot is clicked on the bar.
@@ -1623,7 +1628,7 @@ inline constexpr const char* kSplitterPetalId = "splitter";
 /// Check the petal is click to use.
 /// Time O(bytes), space O(1).
 inline bool petalIsClickToUse(const PetalConfig& config) {
-    return config.id == kSplitterPetalId;
+    return config.mechanics.splitOnClick;
 }
 
 /// The petal that is put down on the ground instead of carried, by id.
@@ -1634,7 +1639,7 @@ inline constexpr const char* kMoonPetalId = "moon";
 
 /// Bramble waits on the ground until it lands a hit, then rides that mob.
 inline bool petalLatchesOntoMobs(const PetalConfig& config) {
-    return config.id == "bramble";
+    return config.mechanics.latchOntoMobs;
 }
 
 /// Whether this petal is a LOOSE BODY rather than a place on the ring.
@@ -1645,15 +1650,10 @@ inline bool petalLatchesOntoMobs(const PetalConfig& config) {
 /// Bramble can catch one mob at a time. Mobs that touch a loose petal bite it
 /// on their own contact clock.
 ///
-/// By id for the reason petalIsClickToUse is: the server, the wire and the
-/// client's renderer all have to agree about it, and petals.json was shared
-/// verbatim with the TypeScript build when this was written.
-///
-/// Only wax and the moon grow 30 units a tier (kLoosePetalRadiusPerTier).
 /// Check the petal is loose body.
 /// Time O(bytes), space O(1).
 inline bool petalIsLooseBody(const PetalConfig& config) {
-    return config.id == kWaxPetalId || config.id == kMoonPetalId || petalLatchesOntoMobs(config);
+    return config.mechanics.looseBody || config.mechanics.anchorRing || petalLatchesOntoMobs(config);
 }
 
 /// Whether this petal is the body its flower's RING orbits -- the moon.
@@ -1671,7 +1671,7 @@ inline bool petalIsLooseBody(const PetalConfig& config) {
 /// Check the petal anchors ring.
 /// Time O(bytes), space O(1).
 inline bool petalAnchorsRing(const PetalConfig& config) {
-    return config.id == kMoonPetalId;
+    return config.mechanics.anchorRing;
 }
 
 /// Heaviest: the one petal a mob cannot push. Every other petal is drawn to a
@@ -1679,8 +1679,7 @@ inline bool petalAnchorsRing(const PetalConfig& config) {
 /// walking into the ring looks like it shoves the petals aside. Heaviest does
 /// the opposite: it is never drawn off its place, and a mob that overlaps it
 /// is moved out to its edge -- just far enough that the Heaviest is not
-/// inside it; no knockback, unlike a jelly. By id for petalIsClickToUse's
-/// reason.
+/// inside it; no knockback, unlike a jelly.
 inline constexpr const char* kHeaviestPetalId = "heaviest";
 /// The magic form of Third Eye. Saves from before the rename hold it as
 /// "magic_eye", which petalIndex() still resolves (kLegacyMagicEyePetalId).
@@ -1689,7 +1688,7 @@ inline constexpr const char* kLegacyMagicEyePetalId = "magic_eye";
 // Check the petal shoves mobs.
 // Time O(bytes), space O(1).
 inline bool petalShovesMobs(const PetalConfig& config) {
-    return config.id == kHeaviestPetalId;
+    return config.mechanics.shoveMobs;
 }
 
 /// The petal that becomes whatever is equipped to its left, by id.
@@ -1699,34 +1698,15 @@ inline constexpr const char* kMimicPetalId = "mimic";
 inline constexpr const char* kTerminalPetalId = "terminal";
 
 /// Whether this petal copies the slot to its left rather than being itself.
-/// By id for the reason petalIsClickToUse is.
 /// Check the petal mimics left.
 /// Time O(bytes), space O(1).
 inline bool petalMimicsLeft(const PetalConfig& config) {
-    return config.id == kMimicPetalId;
+    return config.mechanics.mimicLeft;
 }
 
-/// RAM's secret use: a mimic copying it comes out as a sawblade.
-inline constexpr const char* kRamPetalId = "ram";
-inline constexpr const char* kSawbladePetalId = "sawblade";
-
-// The termite petals. Each one's rule lives in code, asked by id for the
-// reason petalIsClickToUse is; the figures are florr's own, read out of its
-// client (the tooltip builder and the petal classes' vtables).
-
-/// What a plank's hit is multiplied by against a shot or another petal --
-/// "Does 20x damage vs projectiles and petals".
-inline constexpr double kPlankShotDamageScale = 20.0;
-/// florr's dice (petal id 67): "Has a 5% chance of dealing 35x damage.
-/// Chance increases by 4% per point in luck." Rolled per swing, per victim.
-/// A luck point is luck above the neutral 1.0 (kNeutralSpawnLuck).
-inline constexpr double kDiceChance = 0.05;
-inline constexpr double kDiceChancePerLuck = 0.04;
-inline constexpr double kDiceDamageScale = 35.0;
-// Check the petal rolls dice.
-// Time O(1), space O(1).
+/// Chance and multiplier are independent of the petal's ordinary damage.
 inline bool petalRollsDice(const PetalConfig& config) {
-    return config.id == "dice";
+    return config.mechanics.critChance > 0 || config.mechanics.critChancePerLuck > 0;
 }
 
 /// florr's bean: "Deals more damage if there are no allied flowers around
@@ -1734,20 +1714,15 @@ inline bool petalRollsDice(const PetalConfig& config) {
 /// user's rule, 2026-11-22): any other standing flower in your realm inside
 /// the view rectangle your client reports (PlayerLocation::viewport, clamped
 /// by the server), centred on you. Your own splitter half is you, not another
-/// player. The x2 is a guess: florr settles the bonus on its server, so it is
-/// not in its client (which gives the bean radius 7, health 12, a flat 2 s
-/// reload -- and a client-side damage of 0).
-inline constexpr double kBeanAloneDamageScale = 2.0;
-// Check the petal hits harder alone.
-// Time O(1), space O(1).
+/// player.
 inline bool petalHitsHarderAlone(const PetalConfig& config) {
-    return config.id == "bean";
+    return config.mechanics.aloneDamageScale != 1;
 }
 
 // Check the petal shreds shots.
 // Time O(1), space O(1).
 inline bool petalShredsShots(const PetalConfig& config) {
-    return config.id == "plank";
+    return config.mechanics.shotDamageScale != 1;
 }
 
 /// A carrot is a missile whose shot bounces off walls instead of flying over
@@ -1755,36 +1730,18 @@ inline bool petalShredsShots(const PetalConfig& config) {
 /// Check the petal shot bounces.
 /// Time O(1), space O(1).
 inline bool petalShotBounces(const PetalConfig& config) {
-    return config.id == "carrot";
+    return config.mechanics.bounceShots;
 }
 
-/// A tomato's hit grows the longer it has been out: florr's tooltip states it
-/// as a range, 5 ~ 70 at common (14x), and the class carries a one-second
-/// secondary period, which is the step it grows by here -- one more base hit
-/// a second, so it is full grown 13 s after it spawned.
-inline constexpr double kTomatoGrowthStepMillis = 1000.0;
-inline constexpr double kTomatoMaxGrowth = 14.0;
-
-// Get the petal grows over time.
-// Time O(1), space O(1).
 inline bool petalGrowsOverTime(const PetalConfig& config) {
-    return config.id == "tomato";
-}
-
-/// What a tomato `ageMillis` old hits for, as a multiple of its base damage.
-/// Get the tomato growth.
-/// Time O(1), space O(1).
-inline double tomatoGrowth(double ageMillis) {
-    if (!(ageMillis > 0.0)) return 1.0;
-    const double steps = std::floor(ageMillis / kTomatoGrowthStepMillis);
-    return steps + 1.0 < kTomatoMaxGrowth ? steps + 1.0 : kTomatoMaxGrowth;
+    return config.mechanics.growthStepMs > 0;
 }
 
 /// Rubber soaks the lightning aimed at its flower, as cotton soaks every hit.
 /// Check the petal soaks lightning.
 /// Time O(1), space O(1).
 inline bool petalSoaksLightning(const PetalConfig& config) {
-    return config.id == "rubber";
+    return config.mechanics.soakLightning;
 }
 
 /// A relic's wearer shares the damage it takes with the other wearers in its
@@ -1792,14 +1749,14 @@ inline bool petalSoaksLightning(const PetalConfig& config) {
 /// Get the petal shares flower damage.
 /// Time O(1), space O(1).
 inline bool petalSharesFlowerDamage(const PetalConfig& config) {
-    return config.id == "relic";
+    return config.mechanics.shareFlowerDamage;
 }
 
 /// An amulet turns part of its flower's overheal into shield.
 /// Check the petal converts overheal.
 /// Time O(1), space O(1).
 inline bool petalConvertsOverheal(const PetalConfig& config) {
-    return config.id == "amulet";
+    return config.scaling.overhealShieldPerTier > 0;
 }
 
 /// A basil makes every heal its flower receives land bigger -- florr's
@@ -1807,7 +1764,7 @@ inline bool petalConvertsOverheal(const PetalConfig& config) {
 /// Check the petal boosts healing.
 /// Time O(1), space O(1).
 inline bool petalBoostsHealing(const PetalConfig& config) {
-    return config.id == "basil";
+    return config.scaling.healBonus > 0 || config.scaling.healBonusPerTier > 0;
 }
 
 /// A golden leaf shortens the reload of every petal on its bar -- florr's
@@ -1816,7 +1773,7 @@ inline bool petalBoostsHealing(const PetalConfig& config) {
 /// Check the petal cuts reload.
 /// Time O(1), space O(1).
 inline bool petalCutsReload(const PetalConfig& config) {
-    return config.id == "golden_leaf";
+    return config.scaling.reloadCutPerTier > 0;
 }
 
 /// A disc blunts the collisions its flower takes -- florr's "Reduces damage
@@ -1825,7 +1782,7 @@ inline bool petalCutsReload(const PetalConfig& config) {
 /// Check the petal resists collisions.
 /// Time O(1), space O(1).
 inline bool petalResistsCollisions(const PetalConfig& config) {
-    return config.id == "disc";
+    return config.scaling.collisionResistPerTier > 0;
 }
 
 /// How long a `rarity` mob of `config` stands Undead when struck down: a
@@ -1844,7 +1801,7 @@ double mobUndeadMillis(const MobConfig& config, Rarity rarity);
 /// Check the petal delays death.
 /// Time O(1), space O(1).
 inline bool petalDelaysDeath(const PetalConfig& config) {
-    return config.id == "bandage";
+    return config.scaling.undeadMs > 0;
 }
 
 /// Whether a petal is switched off while its flower is Undead (a bandage
@@ -1857,7 +1814,7 @@ inline bool petalDelaysDeath(const PetalConfig& config) {
 /// Check the petal disabled while undead.
 /// Time O(bytes), space O(1).
 inline bool petalDisabledWhileUndead(const PetalConfig& config) {
-    return config.id == kSplitterPetalId;
+    return config.mechanics.splitOnClick;
 }
 
 /// A nazar takes most of a hit off its flower and pays a charge for it --
@@ -1869,7 +1826,7 @@ inline bool petalDisabledWhileUndead(const PetalConfig& config) {
 /// Check the petal wards hits.
 /// Time O(1), space O(1).
 inline bool petalWardsHits(const PetalConfig& config) {
-    return config.id == "nazar";
+    return config.mechanics.wardHitScale < 1;
 }
 
 /// A privet is spent by the hit it lands, whatever it hit: florr gives it
@@ -1881,7 +1838,7 @@ inline bool petalWardsHits(const PetalConfig& config) {
 /// Check the petal spent on hit.
 /// Time O(1), space O(1).
 inline bool petalSpentOnHit(const PetalConfig& config) {
-    return config.id == "privet";
+    return config.mechanics.spentOnHit;
 }
 
 /// What a petal's extra poison (privet's "Extra Poison: 0.2s") is multiplied
@@ -1900,23 +1857,12 @@ inline constexpr double kExtraPoisonTierScale[] = {
 inline bool petalBurrows(const PetalConfig& config) {
     return config.burrowMillis > 0.0;
 }
-inline constexpr double kShovelReloadMillis = 15000.0;
-inline constexpr double kShovelReloadStepMillis = 1625.0;
-/// The least a shovel below apex keeps its flower above ground between two
-/// burrows, whatever its Reload talent: the talent never takes its reload under
-/// its burrow time plus this (golden leaves still cut it). Apex has no floor.
-inline constexpr double kShovelSurfaceMillis = 1000.0;
-/// florr's Petal/Attribute/Charges, flat at every tier.
-inline constexpr std::uint8_t kNazarCharges = 3;
-/// What a warded hit still costs: florr's 98% off.
-inline constexpr double kNazarHitScale = 0.02;
-
 /// A yin yang turns its flower's ring by how many of them are worn, not by a
 /// multiplier (PetalSystem::recomputeModifiers, after gardn's Flower.cc).
 /// Check the petal cycles ring spin.
 /// Time O(1), space O(1).
 inline bool petalCyclesRingSpin(const PetalConfig& config) {
-    return config.id == "yin_yang";
+    return config.mechanics.cycleRingSpin;
 }
 
 /// A yin yang that lands on a C++ turns it into a C-- (user's rule,
@@ -1925,7 +1871,7 @@ inline bool petalCyclesRingSpin(const PetalConfig& config) {
 /// Check the petal inverts cpp.
 /// Time O(1), space O(1).
 inline bool petalInvertsCpp(const PetalConfig& config) {
-    return config.id == "yin_yang";
+    return config.mechanics.invertCpp;
 }
 inline constexpr const char* kCppMobId = "c++";
 inline constexpr const char* kCMinusMobId = "c--";
@@ -1936,7 +1882,7 @@ inline constexpr const char* kCMinusMobId = "c--";
 /// Check the petal divides mobs.
 /// Time O(1), space O(1).
 inline bool petalDividesMobs(const PetalConfig& config) {
-    return config.id == "divider";
+    return config.mechanics.divideMobs;
 }
 
 /// How many pieces a divider of this tier makes: "into two unless Apex rarity,
@@ -1962,7 +1908,7 @@ inline bool dividerReaches(Rarity petalTier, Rarity mobTier) {
 /// Check the petal is compass.
 /// Time O(1), space O(1).
 inline bool petalIsCompass(const PetalConfig& config) {
-    return config.id == "compass";
+    return config.mechanics.compass;
 }
 
 /// A glitch compass's needle points at the nearest Square in its realm, or
@@ -1971,7 +1917,7 @@ inline bool petalIsCompass(const PetalConfig& config) {
 /// Check the petal is glitch compass.
 /// Time O(1), space O(1).
 inline bool petalIsGlitchCompass(const PetalConfig& config) {
-    return config.id == "glitch_compass";
+    return config.mechanics.glitchCompass;
 }
 
 /// Either needle: aimed by the server, drawn unspun by the client.
@@ -1986,7 +1932,7 @@ inline bool petalAimsNeedle(const PetalConfig& config) {
 /// Check the petal controls pets.
 /// Time O(1), space O(1).
 inline bool petalControlsPets(const PetalConfig& config) {
-    return config.id == "cursor";
+    return config.mechanics.controlPets;
 }
 
 /// The disguise. Worn on the active bar, it makes its flower look like one mob
@@ -2001,7 +1947,7 @@ inline bool petalControlsPets(const PetalConfig& config) {
 /// Check the petal disguises.
 /// Time O(1), space O(1).
 inline bool petalDisguises(const PetalConfig& config) {
-    return config.id == "disguise";
+    return config.mechanics.disguise;
 }
 
 /// The sacrifice: florr's "On death, summons a mob to fight again". Worn on
@@ -2017,7 +1963,7 @@ inline constexpr const char* kSacrificePetalId = "sacrifice";
 // Check the petal is sacrifice.
 // Time O(bytes), space O(1).
 inline bool petalIsSacrifice(const PetalConfig& config) {
-    return config.id == kSacrificePetalId;
+    return config.mechanics.sacrifice;
 }
 
 /// The Champion's Crown: florr's "Gives flowers around you a Super Basic. You
@@ -2038,7 +1984,7 @@ inline constexpr const char* kChampionCrownPetalId = "champion_crown";
 // Check the petal lends basic.
 // Time O(bytes), space O(1).
 inline bool petalLendsBasic(const PetalConfig& config) {
-    return config.id == kChampionCrownPetalId;
+    return config.mechanics.lendBasic;
 }
 
 /// What the crown lends. At the crown's own tier, by the user's rule
@@ -2061,7 +2007,7 @@ inline Rarity crownLentRarity(Rarity crown) {
 /// Check the titan may forge.
 /// Time O(bytes), space O(1).
 inline bool titanMayForge(const PetalConfig& config) {
-    return !petalLendsBasic(config) && config.id != kTerminalPetalId;
+    return !petalLendsBasic(config) && !config.mechanics.randomForm;
 }
 
 /// How far a flower may stand from the crown's wearer, centre to centre, and
@@ -2123,13 +2069,11 @@ inline bool petalComesAt(const PetalConfig& config, Rarity rarity) {
 /// (antennae's magnetism, a relic's health), nor the sacrifice, whose second
 /// copy is the next death's.
 ///
-/// By id for the reason petalIsClickToUse is.
 /// Check the petal only best copy counts.
 /// Time O(bytes), space O(1).
 inline bool petalOnlyBestCopyCounts(const PetalConfig& config) {
     return petalAnchorsRing(config) || petalResistsCollisions(config) || petalDelaysDeath(config) ||
-           petalLendsBasic(config) || config.id == "cutter" || config.id == "lightning_cutter" ||
-           config.id == "observer";
+           petalLendsBasic(config) || config.mechanics.bestCopyOnly;
 }
 
 // ---------------------------------------------------------------------------
@@ -2620,19 +2564,14 @@ EquippedPetal resolveEquippedPetal(const ContentRegistry& registry, int slot, Sl
         if (!petalMimicsLeft(registry.petal(left.configIndex))) break;
     }
     std::uint16_t copied = source.configIndex;
-    if (registry.petal(copied).id == kRamPetalId) {
-        const std::uint16_t sawblade = registry.petalIndex(kSawbladePetalId);
-        if (sawblade != kInvalidIndex) copied = sawblade;
-    }
+    const auto replacement = registry.petal(copied).mechanics.mimickedAs;
+    if (replacement != kInvalidIndex) copied = replacement;
     return EquippedPetal{copied, self.rarity, source.rarity, self.scaling};
 }
 
-/// The triangle, which grows with every copy of itself on the active row
-/// (triangleStackScale). Asked by id, as the other one-petal quirks are.
-/// Check the petal stacks with copies.
-/// Time O(1), space O(1).
+/// A damage bonus for every additional copy on the active row.
 inline bool petalStacksWithCopies(const PetalConfig& config) {
-    return config.id == "triangle";
+    return config.mechanics.damagePerCopy > 0;
 }
 
 /// Slot `slot` of a flower's `loadout` as it is actually equipped. Every gameplay
@@ -2743,7 +2682,8 @@ struct ReloadScale {
     /// Apply the reload multiplier.
     /// Time O(1), space O(1).
     double apply(const PetalStats& stats, double millis) const {
-        return std::max(millis * talent, stats.minReloadMillis) * (1.0 - barCut);
+        return std::max(millis * talent, stats.minReloadMillis) *
+               (1.0 - (stats.ignoresReloadCut ? 0.0 : barCut));
     }
 };
 
@@ -2762,13 +2702,13 @@ struct ReloadScale {
 /// copy of such a petal as not loaded.
 /// Get the best copy slot.
 /// Time O(1), space O(1).
-template <class EquippedAt>
-int bestCopySlot(std::uint16_t configIndex, EquippedAt&& equippedAt) {
+template <class EquippedAt, class Matches>
+int bestMatchingSlot(EquippedAt&& equippedAt, Matches&& matches) {
     int best = -1;
     Rarity held = Rarity::Common;
     for (int i = 0; i < kLoadoutActiveSlots; ++i) {
         const EquippedPetal petal = equippedAt(i);
-        if (petal.empty() || petal.configIndex != configIndex) continue;
+        if (petal.empty() || !matches(petal.configIndex)) continue;
         // Strictly higher, so the leftmost of equal tiers keeps it.
         if (best < 0 || rarityIndex(petal.rarity) > rarityIndex(held)) {
             best = i;
@@ -2776,6 +2716,11 @@ int bestCopySlot(std::uint16_t configIndex, EquippedAt&& equippedAt) {
         }
     }
     return best;
+}
+
+template <class EquippedAt>
+int bestCopySlot(std::uint16_t configIndex, EquippedAt&& equippedAt) {
+    return bestMatchingSlot(equippedAt, [=](std::uint16_t index) { return index == configIndex; });
 }
 
 // ---------------------------------------------------------------------------
@@ -2800,8 +2745,8 @@ inline constexpr std::size_t kMaxCreationMobs = 2048;
 /// How many petal designs the registry holds room for.
 inline constexpr std::size_t kMaxCreationPetals = 1024;
 
-/// Whether a mob may drop this petal through an ordinary drop row -- what a
-/// `random` row draws from: no admin petal, no cutter, nothing handed out by a
+/// Base eligibility for mob loot. Random rows also check for a drop source
+/// or an explicit opt-in. No admin petal, no cutter, nothing handed out by a
 /// rule of its own, no magic or glitch form, no egg of a mob that lays none,
 /// and no skin-studio petal design.
 /// Check the petal is mob loot.

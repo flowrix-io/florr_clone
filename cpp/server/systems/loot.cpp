@@ -204,6 +204,7 @@ void DropTables::resolve(const ContentRegistry& content) {
 
     byMob_.assign(content.mobCount(), std::vector<Entry>{});
     bonusByMob_.assign(content.mobCount(), std::vector<Entry>{});
+    randomByMob_.clear();
     unresolved_.clear();
     dropChance_.assign(content.mobCount(), 1.0);
     for (const auto& [mobId, chance] : sourceDropChance_) {
@@ -228,6 +229,10 @@ void DropTables::resolve(const ContentRegistry& content) {
         // kNoPetal here too, as does `elemental_stick`; both are resolved
         // per copy in awardDeaths.)
         resolved.kind = source.kind;
+        if (source.kind == Kind::RandomPetal) {
+            resolved.randomMob = mobIndex;
+            randomByMob_.try_emplace(mobIndex);
+        }
         resolved.petalIndex =
             source.kind == Kind::Petal ? content.petalIndex(source.petalId) : kNoPetal;
         resolved.rarityOffset = source.rarityOffset;
@@ -280,14 +285,11 @@ void DropTables::resolve(const ContentRegistry& content) {
         }
     }
 
-    // The TypeScript registry auto-generates a guaranteed common egg row for
-    // every non-pet mob that permits eggs. It is runtime content, so it is not
-    // present in mob_drops.json and must be restored after linking.
+    // Give each eligible mob one roll for its own egg. Reuse an authored
+    // Common row if present, without touching another mob's egg rewards.
     for (std::size_t i = 0; i < content.mobCount(); ++i) {
         const MobConfig& mob = content.mob(static_cast<std::uint16_t>(i));
-        if (mob.noEggDrop || (mob.id.size() >= 4 && mob.id.compare(mob.id.size() - 4, 4, "_pet") == 0))
-            continue;
-        const std::uint16_t egg = content.petalIndex(mob.id + "_egg");
+        const std::uint16_t egg = mobEggPetal(content, mob);
         if (egg == kInvalidIndex) continue;
         auto& rows = byMob_[i];
         // Check the entry against the requested kind and petal index.
@@ -296,18 +298,15 @@ void DropTables::resolve(const ContentRegistry& content) {
             return row.kind == Kind::Petal && row.petalIndex == egg &&
                    row.rarityOffset == rarityIndex(Rarity::Common);
         });
-        if (existing != rows.end()) {
-            existing->probability = 1.0;
-        } else {
-            Entry row;
-            row.petalIndex = egg;
-            row.rarityOffset = rarityIndex(Rarity::Common);
-            row.probability = 1.0;
-            rows.insert(rows.begin(), row);
+        if (existing == rows.end()) {
+            existing = rows.emplace(rows.begin());
+            existing->petalIndex = egg;
         }
+        existing->mobEgg = true;
+        existing->probability = mobEggDropChance(mob);
     }
 
-    // Above common every row pays out, so the authored habit of giving one
+    // Above Common every authored row pays out, so the habit of giving one
     // petal two lines -- a common rose beside an uncommon one -- would leave
     // two roses on the ground per kill. They are one drop TYPE, so they fold
     // into one row here, once, rather than per corpse. Built after the egg
@@ -347,16 +346,48 @@ void DropTables::resolve(const ContentRegistry& content) {
         }
     }
 
-    // What a `random` row may turn into. A property of the content rather than
-    // of a kill, so it is derived here once: admin petals, the two cutters and
-    // the eggs of mobs that never lay one are excluded however they are
-    // authored, and every other petal is equally likely.
+    // Only named drops from game mobs establish a source. In particular, a
+    // studio design cannot unlock a petal for the rest of the game. Count
+    // generated eggs and bonus rows, but never let random rows seed each other.
+    struct Source {
+        std::uint16_t first = kInvalidIndex;
+        bool multiple = false;
+    };
+    std::vector<Source> sources(content.filePetalCount());
+    for (std::uint16_t mob = 0; mob < content.fileMobCount(); ++mob) {
+        const auto& config = content.mob(mob);
+        if (config.npc.present) continue;
+        const auto record = [&](const Entry& row) {
+            if (row.kind != Kind::Petal || row.petalIndex >= sources.size()) return;
+            if (config.minRarity > row.maxMobRarity) return;
+            if (row.probability <= 0.0 &&
+                (row.maxMobRarity < Rarity::Apex || row.universalProbability.value_or(0.0) <= 0.0))
+                return;
+            const auto& petal = content.petal(row.petalIndex);
+            if (row.fixedRarity && !petalComesAt(petal, clampRarity(row.rarityOffset))) return;
+            if (row.sameTier && !petalComesAt(petal, capDropRarity(row.maxMobRarity))) return;
+            auto& source = sources[row.petalIndex];
+            if (source.first == kInvalidIndex) source.first = mob;
+            else if (source.first != mob) source.multiple = true;
+        };
+        for (const Entry& row : byMob_[mob]) record(row);
+        for (const Entry& row : bonusByMob_[mob]) record(row);
+    }
+
+    // Build a separate pool only for mobs with a random row. Other users
+    // (daily rewards and studio mobs) have no source of their own to exclude.
     droppable_.clear();
     for (const std::uint16_t index : content.petalDisplayOrder()) {
-        if (!petalIsMobLoot(content, index)) continue;
+        if (index >= sources.size() || !petalIsMobLoot(content, index)) continue;
+        const auto& source = sources[index];
+        const auto obtainable = content.petal(index).obtainable;
+        if (!obtainable.value_or(source.first != kInvalidIndex)) continue;
         droppable_.push_back(index);
+        for (auto& [mob, pool] : randomByMob_) {
+            if (obtainable.value_or(false) || source.multiple || source.first != mob)
+                pool.push_back(index);
+        }
     }
-    basicPetal_ = content.petalIndex("basic");
 
     // What an `elemental_stick` row may turn into. Taken from the whole
     // catalogue, not from droppable_: the sticks are ownSource precisely so
@@ -413,7 +444,7 @@ std::vector<std::uint16_t> DropTables::universalPetals(std::uint16_t mobIndex) c
             (entry.bonus && entry.universalProbability.value_or(entry.probability) <= 0.0))
             return;
         if (entry.kind == Kind::RandomPetal) {
-            for (const auto petal : droppable_)
+            for (const auto petal : droppablePetals(mobIndex))
                 add(petal);
         } else if (entry.kind == Kind::ElementalStick) {
             for (const auto petal : elementalSticks_)
@@ -432,17 +463,21 @@ std::vector<std::uint16_t> DropTables::universalPetals(std::uint16_t mobIndex) c
 }
 
 // Choose a random petal.
-// Time O(1), space O(1).
-std::uint16_t DropTables::randomPetal(Rng& rng, Rarity rarity) const {
-    if (droppable_.empty()) return basicPetal_;
-    // A handful of draws, then the basic petal: with one petal in the pool
-    // held above common the first draw all but always stands.
+// Time O(petals) worst case, space O(1).
+std::uint16_t DropTables::randomPetal(Rng& rng, Rarity rarity, std::uint16_t mob) const {
+    const auto& pool = droppablePetals(mob);
+    if (pool.empty()) return kNoPetal;
     for (int draw = 0; draw < 8; ++draw) {
-        const std::uint16_t index =
-            droppable_[rng.below(static_cast<std::uint32_t>(droppable_.size()))];
-        if (content_ == nullptr || petalComesAt(content_->petal(index), rarity)) return index;
+        const auto index = pool[rng.below(static_cast<std::uint32_t>(pool.size()))];
+        if (petalComesAt(content_->petal(index), rarity)) return index;
     }
-    return basicPetal_;
+    // Sparse tiers still get a uniform draw, or nothing if the tier is empty.
+    std::uint16_t choice = kNoPetal;
+    std::uint32_t count = 0;
+    for (const auto index : pool) {
+        if (petalComesAt(content_->petal(index), rarity) && rng.below(++count) == 0) choice = index;
+    }
+    return choice;
 }
 
 // Choose a random elemental stick.
@@ -462,7 +497,7 @@ std::uint16_t DropTables::randomElementalStick(Rng& rng, Rarity rarity) const {
 std::uint16_t DropTables::petalFor(const Entry& entry, Rng& rng, Rarity rarity) const {
     switch (entry.kind) {
         case Kind::RandomPetal:
-            return randomPetal(rng, rarity);
+            return randomPetal(rng, rarity, entry.randomMob);
         case Kind::ElementalStick:
             return randomElementalStick(rng, rarity);
         case Kind::Petal:
@@ -881,9 +916,21 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
     const net::ConnectionId owner = taker != nullptr ? taker->connection : 0;
     // A bot's body carries no connection; see DropItem::humansOnly.
     if (drop->humansOnly && owner == 0) return;
+    if (nowMillis_ < drop->pickableAtMillis) return;
+    if (drop->notForModerators && playerIsModerator && playerIsModerator(player)) return;
     if (!mayPickUp(*drop, player, owner)) return;
+    // A fake pays nobody. Its claim is only so that one tick has one taker.
+    if (const SacrificeRunner* legs = world.tryGet<SacrificeRunner>(candidate);
+        legs != nullptr && legs->decoyOf != NULL_ENTITY) {
+        if (!drop->pickedUpBy.empty()) return;
+        drop->pickedUpBy.push_back(LootClaim{player, owner});
+        if (onDecoyTouched) onDecoyTouched(player);
+        commands.destroy(candidate);
+        return;
+    }
 
-    const Pickup pickup{player, drop->configIndex, drop->rarity, drop->fromBoss, at->realm};
+    const Pickup pickup{player, drop->configIndex, drop->rarity, drop->fromBoss, at->realm,
+                        world.has<SacrificeRunner>(candidate)};
     pickups_.push_back(pickup);
     if (onPickup) onPickup(pickup);
 
@@ -1031,8 +1078,7 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, st
     // Universal events also enter here as Apex, with a larger copy count.
     const bool bossAntHole = mobRarity == Rarity::Apex && content.mob(mobIndex).id == "ant_hole";
     const auto soldierEgg = bossAntHole ? content.petalIndex("soldier_ant_egg") : kNoPetal;
-    // A common mob rolls its authored rows one by one; everything above
-    // it leaves one of every drop it has, from the merged table.
+    // Common mobs roll individual rows. Higher tiers use the merged table.
     const auto& table = mobRarity == Rarity::Common ? tables_.forMob(mobIndex)
                                                     : tables_.guaranteedForMob(mobIndex, mobRarity);
     const std::uint16_t magicOrb = content.petalIndex("magic_orb");
@@ -1111,7 +1157,8 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, st
                 // is not dropped at all -- not lifted to its floor, which
                 // would turn a common spider's third eye into a legendary
                 // one.
-                if (!petalComesAt(content.petal(petalIndex), rarity)) continue;
+                if (petalIndex >= content.petalCount() ||
+                    !petalComesAt(content.petal(petalIndex), rarity)) continue;
                 // A missed full-rarity roll: one rarity down, unless the
                 // petal does not come that low, when it keeps this one.
                 if (graded && !fullRarity && rarityIndex(rarity) > 0) {
@@ -1257,25 +1304,14 @@ void LootSystem::placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, Eve
 // Roll for the table.
 // Time O(entries), space O(1) (amortized).
 void LootSystem::rollTable(const std::vector<DropTables::Entry>& table, Rarity mobRarity, Rng& rng) {
-    // Common mobs roll every row independently, so they can never beat the
-    // full set a rarer mob hands out -- and a common kill can still leave
-    // nothing at all.
-    if (mobRarity == Rarity::Common) {
-        for (const DropTables::Entry& entry : table) {
-            if (rarityIndex(mobRarity) < rarityIndex(entry.minMobRarity)) continue;
-            if (rng.chance(entry.probability)) selected_.push_back(&entry);
-        }
-        return;
-    }
-
-    // Every mob above common leaves one of every drop it has. Nothing is
-    // rolled here: above unusual `probability` is spent in pickFeatured on
-    // WHICH row is the graded drop, so a low-probability row is not a rare
-    // drop any more, it is a reliably WEAK one. The table handed in is the
-    // merged one, so two authored lines naming one petal are one drop rather
-    // than two.
-    for (const DropTables::Entry& entry : table)
+    // Roll the egg once per looter, before the featured draw and boss copies.
+    // Above Common the other rows are guaranteed and already tier-filtered.
+    for (const DropTables::Entry& entry : table) {
+        if (rarityIndex(mobRarity) < rarityIndex(entry.minMobRarity)) continue;
+        if ((mobRarity == Rarity::Common || entry.mobEgg) && !rng.chance(entry.probability))
+            continue;
         selected_.push_back(&entry);
+    }
 }
 
 // Pick the featured.
@@ -1291,11 +1327,11 @@ std::size_t LootSystem::pickFeatured(Rng& rng) const {
     if (selected_.empty()) return 0;
     double total = 0.0;
     for (const DropTables::Entry* entry : selected_)
-        total += entry->probability;
+        total += entry->featuredWeight();
     if (total <= 0.0) return selected_.size() - 1;
     double roll = rng.unit() * total;
     for (std::size_t i = 0; i < selected_.size(); ++i) {
-        roll -= selected_[i]->probability;
+        roll -= selected_[i]->featuredWeight();
         if (roll <= 0.0) return i;
     }
     return selected_.size() - 1;

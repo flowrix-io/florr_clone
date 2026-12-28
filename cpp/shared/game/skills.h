@@ -47,6 +47,8 @@ enum class SkillId : std::uint8_t {
     /// shots alike -- and nothing else: their direct damage stays the Damage
     /// branch's.
     Poison,
+    /// Speeds up the flower's petal ring at its chosen rotation setting.
+    PetalRotation,
     Count,
 };
 
@@ -59,19 +61,22 @@ inline constexpr int kSkillCount = static_cast<int>(SkillId::Count);
 inline constexpr std::array<const char*, kSkillCount> kSkillKeys = {
     "damage",   "petalHealth",  "playerHealth", "healingMultiplier", "absorbing",
     "reload",   "secondChance", "petHealth",    "duplicator",        "magnetism",
-    "prestige", "luck",         "poison",
+    "prestige", "luck",         "poison",       "petalRotation",
 };
 
 inline constexpr std::array<const char*, kSkillCount> kSkillLabels = {
     "Damage",     "Petal Health", "Flower Health", "Healing",  "Absorption", "Reload", "Second Chance",
-    "Pet Health", "Duplicator",   "Magnetism",     "Prestige", "Luck",       "Poison",
+    "Pet Health", "Duplicator",   "Magnetism",     "Prestige", "Luck",       "Poison", "Petal Rotation",
 };
 
-/// How many tiers each branch has. Six of them stop short of the full
-/// ladder: Healing tops out at epic, Reload at eternal (no apex tier to buy),
-/// the three forks -- Second Chance, Duplicator, Magnetism -- after two or
-/// three tiers, and Prestige is a single node. None reaches past the ladder:
-/// universal is a petal tier, not a talent one.
+/// Speed relative to the equipped ring, from Common through Mythic.
+inline constexpr std::array<double, rarityIndex(Rarity::Mythic) + 1> kPetalRotationSkillScale = {
+    1.10, 1.25, 1.50, 2.0, 2.5, 3.0,
+};
+
+/// Healing ends at Epic, Petal Rotation at Mythic and Reload at Eternal.
+/// The three forks have two or three tiers each and Prestige is a single node.
+/// No branch goes beyond Apex.
 inline constexpr std::array<int, kSkillCount> kSkillTiers = {
     kLadderRarityCount,
     kLadderRarityCount,
@@ -86,6 +91,7 @@ inline constexpr std::array<int, kSkillCount> kSkillTiers = {
     1,
     kLadderRarityCount,
     kLadderRarityCount,
+    static_cast<int>(kPetalRotationSkillScale.size()),
 };
 
 /// What one tier costs in talent points. Steep at the top, so the last tiers
@@ -95,7 +101,7 @@ inline constexpr std::array<int, kLadderRarityCount> kTierCost = {
 };
 
 /// The utility branches -- Petal Health, Flower Health, Pet Health, Healing,
-/// Absorption and Luck -- on a cheaper ladder (talent rebalance, 2026-12-15).
+/// Absorption, Luck and Petal Rotation -- on a cheaper ladder.
 /// Full Damage and full Reload took every point most players had, and nothing
 /// else on the tree was worth what it cost next to them. Every entry is at or
 /// under the ladder's, so no tree already bought ever costs MORE than it did:
@@ -107,7 +113,7 @@ inline constexpr std::array<int, kLadderRarityCount> kUtilityTierCost = {
 inline constexpr bool isUtilityBranch(SkillId id) {
     return id == SkillId::PetalHealth || id == SkillId::PlayerHealth ||
            id == SkillId::PetHealth || id == SkillId::Healing || id == SkillId::Absorbing ||
-           id == SkillId::Luck;
+           id == SkillId::Luck || id == SkillId::PetalRotation;
 }
 
 /// The Duplicator branch is priced on its own: Duplicator 15, Triplicator 20.
@@ -269,14 +275,14 @@ inline constexpr std::array<double, kLadderRarityCount> kAbsorbSkillScale = {
 /// Applied to petal COOLDOWNS, and the only table that shrinks its input: a
 /// reload is a wait, so the branch is worth having when the number goes DOWN.
 /// Geometric like the absorb curve, so every step is worth the same proportion
-/// of the last. The branch stops at eternal (0.292); the apex entry is there
-/// only because every table spans the ladder, and no tree can reach it.
+/// of the last. The branch stops at eternal (0.292), so no tree can reach
+/// the apex entry.
 inline constexpr std::array<double, kLadderRarityCount> kReloadSkillScale = {
     0.93, 0.857, 0.735, 0.630, 0.540, 0.463, 0.397, 0.340, 0.292, 0.25,
 };
 
 /// Luck points the Luck branch adds to a Dice petal's roll, each tier
-/// replacing the one below. A point is worth kDiceChancePerLuck (4%) on top
+/// replacing the one below. A point adds the configured critChancePerLuck on top
 /// of the dice's own 5%, so apex rolls the 35x one swing in five.
 inline constexpr std::array<double, kLadderRarityCount> kLuckSkillBonus = {
     0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0,
@@ -293,8 +299,10 @@ inline constexpr const std::array<double, kLadderRarityCount>& kPoisonSkillScale
 /// is a corrupt record, and a corrupt record must not grant a bonus.
 /// Look up the scale at the given position.
 /// Time O(1), space O(1).
-inline double scaleAt(const std::array<double, kLadderRarityCount>& table, int tier) {
-    return (tier >= 0 && tier < kLadderRarityCount) ? table[static_cast<std::size_t>(tier)] : 1.0;
+template <std::size_t N>
+inline double scaleAt(const std::array<double, N>& table, int tier) {
+    const auto index = static_cast<std::size_t>(tier);
+    return index < N ? table[index] : 1.0;
 }
 
 /// One account's tree.
@@ -356,6 +364,10 @@ struct SkillSet {
     /// Calculate the poison scale.
     /// Time O(1), space O(1).
     double poisonScale() const { return scaleAt(kPoisonSkillScale, level(SkillId::Poison)); }
+
+    double petalRotationScale() const {
+        return scaleAt(kPetalRotationSkillScale, level(SkillId::PetalRotation));
+    }
 
     /// True when `id` may be bought: always for a branch off the flower, and
     /// for a fork once its parent has reached the tier it hangs off.

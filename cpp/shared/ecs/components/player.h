@@ -23,6 +23,7 @@ struct PlayerTag {};
 struct PlayerInput {
     net::InputFrame current;
     // Server-only state. Not read from InputFrame or replicated to clients.
+    double petalSpinFraction = 1.0; ///< /rot-speed setting within the base speed range
     bool adminPhase = false;
     Vec2 phaseSafePosition;
     Realm phaseSafeRealm = Realm::Overworld;
@@ -59,6 +60,26 @@ struct PlayerInput {
         stillMillis = 0;
         stillMoveAngle = current.moveAngle;
         stillMoveStrength = current.moveStrength;
+    }
+
+    /// Steering moves here from `other`, a half of the same person's flower: the
+    /// controls held and the AFK clock come along, so a switch is no movement.
+    /// Take over the controls.
+    /// Time O(1), space O(1).
+    void takeOver(const PlayerInput& other) {
+        current.moveAngle = other.current.moveAngle;
+        current.moveStrength = other.current.moveStrength;
+        stillMillis = other.stillMillis;
+        stillMoveAngle = other.stillMoveAngle;
+        stillMoveStrength = other.stillMoveStrength;
+    }
+
+    /// The half nobody is steering is still for as long as its person is.
+    /// Share the AFK clock.
+    /// Time O(1), space O(1).
+    void restWith(const PlayerInput& steered) {
+        stillMillis = steered.stillMillis;
+        stillMoveStrength = 0;
     }
 };
 

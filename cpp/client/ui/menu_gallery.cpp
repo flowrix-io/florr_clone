@@ -31,6 +31,7 @@
 #include "client/ui/text.h"
 #include "shared/core/json.h"
 #include "shared/game/config.h"
+#include "shared/game/mob_drops.h"
 
 namespace flix {
 
@@ -168,10 +169,6 @@ constexpr Rarity galleryRarity(int column) {
     return column < kLadderRarityCount ? static_cast<Rarity>(column) : Rarity::Universal;
 }
 constexpr int kDropTiers = rarityIndex(kTopDropRarity) + 1;
-/// What an apex kill drops of every row (LootSystem's `copies`).
-constexpr int kApexDropCopies = 10;
-/// And a Universal encounter's: three apex batches (kUniversalDropCopies).
-constexpr int kUniversalDropCopies = 3 * kApexDropCopies;
 
 constexpr double kGridWidth = kTierColumns * kCell + (kTierColumns - 1) * kGridGap;
 constexpr double kCardWidth = kGridWidth + kPad * 2.0 + kScrollbarWidth + 4.0 + kGridSlack;
@@ -235,6 +232,7 @@ struct DropDef {
     std::string itemType;
     Rarity rarity = Rarity::Common;
     double probability = 0;
+    bool mobEgg = false;
     int maxQuantity = 1;
     /// kInvalidIndex for anything that is not a petal, which is exactly the
     /// set of drops the browser build has no icon for either.
@@ -253,6 +251,11 @@ struct DropDef {
     /// A bonus row's own chance on a Universal encounter, where it names one
     /// (`universalProbability`); its `probability` otherwise.
     std::optional<double> universalProbability;
+};
+
+struct MobDropTable {
+    std::vector<DropDef> rows;
+    double fullRarityChance = 1.0;
 };
 
 /// The staged content directory.
@@ -331,8 +334,8 @@ const MobRows& mobRows() {
 
 // Load the drop tables.
 // Time O(n^3 + T), space O(bytes + S) (amortized).
-std::vector<std::vector<DropDef>> loadDropTables() {
-    std::vector<std::vector<DropDef>> byMob(content().mobCount());
+std::vector<MobDropTable> loadDropTables() {
+    std::vector<MobDropTable> byMob(content().mobCount());
     Json root;
     std::string error;
     if (!Json::parseFile(dataDirectory() + "/mob_drops.json", root, error)) return byMob;
@@ -343,6 +346,7 @@ std::vector<std::vector<DropDef>> loadDropTables() {
         if (index >= byMob.size()) continue;
         const Json& drops = root[mobId]["drops"];
         if (!drops.isArray()) continue;
+        byMob[index].fullRarityChance = clamp(root[mobId]["fullRarityChance"].asDouble(1.0), 0.0, 1.0);
         for (const Json& entry : drops.items()) {
             DropDef def;
             def.type = entry["type"].asString("petal");
@@ -368,40 +372,29 @@ std::vector<std::vector<DropDef>> loadDropTables() {
                     if (petalIsElementalStick(content().petal(petal))) def.pool.push_back(petal);
                 }
             }
-            byMob[index].push_back(std::move(def));
+            byMob[index].rows.push_back(std::move(def));
         }
     }
 
-    // The guaranteed common egg is runtime content, generated per mob rather
-    // than authored, so mob_drops.json does not hold it -- see
-    // DropTables::resolve, which builds the same row on the server. It has to
-    // be here too: above unusual a row's probability is its WEIGHT in the
-    // draw for which item the kill is graded on, and leaving out the heaviest
-    // row of all would overstate every other row on the card.
+    // Mirror DropTables::resolve, including the egg roll before the featured draw.
     for (std::size_t i = 0; i < byMob.size(); ++i) {
         const MobConfig& mob = content().mob(static_cast<std::uint16_t>(i));
-        if (mob.noEggDrop || (mob.id.size() >= 4 && mob.id.compare(mob.id.size() - 4, 4, "_pet") == 0))
-            continue;
-        const std::string eggId = mob.id + "_egg";
-        const std::uint16_t egg = content().petalIndex(eggId);
+        const std::uint16_t egg = mobEggPetal(content(), mob);
         if (egg == kInvalidIndex) continue;
-        std::vector<DropDef>& rows = byMob[i];
+        std::vector<DropDef>& rows = byMob[i].rows;
         // Check the entry against the requested petal index and rarity.
         // Callback time O(1), space O(1).
         auto existing = std::find_if(rows.begin(), rows.end(), [&](const DropDef& row) {
-            return row.petalIndex == egg && row.rarity == Rarity::Common;
+            return !row.bonus && row.petalIndex == egg && row.rarity == Rarity::Common;
         });
-        if (existing != rows.end()) {
-            existing->probability = 1.0;
-            continue;
+        if (existing == rows.end()) {
+            existing = rows.emplace(rows.begin());
+            existing->type = "petal";
+            existing->itemType = mob.id + "_egg";
+            existing->petalIndex = egg;
         }
-        DropDef def;
-        def.type = "petal";
-        def.itemType = eggId;
-        def.rarity = Rarity::Common;
-        def.probability = 1.0;
-        def.petalIndex = egg;
-        rows.insert(rows.begin(), std::move(def));
+        existing->mobEgg = true;
+        existing->probability = mobEggDropChance(mob);
     }
     return byMob;
 }
@@ -410,9 +403,9 @@ std::vector<std::vector<DropDef>> loadDropTables() {
 /// resolved indices cannot go stale.
 /// Get the mob drop table.
 /// Time O(T), space O(S) (including loadDropTables()).
-const std::vector<DropDef>& mobDropTable(std::uint16_t mobIndex) {
-    static const std::vector<std::vector<DropDef>> tables = loadDropTables();
-    static const std::vector<DropDef> kNone;
+const MobDropTable& mobDropTable(std::uint16_t mobIndex) {
+    static const std::vector<MobDropTable> tables = loadDropTables();
+    static const MobDropTable kNone;
     return mobIndex < tables.size() ? tables[mobIndex] : kNone;
 }
 
@@ -478,10 +471,10 @@ struct DropRow {
 /// Mirrors the server drop pipeline so the tooltip shows real rates.
 ///
 /// A common mob rolls each authored row on its own at the listed probability;
-/// an unusual one hands out its whole table. Both keep the row's authored
-/// rarity and branch into the upgrade/downgrade split. Every mob above that
-/// also drops one of EVERY item it has -- two authored lines naming the same
-/// item merge first, as the server merges them -- but only ONE of those rows
+/// an unusual one hands out all regular rows. Both keep the row's authored
+/// rarity and branch into the upgrade/downgrade split. Above Common, rows for
+/// one item merge, and the mob's own egg still rolls at its listed chance.
+/// Above Uncommon only ONE of the resulting rows
 /// is the kill's graded drop, drawn weighted by probability and landing a
 /// tier below the mob 90% of the time. The rest are chaff, flat at two tiers
 /// down. Every graded outcome is then clamped up to the mob's rarity floor;
@@ -495,8 +488,8 @@ struct DropRow {
 std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
                                      std::array<bool, kDropTiers>& usedTiers, bool universal = false) {
     std::vector<DropRow> rows;
-    const std::vector<DropDef>& fullTable = mobDropTable(mobIndex);
-    if (fullTable.empty()) return rows;
+    const MobDropTable& fullTable = mobDropTable(mobIndex);
+    if (fullTable.rows.empty()) return rows;
     // Bonus rows are rolled apart from the table (see addBonusRows below), so
     // they neither weigh in its draw nor count among its rows.
     std::vector<const DropDef*> table;
@@ -504,7 +497,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     const int tier = rarityIndex(mobRarity);
     // Match the server's tier-specific merge: locked rows contribute neither
     // a visible drop nor weight in the featured draw of eligible rows.
-    for (const DropDef& drop : fullTable) {
+    for (const DropDef& drop : fullTable.rows) {
         if (tier < rarityIndex(drop.minMobRarity) || tier > rarityIndex(drop.maxMobRarity)) continue;
         (drop.bonus ? bonusRows : table).push_back(&drop);
     }
@@ -554,10 +547,8 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
         usedTiers[static_cast<std::size_t>(column)] = true;
     };
 
-    // An apex kill drops TEN of every row (LootSystem's `copies`), each copy
-    // graded on its own. The squares quote ONE copy -- so a row still adds up
-    // to 100% like every other mob's -- and the tile carries an x10 badge
-    // (kApexDropCopies) for the rest.
+    // The squares quote one copy. The tile carries the batch size, and the
+    // probabilities sum to the chance of getting the batch.
 
     // One graded drop: the mutually exclusive upgrade/downgrade split around
     // its base, every branch held up to the mob's floor. Branches the floor
@@ -603,7 +594,19 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
         for (int column = 0; column < kDropTiers; ++column) {
             const double chance = std::min(1.0, perCopy[static_cast<std::size_t>(column)] / 100.0);
             if (chance <= 0) continue;
-            push(drop, static_cast<Rarity>(column), baseProb * 100.0 * chance);
+            // Hel's full-rarity roll applies to graded eggs and regular items
+            // after the floor. Keep the original tier if the lower one is invalid.
+            const Rarity rarity = static_cast<Rarity>(column);
+            const double percent = baseProb * 100.0 * chance;
+            if (!universal && !drop.bonus && fullTable.fullRarityChance < 1.0 && column > 0 &&
+                drop.petalIndex != kInvalidIndex &&
+                petalComesAt(content().petal(drop.petalIndex), rarity) &&
+                petalComesAt(content().petal(drop.petalIndex), tierBelow(rarity))) {
+                push(drop, tierBelow(rarity), percent * (1.0 - fullTable.fullRarityChance));
+                push(drop, rarity, percent * fullTable.fullRarityChance);
+            } else {
+                push(drop, rarity, percent);
+            }
         }
     };
 
@@ -660,34 +663,51 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
         }
     }
 
-    // An unusual mob grades every row it hands out, so there is no draw and
-    // no chaff -- the whole table pays out at its authored rarity.
-    if (tier == rarityIndex(Rarity::Uncommon)) {
-        for (const auto& [drop, probability] : merged)
-            outcomes(drop->rarity, 1.0, *drop);
+    // Uncommon grades every successful row. Universal events also pay every
+    // successful row alike, with a guaranteed Eternal portion in each batch.
+    if (tier == rarityIndex(Rarity::Uncommon) || universal) {
+        const double guaranteed =
+            universal ? double(kUniversalGuaranteedEternalCopies) / kUniversalDropCopies : 0.0;
+        for (const auto& [drop, probability] : merged) {
+            const double chance = drop->mobEgg ? probability : 1.0;
+            push(*drop, Rarity::Eternal, chance * guaranteed * 100.0);
+            outcomes(drop->rarity, chance * (1.0 - guaranteed), *drop);
+        }
         addBonusRows();
         return rows;
     }
 
-    double totalWeight = 0;
-    for (const auto& [drop, probability] : merged)
-        totalWeight += probability;
+    // A successful egg has weight one in the draw. The other rows divide
+    // all remaining featured outcomes, including kills with no egg.
+    double eggChance = 0.0;
+    double otherWeight = 0.0;
+    const DropDef* lastOther = nullptr;
+    for (const auto& [drop, probability] : merged) {
+        if (drop->mobEgg) {
+            eggChance = probability;
+        } else {
+            otherWeight += probability;
+            lastOther = drop;
+        }
+    }
+    const double eggShare = eggChance / (1.0 + otherWeight);
 
     // Stepped by INDEX rather than through tierBelow() twice, which cannot
     // walk down from a tier the drop grid has no column for -- apex.
     const Rarity chaff = clampRarity(std::max(0, tier - 2));
     for (const auto& [drop, probability] : merged) {
         // The chance this is the row the kill is graded on.
-        const double share = totalWeight > 0 ? probability / totalWeight : 0.0;
+        const double otherShare = otherWeight > 0.0 ? probability / otherWeight
+                                                    : (drop == lastOther ? 1.0 : 0.0);
+        const double share = drop->mobEgg ? eggShare : (1.0 - eggShare) * otherShare;
         const Rarity lower = clampRarity(std::min(tier - 1, kDropTiers - 1));
         outcomes(lower, share * 0.9, *drop);
         outcomes(drop->rarity, share * 0.1, *drop);
-        // Every kill this row is NOT the graded drop, it still drops -- as
-        // chaff, which the floor above deliberately does not reach. A super's
-        // climbs a tier at chaffUpgradeChance.
+        // Only rows that actually dropped can become chaff.
+        const double chaffShare = (drop->mobEgg ? eggChance : 1.0) - share;
         const double chaffUp = chaffUpgradeChance(mobRarity);
-        push(*drop, chaff, (1.0 - share) * 100.0 * (1.0 - chaffUp));
-        if (chaffUp > 0.0) push(*drop, lower, (1.0 - share) * 100.0 * chaffUp);
+        push(*drop, chaff, chaffShare * 100.0 * (1.0 - chaffUp));
+        if (chaffUp > 0.0) push(*drop, lower, chaffShare * 100.0 * chaffUp);
     }
     addBonusRows();
     return rows;
@@ -731,8 +751,7 @@ void drawDropCard(Canvas& canvas, const SpriteCache& sprites, double cellX, doub
         tile.petalIndex = cell.drop->pool[step % cell.drop->pool.size()];
     }
     tile.rarity = rarity;
-    const int count = std::max(1, cell.drop->maxQuantity) * copies;
-    if (count > 1) tile.badge = "x" + std::to_string(count);
+    if (copies > 1) tile.badge = "x" + std::to_string(copies);
     tile.timeSeconds = timeSeconds;
     // Inside the mob's own tooltip: a box over a box.
     tile.tooltip = false;
@@ -1004,10 +1023,14 @@ void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds
                 // as an empty frame.
                 const DropCell& square = rows[r].cells[static_cast<std::size_t>(columns[i])];
                 if (square.drop == nullptr) continue;
-                const int copies = square.drop->fixedRarity      ? 1
-                                   : rarity == Rarity::Universal ? kUniversalDropCopies
-                                   : rarity == Rarity::Apex      ? kApexDropCopies
-                                                                 : 1;
+                int copies = 1;
+                if (!square.drop->fixedRarity && universal) {
+                    copies = square.drop->bonus ? kUniversalBonusCopies : kUniversalDropCopies;
+                } else if (!square.drop->fixedRarity && rarity == Rarity::Apex) {
+                    copies = kApexDropCopies;
+                    if (config.id == "ant_hole" && square.drop->itemType == "soldier_ant_egg")
+                        copies *= square.drop->maxQuantity;
+                }
                 drawDropCard(card, sprites, cellX, rowY, clampRarity(columns[i]), square, copies,
                              timeSeconds);
             }

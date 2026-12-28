@@ -259,6 +259,17 @@ class ByteReader {
         return out;
     }
 
+    /// Borrow the next n bytes for the lifetime of the input frame.
+    const std::byte* take(std::size_t n) {
+        if (n > remaining()) {
+            failed_ = true;
+            return nullptr;
+        }
+        const auto* data = rest();
+        pos_ += n;
+        return data;
+    }
+
     // Read a position.
     // Time O(1), space O(1).
     Vec2 position() {

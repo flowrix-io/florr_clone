@@ -428,6 +428,7 @@ class Listener {
     /// from, which is where the client build sits. Ignored natively, which
     /// serves no files at all.
     std::string webRoot;
+    void setClusterHosts(const std::string& hosts) { web::setClusterHosts(listenFd_, hosts); }
 
   private:
     // Accept the pending.
@@ -507,8 +508,8 @@ class Dialer {
     /// net/websocket.h; on the web, web::connect's `link`). It is Connected,
     /// and announced, once the upgrade has been answered.
     bool serverLink = false;
-    /// A WebSocket at this path instead, plain the same way (`serverLink` wins
-    /// over it): the gateway's check that a server's domain reaches it
+    /// A WebSocket at this path instead (`serverLink` wins over it):
+    /// the gateway's check that a server's domain reaches it
     /// (/reach). Empty for a player's connection.
     std::string webSocketPath;
     /// That WebSocket over TLS (wss): through Cloudflare, as a player's page

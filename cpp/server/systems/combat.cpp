@@ -44,9 +44,6 @@ constexpr unsigned markBit(Element element) {
 constexpr double kElementMarkMillis = 4000.0;
 /// How long a mob goes on after a Honey's flower once it is out of its reach.
 constexpr double kHoneyLureMillis = 30000.0;
-/// How far round its flower a Honey draws mobs in from, by tier.
-constexpr double kHoneyLureBaseRadius = 400.0;
-constexpr double kHoneyLureRadiusPerRarity = 50.0;
 /// The lure lasts far longer than this, so it is not swept for every tick.
 constexpr double kHoneySweepMillis = 250.0;
 constexpr double kReactionMillis = 5000.0;
@@ -464,6 +461,29 @@ bool mobsDoing(const World& world, Entity e) {
             return true;
         }
         if (world.has<PlayerTag>(current)) return false;
+        const Projectile* shot = world.tryGet<Projectile>(current);
+        current = shot != nullptr ? shot->owner : ownerOf(world, current);
+    }
+    return false;
+}
+
+/// Whether `e` is the doing of a wild Eternal or anything above it -- its body,
+/// a seat on its ring, or a shot or field it put out: any hit of theirs breaks a
+/// moon outright.
+/// Check the hit breaks moons.
+/// Time O(1), space O(1).
+bool breaksMoons(const World& world, Entity e) {
+    Entity current = e;
+    for (int hop = 0; hop < kMaxOwnerHops && current != NULL_ENTITY; ++hop) {
+        if (!world.isAlive(current) || world.has<PlayerTag>(current) || world.has<Pet>(current)) return false;
+        if (const MobRingPetal* seat = world.tryGet<MobRingPetal>(current)) {
+            current = seat->mob;
+            continue;
+        }
+        if (world.has<MobTag>(current)) {
+            const MobType* type = world.tryGet<MobType>(current);
+            return type != nullptr && rarityIndex(type->rarity) >= rarityIndex(Rarity::Eternal);
+        }
         const Projectile* shot = world.tryGet<Projectile>(current);
         current = shot != nullptr ? shot->owner : ownerOf(world, current);
     }
@@ -1256,6 +1276,10 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     if (amount > 0.0 && !sharingColonyHit_ && !sharingRelicHit_ &&
         (world.has<PetalInstance>(victim) || world.has<Pet>(victim))) {
         amount *= petalSideMobScale(world, source);
+        // A moon is no wall against a boss, whatever health it has.
+        if (world.has<RingAnchor>(victim) && breaksMoons(world, source)) {
+            amount = std::max(amount, world.get<Health>(victim).current);
+        }
     }
 
     Element element = elemental.damage;
@@ -1464,9 +1488,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     //
     // Direct only, for the reason armour is: three charges would be gone in a
     // tenth of a second to a sliver of poison drip.
-    if (!execution && directPlayerHit && amount > 0.0 && spendWardCharge(world, victim)) {
-        amount *= kNazarHitScale;
-    }
+    if (!execution && directPlayerHit && amount > 0.0) amount *= spendWardCharge(world, victim);
 
     // A shield is extra HP laid over the flower's own: it takes the damage
     // first and runs down as it does, and only what it could not hold reaches
@@ -2725,9 +2747,9 @@ Entity CombatSystem::reflectionTarget(const World& world, Entity source) {
 
 // Get the roll dice damage.
 // Time O(1), space O(1).
-double CombatSystem::rollDiceDamage(double amount, double chance) {
+double CombatSystem::rollDiceDamage(double amount, double chance, double multiplier) {
     if (!(chance > 0.0) || !(amount > 0.0)) return amount;
-    return rng_.chance(std::min(1.0, chance)) ? amount * kDiceDamageScale : amount;
+    return rng_.chance(std::min(1.0, chance)) ? amount * multiplier : amount;
 }
 
 // Get the roll glitch damage.
@@ -2759,19 +2781,19 @@ bool CombatSystem::rollDodge(World& world, Entity victim, double nowMillis, Dama
 
 // Spend the ward charge.
 // Time O(slots), space O(1).
-bool CombatSystem::spendWardCharge(World& world, Entity flower) {
+double CombatSystem::spendWardCharge(World& world, Entity flower) {
     const Loadout* loadout = world.tryGet<Loadout>(flower);
-    if (loadout == nullptr) return false;
+    if (loadout == nullptr) return 1.0;
     // One nazar answers per hit, in ring order: a second is more charges, not
     // a deeper cut. A flat one is the petal system's to retire next tick.
     for (const Entity petal : loadout->spawned) {
         PetalInstance* instance = world.tryGet<PetalInstance>(petal);
-        if (instance == nullptr || !instance->wardsOwnerHits || instance->charges == 0) continue;
+        if (instance == nullptr || instance->wardHitScale >= 1 || instance->charges == 0) continue;
         if (world.has<Dead>(petal)) continue;
         --instance->charges;
-        return true;
+        return instance->wardHitScale;
     }
-    return false;
+    return 1.0;
 }
 
 // Get the soak into cotton.
@@ -3407,11 +3429,6 @@ void CombatSystem::poisonFieldOwner(World& world, const FieldSource& field, doub
 // Gather the auras.
 // Time O(n^3), space O(bytes).
 void CombatSystem::gatherAuras(World& world, const ContentRegistry& content) {
-    // One name lookup for the whole pass. The registry is a hash map and every
-    // flower would otherwise pay for it once per equipped slot.
-    const std::uint16_t raindrop = content.petalIndex("raindrop");
-    if (raindrop == kNoPetal) return;
-
     // Collect matching auras.
     // Callback time O(items * bytes), space O(bytes) (amortized).
     queries_->auras.each([&](Entity e, PlayerTag&, Loadout& loadout, Transform& transform) {
@@ -3420,19 +3437,21 @@ void CombatSystem::gatherAuras(World& world, const ContentRegistry& content) {
         // number of each rather than the better petal's pair.
         double bestDamage = 0;
         double bestRadius = 0;
+        double interval = 0;
+        ElementalHit elemental;
         for (int i = 0; i < kLoadoutActiveSlots; ++i) {
             // Resolved, so a mimic beside a raindrop is one at the mimic's tier.
             const EquippedPetal slot = equippedPetal(content, loadout, i);
-            if (slot.configIndex != raindrop) continue;
-            // A broken raindrop's field switches off until the slot reloads,
-            // and raindrop reloads slowly, so this is a visible outage rather
-            // than a technicality.
-            if (loadout.slots[static_cast<std::size_t>(i)].broken) continue;
-            bestDamage =
-                std::max(bestDamage, content.petalStats(raindrop, slot.rarity, slot.scaling).damage);
-            bestRadius =
-                std::max(bestRadius, kRaindropAuraBaseRadius +
-                                         ladderIndex(slot.rarity) * kRaindropAuraRadiusPerRarity);
+            if (slot.empty() || loadout.slots[static_cast<std::size_t>(i)].broken) continue;
+            const auto& config = content.petal(slot.configIndex);
+            if (config.mechanics.auraRadius <= 0) continue;
+            const double damage = content.petalStats(slot.configIndex, slot.rarity, slot.scaling).damage;
+            if (damage > bestDamage) {
+                bestDamage = damage;
+                elemental = config.elementalHit();
+                interval = config.mechanics.auraIntervalMs;
+            }
+            bestRadius = std::max(bestRadius, config.mechanics.auraReach(slot.rarity));
         }
         if (bestRadius <= 0.0 || bestDamage <= 0.0) return;
 
@@ -3441,7 +3460,7 @@ void CombatSystem::gatherAuras(World& world, const ContentRegistry& content) {
         const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(e);
         auras_.push_back({e, transform.position, bestRadius,
                           bestDamage * (modifiers != nullptr ? modifiers->petalDamageScale : 1.0),
-                          transform.realm, content.petal(raindrop).elementalHit()});
+                          transform.realm, elemental, interval});
     });
 }
 
@@ -3477,7 +3496,7 @@ void CombatSystem::resolveAuras(World& world, const SpatialGrid& grid, double no
             // the reference stamps it: dwelling in the field costs a chip every
             // 500 ms rather than one on every tick of contact.
             world.ensure<AuraCooldowns>(aura.player)
-                .hits.arm(victim, nowMillis + kRaindropAuraDamageIntervalMillis);
+                .hits.arm(victim, nowMillis + aura.intervalMs);
             applyDamage(world, victim, aura.player, aura.damage, nowMillis, DamageKind::Direct,
                         aura.elemental);
         }
@@ -3493,8 +3512,6 @@ void CombatSystem::lureToHoney(World& world, const SpatialGrid& grid, const Cont
         return;
     }
     nextHoneySweepMillis_ = nowMillis + kHoneySweepMillis;
-    const std::uint16_t honey = content.petalIndex("honey");
-    if (honey == kNoPetal) return;
 
     honeys_.clear();
     // Collect the flowers with a Honey out, each at its best one's reach.
@@ -3503,11 +3520,10 @@ void CombatSystem::lureToHoney(World& world, const SpatialGrid& grid, const Cont
         double radius = 0;
         for (int i = 0; i < kLoadoutActiveSlots; ++i) {
             const EquippedPetal slot = equippedPetal(content, loadout, i);
-            if (slot.configIndex != honey) continue;
-            // Eaten or broken, it draws nothing until it reloads.
-            if (loadout.slots[static_cast<std::size_t>(i)].broken) continue;
-            radius = std::max(radius, kHoneyLureBaseRadius +
-                                          ladderIndex(slot.rarity) * kHoneyLureRadiusPerRarity);
+            if (slot.empty() || loadout.slots[static_cast<std::size_t>(i)].broken) continue;
+            const auto& m = content.petal(slot.configIndex).mechanics;
+            if (m.lureRadius <= 0) continue;
+            radius = std::max(radius, m.lureRadius + ladderIndex(slot.rarity) * m.lureRadiusPerTier);
         }
         if (radius > 0.0) honeys_.push_back({e, transform.position, radius, transform.realm});
     });
@@ -3717,7 +3733,7 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         source.hitIntervalMillis = stats.damageIntervalMillis;
         source.hitIntervalPerVictim = config.damageCooldownPerMob;
         source.knockback = stats.knockback;
-        source.rarityShove = config.id == "jelly";
+        source.rarityShove = config.mechanics.rarityShove;
         source.poisonPerSecond = stats.poisonPerSecond;
         source.poisonDurationMillis = stats.poisonDurationMillis;
         source.slowFactor = stats.slowFactor;
@@ -3740,8 +3756,8 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
             config.projectileReflection.present ? stats.reflectionDamageCap : 0.0;
         source.isLoose = loose;
         source.hitKind = petalHitKind(content, petal.configIndex);
-        source.fromJelly = config.id == "jelly";
-        source.fromHoney = config.id == "honey";
+        source.fromJelly = config.mechanics.rarityShove;
+        source.fromHoney = config.mechanics.lureRadius > 0;
         source.elemental = config.elementalHit();
         // A shooter touching with a petal it has not shot. One that deals
         // nothing that way must not set off a reaction either.
@@ -3750,9 +3766,9 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         // A tomato hits harder the longer it has been out; a reload starts it
         // over, since the reload is a new petal.
         if (petalGrowsOverTime(config)) {
-            source.damage *= tomatoGrowth(nowMillis - petal.spawnedAtMillis);
+            source.damage *= config.mechanics.damageGrowth(nowMillis - petal.spawnedAtMillis);
         }
-        if (petalShredsShots(config)) source.shotDamageScale = kPlankShotDamageScale;
+        source.shotDamageScale = config.mechanics.shotDamageScale;
         if (petalRollsDice(config)) {
             const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(petal.owner);
             const double luck = modifiers != nullptr ? modifiers->luck : kNeutralSpawnLuck;
@@ -3760,12 +3776,12 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
             // to PlayerModifiers::luck, which spawns and drops also read.
             const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(petal.owner);
             const double talentLuck = tree != nullptr ? tree->skills.diceLuckBonus() : 0.0;
-            source.diceChance =
-                kDiceChance +
-                kDiceChancePerLuck * (std::max(0.0, luck - kNeutralSpawnLuck) + talentLuck);
+            source.diceChance = config.mechanics.critChance + config.mechanics.critChancePerLuck *
+                                    (std::max(0.0, luck - kNeutralSpawnLuck) + talentLuck);
+            source.diceMultiplier = config.mechanics.critMultiplier;
         }
         if (petalHitsHarderAlone(config) && standsAlone(world, petal.owner)) {
-            source.damage *= kBeanAloneDamageScale;
+            source.damage *= config.mechanics.aloneDamageScale;
         }
         if (petalInvertsCpp(config)) {
             source.convertsFrom = content.mobIndex(kCppMobId);
@@ -3780,7 +3796,7 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         if (petalStacksWithCopies(config)) {
             if (const Loadout* loadout = world.tryGet<Loadout>(petal.owner)) {
                 source.damage *=
-                    triangleStackScale(equippedCopiesOf(content, *loadout, petal.configIndex));
+                    config.mechanics.copyMultiplier(equippedCopiesOf(content, *loadout, petal.configIndex));
             }
         }
         // The flower's damage bonus is a property of the flower, not of the
@@ -3903,7 +3919,20 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
             // of its reach: resolvePetalPvp measures the plain sum of the radii.
             // Only for a sum of radii that is not negative, which is where
             // squaring the widest reach keeps it the widest.
-            const Vec2 offset = transform->position - source.position;
+            //
+            // A petal meets a mob where the grid filed it, not where this phase
+            // has since put it. The ring was laid against that position -- an
+            // attracted petal's centre sits right on the mob's edge -- and
+            // bodies go first: a flower pinned to a wall throws the mob back
+            // (bounceOffMob), which every tick took it out from under the
+            // petals between the two before they swung.
+            Vec2 victimAt = transform->position;
+            if (source.isPetal && movedThisPhase(victim) && world.has<MobTag>(victim)) {
+                if (const SpatialGrid::FiledCircle* filed = grid.filedCircle(victim)) {
+                    victimAt = filed->position;
+                }
+            }
+            const Vec2 offset = victimAt - source.position;
             const double radii = source.radius + body->radius;
             if (radii >= 0.0) {
                 const double widest = radii + kMobCollisionBuffer + kNpcTouchSlack;
@@ -4151,7 +4180,7 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
                 // Before the dice and the glitch roll, which a second exchange
                 // (kPetalContactExchanges, below) rolls afresh.
                 const double steadySwing = swing;
-                swing = rollDiceDamage(swing, source.diceChance);
+                swing = rollDiceDamage(swing, source.diceChance, source.diceMultiplier);
                 if (source.hitKind == DamageKind::Glitch) swing = rollGlitchDamage(swing);
                 DamageResult hit = applyDamage(world, victim, source.attacker, swing, biteMillis,
                                                source.hitKind, source.elemental);
@@ -4357,7 +4386,7 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
                         }
                         if (!world.isAlive(victim) || world.has<Dead>(victim)) break;
                         if (!canHit(world, victim, source.attacker, biteMillis)) break;
-                        double again = rollDiceDamage(steadySwing, source.diceChance);
+                        double again = rollDiceDamage(steadySwing, source.diceChance, source.diceMultiplier);
                         if (source.hitKind == DamageKind::Glitch) again = rollGlitchDamage(again);
                         const DamageResult next =
                             applyDamage(world, victim, source.attacker, again, biteMillis,
@@ -4607,7 +4636,7 @@ void CombatSystem::resolvePetalPvp(World& world, const MeleeSource& source, Enti
 
     // A claw opens on a fresh duellist exactly as it opens on a fresh mob.
     double swing = swingDamage(world, source.damage, source.critDamage, victim);
-    swing = rollDiceDamage(swing, source.diceChance);
+    swing = rollDiceDamage(swing, source.diceChance, source.diceMultiplier);
     if (source.hitKind == DamageKind::Glitch) swing = rollGlitchDamage(swing);
     const DamageResult hit =
         applyDamage(world, victim, source.attacker, swing, nowMillis, source.hitKind, source.elemental);

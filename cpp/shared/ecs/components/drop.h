@@ -73,6 +73,10 @@ struct DropItem {
     /// Bots walk past it: a petal the whole server is racing for is not a
     /// bot's to take.
     bool humansOnly = false;
+    /// Laid by a chat moderator: no moderator may take it, that one included.
+    bool notForModerators = false;
+    /// Nobody may take it before this, on the loot clock.
+    double pickableAtMillis = 0.0;
     /// When a magnet may start pulling it in, on the loot clock: half a
     /// second after it lands (kMagnetPickupDelayMillis), so a kill's loot is seen on
     /// the ground before a magnet takes it. Until then only a flower's own
@@ -88,7 +92,35 @@ struct DropItem {
     Vec2 settledAt;
 };
 
+/// A sacrifice a command laid: it has legs, and runs from the nearest player
+/// until it is caught (server/sacrifice_runner.cpp). Hel's own just lies there.
+struct SacrificeRunner {
+    /// Where it is running, nearest corner last, each in plain reach of the one
+    /// before it. Empty while it stands.
+    std::vector<Vec2> route;
+    double replanAtMillis = 0.0;
+    /// Scared into a run by somebody close, and not yet far enough from
+    /// everybody to stop.
+    bool running = false;
+    /// Just broke into a run, with no fake out: one is to be sent with it.
+    bool bolted = false;
+    /// The fake it last sent off, if that is still about.
+    Entity decoy = NULL_ENTITY;
+
+    /// The rest is a fake's. The one it covers for: set, this is worth nothing
+    /// and vanishes when touched.
+    Entity decoyOf = NULL_ENTITY;
+    /// Which side of the real one it keeps to, 1 or -1, until it turns off.
+    double side = 0.0;
+    double turnsAtMillis = 0.0;
+    bool turned = false;
+    double goneAtMillis = 0.0;
+    /// The way the real one was going, which it turns away from.
+    Vec2 heading;
+};
+
 } // namespace flix
 
+FLIX_COMPONENT(flix::SacrificeRunner);
 FLIX_COMPONENT(flix::DropTag);
 FLIX_COMPONENT(flix::DropItem);

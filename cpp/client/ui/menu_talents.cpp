@@ -249,9 +249,8 @@ struct Branch {
 ///     on its left edge, a column clear of Healing: Magnetism hooks off
 ///     legendary to the left and curls down and back in, and Duplicator
 ///     climbs off mythic up-left above it;
-///   - Luck climbs the zig-zag right of Absorption, the gap Petal Health
-///     and Pet Health keep from each other between them, and Poison climbs
-///     the next one at the far right, the same gap again.
+///   - Luck and Poison climb consecutive zig-zags to the right of Absorption.
+///     Petal Rotation follows the first six steps up to Mythic.
 /// Checked across every scroll: no two nodes come closer than 92 (florr's own
 /// tree comes to 81), Magnetism's none closer than 116, and no connector
 /// crosses another.
@@ -272,6 +271,7 @@ const std::vector<Branch>& branches() {
         {SkillId::Duplicator, {{26.0, 4.8}, {25.2, 5.5}}},
         {SkillId::Luck, zigZag(30.5, false, {2, 5.5})},
         {SkillId::Poison, zigZag(34.0, false, {2, 5.5})},
+        {SkillId::PetalRotation, {{39.5, 0}, {38.5, 1}, {37.5, 0}, {37.5, 2}, {39.5, 2}, {39.5, 4}}},
     };
     return kBranches;
 }
@@ -506,8 +506,13 @@ std::vector<TipRow> description(SkillId skill, int tier) {
             std::snprintf(buffer, sizeof buffer, "Increases luck for the Dice petal from +%g to +%g.",
                           before, after);
             row({{buffer}});
-            row({{"Dice 35x chance: " + percent(kDiceChance + kDiceChancePerLuck * before) + " -> " +
-                  percent(kDiceChance + kDiceChancePerLuck * after) + "."}});
+            const auto index = content().petalIndex("dice");
+            if (index != kInvalidIndex) {
+                const auto& m = content().petal(index).mechanics;
+                std::snprintf(buffer, sizeof buffer, "Dice %gx chance: ", m.critMultiplier);
+                row({{std::string(buffer) + percent(m.critChance + m.critChancePerLuck * before) +
+                      " -> " + percent(m.critChance + m.critChancePerLuck * after) + "."}});
+            }
             row({{"Does not affect spawns or drops."}});
             break;
         }
@@ -517,6 +522,12 @@ std::vector<TipRow> description(SkillId skill, int tier) {
                  {"Poison", kStatPoison},
                  {" damage per second " + fromTo(kPoisonSkillScale, tier)}});
             row({{"Does not change how long poison lasts."}});
+            break;
+        case SkillId::PetalRotation:
+            std::snprintf(buffer, sizeof buffer, " from %gx to %gx.",
+                          scaleAt(kPetalRotationSkillScale, tier - 1),
+                          scaleAt(kPetalRotationSkillScale, tier));
+            row({{"Increases petal "}, {"Rotation Speed", kStatGeneric}, {buffer}});
             break;
         case SkillId::Prestige:
             row({{"Unlocks the "}, {"Prestige", kPrestigeYellow}, {" biomes."}});
@@ -933,6 +944,21 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             canvas.fill();
             canvas.fillCircle(static_cast<float>(at.x + size * 0.30),
                               static_cast<float>(at.y - size * 0.22), static_cast<float>(size * 0.10));
+            break;
+        }
+        case SkillId::PetalRotation: { // two petals trailing arcs around the flower
+            const float orbit = static_cast<float>(half * 0.77);
+            canvas.translate(static_cast<float>(at.x), static_cast<float>(at.y));
+            canvas.fillCircle(0, 0, static_cast<float>(half * 0.30));
+            canvas.setLineWidth(static_cast<float>(size * 0.10));
+            canvas.rotate(static_cast<float>(-kPi / 6.0));
+            for (int i = 0; i < 2; ++i) {
+                canvas.beginPath();
+                canvas.arc(0, 0, orbit, static_cast<float>(-kPi * 0.64), 0);
+                canvas.stroke();
+                canvas.fillCircle(orbit, 0, static_cast<float>(half * 0.27));
+                canvas.rotate(static_cast<float>(kPi));
+            }
             break;
         }
         default:

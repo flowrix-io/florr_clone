@@ -79,6 +79,12 @@ void App::frame(double dt) {
 
     // A screen update can finish a join or return us to the lobby.
     const bool inWorld = showingWorld();
+#ifdef __EMSCRIPTEN__
+    // The world renderer already restricts terrain and entities to the view.
+    // A second, per-pixel occlusion pass over the whole backing store costs
+    // more than the few covered draws it saves during gameplay.
+    canvas.setCulling(!inWorld);
+#endif
     const double zoomTarget = updateRenderOptions(inWorld);
     handleMenuRequests(inWorld);
     net_.flush();
@@ -226,7 +232,9 @@ void App::updateFrameStats() {
 // Set up the canvas for the frame.
 // Time O(1), space O(1).
 Canvas& App::prepareCanvas() {
+#ifndef __EMSCRIPTEN__
     window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
+#endif
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
 #ifdef __EMSCRIPTEN__
     if (menus_.settings().gpuAcceleration != gpuAccelerationApplied_) {
@@ -241,12 +249,26 @@ Canvas& App::prepareCanvas() {
         dropCanvasCaches();
         canvasRecoverContexts();
     }
-    ui::prepareTextAtlas();
+    if (ui::prepareTextAtlas()) chatTranscript_.reset();
 #endif
     Canvas& canvas = window_.canvas();
     canvas.resetTransform();
-    const float uiScale = static_cast<float>(window_.uiScale());
+    const double density = window_.uiScale();
+    const float uiScale = static_cast<float>(density);
     canvas.scale(uiScale, uiScale);
+
+#ifdef __EMSCRIPTEN__
+    // Resize the view immediately, but reuse the terrain and minimap until
+    // the drag settles. Both already blit into the live screen rectangle.
+    if (density != lastUiScale_) {
+        lastUiScale_ = density;
+        lastScaleChange_ = timeSeconds_;
+    }
+    if (cacheDensity_ == 0.0 || timeSeconds_ - lastScaleChange_ >= 0.1) cacheDensity_ = density;
+    renderer_.setTerrainCacheDensity(static_cast<float>(cacheDensity_));
+#else
+    cacheDensity_ = density;
+#endif
 
     // Lift the focused field just above the phone keyboard. Snap to device
     // pixels so text stays sharp, and clear the strip exposed at the bottom.
@@ -427,6 +449,9 @@ void App::handleMenuRequests(bool inWorld) {
     menus_.setNearbyNpc(standingSomewhere ? nearbyNpc(net_.view().selfDrawnPosition()) : NearbyNpc{});
     if (menus_.takeExitRequest() && inWorld) leaveToTitle();
     if (menus_.takeLogoutRequest()) logout();
+    if (const std::string partner = menus_.takeWhisperRequest(); !partner.empty()) {
+        openWhisperTo(partner);
+    }
     if (menus_.takeDummyDpsClearRequest()) renderer_.clearDummyDps();
     if (menus_.takeAdminGrantRequest() && config_.setAdmin) {
         adminToggleTarget_ = !net_.isSkinAdmin();
@@ -501,7 +526,7 @@ void App::prepareZoomCache(double target) {
         if (target > 0.0 && owned < target) ahead = owned;
     }
     renderer_.setAnticipatedZoom(ahead > 0.0 ? camera_.userZoom * ahead : 0.0);
-    setArtCacheZoomEasing(easing);
+    setArtCacheZoomEasing(easing || cacheDensity_ != window_.uiScale());
 }
 
 // Render the world overlays.

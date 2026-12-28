@@ -30,6 +30,7 @@ struct Membership {
     /// A shard: whom it dials -- the gateway's game port.
     std::string gatewayHost;
     std::uint16_t gatewayPort = 2096;
+    bool gatewaySecure = false;
     /// Read from a file written when servers linked on a port of their own:
     /// `gatewayPort` is that port, not the gateway's game port (ServerHost
     /// moves it).
@@ -58,6 +59,10 @@ std::string copyPathFor(const std::string& databasePath);
 /// Parse the address.
 /// Time O(bytes), space O(bytes).
 bool parseAddress(const std::string& text, std::string& host, std::uint16_t& port);
+/// A gateway may be a public WebSocket URL or a direct game address. For
+/// direct addresses without a port, keep the caller's game port.
+bool parseGateway(std::string text, std::string& host, std::uint16_t& port, bool& secure);
+bool tlsPort(std::uint16_t port);
 /// A server's name as an admin types it in `/admin shards`: letters, digits,
 /// '.', '_' and '-', a space made a '-', at most kMaxServerName bytes. A
 /// player's name is cut at 20, which no hostname-like server name fits.

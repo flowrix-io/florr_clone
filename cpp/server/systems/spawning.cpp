@@ -1795,9 +1795,9 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
             // the escort ladder; sameRarity explicitly preserves the tier.
             for (int i = 0; i < config.deathSpawn.count; ++i) {
                 if (census_.mobs >= mobCap) break;
-                // A Digger emerging from an Ant Hole keeps the hole's exact
+                // A Digger emerging from a nest keeps the nest's exact
                 // rarity, including above Ultra. It is an independent mob,
-                // not a helper tied to the now-dead hole.
+                // not a helper tied to the now-dead nest.
                 const Entity child = config.deathSpawn.sameRarity
                     ? spawnMobAt(world, terrain, content, config.deathSpawn.mobIndex, rarity,
                                  escortSpawnPoint(at, rng), realm, nowMillis, rng, 1,

@@ -228,6 +228,50 @@ void NetClient::handleGuildMapUpdate(ByteReader& reader) {
     guildmateIds_ = std::move(ids);
 }
 
+// Handle the friends update message.
+// Time O(entries * bytes + lines * blocked), space O(entries * bytes).
+void NetClient::handleFriendsUpdate(ByteReader& reader) {
+    FriendsState next;
+    for (std::vector<FriendsState::Entry>* list : {&next.friends, &next.requests, &next.blocked}) {
+        const std::uint16_t count = reader.u16();
+        for (std::uint16_t i = 0; i < count && reader.ok(); ++i) {
+            FriendsState::Entry entry;
+            entry.name = reader.str();
+            const std::uint8_t flags = reader.u8();
+            entry.online = (flags & net::kFriendOnline) != 0;
+            entry.starred = (flags & net::kFriendStarred) != 0;
+            entry.nameStyle = reader.u8();
+            entry.skinId = reader.str();
+            entry.equipFlags = reader.u16();
+            entry.location = reader.str();
+            list->push_back(std::move(entry));
+        }
+    }
+    if (!reader.ok()) return;
+    friends_ = std::move(next);
+    if (friends_.blocked.empty()) return;
+
+    // What somebody blocked said already goes with them, bubbles and all. The
+    // server sends no more of it.
+    chat_.erase(std::remove_if(chat_.begin(), chat_.end(),
+                               // Check whether the line's author is blocked.
+                               // Callback time O(blocked * bytes), space O(1).
+                               [&](const ChatLine& line) {
+                                   if (line.channel == net::ChatChannel::System ||
+                                       line.channel == net::ChatChannel::Admin ||
+                                       line.author.empty()) {
+                                       return false;
+                                   }
+                                   for (const FriendsState::Entry& entry : friends_.blocked) {
+                                       if (entry.name != line.author) continue;
+                                       chatBubbles_.remove(line.messageId);
+                                       return true;
+                                   }
+                                   return false;
+                               }),
+                chat_.end());
+}
+
 // Handle the guild invite received message.
 // Time O(bytes), space O(bytes).
 void NetClient::handleGuildInviteReceived(ByteReader& reader) {

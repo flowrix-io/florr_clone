@@ -53,6 +53,7 @@ struct PetalRing {
     /// states (kPetalOrbitRestGap). Set straight from the buttons, as gardn
     /// sets its range: the petals themselves are what travel, on the ring step.
     double gap = kPetalOrbitRestGap;
+    double spinRate = kPetalSpinRate; ///< signed rad/s after equipment and talents
 };
 
 } // namespace flix

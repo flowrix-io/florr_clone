@@ -170,6 +170,11 @@ struct DyingDrop {
     /// Only meaningful in the live table: cleared every frame so a drop that
     /// stopped being sent can be told apart from one that is still there.
     bool seenThisFrame = false;
+    /// A running Sacrifice keeps its last heading and distance walked so
+    /// its spider legs hold their pose when it stops or is picked up.
+    bool runner = false;
+    double heading = -kPi * 0.5;
+    double distance = 0;
 };
 
 /// A mob the server has already destroyed, kept alive locally for the 200 ms
@@ -553,6 +558,8 @@ class WorldRenderer {
     /// Set the chunk bake time in milliseconds.
     /// Time O(1), space O(1).
     void setChunkBakeMillis(double millis) { chunkBakeMillis_ = millis; }
+    /// Pixels per design unit to bake at during a resize. Zero follows the live transform.
+    void setTerrainCacheDensity(float density) { terrainCacheDensity_ = density; }
     /// The web build's budget (its default).
     static constexpr double kChunkBakeMillisPerFrame = 6.0;
     /// The camera zoom an ease is heading for while one runs (antennae going
@@ -1084,6 +1091,8 @@ class WorldRenderer {
     /// that are still flying to their taker or spinning out.
     std::unordered_map<std::uint32_t, DropSpawn> dropSpawns_;
     std::vector<DyingDrop> dyingDrops_;
+    /// Composite the legs and petal before fading a departing Sacrifice.
+    mutable std::unique_ptr<Canvas> runnerLayer_;
 
     /// Mobs the server has destroyed, still playing their 200 ms death
     /// animation. Bounded: past the cap the oldest simply stops animating,
@@ -1162,6 +1171,10 @@ class WorldRenderer {
     /// Combine the hit.
     /// Time O(hits), space O(1) (amortized).
     static void foldHit(std::vector<HitFlash>& hits, double share);
+    /// Render the Apex Sacrifice inventory tile on spider legs.
+    /// Time O(T), space O(S) (including drawItemTile()).
+    void drawSacrificeRunner(Canvas&, const Camera&, Vec2 at, const DyingDrop&, double scale,
+                             double alpha) const;
     /// Stamps the flashes no frame has drawn yet with this one's clock, and
     /// drops the ones that have run out.
     /// Advance the flashes.
@@ -1365,6 +1378,7 @@ class WorldRenderer {
     }
     /// See setZoomEasingTarget.
     double zoomEasingTarget_ = 0.0;
+    float terrainCacheDensity_ = 0.0f;
     /// See setAnticipatedZoom.
     double anticipatedZoom_ = 0.0;
 

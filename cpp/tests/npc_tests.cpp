@@ -2555,6 +2555,68 @@ TEST(a_forged_universal_is_taken_from_every_other_account_and_refunded_four_apex
     removeDataDir(dir);
 }
 
+// Check that a petal somebody forged cannot be forged again for thirty two hours.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_petal_somebody_forged_cannot_be_forged_again_for_thirty_two_hours) {
+    static std::int64_t wall;
+    wall = 1'800'000'000'000;
+    const std::string dir = titanWorld("titan-wait");
+    // Prepare the test inventory.
+    // Callback time O(bytes * log records), space O(bytes).
+    Harness h("titan-wait", [](const std::string& path) {
+        for (const char* name : {"smith", "rival"}) {
+            seedAccount(path, name);
+            seedStack(path, name, "petal_rose", Rarity::Apex, 5);
+            seedStack(path, name, "petal_basic", Rarity::Apex, 5);
+        }
+    }, dir, 0);
+    if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
+    GameServerPeer::setDatabaseClock(h.server, [] { return wall; });
+    const std::uint16_t rose = content().petalIndex("rose");
+    const std::uint16_t basic = content().petalIndex("basic");
+
+    NetClient smith, rival;
+    CHECK(joinAs(h, smith, "smith"));
+    CHECK(joinAs(h, rival, "rival"));
+    const std::vector<NetClient*> both{&smith, &rival};
+    h.step(3, both);
+    standAtTitan(h, both, "smith");
+    standAtTitan(h, both, "rival");
+    TitanForgeOutcome outcome;
+    smith.requestTitanForge(rose);
+    CHECK(awaitForge(h, both, smith, outcome));
+    CHECK(outcome.success);
+
+    // An hour short of it, the rival is refused and keeps all five.
+    wall += 31LL * 60 * 60 * 1000;
+    rival.requestTitanForge(rose);
+    CHECK(awaitForge(h, both, rival, outcome));
+    CHECK(!outcome.success);
+    CHECK(outcome.reason.find("Try again in 1h 0m") != std::string::npos);
+    h.step(3, both);
+    CHECK_EQ(rival.profile().stackCount(rose, Rarity::Apex), 5u);
+    // The titan says how long is left when it is asked about the petal.
+    h.step(4, both);
+    rival.requestTitanHolder(rose);
+    CHECK(h.stepUntil(both, [&] { return rival.titanHolder(rose) != nullptr; }, 30));
+    CHECK_NEAR(rival.titanForgeWait(rose), 60.0 * 60.0 * 1000.0, 5000.0);
+    // Any other petal is nobody's yet.
+    rival.requestTitanForge(basic);
+    CHECK(awaitForge(h, both, rival, outcome));
+    CHECK(outcome.success);
+
+    // And once it has passed, it changes hands as it always did.
+    wall += 60LL * 60 * 1000;
+    rival.requestTitanForge(rose);
+    CHECK(awaitForge(h, both, rival, outcome));
+    CHECK(outcome.success);
+    CHECK(awaitProfile(h, smith, [&](const Profile& p) {
+        return p.stackCount(rose, Rarity::Universal) == 0u &&
+               p.stackCount(rose, Rarity::Apex) == static_cast<std::uint32_t>(kTitanForgeRefund);
+    }));
+    removeDataDir(dir);
+}
+
 // Check that the titan will not forge a universal the forger already holds.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(the_titan_will_not_forge_a_universal_the_forger_already_holds) {

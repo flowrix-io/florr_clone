@@ -86,7 +86,7 @@ struct GameServer::Shard : net::TransportHandler {
     std::unique_ptr<Door> door;
     std::unordered_map<std::string, Ticket> expected;
     /// Where clients sign in: the gateway's proxied hostname (empty for none;
-    /// port 0, the client's own), and its own address for a client that
+    /// port 0 means 443), and its own address for a client that
     /// dialled straight (an empty host: the one the client dialled here).
     std::string gatewayPublicHost;
     std::uint16_t gatewayPublicPort = 0;

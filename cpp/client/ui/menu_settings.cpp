@@ -65,6 +65,7 @@
 #include "client/ui/menus.h"
 #include "client/ui/text.h"
 #include "client/ui/text_input.h"
+#include "client/ui/theme.h"
 
 namespace flix {
 
@@ -81,9 +82,10 @@ EM_JS(int, flix_push_state, (char* hint, int capacity), {
     if (!push) return -1;
     stringToUTF8(push.hint, hint, capacity);
     const canToggle = push.toggle && !push.busy && Notification.permission !== "denied";
-    return (push.enabled ? 1 : 0) | (canToggle ? 2 : 0);
+    return (push.enabled ? 1 : 0) | (canToggle ? 2 : 0) | (push.muted << 2);
 });
 EM_JS(void, flix_toggle_push, (), { Module.webPush.toggle(); });
+EM_JS(void, flix_toggle_push_kind, (int kind), { Module.webPush.toggleKind(kind); });
 EM_JS(void, flix_test_push, (), { Module.webPush.test(); });
 #endif
 
@@ -105,23 +107,20 @@ constexpr double kWheelStep = 100.0;
 
 // --- palette ----------------------------------------------------------------
 
-constexpr std::uint32_t kTabActiveFill = 0x8888BBu;
-constexpr std::uint32_t kNeutralFill = 0xA3A3A3u; ///< inactive tab, reset buttons
-constexpr std::uint32_t kActionFill = 0x5A9FDBu;  ///< Save Controls, and the slider fill
-constexpr std::uint32_t kDangerFill = 0xCC4444u;  ///< Reset Tutorial, armed
-/// hsvAdjust('#a3a3a3', 0.8) -- the surround every white inset field sits in.
-constexpr std::uint32_t kSurroundFill = 0x828282u;
-constexpr std::uint32_t kSurfaceIdle = 0xE6E6E6u;
-constexpr std::uint32_t kSurfaceHover = 0xF0F0F0u;
-constexpr std::uint32_t kSurfaceActive = 0xFFFFFFu;
+constexpr hexcolor_32 kCheckShell = 0x292929u;
+constexpr hexcolor_32 kCheckOff = 0x666666u;
+constexpr hexcolor_32 kCheckOn = 0xCFCFCFu;
+constexpr hexcolor_32 kLight = kSettingsSkin.fill;
+constexpr hexcolor_32 kDark = kSettingsSkin.accent;
+constexpr hexcolor_32 kActionFill = kContinue;  // Save controls button
+constexpr hexcolor_32 kSurroundFill = kCheckShell;
+constexpr hexcolor_32 kSurfaceIdle = kCheckOn;
+constexpr hexcolor_32 kSurfaceHover = 0xF0F0F0u;
+constexpr hexcolor_32 kSurfaceActive = 0xFFFFFFu;
 /// hsvAdjust('#666666', 0.4).
-constexpr std::uint32_t kCheckShell = 0x292929u;
-constexpr std::uint32_t kCheckOff = 0x666666u;
-constexpr std::uint32_t kCheckOn = 0xCFCFCFu;
-constexpr std::uint32_t kTrackGrey = 0x888888u;
-constexpr std::uint32_t kThumbFill = 0xDDDDDDu;
-constexpr std::uint32_t kGoldHeading = 0xFFDD66u;
-constexpr std::uint32_t kFooterGrey = 0xCCCCCCu;
+constexpr hexcolor_32 kTrackGrey = 0x888888u;
+constexpr hexcolor_32 kThumbFill = 0xDDDDDDu;
+constexpr hexcolor_32 kFooterGrey = 0xCCCCCCu;
 
 /// The address the client dials when nothing overrides it. Duplicated from
 /// AppConfig because the panel has no accessor for the live one; the browser
@@ -477,7 +476,7 @@ ControlAction rowAction(int row) {
 
 // Get the body style.
 // Time O(1), space O(1).
-TextStyle bodyStyle(double size, std::uint32_t fill, std::uint32_t stroke, Align align = Align::Left) {
+TextStyle bodyStyle(double size, hexcolor_32 fill, hexcolor_32 stroke, Align align = Align::Left) {
     TextStyle style;
     style.size = size;
     style.fill = fill;
@@ -490,7 +489,7 @@ TextStyle bodyStyle(double size, std::uint32_t fill, std::uint32_t stroke, Align
 /// SHARP inside, as the browser draws it.
 /// Render the inset surface.
 /// Time O(1), space O(1).
-void insetSurface(Canvas& canvas, Rect r, std::uint32_t surface) {
+void insetSurface(Canvas& canvas, Rect r, hexcolor_32 surface) {
     fillRound(canvas, r, 3.0, kSurroundFill);
     setFill(canvas, surface);
     canvas.fillRect(static_cast<float>(r.x + 3.0), static_cast<float>(r.y + 3.0),
@@ -499,14 +498,14 @@ void insetSurface(Canvas& canvas, Rect r, std::uint32_t surface) {
 
 // Get the surface colour.
 // Time O(1), space O(1).
-std::uint32_t surfaceColour(bool active, bool hovered) {
-    if (active) return kSurfaceActive;
-    return hovered ? kSurfaceHover : kSurfaceIdle;
+hexcolor_32 surfaceColour(bool active, bool hovered) {
+    if (active) return kLight;
+    return hovered ? kDark : kLight;
 }
 
 // Get the gardn style.
 // Time O(1), space O(1).
-ButtonStyle gardnStyle(std::uint32_t fill, double textSize) {
+ButtonStyle gardnStyle(hexcolor_32 fill, double textSize) {
     ButtonStyle style;
     style.fill = fill;
     style.outlineWidth = 3.0;
@@ -594,7 +593,7 @@ struct Painter {
             setFill(canvas(), i == *dropValue ? kSurfaceActive : (hovered ? kSurfaceHover : kSurfaceIdle));
             canvas().fillRect(static_cast<float>(item.x), static_cast<float>(item.y),
                               static_cast<float>(item.w), static_cast<float>(item.h - 1.0));
-            const std::uint32_t colour =
+            const hexcolor_32 colour =
                 i == 0 ? kPaper : rarityColor(static_cast<Rarity>(i));
             text(canvas(), hideBelowLabel(i), item.x + 10.0, item.y + item.h * 0.5,
                  bodyStyle(12.0, colour, kInk));
@@ -629,8 +628,8 @@ struct Painter {
 
     // Get the display label.
     // Time O(bytes + pixels), space O(bytes + pixels).
-    void label(const std::string& caption, double y, double size, std::uint32_t fill,
-               std::uint32_t stroke, Align align = Align::Left) {
+    void label(const std::string& caption, double y, double size, hexcolor_32 fill,
+               hexcolor_32 stroke, Align align = Align::Left) {
         const double at = align == Align::Centre ? x + w * 0.5 : x;
         text(canvas(), caption, at, y, bodyStyle(size, fill, stroke, align));
     }
@@ -638,7 +637,7 @@ struct Painter {
     /// A gardn button, laid out and hit-tested. Returns true when clicked.
     /// Render a button.
     /// Time O(bytes + pixels), space O(bytes + pixels).
-    bool button(Rect r, const std::string& caption, std::uint32_t fill, double textSize, int id) {
+    bool button(Rect r, const std::string& caption, hexcolor_32 fill, double textSize, int id) {
         const WidgetId self{Widget::Button, id};
         const bool pressed = press(r, self);
         ui::button(canvas(), r, caption, over(r), pressed, gardnStyle(fill, textSize));
@@ -655,7 +654,7 @@ struct Painter {
         const bool ticked = *value != invertedRow(toggleId);
 
         fillRound(canvas(), Rect{x, cy + 2.0, kCheckSize, kCheckSize}, 4.0, kCheckShell);
-        const std::uint32_t inner = ticked ? kCheckOn : kCheckOff;
+        const hexcolor_32 inner = ticked ? kCheckOn : kCheckOff;
         // Only the inner square lights up: there is no row-wide wash anywhere
         // in this panel.
         setFill(canvas(), hovered ? hsvScale(inner, 1.1) : inner);
@@ -689,7 +688,7 @@ struct Painter {
     /// Get the slider row.
     /// Time O(bytes + pixels), space O(bytes + pixels).
     void sliderRow(int id, const char* prefix, const char* suffix, double& value, double lo, double hi,
-                   double step, double scale, int decimals, std::uint32_t captionStroke,
+                   double step, double scale, int decimals, hexcolor_32 captionStroke,
                    double trailing, const char* atMax = nullptr) {
         const double span = hi - lo;
         // The track lands 22px below the cursor, so its hit band -- ten above
@@ -730,12 +729,52 @@ struct Painter {
     }
 };
 
+#ifdef __EMSCRIPTEN__
+// The left column follows the feed's craft tiers, but filtering the in-game
+// feed and choosing which alerts reach this browser are independent.
+void pushCategories(Painter& p, int muted, bool interactive) {
+    using Kind = net::NotificationKind;
+    static constexpr struct {
+        Kind kind;
+        const char* label;
+    } categories[] = {
+        {Kind::SuperCraft, "Super crafts"},
+        {Kind::EternalCraft, "Eternal crafts"},
+        {Kind::ApexCraft, "Apex crafts"},
+        {Kind::UniversalCraft, "Universal forges"},
+        {Kind::UniversalSpawn, "Universal spawns"},
+        {Kind::StarCode, "Star codes"},
+        {Kind::Generic, "Server notices"},
+    };
+    constexpr int rows = 4;
+    constexpr double pad = kMenuPadding * 0.5;
+    const Rect group{p.x, p.cy, p.w, rows * kRowStride + 2.0 * pad};
+    inlaid(p.canvas(), group, kSettingsSkin.border, 2.0, kMenuRadius);
+    const double width = (group.w - 2.0 * pad) * 0.5;
+    int i = 0;
+    for (const auto& category : categories) {
+        const int kind = static_cast<int>(category.kind);
+        const Rect cell{group.x + pad + (i / rows) * width, group.y + pad + (i % rows) * kRowStride,
+                        width, kRowStride};
+        const double middle = cell.y + cell.h * 0.5;
+        ui::toggleBox(p.canvas(), {cell.x + 4.0, middle - kCheckSize * 0.5, kCheckSize, kCheckSize},
+                      (muted & (1 << kind)) ? 0.0 : 1.0);
+        text(p.canvas(), category.label, cell.x + kCheckSize + 12.0, middle,
+             labelStyle(13.0, interactive ? kPaper : kFooterGrey));
+        if (interactive && p.over(cell)) p.ctx.window.setCursorShape(CursorShape::Hand);
+        if (interactive && p.click(cell)) flix_toggle_push_kind(kind);
+        ++i;
+    }
+    p.cy += group.h + pad;
+}
+#endif
+
 // --- credits ----------------------------------------------------------------
 
 struct CreditLine {
     const char* body;
     double size;
-    std::uint32_t fill;
+    hexcolor_32 fill;
     bool centred;
     double offset;  ///< baseline, relative to the cursor
     double advance; ///< how far the cursor moves afterwards
@@ -743,15 +782,15 @@ struct CreditLine {
 
 constexpr std::array<CreditLine, 17> kCredits = {{
     {"flowrix.sussybite.dev", 18.0, kPaper, true, 10.0, 30.0},
-    {"Developers", 14.0, kGoldHeading, false, 10.0, 24.0},
+    {"Developers", 14.0, kStatGeneric, false, 10.0, 24.0},
     {"• sussybite8888 — Game Owner / Head Developer", 12.0, kPaper, false, 8.0, 20.0},
     {"• cookery", 12.0, kPaper, false, 8.0, 20.0},
     {"• 19kisme", 12.0, kPaper, false, 8.0, 20.0},
     {"• Arras Guard YT", 12.0, kPaper, false, 8.0, 20.0},
     {"• NachoFrenchFry", 12.0, kPaper, false, 8.0, 20.0},
-    {"Inspired By", 14.0, kGoldHeading, false, 10.0, 24.0},
+    {"Inspired By", 14.0, kStatGeneric, false, 10.0, 24.0},
     {"• florr.io by M28", 12.0, kPaper, false, 8.0, 28.0},
-    {"Assets & Libraries", 14.0, kGoldHeading, false, 10.0, 24.0},
+    {"Assets & Libraries", 14.0, kStatGeneric, false, 10.0, 24.0},
     // CC BY wants the authors and the licence named, not only the site.
     // Every icon in the client and where it came from is listed in
     // menu_icons.h; a new one from a new author adds a name here.
@@ -761,7 +800,7 @@ constexpr std::array<CreditLine, 17> kCredits = {{
     {"• Assets extracted by Bismuth (github.com/trigonal-bacon/gardn)", 12.0, kPaper, false, 8.0, 20.0},
     {"• UI style by Bismuth (github.com/trigonal-bacon/gardn)", 12.0, kPaper, false, 8.0, 20.0},
     {"• Some SVG images from FreeSVG.org (freesvg.org)", 12.0, kPaper, false, 8.0, 28.0},
-    {"Thanks for playing!", 13.0, kFooterGrey, true, 8.0, 20.0},
+    {"Thanks for playing!", 13.0, kPaper, true, 8.0, 20.0},
 }};
 
 } // namespace
@@ -807,6 +846,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
     const double contentW = panel.w - kPad * 2;
     const double contentTop = panel.y + kHeaderHeight + kPad + kTabHeight + 10.0;
     const double contentBottom = panel.bottom() - kPad;
+    const double contentCenterX = panel.x + panel.w * 0.5;
     const double viewHeight = std::max(0.0, contentBottom - contentTop);
 
     // Keys first: a rebind or a keystroke has to show in the paint that
@@ -840,8 +880,8 @@ bool SettingsPanel::render(MenuContext& ctx) {
     // --- card ---------------------------------------------------------------
     panelCard(canvas, panel, kSettingsSkin);
 
-    text(canvas, "Settings", contentX, panel.y + kPad + kHeaderHeight * 0.5,
-         bodyStyle(20.0, kPaper, kInk));
+    text(canvas, "Settings", contentCenterX, panel.y + kPad + kHeaderHeight * 0.5,
+         bodyStyle(20.0, kPaper, kInk, Align::Centre));
 
     const bool inPanel = panel.contains(mouse);
     bool keepOpen = true;
@@ -863,11 +903,12 @@ bool SettingsPanel::render(MenuContext& ctx) {
         const bool active = static_cast<int>(st.tab) == i;
         const bool hovered = inPanel && r.contains(mouse);
         const WidgetId self{Widget::Tab, i};
+        const ButtonStyle style = gardnStyle(active ? kDark : kLight, 13.0);
         if (hovered && ctx.pressed()) st.pressed = self;
         // Hover does not brighten the tab that is already selected, but a
         // press darkens it like any other button.
         ui::button(canvas, r, kTabLabels[static_cast<std::size_t>(i)], hovered && !active,
-                   st.pressed == self, gardnStyle(active ? kTabActiveFill : kNeutralFill, 13.0));
+                   st.pressed == self, style);
         if (hovered && ctx.released()) {
             st.tab = static_cast<Tab>(i);
             scroll_.offset = 0;
@@ -920,10 +961,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
                 text(canvas, controlMeta(rowAction(i)).label, contentX, p.cy + kKeyBoxHeight * 0.5,
                      bodyStyle(12.0, kPaper, kInk));
                 insetSurface(canvas, box, surfaceColour(editing, p.over(box)));
-                TextStyle keyText = bodyStyle(12.0, kInk, kInk, Align::Centre);
-                keyText.strokeWidth = 0;
-                text(canvas, editing ? "..." : keyLabel(settings.controlKey(rowAction(i))),
-                     box.x + box.w * 0.5, p.cy + kKeyBoxHeight * 0.5, keyText);
+                inputField(canvas, box, keyLabel(settings.controlKey(rowAction(i))), "...", editing, ctx.timeSeconds);
                 if (p.click(box)) rebinding_ = i;
                 p.cy += kKeyBoxHeight + 6.0;
             }
@@ -943,7 +981,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
             p.button(Rect{contentX, p.cy, btnW, 30.0}, "Save Controls", kActionFill, 13.0,
                      kSaveControls);
             if (p.button(Rect{contentX + btnW + 10.0, p.cy, btnW, 30.0}, "Reset to Default",
-                         kNeutralFill, 13.0, kResetControls)) {
+                         kLight, 13.0, kResetControls)) {
                 for (int i = 0; i < kControlCount; ++i) {
                     settings.bindControl(rowAction(i), controlMeta(rowAction(i)).defaultKey);
                 }
@@ -1004,7 +1042,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
             // it does in the browser.
             const bool armed = st.tutorialResetArmed && ctx.timeSeconds < st.tutorialResetArmedUntil;
             if (p.button(Rect{contentX, p.cy, 160.0, 30.0}, armed ? "Are you sure?" : "Reset Tutorial",
-                         armed ? kDangerFill : kNeutralFill, 13.0, kResetTutorial)) {
+                         armed ? kDanger : kLight, 13.0, kResetTutorial)) {
                 if (armed) {
                     // What the browser's two localStorage.removeItem calls do.
                     // Nothing happens to the game in progress: the reference
@@ -1044,6 +1082,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
                     flix_test_push();
                 }
                 p.cy += row.h;
+                if (enabled) pushCategories(p, push >> 2, interactive);
             }
 #endif
             p.label("Server IP:", p.cy + 10.0, 13.0, kPaper, kInk);
@@ -1072,7 +1111,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
             if (ctx.adminGrantOffered) {
                 const Rect grant{contentX, p.cy, 160.0, 32.0};
                 if (ctx.net.isSkinAdmin()) {
-                    if (p.button(grant, "Disable Admin", kDangerFill, 14.0, kGrantAdmin)) {
+                    if (p.button(grant, "Disable Admin", kDanger, 14.0, kGrantAdmin)) {
                         ctx.adminGrantRequested = true;
                     }
                 } else if (p.button(grant, "Enable Admin", kActionFill, 14.0, kGrantAdmin)) {

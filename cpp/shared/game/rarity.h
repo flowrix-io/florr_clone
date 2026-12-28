@@ -454,17 +454,6 @@ inline double petalZoomScale(Rarity r) {
     return std::pow(4.0 / 3.0, ladderIndex(r));
 }
 
-/// Antennae's effective vision-range multiplier from the requested output
-/// table. Apex keeps the eternal-tier cap.
-/// Calculate the antennae vision range scale.
-/// Time O(1), space O(1).
-inline double antennaeVisionRangeScale(Rarity r) {
-    static constexpr std::array<double, kLadderRarityCount> kVisionScale = {
-        1.0, 1.0, 1.25, 4.0 / 3.0, 10.0 / 7.0, 2.0, 20.0 / 7.0, 5.0, 10.0, 10.0,
-    };
-    return kVisionScale[static_cast<std::size_t>(ladderIndex(clampRarity(rarityIndex(r))))];
-}
-
 /// Passive player modifiers (luck, magnetism, extra max health) scale linearly
 /// from 1x at common to 4x at eternal. Geometric scaling here would make a
 /// single high-tier utility petal worth more than a whole loadout.

@@ -1,6 +1,7 @@
 #pragma once
 // The Bounty Keeper pays for high-tier kills and trades Kill Coins for random petals.
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -38,12 +39,17 @@ struct KillCoinRoll {
     Rarity rarity = Rarity::Common;
 };
 
-/// One roll: a tier by kKillCoinRollOdds, then a petal that comes at that
-/// tier, uniformly. A tier no petal comes at falls to the next one down.
-/// kNoPetal only when no petal may be rolled at all.
-/// Roll for the kill coin petal.
-/// Time O(items * bytes), space O(items + bytes) (amortized).
-inline KillCoinRoll rollKillCoinPetal(Rng& rng) {
+struct KillCoinCandidate {
+    std::uint16_t petalIndex;
+    double cumulativeWeight;
+};
+
+/// Built once from the server's drop tables, with a separate draw for each tier.
+using KillCoinPool = std::array<std::vector<KillCoinCandidate>, kLadderRarityCount>;
+
+/// Roll the displayed tier odds first, then pick by drop frequency within
+/// that tier. An empty tier falls to the next one down.
+inline KillCoinRoll rollKillCoinPetal(Rng& rng, const KillCoinPool& pool) {
     double total = 0.0;
     for (const double odds : kKillCoinRollOdds)
         total += odds;
@@ -53,17 +59,14 @@ inline KillCoinRoll rollKillCoinPetal(Rng& rng) {
         pick -= kKillCoinRollOdds[static_cast<std::size_t>(tier)];
         if (pick < 0.0) break;
     }
-    std::vector<std::uint16_t> pool;
     for (; tier >= 0; --tier) {
-        const Rarity rarity = static_cast<Rarity>(tier);
-        pool.clear();
-        for (const std::uint16_t index : content().petalDisplayOrder()) {
-            if (petalSellable(index) && petalComesAt(content().petal(index), rarity)) {
-                pool.push_back(index);
-            }
-        }
-        if (pool.empty()) continue;
-        return {pool[rng.below(static_cast<std::uint32_t>(pool.size()))], rarity};
+        const auto& candidates = pool[static_cast<std::size_t>(tier)];
+        if (candidates.empty()) continue;
+        const double draw = rng.unit() * candidates.back().cumulativeWeight;
+        const auto it = std::upper_bound(candidates.begin(), candidates.end(), draw,
+            [](double value, const KillCoinCandidate& c) { return value < c.cumulativeWeight; });
+        const auto& chosen = it == candidates.end() ? candidates.back() : *it;
+        return {chosen.petalIndex, static_cast<Rarity>(tier)};
     }
     return {};
 }

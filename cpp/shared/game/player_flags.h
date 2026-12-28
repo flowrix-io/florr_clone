@@ -33,8 +33,7 @@ enum EquipFlag : std::uint16_t {
     EquipAntennae = 1 << 3,
     EquipTest1 = 1 << 4,
     /// Set alongside EquipCutter for the lightning cutter, so the client can
-    /// paint its cyan blade. Derived in the content loader from the petal id --
-    /// see parsePetal() for why it is not written in petals.json.
+    /// paint its cyan blade when a worn strike is configured.
     EquipLightningCutter = 1 << 5,
     /// The Champion's Crown, drawn on the flower's head.
     EquipCrown = 1 << 6,

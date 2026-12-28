@@ -24,6 +24,6 @@
   "description": "",
   "optionalDependencies": {
     "@fails-components/webtransport": "^1.6.8",
-    "@fails-components/webtransport-transport-http3-quiche": "^1.6.8"
+    "@fails-components/webtransport-transport-http3-quiche": "^1.6.14"
   }
 }

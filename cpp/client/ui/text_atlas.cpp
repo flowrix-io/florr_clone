@@ -405,19 +405,17 @@ bool paintRunFromAtlas(Canvas& canvas, const std::string& s, double penX, double
 
 // Prepare the text atlas.
 // Time O(entries + bytes + pixels), space O(bytes + pixels) (including cache resets).
-void prepareTextAtlas() {
+bool prepareTextAtlas() {
     Atlas& a = atlas();
     ++a.frame;
     a.bakedLastFrame = 0;
-    if (a.cells.empty() && a.waiting.empty()) return;
-
     const int fonts = text_atlas_fonts();
-    if (fonts == 0) return;
+    if (fonts == 0) return false;
     if (fonts == 2) {
         // A face arrived: anything baked before it may show its fallback.
         clear(a);
     }
-    if (a.waiting.empty()) return;
+    if (a.waiting.empty()) return fonts == 2;
 
     if (!a.canvas) a.canvas = std::make_unique<Canvas>(Canvas::createVirtual(kAtlasSide, kAtlasSide));
 
@@ -438,6 +436,7 @@ void prepareTextAtlas() {
         if (result == Baked::Done) ++a.bakedLastFrame;
         it = a.waiting.erase(it);
     }
+    return fonts == 2;
 }
 
 // Reset the text atlas.

@@ -241,9 +241,16 @@ void Replicator::indexWorld(World& world, double nowMillis) {
         Indexed entry{e, transform.position, id.value, transform.realm, world.has<DropItem>(e), false};
         if (record.kind == net::EntityKind::Mob) {
             const MobType* mob = world.tryGet<MobType>(e);
-            if (mob && mob->spawnOptions.sizeScale > 1.0 && mob->configIndex < content().mobCount()) {
-                entry.customMobReach = replicatedRadius(world, e) *
-                                       std::max(1.0, content().mob(mob->configIndex).visualScale);
+            // An apex or a Universal can be wider than the streamed box, so
+            // its centre leaves it while its body still fills the screen.
+            // Few enough ever stand for every one to be tested by its edge.
+            const bool wide = rarityIndex(record.rarity) >= rarityIndex(Rarity::Apex);
+            if (wide || (mob && mob->spawnOptions.sizeScale > 1.0)) {
+                const double visual = mob && mob->configIndex < content().mobCount()
+                                          ? content().mob(mob->configIndex).visualScale
+                                          : 1.0;
+                // The quarter is what kDrawnReachPerRadius allows a body too.
+                entry.bodyReach = replicatedRadius(world, e) * std::max(wide ? 1.25 : 1.0, visual);
             }
         }
         index_.push_back(entry);
@@ -315,7 +322,7 @@ void Replicator::fileIndex() {
         bool any = false;
         for (; end < index_.size() && index_[end].realm == realm; ++end) {
             const Vec2 p = index_[end].position;
-            if (index_[end].market || index_[end].customMobReach > 0.0 || !fileable(p)) continue;
+            if (index_[end].market || index_[end].bodyReach > 0.0 || !fileable(p)) continue;
             if (!any) {
                 minX = maxX = p.x;
                 minY = maxY = p.y;
@@ -348,7 +355,7 @@ void Replicator::fileIndex() {
         }
         for (std::size_t at = begin; at < end; ++at) {
             const Vec2 p = index_[at].position;
-            if (index_[at].market || index_[at].customMobReach > 0.0 || !fileable(p)) {
+            if (index_[at].market || index_[at].bodyReach > 0.0 || !fileable(p)) {
                 looseItems_.push_back(static_cast<std::uint32_t>(at));
                 continue;
             }
@@ -654,12 +661,14 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
             if (!drop->eligible.empty() && !claimed(drop->eligible, viewer, viewerOwner)) return;
             if (claimed(drop->pickedUpBy, viewer, viewerOwner)) return;
         }
-        candidates_.push_back({e, entry.netId, flix::distanceSq(entry.position, centre), at});
+        // Nothing that is seen by its edge is ever cut for being far away.
+        const double away = entry.bodyReach > 0.0 ? 0.0 : flix::distanceSq(entry.position, centre);
+        candidates_.push_back({e, entry.netId, away, at});
     };
     if (scanRun) {
         for (auto it = runBegin; it != runEnd; ++it) {
             const Indexed& entry = *it;
-            if (entry.entity != viewer && outsideView(entry.position, entry.customMobReach) &&
+            if (entry.entity != viewer && outsideView(entry.position, entry.bodyReach) &&
                 !entry.market &&
                 !(frame.alwaysVisible != nullptr &&
                   std::find(frame.alwaysVisible->begin(), frame.alwaysVisible->end(), entry.entity) !=
@@ -686,7 +695,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         for (const std::uint32_t at : looseItems_) {
             const Indexed& entry = index_[at];
             if (entry.realm == realm &&
-                (entry.market || !outsideView(entry.position, entry.customMobReach))) {
+                (entry.market || !outsideView(entry.position, entry.bodyReach))) {
                 gathered_.push_back(at);
             }
         }
@@ -772,6 +781,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         self.level = static_cast<std::uint16_t>(progress->level);
         self.stars = std::max(0.0, progress->stars);
     }
+    if (const PlayerInput* input = world.tryGet<PlayerInput>(viewer))
+        self.petalSpinFraction = static_cast<float>(input->petalSpinFraction);
+    if (const PetalRing* ring = world.tryGet<PetalRing>(viewer))
+        self.petalSpinRate = static_cast<float>(ring->spinRate);
     const ClientView::SelfSent& last = view.self;
     std::uint8_t selfMask = 0;
     if (!view.selfSent || self.health != last.health || self.maxHealth != last.maxHealth) {
@@ -783,6 +796,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
     if (!view.selfSent || self.totalXp != last.totalXp || self.level != last.level ||
         self.stars != last.stars) {
         selfMask |= net::SelfProgress;
+    }
+    if (!view.selfSent || self.petalSpinFraction != last.petalSpinFraction ||
+        self.petalSpinRate != last.petalSpinRate) {
+        selfMask |= net::SelfPetalSpin;
     }
     out.u8(selfMask);
     if (selfMask & net::SelfHealth) {
@@ -797,6 +814,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         out.f64(self.totalXp);
         out.u16(self.level);
         out.f64(self.stars);
+    }
+    if (selfMask & net::SelfPetalSpin) {
+        out.f32(self.petalSpinFraction);
+        out.f32(self.petalSpinRate);
     }
     view.self = self;
     view.selfSent = true;

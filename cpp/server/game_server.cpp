@@ -63,6 +63,7 @@
 #include "server/cluster/gateway.h"
 #include "server/cluster/linking.h"
 #include "server/cluster/shard.h"
+#include "server/collection_ranks.h"
 #include "server/systems/combat.h"
 #include "server/systems/dungeons.h"
 #include "server/systems/loot.h"
@@ -84,10 +85,11 @@ namespace {
 constexpr double kPersistIntervalMillis = 30000.0;
 /// How soon after a failed or journal-forced save the next one is tried.
 constexpr double kUrgentSaveRetryMillis = 2000.0;
-/// How much of each tick a running save may take. The whole save is tens to
-/// hundreds of milliseconds of work; this is what keeps it out of the tick
-/// time, at the price of finishing a second or two later.
+/// Also let a running save or initial copy use gaps between ticks. Give the
+/// network time between slices and keep the last part of each frame clear.
 constexpr double kSaveSliceMillis = 2.0;
+constexpr double kStorageRestMillis = 5.0;
+constexpr double kStorageGuardMillis = 8.0;
 
 /// Ceiling on one simulation step, as a multiple of the nominal one. A long
 /// stall must not be paid back as a single giant integration step that walks
@@ -314,9 +316,11 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // a missing map would drop players into a realm of solid wall -- while an
     // annotation layer that will not load is only reported.
     if (!worldMaps_.load(config.dataDir, terrain_.get(), errorOut, MapArt::Discard)) return false;
+    #if DEBUG
     for (const std::string& warning : worldMaps_.warnings()) {
         contentWarning("[map] %s\n", warning.c_str());
     }
+    #endif
     initHostedArena();
     expireMarketListings();
     if (config.role == ServerConfig::Role::Gateway && !startGateway(errorOut)) return false;
@@ -340,6 +344,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     dungeons_ = std::make_unique<DungeonSystem>();
     loot_ = std::make_unique<LootSystem>();
     if (!loot_->loadTables(content(), config.dataDir + "/mob_drops.json", errorOut)) return false;
+    killCoinPool_ = buildKillCoinPool(loot_->dropTables());
     // The NPCs the maps ask for, resolved against the content once. A site
     // that names nothing placeable is reported rather than fatal: the map
     // still plays, it is only missing whoever was meant to stand there.
@@ -348,9 +353,11 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     {
         std::vector<std::string> npcWarnings;
         npcs_->loadSites(worldMaps_, content(), npcWarnings);
+#if DEBUG
         for (const std::string& warning : npcWarnings) {
             contentWarning("[map] %s\n", warning.c_str());
         }
+#endif
     }
     // The Custom mode's own titan, in the middle of its square: no map file
     // draws that ground, so no map can put one there. Its forge is the
@@ -404,6 +411,21 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     loot_->ownerOfGoneBody = [this](Entity body) -> net::ConnectionId {
         const Session* session = creditedSession(body);
         return session != nullptr ? session->connection : 0;
+    };
+    // Check whether a flower's player is a moderator and no admin.
+    // Callback time O(sessions * bytes), space O(1).
+    loot_->playerIsModerator = [this](Entity body) {
+        const Session* session = creditedSession(body);
+        return session != nullptr && chatModerator(*session) && !effectiveAdmin(*session);
+    };
+    // Tell whoever grabbed a fake sacrifice.
+    // Callback time O(bytes + T), space O(bytes + S).
+    loot_->onDecoyTouched = [this](Entity body) {
+        const Session* session = sessionForEntity(body);
+        if (session == nullptr) return;
+        if (net::Connection* connection = listener_.find(session->connection)) {
+            sendNotice(*connection, net::NoticeSeverity::Warning, "That sacrifice was a fake!");
+        }
     };
     // On a server of a sharded game, a flower that walked to another server
     // (or is between lives, its row gone home) is still playing: a mob it
@@ -747,10 +769,28 @@ void GameServer::persistBossClocks() {
     }
 }
 
-// Get the time in milliseconds until tick.
+bool GameServer::storageWorkPending() const {
+    return database_.backgroundSaveRunning() || (gateway_ && gateway_->snapshotPending) ||
+           (shard_ && shard_->copyWhole && shard_->copy && shard_->copy->backgroundSaveRunning());
+}
+
+void GameServer::advanceBackgroundSave(double nowMillis) {
+    if (database_.serviceBackgroundSave(kSaveSliceMillis) == Database::SaveProgress::Failed) {
+        std::fprintf(stderr, "[db] save failed (%s); the journal still has everything, retrying\n",
+                     database_.backgroundSaveError().c_str());
+        nextUrgentSaveMillis_ = nowMillis + kUrgentSaveRetryMillis;
+    }
+}
+
+// Let Node wake for a storage slice only while one can fit ahead of a tick.
 // Time O(1), space O(1).
 double GameServer::millisUntilTick() const {
-    return std::max(0.0, nextTickMillis_ - monotonicMillis());
+    const double now = monotonicMillis();
+    if (running_.load() && storageWorkPending() &&
+        std::max(now, nextStorageMillis_) + kStorageGuardMillis < nextTickMillis_) {
+        return std::max(0.0, nextStorageMillis_ - now);
+    }
+    return std::max(0.0, nextTickMillis_ - now);
 }
 
 // Process network traffic and run the next tick if due.
@@ -812,6 +852,7 @@ bool GameServer::step() {
         }
 
         nextTickMillis_ += net::kTickMillis;
+        nextStorageMillis_ = monotonicMillis() + kStorageRestMillis;
         // A timer never queues up the fires it missed: a tick that overran
         // makes the next one land as soon as it may, it does not run twice to
         // catch up. Replaying would advance the fixed-step mob half once per
@@ -845,6 +886,20 @@ bool GameServer::step() {
             }
             slowTickWorstMillis_ = 0;
         }
+    } else if (tickNow >= nextStorageMillis_ && tickNow + kStorageGuardMillis < nextTickMillis_ &&
+               storageWorkPending()) {
+        // One task per gap, after player traffic. Ticks still guarantee
+        // progress if the world is busy enough to leave no gaps.
+        if (database_.backgroundSaveRunning()) {
+            advanceBackgroundSave(tickNow);
+        } else if (gateway_ && gateway_->snapshotPending) {
+            gwServiceCopies(tickNow);
+            gateway_->door.flush();
+        } else if (shard_) {
+            shServiceCopy(tickNow);
+            shard_->dialer.flush();
+        }
+        nextStorageMillis_ = monotonicMillis() + kStorageRestMillis;
     }
 
     return running_.load() || gateway_ || shard_;
@@ -1105,12 +1160,7 @@ void GameServer::tick(double nowMillis) {
         }
     }
     // Not on the tick that began it, which has paid for the beginning.
-    if (!saveBegan &&
-        database_.serviceBackgroundSave(kSaveSliceMillis) == Database::SaveProgress::Failed) {
-        std::fprintf(stderr, "[db] save failed (%s); the journal still has everything, retrying\n",
-                     database_.backgroundSaveError().c_str());
-        nextUrgentSaveMillis_ = nowMillis + kUrgentSaveRetryMillis;
-    }
+    if (!saveBegan) advanceBackgroundSave(nowMillis);
     database_.syncJournal(static_cast<std::int64_t>(nowMillis));
     markTickPhase("persist");
 
@@ -1145,6 +1195,7 @@ void GameServer::tick(double nowMillis) {
     serviceDiscoveredAreas(nowMillis);
     serviceSacrificeSpawn(nowMillis);
     serviceSacrificeRituals(nowMillis);
+    serviceSacrificeRunners(nowMillis, smoothedDeltaSeconds_);
 
     // BEFORE the reaper. A splitter gives one connection two bodies, and a
     // half that died this tick has to stop being part of the session before
