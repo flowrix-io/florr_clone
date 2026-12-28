@@ -1647,6 +1647,8 @@ void parsePetalMechanics(Ctx& ctx, PetalMechanics& m, const Json& node,
         if (key == "splitOnClick") m.splitOnClick = ctx.boolean(node, field);
         else if (key == "looseBody") m.looseBody = ctx.boolean(node, field);
         else if (key == "anchorRing") m.anchorRing = ctx.boolean(node, field);
+        else if (key == "ignoreGoldenLeaf") m.ignoreGoldenLeaf = ctx.boolean(node, field);
+        else if (key == "ignorePetalHealth") m.ignorePetalHealth = ctx.boolean(node, field);
         else if (key == "latchOntoMobs") m.latchOntoMobs = ctx.boolean(node, field);
         else if (key == "shoveMobs") m.shoveMobs = ctx.boolean(node, field);
         else if (key == "mimicLeft") m.mimicLeft = ctx.boolean(node, field);

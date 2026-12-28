@@ -1370,6 +1370,9 @@ std::string GameServer::shTakeDrops(const std::vector<Realm>& realms) {
     // Callback time O(n), space O(bytes).
     drops.each([&](Entity e, DropItem& item, Transform& at, Lifetime& life) {
         if (std::find(realms.begin(), realms.end(), at.realm) == realms.end()) return;
+        // A sacrifice's fake stays behind: it would arrive as a real one.
+        const SacrificeRunner* legs = world_.tryGet<SacrificeRunner>(e);
+        if (legs != nullptr && legs->decoyOf != NULL_ENTITY) return;
         Json row = Json::object();
         row["petal"] = Json(content().petal(item.configIndex).id);
         row["rarity"] = Json(static_cast<int>(item.rarity));

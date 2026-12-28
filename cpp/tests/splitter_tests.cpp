@@ -472,6 +472,71 @@ TEST(clicking_the_loaded_splitter_swaps_halves_and_pays_a_reload) {
     CHECK_EQ(alice.view().self().netId, nowSteering);
 }
 
+// Check that a split flower has one AFK clock whichever half is steered.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_split_flower_has_one_afk_clock_whichever_half_is_steered) {
+    Harness h("splitter-afk", {}, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient alice;
+    CHECK(loginNew(h, alice, "alice", "hunter2!"));
+    alice.joinGame(1280, 720, {}, "alice");
+    CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
+    World& world = h.server.world();
+    const Entity original = soleBody(world, "alice");
+    const std::uint16_t splitter = content().petalIndex(kSplitterPetalId);
+    if (original == NULL_ENTITY || splitter == kInvalidIndex) { CHECK(false); return; }
+
+    // Still for four minutes, then split: the second flower is no fresh start.
+    world.get<PlayerInput>(original).stillMillis = 240000.0;
+    CHECK(equipSplitter(h, alice, "alice", splitter));
+    CHECK(h.stepUntil({&alice}, [&] { return bodiesNamed(world, "alice").size() == 2; }, 5));
+    // The least either half says it has been still.
+    const auto still = [&] {
+        double least = 1e18;
+        for (const Entity half : bodiesNamed(world, "alice"))
+            least = std::min(least, world.get<PlayerInput>(half).stillMillis);
+        return least;
+    };
+    h.step(5, {&alice});
+    CHECK(still() >= 240000.0);
+
+    // Switched there and back without a step taken, holding a key into a wall
+    // for good measure: still counting.
+    for (const Entity half : bodiesNamed(world, "alice")) {
+        PlayerInput& input = world.get<PlayerInput>(half);
+        if (half == original) input.current.moveStrength = input.stillMoveStrength = 1.0;
+    }
+    for (int i = 0; i < 2; ++i) {
+        const std::uint32_t steered = alice.view().self().netId;
+        CHECK(h.stepUntil({&alice}, [&] {
+            for (const Entity half : bodiesNamed(world, "alice"))
+                if (world.get<Loadout>(half).slots[0].broken) return false;
+            return true;
+        }, 600));
+        const double before = still();
+        alice.usePetal(0);
+        CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().netId != steered; }));
+        h.step(5, {&alice});
+        CHECK(still() >= before);
+    }
+
+    // Losing the steered half does not start the other one over either.
+    const double before = still();
+    const std::uint32_t steered = alice.view().self().netId;
+    for (const Entity half : bodiesNamed(world, "alice")) {
+        if (world.get<NetId>(half).value != steered) continue;
+        world.get<Health>(half).current = 0.0;
+        world.ensure<Dead>(half);
+        break;
+    }
+    CHECK(h.stepUntil({&alice}, [&] { return alice.view().self().netId != steered; }));
+    CHECK(still() >= before);
+
+    // A real change of movement is still what restarts it, for both.
+    h.step(2, {&alice});
+    CHECK(still() > 0.0);
+}
+
 // Check that taking the splitter off puts the flower back together.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(taking_the_splitter_off_puts_the_flower_back_together) {

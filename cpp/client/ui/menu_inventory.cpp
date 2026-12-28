@@ -369,7 +369,8 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     const PetalStats stats = content().petalStats(petalIndex, rarity);
     const auto& mechanics = config.mechanics;
     const auto& effect = config.effect;
-    const double health = std::round(stats.health * skills.healthScale(SkillId::PetalHealth));
+    const double health = std::round(
+        stats.health * (mechanics.ignorePetalHealth ? 1.0 : skills.healthScale(SkillId::PetalHealth)));
     // A slot that fields several pieces -- sand, peas, grapes, a mythic
     // stinger, and Duplicator's extras -- shows what the whole slot hits for:
     // every piece's damage added up, not one piece's. HP stays per piece,

@@ -123,7 +123,7 @@ const char* const kPetalsJson = R"JSON({
       "name":"Bramble","damage":5,"health":250,"size":1,"cooldown":3000,"knockback":0,"slowFactor":0.5,"slowDuration":250,"color":"#90EE90"},
   "wax":      {"mechanics":{"looseBody":true},"scaling":{"radiusPerTier":30},
       "name":"Wax","damage":0,"health":1000,"size":1,"cooldown":30000,"count":1,"color":"#FFFF00"},
-  "moon":     {"mechanics":{"anchorRing":true},"scaling":{"radiusPerTier":30},
+  "moon":     {"mechanics":{"anchorRing":true,"ignoreGoldenLeaf":true,"ignorePetalHealth":true},"scaling":{"radiusPerTier":30},
       "name":"Moon","damage":1,"health":1000,"size":2.6,"cooldown":10000,"count":1,"color":"#878787"},
   "heaviest": {"mechanics":{"shoveMobs":true},
       "name":"Heaviest","damage":10,"health":600,"size":1.3,"cooldown":1000,"count":1,"color":"#333333"},
@@ -7590,6 +7590,29 @@ TEST(a_moon_is_a_loose_body_thirty_units_a_tier_like_wax) {
     CHECK_NEAR(rig.position(body).x,
                flower.x - (kPlayerBaseRadius + 150.0 + kLoosePetalSpawnGap), 1e-9);
     CHECK_NEAR(rig.position(body).y, flower.y, 1e-9);
+}
+
+// Check that golden leaves and the petal health talent leave the moon alone.
+// Time O(T), space O(S) (including contentLoaded() and equip()).
+TEST(golden_leaves_and_petal_health_leave_the_moon_alone) {
+    if (!contentLoaded()) return;
+    const ContentRegistry& registry = fixture().registry;
+    const PetalStats& moon = registry.petalStats(petalId("moon"), Rarity::Common);
+    const PetalStats& basic = registry.petalStats(petalId("basic"), Rarity::Common);
+    // The talent still shortens it; the leaves shorten only the rest.
+    const ReloadScale scale(0.5, 0.4);
+    CHECK_NEAR(scale.apply(moon, 10000.0), 5000.0, 1e-9);
+    CHECK_NEAR(scale.apply(basic, 10000.0), 3000.0, 1e-9);
+
+    Rig rig;
+    rig.world.add<PlayerSkillTree>(rig.player);
+    rig.world.get<PlayerSkillTree>(rig.player)
+        .skills.set(SkillId::PetalHealth, rarityIndex(Rarity::Apex));
+    rig.equip(0, "moon");
+    rig.settleEquips(kMoonEquipTicks);
+    const Entity body = moonOf(rig);
+    CHECK(body != NULL_ENTITY);
+    if (body != NULL_ENTITY) CHECK_NEAR(rig.world.get<Health>(body).max, 1000.0, 1e-9);
 }
 
 // Check that a flower walks straight through its moon.

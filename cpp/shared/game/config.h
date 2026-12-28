@@ -1575,6 +1575,8 @@ struct PetalStats {
     /// none: a shovel below apex reloads slower than it keeps its flower
     /// underground. The bar's golden leaves still cut below it (ReloadScale).
     double minReloadMillis = 0;
+    /// The bar's golden leaves do not shorten this one's reload (the moon).
+    bool ignoresReloadCut = false;
     /// Pets added to the squad on top of the tier's multiple (rarityBuffs).
     int extraPets = 0;
     /// Glitch from eternal up: heals its wearer's pets on contact and no
@@ -2679,7 +2681,8 @@ struct ReloadScale {
     /// Apply the reload multiplier.
     /// Time O(1), space O(1).
     double apply(const PetalStats& stats, double millis) const {
-        return std::max(millis * talent, stats.minReloadMillis) * (1.0 - barCut);
+        return std::max(millis * talent, stats.minReloadMillis) *
+               (1.0 - (stats.ignoresReloadCut ? 0.0 : barCut));
     }
 };
 

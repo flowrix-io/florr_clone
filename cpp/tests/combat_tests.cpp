@@ -5840,6 +5840,59 @@ TEST(a_moon_hits_the_mobs_pressed_against_it_and_pays_only_their_bites) {
     CHECK_NEAR(arena.health(rival), 100.0, 1e-9);
 }
 
+// Check that an eternal or above breaks a moon in one hit whatever its health.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(an_eternal_or_above_breaks_a_moon_in_one_hit) {
+    const Fixture& f = fixture();
+    CHECK(f.ok);
+    if (!f.ok) return;
+    enum class By { Body, Shot, Pet };
+    // What one hit from a mob of this tier leaves of a moon with a billion health.
+    const auto left = [&](Rarity tier, By by) {
+        Arena arena;
+        const Entity owner = arena.player({-1000, 0});
+        const Entity mob = arena.mob({by == By::Shot ? 5000.0 : 0.0, 0}, 1e12);
+        arena.world.add<MobType>(mob, MobType{0, tier, 1.0});
+        const Entity moon = arena.actor({50.0, 0}, 30.0, 1e9, Team::Players, 1.0);
+        arena.world.add<PetalTag>(moon);
+        PetalInstance instance;
+        instance.owner = owner;
+        instance.configIndex = f.moon;
+        arena.world.add<PetalInstance>(moon, instance);
+        arena.world.add<LoosePetal>(moon);
+        arena.world.add<RingAnchor>(moon);
+        Entity source = mob;
+        if (by == By::Body) {
+            // Through the contact pass itself.
+            arena.world.add<ContactDamage>(mob, ContactDamage{7.0, 500.0});
+            arena.step(1000.0, f.registry);
+            return arena.health(moon);
+        }
+        if (by == By::Shot) {
+            source = arena.world.create();
+            Projectile shot;
+            shot.owner = mob;
+            arena.world.add<Projectile>(source, shot);
+            arena.world.add<Faction>(source, Faction{Team::Hostiles, false});
+        } else {
+            // Somebody else's pet is no boss.
+            Pet pet;
+            pet.owner = arena.player({-2000, 0});
+            arena.world.add<Pet>(mob, pet);
+        }
+        arena.combat.applyDamage(arena.world, moon, source, 7.0, 1000.0, DamageKind::Direct);
+        return arena.health(moon);
+    };
+    for (const Rarity tier : {Rarity::Eternal, Rarity::Apex, Rarity::Universal}) {
+        CHECK(left(tier, By::Body) <= 0.0);
+        CHECK(left(tier, By::Shot) <= 0.0);
+        CHECK(left(tier, By::Pet) > 9e8);
+    }
+    // A super still has to chew through it.
+    CHECK(left(Rarity::Super, By::Body) > 9e8);
+    CHECK(left(Rarity::Super, By::Shot) > 9e8);
+}
+
 // Check that a colony shares a hit only with the termites in reach of the struck one.
 // Time O(T), space O(S) (including applyDamage()).
 TEST(a_colony_shares_a_hit_only_with_the_termites_in_reach_of_the_struck_one) {
