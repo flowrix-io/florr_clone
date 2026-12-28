@@ -15,9 +15,13 @@
 // n bounds the size of each input or loop range, including nested ranges.
 #include "test.h"
 #include "test_data.h"
+#include "fixture_content.h"
 
 #include "server/systems/loot.h"
+#include "server/systems/mob_ai.h"
+#include "server/systems/petals.h"
 #include "server/systems/spawning.h"
+#include "shared/ecs/components/projectile.h"
 #include "shared/ecs/world.h"
 #include "shared/game/config.h"
 #include "shared/game/creation.h"
@@ -467,4 +471,212 @@ TEST(nothing_fills_the_custom_realm_past_its_ceiling_and_a_deleted_design_never_
     registry.retireCreationMob(design, true);
     CHECK(spawner.spawnMob(empty, terrain, registry, design, Rarity::Common, {0.0, 0.0},
                            kCustomRealm, now + 50, rng, false) == NULL_ENTITY);
+}
+
+TEST(custom_nested_mobs_share_the_last_slots_and_expiry_is_not_a_kill) {
+    ContentRegistry registry;
+    CHECK(loadRegistry(registry));
+    if (!registry.loaded()) return;
+    std::string error;
+    CreationStats stats = defaultCreationStats(SkinKind::Mob);
+    const auto child = registry.putCreationMob(
+        kInvalidIndex, "sk_child", creationEntry(SkinKind::Mob, "Child", blob(), stats), false, {}, error);
+    stats.entry = sanitizeCreationEntry(SkinKind::Mob, R"({
+        "initial_spawns":["custom_mob:sk_child","custom_mob:sk_child"],
+        "death_spawn":{"mobType":"custom_mob:sk_child","count":2},
+        "remains_ms":600000
+    })");
+    const auto parent = registry.putCreationMob(
+        kInvalidIndex, "sk_parent", creationEntry(SkinKind::Mob, "Parent", blob(), stats), false, {}, error);
+    CHECK(child != kInvalidIndex && parent != kInvalidIndex);
+    if (parent == kInvalidIndex || child == kInvalidIndex) return;
+    CHECK_EQ(registry.mob(parent).initialSpawns.size(), std::size_t(2));
+    World world;
+    Terrain terrain;
+    SpawnSystem spawner;
+    CommandBuffer commands{world};
+    Rng rng{5};
+    double now = 1000;
+    const auto spawn = [&](std::uint16_t index, Rarity rarity = Rarity::Common) {
+        return spawner.spawnMob(world, terrain, registry, index, rarity, {0, 0}, kCustomRealm,
+                                now, rng, false);
+    };
+    spawner.customSpawns.beginTick(world, now);
+    const Entity stock = spawn(registry.mobIndex("ladybug"));
+    const Entity apex = spawn(child, Rarity::Apex);
+    for (int i = 0; i < kCustomRealmMobCeiling - 4; ++i) CHECK(spawn(child) != NULL_ENTITY);
+    // Two slots left for a parent that wants to bring two children.
+    const Entity mother = spawn(parent);
+    CHECK(mother != NULL_ENTITY);
+    CHECK_EQ(Query<MobTag>{world}.count(), std::size_t(kCustomRealmMobCeiling));
+    CHECK(spawn(child) == NULL_ENTITY);
+    now += kCustomMobLifetimeMillis;
+    spawner.customSpawns.beginTick(world, now - 1);
+    CHECK(world.isAlive(mother));
+    spawner.customSpawns.beginTick(world, now);
+    CHECK(!world.isAlive(mother));
+    CHECK(world.isAlive(apex));
+    CHECK_EQ(Query<MobTag>{world}.count(), std::size_t(2));
+    CHECK_EQ(Query<Dead>{world}.count(), std::size_t(0));
+    CHECK_EQ(Query<MobRemains>{world}.count(), std::size_t(0));
+
+    // A real kill still produces its normal children and short-lived remains.
+    const Entity killed = spawn(parent);
+    CHECK(killed != NULL_ENTITY);
+    spawner.answerDeaths(world, terrain, registry, {killed}, rng, now, net::kTickSeconds, commands);
+    commands.flush();
+    const Entity shell = Query<MobRemains>{world}.first();
+    CHECK(world.isAlive(shell));
+    spawner.customSpawns.beginTick(world, now + kCustomFieldLifetimeSeconds * 1000);
+    CHECK(!world.isAlive(shell));
+    spawner.customSpawns.beginTick(world, 1000 + kCustomApexLifetimeMillis);
+    CHECK(!world.isAlive(apex));
+    CHECK(world.isAlive(stock));
+}
+
+TEST(custom_deferred_volleys_and_fields_reserve_capacity_before_they_land) {
+    World world;
+    CustomSpawnLimits limits;
+    limits.beginTick(world, 1000);
+    const Entity mob = world.create();
+    CHECK_EQ(limits.reserveShots(mob, 1000, kCustomShotsPerMob), kCustomShotsPerMob);
+    CHECK_EQ(limits.reserveShots(mob, 1, kCustomShotsPerMob), 0);
+    for (int i = kCustomShotsPerMob; i < kCustomMaxShots; i += kCustomShotsPerMob) {
+        CHECK_EQ(limits.reserveShots(world.create(), kCustomShotsPerMob, kCustomShotsPerMob),
+                 std::min(kCustomMaxShots - i, kCustomShotsPerMob));
+    }
+    CHECK_EQ(limits.reserveShots(world.create(), 1, kCustomShotsPerPlayer), 0);
+    for (int i = 0; i < kCustomFieldsPerOwner; ++i) CHECK(limits.reserveField(mob));
+    CHECK(!limits.reserveField(mob));
+    for (int i = kCustomFieldsPerOwner; i < kCustomMaxFields; ++i) CHECK(limits.reserveField(world.create()));
+    CHECK(!limits.reserveField(world.create()));
+
+    // Only one queued shot survived combat. Its slot returns after an early hit.
+    const Entity shot = world.createWith(CustomSpawn{CustomSpawn::Kind::Shot, mob, 11000});
+    limits.beginTick(world, 1050);
+    CHECK_EQ(limits.reserveShots(mob, 1000, kCustomShotsPerMob), kCustomShotsPerMob - 1);
+    world.destroy(shot);
+    limits.beginTick(world, 1100);
+    CHECK_EQ(limits.reserveShots(mob, 1000, kCustomShotsPerMob), kCustomShotsPerMob);
+}
+
+TEST(custom_petals_can_fire_continuously_without_accumulating_shots_fields_or_pets) {
+    ContentRegistry registry;
+    CHECK(loadRegistry(registry));
+    if (!registry.loaded()) return;
+    std::string error;
+    const auto child = registry.putCreationMob(kInvalidIndex, "sk_pet",
+        creationEntry(SkinKind::Mob, "Pet", blob(), defaultCreationStats(SkinKind::Mob)), false, {}, error);
+    CHECK(child != kInvalidIndex);
+    World world;
+    CommandBuffer commands{world};
+    CustomSpawnLimits limits;
+    PetalSystem petals;
+    petals.customSpawns = &limits;
+    const Entity player = world.createWith(
+        PlayerTag{}, Transform{{1000, 1000}, 0, kCustomRealm}, Motion{}, Knockback{},
+        Body{kPlayerBaseRadius, 1}, Health{100, 100}, Faction{Team::Players, false}, PlayerProgress{},
+        PlayerInput{}, PlayerModifiers{}, PlayerLocation{}, Loadout{}, PetalRing{}, Afflictions{}, HitCooldowns{});
+    world.get<PlayerInput>(player).current.flags = net::InputAttack;
+    const auto equip = [&](int slot, const char* id, const char* json) {
+        auto stats = defaultCreationStats(SkinKind::Petal);
+        stats.reloadSeconds = kMinCreationReloadSeconds;
+        stats.entry = sanitizeCreationEntry(SkinKind::Petal, json);
+        const auto index = registry.putCreationPetal(
+            kInvalidIndex, id, creationEntry(SkinKind::Petal, id, blob(), stats), false, error);
+        CHECK(index != kInvalidIndex);
+        world.get<Loadout>(player).slots[slot].configIndex = index;
+    };
+    equip(0, "sk_shot", R"({"projectile":{"speed":0.001,"distance":10000,"count":8,"armDelay":0}})");
+    equip(1, "sk_plain", "{}");
+    equip(2, "sk_egg", R"({"petMobType":"custom_mob:sk_pet","petCount":1})");
+    equip(3, "sk_web", R"({"webRadius":100})");
+    Query<Projectile> shots{world};
+    Query<GroundEffect> fields{world};
+    Query<Pet> pets{world};
+    Query<PetalInstance> worn{world};
+    Query<Dead> dead{world};
+    Entity firstShot = NULL_ENTITY, firstPet = NULL_ENTITY, plain = NULL_ENTITY;
+    std::size_t peakShots = 0, peakFields = 0, peakPets = 0;
+    double now = 1000;
+    // Suppress movement and combat. Even shots that never hit and fields
+    // whose simulation clocks never run must be reclaimed by the server.
+    for (int i = 0; i < ticksFor(70); ++i) {
+        now += net::kTickMillis;
+        limits.beginTick(world, now);
+        petals.run(world, registry, now, net::kTickSeconds, commands);
+        commands.flush();
+        for (Entity e : dead.collect()) world.destroy(e);
+        peakShots = std::max(peakShots, shots.count());
+        peakFields = std::max(peakFields, fields.count());
+        peakPets = std::max(peakPets, pets.count());
+        if (firstShot == NULL_ENTITY) firstShot = shots.first();
+        if (firstPet == NULL_ENTITY) firstPet = pets.first();
+        if (plain == NULL_ENTITY) worn.each([&](Entity e, PetalInstance& item) {
+            if (item.slot == 1) plain = e;
+        });
+    }
+    CHECK_EQ(peakShots, std::size_t(kCustomShotsPerPlayer));
+    CHECK_EQ(peakFields, std::size_t(kCustomFieldsPerOwner));
+    CHECK_EQ(peakPets, std::size_t(1));
+    CHECK(!world.isAlive(firstShot) && shots.count() > 0);
+    CHECK(!world.isAlive(firstPet) && pets.count() == 1);
+    CHECK(world.isAlive(plain) && !world.has<CustomSpawn>(plain));
+    limits.beginTick(world, now + 10000);
+    CHECK_EQ(shots.count(), std::size_t(0));
+    CHECK_EQ(fields.count(), std::size_t(0));
+    CHECK_EQ(pets.count(), std::size_t(1));
+    CHECK(world.isAlive(plain));
+    world.destroy(player);
+    limits.beginTick(world, now + 10050);
+    CHECK_EQ(pets.count(), std::size_t(0));
+}
+
+TEST(custom_mob_stationary_shots_and_webs_stop_at_their_limits_and_expire) {
+    // Mob AI reads the process-wide registry. Restore shipped data on exit.
+    test::FixtureContent fixture(testsupport::tempDir("flix_custom_fire"),
+        R"({"bug":{"name":"Bug","damage":1,"health":1,"size":1,"speed":1,"ai_type":"passive"}})",
+        R"({"basic":{"name":"Basic","damage":1,"health":1,"size":1,"cooldown":500,"count":1}})");
+    CHECK(fixture.loaded());
+    if (!fixture.loaded()) return;
+    std::string error;
+    auto stats = defaultCreationStats(SkinKind::Mob);
+    stats.entry = sanitizeCreationEntry(SkinKind::Mob, R"({
+        "dropProjectile":{"petalType":"basic","intervalMs":50,"lifetimeMs":600000},
+        "web":{"radiusScale":1.5,"intervalMs":50,"lifetimeMs":600000}
+    })");
+    const auto index = mutableContent().putCreationMob(
+        kInvalidIndex, "sk_layer", creationEntry(SkinKind::Mob, "Layer", blob(), stats), false, {}, error);
+    CHECK(index != kInvalidIndex);
+    if (index == kInvalidIndex) return;
+    World world;
+    CommandBuffer commands{world};
+    SpawnSystem spawner;
+    MobAiSystem ai{world};
+    ai.customSpawns = &spawner.customSpawns;
+    Terrain terrain;
+    SpatialGrid grid;
+    Rng rng{8};
+    double now = 1000;
+    const Entity mob = spawner.spawnMob(world, terrain, content(), index, Rarity::Common,
+                                        {1000, 1000}, kCustomRealm, now, rng, false);
+    CHECK(mob != NULL_ENTITY);
+    for (int i = 0; i < ticksFor(3); ++i) {
+        now += net::kTickMillis;
+        spawner.customSpawns.beginTick(world, now);
+        ai.run(world, terrain, grid, {}, now, net::kTickSeconds, commands);
+        commands.flush();
+    }
+    Query<Projectile> shots{world};
+    Query<GroundEffect> webs{world};
+    CHECK_EQ(shots.count(), std::size_t(kCustomShotsPerMob));
+    CHECK_EQ(webs.count(), std::size_t(kCustomFieldsPerOwner));
+    for (Entity shot : shots.collect())
+        CHECK(world.get<Lifetime>(shot).remainingSeconds <= kCustomShotLifetimeSeconds);
+    for (Entity web : webs.collect())
+        CHECK(world.get<Lifetime>(web).remainingSeconds <= kCustomFieldLifetimeSeconds);
+    spawner.customSpawns.beginTick(world, now + 10000);
+    CHECK_EQ(shots.count(), std::size_t(0));
+    CHECK_EQ(webs.count(), std::size_t(0));
+    CHECK(world.isAlive(mob));
 }

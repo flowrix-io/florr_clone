@@ -226,7 +226,19 @@ struct VolleyShot {
     /// How long the shot lasts, when that is not its range restated as a
     /// flight time: a dropped shot never moves, so only this can end it.
     double lifetimeSeconds = 0;
+    double customDeadline = 0;
 };
+
+// All three custom firing paths share the same slots, including stationary
+// drops and seeds. A very low speed can otherwise buy hours of flight.
+int reserveVolley(VolleyShot& shot, int count, CustomSpawnLimits* limits) {
+    const double flight = shot.lifetimeSeconds > 0.0 ? shot.lifetimeSeconds
+                                                     : shot.distance / shot.speed;
+    shot.lifetimeSeconds = std::min(kCustomShotLifetimeSeconds, flight);
+    if (!limits) return count;
+    shot.customDeadline = limits->nowMillis() + kCustomShotLifetimeSeconds * 1000.0;
+    return limits->reserveShots(shot.owner, count, kCustomShotsPerMob);
+}
 
 /// The same archetype a petal's shot is built with -- a mob's projectile is
 /// the same object fired by the other side, and combat resolves both through
@@ -262,6 +274,9 @@ void spawnShot(World& world, const VolleyShot& shot) {
     const Motion motion{Vec2::fromAngle(shot.angle, shot.speed) + shot.inherited};
     const Entity e = prefab::projectile(world, projectile, Transform{shot.from, shot.angle, shot.realm},
                                         motion, shot.faction, shot.radius, shot.health, lifetime);
+    if (shot.customDeadline > 0.0) {
+        world.add<CustomSpawn>(e, CustomSpawn{CustomSpawn::Kind::Shot, shot.owner, shot.customDeadline});
+    }
     if (shot.universal.root != NULL_ENTITY) world.add<UniversalAttack>(e, shot.universal);
     if (shot.identified) world.add<NetId>(e, NetId{shot.netId});
 }
@@ -281,6 +296,7 @@ struct WebDrop {
     double radius = 0;
     double slowFactor = 1.0;
     double lifetimeSeconds = 0;
+    double customDeadline = 0;
     Rarity rarity = Rarity::Common;
     std::uint32_t netId = 0;
     bool identified = false;
@@ -300,6 +316,9 @@ void spawnWeb(World& world, const WebDrop& web) {
     effect.slowsFlowers = true;
     const Entity e = prefab::groundEffect(world, effect, Transform{web.at, web.angle, web.realm},
                                           Lifetime{web.lifetimeSeconds});
+    if (web.customDeadline > 0.0) {
+        world.add<CustomSpawn>(e, CustomSpawn{CustomSpawn::Kind::Field, web.owner, web.customDeadline});
+    }
     world.add<Faction>(e, web.faction);
     if (web.identified) world.add<NetId>(e, NetId{web.netId});
 }
@@ -560,6 +579,13 @@ void MobAiSystem::layWeb(World& world, Entity self, double nowMillis, CommandBuf
     web.radius = body->radius * spec.radiusScale;
     web.slowFactor = spec.slowFactor;
     web.lifetimeSeconds = spec.lifetimeMillis / 1000.0;
+    if (content().mob(type->configIndex).creation) {
+        web.lifetimeSeconds = std::min(kCustomFieldLifetimeSeconds, web.lifetimeSeconds);
+        if (customSpawns) {
+            if (!customSpawns->reserveField(self)) return;
+            web.customDeadline = nowMillis + kCustomFieldLifetimeSeconds * 1000.0;
+        }
+    }
     web.rarity = type->rarity;
     web.identified = static_cast<bool>(allocateNetId);
     web.netId = web.identified ? allocateNetId() : 0;
@@ -630,6 +656,7 @@ void MobAiSystem::dropProjectile(World& world, Entity self, double nowMillis, Co
     shot.petalIndex = spec.petalIndex;
     shot.rarity = type->rarity;
     shot.glitchInfecting = config.glitchInfecting;
+    if (config.creation && !reserveVolley(shot, 1, customSpawns)) return;
     shot.identified = static_cast<bool>(allocateNetId);
     shot.netId = shot.identified ? allocateNetId() : 0;
     // Apply the queued change to the world.
@@ -1159,7 +1186,11 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
         ai.stingLoadedAtMillis = nowMillis + (ai.burstRemaining > 0 ? burstInterval : cooldown);
     }
 
-    const int count = std::max(1, spec.count);
+    int count = std::max(1, spec.count);
+    if (registry.mob(type.configIndex).creation) {
+        count = reserveVolley(shot, count, customSpawns);
+        if (count == 0) return;
+    }
     const double spacing = spec.shotSpacing(count);
     for (int i = 0; i < count; ++i) {
         shot.angle = wrapAngle(aimAngle + (i - (count - 1) * 0.5) * spacing);
@@ -2813,6 +2844,7 @@ void MobAiSystem::fireRingPetal(World& world, Entity self, const PetalRingSpec& 
     // tier it was fired at. Nothing has to be stamped on the shot for that.
     shot.petalIndex = spec.petalIndex;
     shot.rarity = type.rarity;
+    if (registry.mob(type.configIndex).creation && !reserveVolley(shot, 1, customSpawns)) return;
     shot.identified = static_cast<bool>(allocateNetId);
     shot.netId = shot.identified ? allocateNetId() : 0;
     // Apply the queued change to the world.

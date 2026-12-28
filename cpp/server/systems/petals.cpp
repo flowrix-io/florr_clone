@@ -2873,11 +2873,12 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 if (attacking)
                     at += Vec2::fromAngle(transform->angle,
                                           kWebThrowDistance * adminReachScale(instance->rarity));
-                emitGroundEffect(
+                const Entity web = emitGroundEffect(
                     world, player, at, GroundEffectKind::Web, stats.webRadius, 0.0,
                     instance->rarity == Rarity::Admin ? kAdminWebSlowFactor : kWebSlowFactor,
-                    instance->rarity, kWebLifetimeSeconds * adminReachScale(instance->rarity));
-                world.add<Dead>(petal, Dead{player});
+                    instance->rarity, config.creation,
+                    kWebLifetimeSeconds * adminReachScale(instance->rarity));
+                if (web != NULL_ENTITY) world.add<Dead>(petal, Dead{player});
                 continue;
             }
             if (config.mechanics.puffRadiusPerSize > 0) {
@@ -2901,13 +2902,14 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 const Entity puff = emitGroundEffect(
                     world, player, transform->position, GroundEffectKind::Poison,
                     stats.size * config.mechanics.puffRadiusPerSize * adminReachScale(instance->rarity),
-                    0.0, 1.0, instance->rarity, lifetimeSeconds, damage, lifetimeSeconds * 1000.0);
+                    0.0, 1.0, instance->rarity, config.creation, lifetimeSeconds, damage,
+                    lifetimeSeconds * 1000.0);
                 if (puff != NULL_ENTITY) {
                     GroundEffect& field = world.get<GroundEffect>(puff);
                     field.elemental = config.elementalHit();
                     if (health > 0.0) field.health = health;
+                    world.add<Dead>(petal, Dead{player});
                 }
-                world.add<Dead>(petal, Dead{player});
                 continue;
             }
         }
@@ -3205,7 +3207,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             }
             const Entity cloud = emitGroundEffect(world, player, at, GroundEffectKind::Radiation,
                                                   config.radiation.radius * adminReachScale(rarity),
-                                                  0.0, 1.0, rarity, interval / 1000.0, pulse, interval);
+                                                  0.0, 1.0, rarity, config.creation, interval / 1000.0,
+                                                  pulse, interval);
             if (GroundEffect* field = world.tryGet<GroundEffect>(cloud)) {
                 field->elemental = config.elementalHit();
                 // The same boosted pulse is what the wearer is poisoned
@@ -3372,8 +3375,14 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal, con
     const double shotHealth =
         stats.breakable && stats.health > 0.0 ? stats.health : kProjectileDefaultHealth;
 
-    const int count =
+    int count =
         rarity == Rarity::Admin ? std::min(32, std::max(1, spec.count) * 3) : std::max(1, spec.count);
+    double lifetime = shotDistance / shotSpeed;
+    if (config.creation) {
+        lifetime = std::min(kCustomShotLifetimeSeconds, lifetime);
+        if (customSpawns) count = customSpawns->reserveShots(player, count, kCustomShotsPerPlayer);
+        if (count == 0) return false;
+    }
     const double spacing = spec.shotSpacing(count);
     const double first = heading - spacing * (count - 1) * 0.5;
 
@@ -3404,7 +3413,11 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal, con
         projectile.bouncesOffWalls = petalShotBounces(config);
         const Entity shot = prefab::projectile(
             world, projectile, Transform{from, angle, realm}, Motion{Vec2::fromAngle(angle, shotSpeed)},
-            faction, shotRadius, shotHealth, Lifetime{shotDistance / shotSpeed});
+            faction, shotRadius, shotHealth, Lifetime{lifetime});
+        if (config.creation && customSpawns) {
+            const double deadline = customSpawns->nowMillis() + kCustomShotLifetimeSeconds * 1000.0;
+            world.add<CustomSpawn>(shot, CustomSpawn{CustomSpawn::Kind::Shot, player, deadline});
+        }
         assignNetId(world, shot);
     }
     return true;
@@ -3414,9 +3427,13 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal, con
 // Time O(T), space O(S) (including assignNetId()).
 Entity PetalSystem::emitGroundEffect(World& world, Entity player, Vec2 at, GroundEffectKind kind,
                                      double radius, double damagePerSecond, double slowFactor,
-                                     Rarity rarity, double lifetimeSeconds, double damagePerHit,
+                                     Rarity rarity, bool custom, double lifetimeSeconds, double damagePerHit,
                                      double damageIntervalMillis) {
     if (radius <= 0.0 || lifetimeSeconds <= 0.0) return NULL_ENTITY;
+    if (custom) {
+        if (customSpawns && !customSpawns->reserveField(player)) return NULL_ENTITY;
+        lifetimeSeconds = std::min(kCustomFieldLifetimeSeconds, lifetimeSeconds);
+    }
     const Transform* ownerAt = world.tryGet<Transform>(player);
     const Transform position{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld};
     GroundEffect field;
@@ -3429,6 +3446,10 @@ Entity PetalSystem::emitGroundEffect(World& world, Entity player, Vec2 at, Groun
     field.damagePerHit = damagePerHit;
     field.damageIntervalMillis = damageIntervalMillis;
     const Entity effect = prefab::groundEffect(world, field, position, Lifetime{lifetimeSeconds});
+    if (custom && customSpawns) {
+        const double deadline = customSpawns->nowMillis() + kCustomFieldLifetimeSeconds * 1000.0;
+        world.add<CustomSpawn>(effect, CustomSpawn{CustomSpawn::Kind::Field, player, deadline});
+    }
     assignNetId(world, effect);
     return effect;
 }
@@ -4493,6 +4514,8 @@ bool PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
         if (owner == nullptr) return false;
         // At the cap the roll would land nothing, so it is not paid for.
         if (countOwnedPets(world, state) >= kMaxPetEntitiesPerPlayer) return false;
+        if (owner->realm == kCustomRealm && customSpawns &&
+            !customSpawns->hasMobRoom(world, customSpawns->nowMillis())) return false;
         // Paid per pet rolled -- the magic wand's petManaCost is the magic
         // stick's, for each one -- and the same roll is kept until it can be
         // paid. The apex trio and the admin triple ride on the one payment,
@@ -4529,6 +4552,8 @@ bool PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
     const Transform* ownerTransform = world.tryGet<Transform>(player);
     if (!ownerTransform) return false;
     const Vec2 ownerPosition = ownerTransform->position;
+    const bool limited = ownerTransform->realm == kCustomRealm && customSpawns;
+    if (limited && !customSpawns->hasMobRoom(world, customSpawns->nowMillis())) return false;
 
     // A squad REPLACES its predecessor rather than joining it: the slot's
     // pets of the type are cleared before summoning, so a squad rebuilt after
@@ -4536,7 +4561,9 @@ bool PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
     // this slot's -- another egg's squad is its own.
     // An apex egg is five separate eggs (a universal one ten): only the ones whose pet is gone
     // hatch again, and the survivors stay where they are.
-    if (apex && config.egg) {
+    // In Custom, too, keep survivors. Recalls cannot free a reserved slot
+    // until the next census, so replacing a squad near the cap loses pets.
+    if ((apex && config.egg) || limited) {
         const int missing = std::min(wanted, room) - current;
         if (missing > 0) {
             summonPets(world, registry, player, slot, config.petMobIndex, petRarity, missing,
@@ -4640,6 +4667,8 @@ void PetalSystem::summonTimedPets(World& world, const ContentRegistry& registry,
         stats.extraPets;
     // At the cap the summon would land nothing, so it is not paid for either.
     if (count <= 0 || countOwnedPets(world, state) >= kMaxPetEntitiesPerPlayer) return;
+    if (ownerTransform->realm == kCustomRealm && customSpawns &&
+        !customSpawns->hasMobRoom(world, nowMillis)) return;
     if (!spendMana(world, player, stats.petManaCost)) return;
     const double expiresAtMillis = nowMillis + config.petLifetimeMillis * adminReachScale(rarity);
     if (config.petMobRandom) {
@@ -4785,6 +4814,12 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
         prefab::mob(world, MobType{mobIndex, rarity, sizeJitter, {}}, Transform{at, angle, realm},
                     Body{radius, mob.mass}, faction, Health{mob.health, mob.health}, Armor{mob.armor},
                     ai, Pet{player, slot, expiresAtMillis});
+    if (config.creation && customSpawns) {
+        // Keep untimed squad pets in their owner's squad. Changing the Pet
+        // clock would let the egg ignore these pets and keep hatching more.
+        world.add<CustomSpawn>(pet, CustomSpawn{CustomSpawn::Kind::Summon, player,
+                                               customSpawns->nowMillis() + kCustomSummonLifetimeMillis});
+    }
     if (mob.evasion > 0.0) world.add<Evasion>(pet, Evasion{mob.evasion});
     // An undead summon rises from a killing blow just like its wild counterpart.
     if (const double undead = mobUndeadMillis(config, rarity); undead > 0.0) {
@@ -4844,6 +4879,8 @@ void PetalSystem::summonPets(World& world, const ContentRegistry& registry, Enti
         // Checked per summon, as the reference checks it: a squad that runs
         // into the ceiling lands the members it had room for.
         if (owned >= kMaxPetEntitiesPerPlayer) return;
+        if (realm == kCustomRealm && customSpawns &&
+            !customSpawns->reserveMob(world, customSpawns->nowMillis())) return;
         const double sizeJitter = config.rollRandomSize(rng_) * petSizeScale;
         const double radius = mob.radius * sizeJitter;
         const Vec2 spawnAt = at + rng_.insideCircle(radius * 2.0 + kPlayerBaseRadius);
@@ -4877,6 +4914,8 @@ void PetalSystem::summonPets(World& world, const ContentRegistry& registry, Enti
         Entity ahead = pet;
         Vec2 place = spawnAt;
         for (int s = 1; s <= config.segmentCount && owned < kMaxPetEntitiesPerPlayer; ++s) {
+            if (realm == kCustomRealm && customSpawns &&
+                !customSpawns->reserveMob(world, customSpawns->nowMillis())) break;
             const double spacing = config.segmentSpacing(leaderRadius, bodyRadius);
             leaderRadius = bodyRadius;
             place = place + back * spacing;

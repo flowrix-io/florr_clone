@@ -38,6 +38,7 @@ struct RingSlot;
 class Terrain;
 class EventQueue;
 class CombatSystem;
+class CustomSpawnLimits;
 struct ShotLanding;
 
 /// How long a root takes to bank one armour stack, and how many it may hold.
@@ -83,6 +84,8 @@ enum class PetalTrigger : std::uint8_t { Spawn, Collision, Interval, Break };
 /// and when they come back.
 class PetalSystem {
   public:
+    /// Shared with the mob and spawn systems for the lifetime of the server.
+    CustomSpawnLimits* customSpawns = nullptr;
     /// One tick. Phase 4: after movement, so the ring orbits where the flower
     /// ended up; before combat, so a petal hits from its final position.
     ///
@@ -597,7 +600,7 @@ class PetalSystem {
     /// Time O(T), space O(S) (including assignNetId()).
     Entity emitGroundEffect(World& world, Entity player, Vec2 at, GroundEffectKind kind, double radius,
                             double damagePerSecond, double slowFactor, Rarity rarity,
-                            double lifetimeSeconds, double damagePerHit = 0.0,
+                            bool custom, double lifetimeSeconds, double damagePerHit = 0.0,
                             double damageIntervalMillis = 0.0);
     /// Retire the summons that got lost: way too far from their owner
     /// (kPetRecallDistance, or another realm) or flagged trapped by the AI

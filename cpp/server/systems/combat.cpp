@@ -4756,6 +4756,7 @@ bool CombatSystem::reflectProjectile(World& world, Entity mirror, Entity shot, d
 void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
                                    const ContentRegistry& content, double nowMillis) {
     shots_.clear();
+    projectileCandidates_ = 0;
     queries_->projectiles.each(
         // Collect matching projectiles.
         // Callback time O(1), space O(1) (amortized).
@@ -4824,6 +4825,7 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
         const ShotSkip skip = self != nullptr ? shotSkip(world, *self) : ShotSkip{};
         queryBodies(grid, shot.realm, midpoint, shot.radius + flownLength * 0.5 + kBroadphasePad,
                     candidates_, &skip, /*overlapping=*/true);
+        projectileCandidates_ += candidates_.size();
 
         // Gathered whole before a single hit lands. The loop below marks
         // victims Dead and that relocates their rows, so nothing here may hold
@@ -5191,7 +5193,20 @@ void CombatSystem::fileShots(World& world) {
         // Resolved now, once, rather than per pair: nothing in a combat phase
         // destroys an entity, so the answer cannot change before it is read.
         const Entity player = creditedPlayer(world, e);
-        filedShots_.push_back({e, player, transform.position, body.radius});
+        FiledShot& shot = filedShots_.emplace_back();
+        shot.entity = e;
+        shot.player = player;
+        shot.position = transform.position;
+        shot.radius = body.radius;
+        // A wild mob's shots and a volley whose player left have no credited
+        // flower. They can still be ruled out by canDamage's owner and side
+        // rules. Record both independently: an opposing shot or one with
+        // friendly fire can be interleaved with them in the very same cell.
+        shot.owner = player == NULL_ENTITY ? combatOwner(world, e) : player;
+        const TeamInfo side = teamOf(world, e);
+        if (side.known && !side.friendlyFire && !isCorrupted(world, player)) {
+            shot.alliedSide = side.team;
+        }
 
         // A position no query can reach is not filed, as the main grid files
         // none: it is still a shot, it is just never a candidate.
@@ -5215,7 +5230,7 @@ void CombatSystem::fileShots(World& world) {
             filed.columnMax = std::max(filed.columnMax, column);
         }
         ++filed.shots;
-        filedShots_.back().realm = static_cast<std::uint8_t>(realm);
+        shot.realm = static_cast<std::uint8_t>(realm);
         if (!filed.crowded) {
             std::uint32_t group = kNoShotGroup;
             if (realm == lastRealm && lastGroup != kNoShotGroup &&
@@ -5233,7 +5248,7 @@ void CombatSystem::fileShots(World& world) {
                     filed.crowded = true;
                 }
             }
-            filedShots_.back().group = group;
+            shot.group = group;
             lastRealm = realm;
             lastGroup = group;
         }
@@ -5293,14 +5308,18 @@ void CombatSystem::fileShots(World& world) {
         shotCells_[shotCellCursor_[cellOf(place)]++] = ShotCell{static_cast<std::uint32_t>(slot), 0};
     }
 
-    // Back to front, so each entry inherits the end of the run the next one is
-    // in when the two share a cell and a flower.
+    // Back to front so each entry inherits the end of each matching run.
+    // An owner can fire on different sides, and a side can have many owners.
     for (std::size_t i = shotCells_.size(); i-- > 0;) {
         ShotCell& cell = shotCells_[i];
         const std::uint32_t cellEnd = shotCellStart_[cellOf(shotPlaces_[cell.slot]) + 1];
-        const bool sameRun = i + 1 < cellEnd && filedShots_[shotCells_[i + 1].slot].player ==
-                                                    filedShots_[cell.slot].player;
-        cell.runEnd = sameRun ? shotCells_[i + 1].runEnd : static_cast<std::uint32_t>(i + 1);
+        cell.runEnd = cell.alliedEnd = static_cast<std::uint32_t>(i + 1);
+        if (i + 1 >= cellEnd) continue;
+        const ShotCell& next = shotCells_[i + 1];
+        const FiledShot& a = filedShots_[cell.slot];
+        const FiledShot& b = filedShots_[next.slot];
+        if (a.player == b.player && a.owner == b.owner) cell.runEnd = next.runEnd;
+        if (a.alliedSide == b.alliedSide) cell.alliedEnd = next.alliedEnd;
     }
 }
 
@@ -5314,16 +5333,7 @@ void CombatSystem::queryShots(Realm realm, Vec2 center, double radius, std::vect
     const ShotRealm& filed = shotRealms_[realmIndex(realm)];
     if (filed.shots == 0) return;
     if (skip != nullptr && skip->everything) return;
-    // Asked of a run's first shot and good for the whole of it: a run is one
-    // flower's shots, so one group's.
-    // Check whether the hit was skipped.
-    // Callback time O(1), space O(1).
-    const auto skipped = [&](const FiledShot& shot) {
-        if (skip == nullptr) return false;
-        if (skip->player != NULL_ENTITY && shot.player == skip->player) return true;
-        return skip->groups != nullptr && shot.group < skip->groupCount &&
-               skip->groups[shot.group] != 0;
-    };
+    const FiledShot* source = skip ? skip->source : nullptr;
     // Widened by the biggest shot, because a shot is filed only under its
     // centre: one whose edge reaches into the circle may sit a radius outside.
     const double reach = radius + maxShotRadius_;
@@ -5345,11 +5355,16 @@ void CombatSystem::queryShots(Realm realm, Vec2 center, double radius, std::vect
         while (i < end) {
             const ShotCell& cell = shotCells_[i];
             const FiledShot& shot = filedShots_[cell.slot];
-            // A run never leaves its cell, so the jump lands on the next
-            // flower's shots in this cell or on the cell after it.
-            if (skipped(shot)) {
-                i = cell.runEnd;
-                continue;
+            if (source) {
+                if (source->alliedSide && source->alliedSide == shot.alliedSide) {
+                    i = cell.alliedEnd;
+                    continue;
+                }
+                if ((source->player == shot.player && source->owner == shot.owner) ||
+                    (shot.group < skip->groupCount && skip->groups[shot.group])) {
+                    i = cell.runEnd;
+                    continue;
+                }
             }
             out.push_back(shot.entity);
             ++i;
@@ -5361,7 +5376,7 @@ void CombatSystem::queryShots(Realm realm, Vec2 center, double radius, std::vect
 // Time O(T), space O(S) (including prepareShotTrades()).
 CombatSystem::ShotSkip CombatSystem::shotSkip(World& world, const FiledShot& shot) {
     ShotSkip skip;
-    skip.player = shot.player;
+    skip.source = &shot;
     if (shot.group == kNoShotGroup) return skip;
     ShotRealm& filed = shotRealms_[shot.realm];
     if (filed.crowded) return skip;

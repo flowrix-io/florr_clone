@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "server/replication.h"
+#include "server/systems/custom_spawns.h"
 #include "server/systems/spawn_census.h"
 #include "shared/core/types.h"
 #include "shared/ecs/command_buffer.h"
@@ -414,13 +415,10 @@ inline constexpr double kRareGroupWeight = 0.1;
 // SpawnSystem
 // ---------------------------------------------------------------------------
 
-/// The most mobs the Custom realm ever holds, by any path: its crowd
-/// (ModeSpawner, kCustomMaxMobs), the apexes, and every brood, summon and
-/// death spawn its player-written designs bring with them.
-inline constexpr int kCustomRealmMobCeiling = 400;
-
 class SpawnSystem {
   public:
+    CustomSpawnLimits customSpawns;
+
     /// What the last population pass saw. Read by tests and by anything that
     /// wants to report server load; the controller itself keeps no other state
     /// about the world, because the world is the state.
@@ -942,13 +940,6 @@ class SpawnSystem {
                           double apexDueMillis = 0);
 
   private:
-    /// Whether the Custom realm holds fewer than kCustomRealmMobCeiling mobs.
-    /// Find the custom room.
-    /// Time O(mobs), space O(1).
-    bool customRoomFor(World& world, double nowMillis);
-    int customAlive_ = 0;
-    double customCountedAt_ = -1.0;
-
     /// One `spawn` shape, its population, and the part of that population that
     /// is not currently a mob.
     struct SpawnZone {

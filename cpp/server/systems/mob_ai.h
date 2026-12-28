@@ -79,6 +79,7 @@ namespace flix {
 /// config.h is not otherwise needed here. NOT the PetalRing component of the
 /// same family in shared/ecs/components/loadout.h.
 struct PetalRingSpec;
+class CustomSpawnLimits;
 
 // ---------------------------------------------------------------------------
 // Tunables
@@ -673,6 +674,8 @@ bool shotCanReach(double gap, double shotReach, double targetRadius);
 
 class MobAiSystem {
   public:
+    /// Shared with the petal and spawn systems for the lifetime of the server.
+    CustomSpawnLimits* customSpawns = nullptr;
     /// Queries are built once against `world` and reused every tick; run() must
     /// be handed that same World. `seed` fixes the AI's own rolls -- the
     /// wanders, a storm's headings, a web's angle -- so a test gets the same

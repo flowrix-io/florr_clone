@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "server/replication.h"
@@ -327,6 +328,9 @@ class CombatSystem {
     /// phase -- projectiles, clouds, lightning -- instead of one "combat".
     /// The name must be a string literal: it is kept by pointer.
     std::function<void(const char*)> onPhase;
+    /// Work in the last projectile pass, before the exact collision tests.
+    std::size_t projectileCount() const { return shots_.size(); }
+    std::uint64_t projectileCandidates() const { return projectileCandidates_; }
     // Run the world phase.
     // Time O(entities + candidates + T), space O(entities + S) (including hit checks and effects).
     void runWorldPhase(World& world, const SpatialGrid& grid, const ContentRegistry& content,
@@ -1046,7 +1050,7 @@ class CombatSystem {
     /// realm that canDamage() refuses whichever of their shots meet. Prepares
     /// the realm's sides and trades on its first call there in a phase.
     struct ShotSkip {
-        Entity player = NULL_ENTITY;
+        const FiledShot* source = nullptr;
         /// The asking group's row of its realm's table, one flag per group,
         /// or nullptr where there is none (a realm with too many groups).
         const std::uint8_t* groups = nullptr;
@@ -1218,6 +1222,7 @@ class CombatSystem {
     std::vector<LightningSource> strikers_;
     std::vector<FieldSource> fields_;
     std::vector<ShotSource> shots_;
+    std::uint64_t projectileCandidates_ = 0;
     std::vector<ShotImpact> impacts_;
     std::vector<PoisonTick> poison_;
     std::vector<PoisonTick> spongeTicks_;
@@ -1254,13 +1259,16 @@ class CombatSystem {
     struct ShotCell {
         std::uint32_t slot = 0;
         /// One past the last entry of the RUN this one is in: the consecutive
-        /// entries of the same cell whose shots answer to the same flower.
+        /// entries of the same cell whose shots answer to the same flower
+        /// or, when there is none, the same combat owner.
         /// A shot's hit test never wants its own flower's shots, and a dense
         /// volley is nothing else -- a cell of one flower's spray is a single
         /// run, stepped over in one jump. Without it every shot walked every
         /// sibling near it, and a few thousand of them made the combat phase
         /// quadratic in the size of the cloud.
         std::uint32_t runEnd = 0;
+        /// A separate run can span many owners on one non-duelling side.
+        std::uint32_t alliedEnd = 0;
     };
     /// Every filed shot with a finite position, in cell order.
     std::vector<ShotCell> shotCells_;
@@ -1315,8 +1323,7 @@ class CombatSystem {
         /// (prepareShotTrades), and only where there are two groups or more:
         /// for one group its row is just "its own flower's".
         std::vector<Entity> groupPlayers;
-        /// More groups than kMaxShotGroups: no table, each shot skips only its
-        /// own flower's.
+        /// More groups than kMaxShotGroups: only owner and side runs apply.
         bool crowded = false;
         bool prepared = false;
         /// Its shots' sides are shotSides_[sidesBegin, sidesEnd) once `sided`.
@@ -1330,11 +1337,7 @@ class CombatSystem {
     };
     std::array<ShotRealm, kMaxRealms> shotRealms_{};
     /// Past this many groups a realm gets no table: the pairs to settle grow
-    /// as its square, and a hit test there skips only its own flower's shots.
-    /// It was 16, which a busy biome passes with seventeen flowers shooting:
-    /// with no table every shot then tests every shot near it -- a cloud of
-    /// mob shots against each other included -- and the projectile pass goes
-    /// quadratic in the crowd. 64 settles about 4k pairs a tick at worst.
+    /// as its square. The owner and side runs still work without it.
     static constexpr std::uint32_t kMaxShotGroups = 64;
     static constexpr std::uint32_t kNoShotGroup = 0xFFFFFFFFu;
     struct FiledShot {
@@ -1351,6 +1354,10 @@ class CombatSystem {
         /// query can reach or a realm too crowded to group.
         std::uint32_t group = kNoShotGroup;
         std::uint8_t realm = 0;
+        /// A known team with neither friendly fire nor corruption. Two such
+        /// shots on the same side cannot hit each other, even without a player.
+        std::optional<Team> alliedSide;
+        Entity owner = NULL_ENTITY;
     };
     /// Everything canDamage() reads off a SHOT, as opposed to off the flowers
     /// behind it: the side teamOf() walks to, and the two mob rules. Two shots
