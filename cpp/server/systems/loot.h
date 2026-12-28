@@ -355,6 +355,10 @@ class LootSystem {
     /// Whether a flower's player is a chat moderator and no admin: who
     /// DropItem::notForModerators turns away. Null means nobody is.
     std::function<bool(Entity)> playerIsModerator;
+
+    /// Told of a flower that grabbed a sacrifice's fake (SacrificeRunner::decoyOf).
+    std::function<void(Entity)> onDecoyTouched;
+
     /// Whether a body that is no longer in the world still makes a kill pay
     /// out, as the credited flower. Null, or false, keeps the reference's
     /// gate: a mob whose credit has left pays nothing. A server of a sharded

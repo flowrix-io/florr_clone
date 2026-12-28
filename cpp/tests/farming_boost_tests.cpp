@@ -134,6 +134,27 @@ TEST(farming_boost_rewards_movement_and_standing_still_costs_the_same_amount) {
     CHECK_NEAR(state.boost, 1.0015, 1e-9);
 }
 
+// Check that switching split halves is not movement but walking as either is.
+// Time O(bytes), space O(bytes).
+TEST(farming_boost_takes_a_splitters_two_halves_as_one_person) {
+    farm_boost::State state;
+    farm_boost::tick(state, {0, 0}, 0, 0, 1);
+    // Back and forth between two parked halves far apart, for a minute.
+    for (int i = 1; i <= 60; ++i) {
+        const bool other = i % 2 == 1;
+        farm_boost::tick(state, other ? Vec2{3000, 0} : Vec2{0, 0}, i * 1000.0, 0, other ? 2 : 1);
+    }
+    CHECK_NEAR(state.lastMove, 0.0, 1e-9);
+    farm_boost::onKill(state, Rarity::Super, 60000);
+    CHECK_NEAR(state.boost, 1.0, 1e-9);
+    // Half the way as one and half as the other is one walk.
+    farm_boost::tick(state, {300, 0}, 61000, 0, 1);
+    CHECK_NEAR(state.lastMove, 0.0, 1e-9);
+    farm_boost::tick(state, {3000, 0}, 62000, 0, 2);
+    farm_boost::tick(state, {3300, 0}, 63000, 0, 2);
+    CHECK_NEAR(state.lastMove, 63000.0, 1e-9);
+}
+
 // Check that farming boost counts boss damage as activity and only expires bonuses.
 // Time O(bytes), space O(bytes).
 TEST(farming_boost_counts_boss_damage_as_activity_and_only_expires_bonuses) {

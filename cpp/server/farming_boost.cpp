@@ -185,19 +185,24 @@ std::string onKill(State& state, Rarity rarity, double now) {
 // Advance the farming boost by one tick.
 // Time O(bytes + entries + items^2), space O(bytes).
 std::string tick(State& state, Vec2 pos, double now, double bossDamage, double moveAngle,
-                 double moveStrength) {
+                 double moveStrength, std::uint64_t body) {
     const std::string caught = watchInput(state, now, moveAngle, moveStrength);
-    const std::string note = tick(state, pos, now, bossDamage);
+    const std::string note = tick(state, pos, now, bossDamage, body);
     return caught.empty() ? note : caught;
 }
 // Advance the farming boost by one tick.
 // Time O(bytes), space O(bytes).
-std::string tick(State& state, Vec2 pos, double now, double bossDamage) {
+std::string tick(State& state, Vec2 pos, double now, double bossDamage, std::uint64_t body) {
     if (!state.anchored) {
         state.anchor = pos;
         state.anchored = true;
         state.lastMove = now;
+    } else if (body != state.body) {
+        // Carried over, so what was walked as the one still counts as the other.
+        state.anchor += pos - state.last;
     }
+    state.body = body;
+    state.last = pos;
     const double dx = pos.x - state.anchor.x, dy = pos.y - state.anchor.y;
     if (dx * dx + dy * dy >= kMoveDistance * kMoveDistance) {
         state.anchor = pos;
@@ -303,14 +308,20 @@ void GameServer::stepFarmingBoost(double nowMillis) {
         }
         const Transform* transform = world_.tryGet<Transform>(session.entity);
         if (transform == nullptr) continue;
-        const auto hit = bossDamage.find(session.entity);
         const PlayerInput* input = world_.tryGet<PlayerInput>(session.entity);
-        const double bossHit = hit == bossDamage.end() ? 0.0 : hit->second;
+        // Both halves of a split flower: one's old damage is no new hit when
+        // the other is switched to.
+        double bossHit = 0.0;
+        for (const Entity body : {session.entity, session.splitOther}) {
+            const auto hit = body != NULL_ENTITY ? bossDamage.find(body) : bossDamage.end();
+            if (hit != bossDamage.end()) bossHit += hit->second;
+        }
+        const auto body = static_cast<std::uint64_t>(session.entity);
         auto& state = *active;
         const std::string note =
             input ? farm_boost::tick(state, transform->position, nowMillis, bossHit,
-                                     input->current.moveAngle, input->current.moveStrength)
-                  : farm_boost::tick(state, transform->position, nowMillis, bossHit);
+                                     input->current.moveAngle, input->current.moveStrength, body)
+                  : farm_boost::tick(state, transform->position, nowMillis, bossHit, body);
 
         auto* peer = listener_.find(session.connection);
         if (!peer) continue;

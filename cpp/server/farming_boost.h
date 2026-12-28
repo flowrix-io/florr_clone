@@ -26,6 +26,10 @@ struct State {
     double lastBossHit = -1e18; // last tick this flower damaged an Eternal/Apex
     double bossDamageSeen = 0;
     Vec2 anchor{};
+    /// The body last measured, and where: a player who changes body -- a
+    /// splitter's other half, a respawn -- has not walked the gap between.
+    std::uint64_t body = 0;
+    Vec2 last{};
     bool anchored = false;
     double lastMove = -1e18;
     double shown = 1.0;     // last boost told to the player
@@ -48,11 +52,11 @@ struct State {
 std::string onKill(State&, Rarity, double nowMillis);
 // Advance the farming boost by one tick.
 // Time O(bytes), space O(bytes).
-std::string tick(State&, Vec2 position, double nowMillis, double bossDamage);
+std::string tick(State&, Vec2 position, double nowMillis, double bossDamage, std::uint64_t body = 0);
 // Advance the farming boost by one tick.
 // Time O(bytes + entries + items^2), space O(bytes).
 std::string tick(State&, Vec2 position, double nowMillis, double bossDamage, double moveAngle,
-                 double moveStrength);
+                 double moveStrength, std::uint64_t body = 0);
 
 // Half an Ultra pays 15 Mythics. Fractions smaller than a Common carry over.
 // Get the boosted drop.

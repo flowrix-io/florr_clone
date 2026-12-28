@@ -321,6 +321,7 @@ bool GameServer::splitSession(Session& session) {
     if (Transform* moved = world_.tryGet<Transform>(session.entity)) moved->position = left;
     session.splitOther = clone;
     parkBody(clone);
+    shareAfkClock(session);
 
     // A SPLIT FLOWER SQUADS WITH ITSELF AND NOBODY ELSE. Whatever party it was
     // in is left on the way in -- one person steering two bodies through
@@ -392,6 +393,14 @@ void GameServer::endSplit(Session& session, double nowMillis, bool armReload) {
     }
 }
 
+// Keep the parked half on its person's AFK clock.
+// Time O(1), space O(1).
+void GameServer::shareAfkClock(const Session& session) {
+    const PlayerInput* steered = world_.tryGet<PlayerInput>(session.entity);
+    PlayerInput* parked = world_.tryGet<PlayerInput>(session.splitOther);
+    if (steered != nullptr && parked != nullptr) parked->restWith(*steered);
+}
+
 // Switch the split half.
 // Time O(T), space O(S) (including armSplitterReload() and sendRealmChange()).
 void GameServer::switchSplitHalf(Session& session, double nowMillis) {
@@ -400,8 +409,15 @@ void GameServer::switchSplitHalf(Session& session, double nowMillis) {
     // is being steered and a switch back costs the same as a switch out.
     armSplitterReload(session, nowMillis);
 
+    // One person: what they are holding, and how long they have been AFK, goes
+    // with them, so switching back and forth never counts as moving.
+    const PlayerInput* held = world_.tryGet<PlayerInput>(session.entity);
+    PlayerInput* taking = world_.tryGet<PlayerInput>(session.splitOther);
+    if (held != nullptr && taking != nullptr) taking->takeOver(*held);
+
     parkBody(session.entity);
     std::swap(session.entity, session.splitOther);
+    shareAfkClock(session);
 
     // The client learns which flower is its own from the SELF FLAG on a spawn
     // record, and it already holds both of these bodies -- so nothing in the
@@ -492,6 +508,7 @@ void GameServer::serviceSplitters(double nowMillis) {
                 continue;
             }
             parkBody(session.splitOther);
+            shareAfkClock(session);
             // Invert Attack / Invert Defend reach the parked half too: with
             // nobody steering it, it stands as an idle flower of this player's
             // does, so both halves attack with Invert Attack on. Not while an

@@ -102,6 +102,21 @@ struct SacrificeRunner {
     /// Scared into a run by somebody close, and not yet far enough from
     /// everybody to stop.
     bool running = false;
+    /// Just broke into a run, with no fake out: one is to be sent with it.
+    bool bolted = false;
+    /// The fake it last sent off, if that is still about.
+    Entity decoy = NULL_ENTITY;
+
+    /// The rest is a fake's. The one it covers for: set, this is worth nothing
+    /// and vanishes when touched.
+    Entity decoyOf = NULL_ENTITY;
+    /// Which side of the real one it keeps to, 1 or -1, until it turns off.
+    double side = 0.0;
+    double turnsAtMillis = 0.0;
+    bool turned = false;
+    double goneAtMillis = 0.0;
+    /// The way the real one was going, which it turns away from.
+    Vec2 heading;
 };
 
 } // namespace flix

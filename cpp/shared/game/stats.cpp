@@ -117,6 +117,7 @@ void splitSlotStats(PetalStats& stats, const PetalConfig& petal, Rarity grade) {
     }
     if (petal.flatHealth) stats.health = petal.health;
     stats.breakable = petal.breakable;
+    stats.ignoresReloadCut = petal.mechanics.ignoreGoldenLeaf;
 }
 
 // Apply the flower modifiers.

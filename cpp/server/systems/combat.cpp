@@ -467,6 +467,29 @@ bool mobsDoing(const World& world, Entity e) {
     return false;
 }
 
+/// Whether `e` is the doing of a wild Eternal or anything above it -- its body,
+/// a seat on its ring, or a shot or field it put out: any hit of theirs breaks a
+/// moon outright.
+/// Check the hit breaks moons.
+/// Time O(1), space O(1).
+bool breaksMoons(const World& world, Entity e) {
+    Entity current = e;
+    for (int hop = 0; hop < kMaxOwnerHops && current != NULL_ENTITY; ++hop) {
+        if (!world.isAlive(current) || world.has<PlayerTag>(current) || world.has<Pet>(current)) return false;
+        if (const MobRingPetal* seat = world.tryGet<MobRingPetal>(current)) {
+            current = seat->mob;
+            continue;
+        }
+        if (world.has<MobTag>(current)) {
+            const MobType* type = world.tryGet<MobType>(current);
+            return type != nullptr && rarityIndex(type->rarity) >= rarityIndex(Rarity::Eternal);
+        }
+        const Projectile* shot = world.tryGet<Projectile>(current);
+        current = shot != nullptr ? shot->owner : ownerOf(world, current);
+    }
+    return false;
+}
+
 /// Whether `e` is an NPC's doing: its body, a seat on its ring, or a shot or
 /// field it put out.
 /// Check the NPCs doing.
@@ -1253,6 +1276,10 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     if (amount > 0.0 && !sharingColonyHit_ && !sharingRelicHit_ &&
         (world.has<PetalInstance>(victim) || world.has<Pet>(victim))) {
         amount *= petalSideMobScale(world, source);
+        // A moon is no wall against a boss, whatever health it has.
+        if (world.has<RingAnchor>(victim) && breaksMoons(world, source)) {
+            amount = std::max(amount, world.get<Health>(victim).current);
+        }
     }
 
     Element element = elemental.damage;

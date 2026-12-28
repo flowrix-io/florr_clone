@@ -1,10 +1,14 @@
 // A sacrifice a command laid, running for it. It keeps away from the nearest
-// player at nine tenths of a flower's plain speed, so it can be run down but
-// not simply walked up to, and it takes the way round a wall rather than
-// pressing into it.
+// player at better than twice a flower's plain speed, so it has to be cornered
+// or come at from two sides rather than chased, and it takes the way round a
+// wall rather than pressing into it.
 //
-// It stands until somebody is nearly on it, and stops again once it has put a
-// decent distance between them.
+// It stands until somebody comes near, and stops again once it has put a
+// good distance between them.
+//
+// Every time it bolts a second one bolts with it: a fake, the same to look at,
+// that keeps beside it for a moment and then turns off another way. The fake
+// is worth nothing and vanishes when touched, or once it has led them off.
 //
 // A few times a second it looks over the ground round it on a small grid and
 // asks, for every cell, who would get there first: it, or a player. It heads
@@ -38,12 +42,22 @@ namespace {
 
 /// How fast it runs, against a flower's plain speed: what a player has on to
 /// be quicker is their own advantage.
-constexpr double kRunnerSpeedShare = 0.9;
-/// How close a player gets before it bolts: a flower picks up from 50, so just
-/// out of arm's reach.
-constexpr double kRunnerStartle = 150.0;
-/// How far it runs from everybody before it stops and waits: still on their screen.
-constexpr double kRunnerSafe = 400.0;
+constexpr double kRunnerSpeedShare = 2.25;
+/// The speed it plans its way at. Slower than it runs, so it never picks a way
+/// that only works by darting past somebody within arm's reach.
+constexpr double kRunnerPlanShare = 0.9;
+/// How close a player gets before it bolts: a flower picks up from 50.
+constexpr double kRunnerStartle = 300.0;
+/// How far it runs from everybody before it stops and waits.
+constexpr double kRunnerSafe = 800.0;
+/// The fake: how long it keeps beside the real one, how far to the side, how
+/// far ahead it is to have got there, and how long it lasts in all.
+constexpr double kDecoyTogetherMillis = 450.0;
+constexpr double kDecoyAside = 80.0;
+constexpr double kDecoyLead = 220.0;
+constexpr double kDecoyLifeMillis = 5000.0;
+/// Taken off ground that lies the way the real one was going when it turned.
+constexpr double kDecoyTurnPenalty = 3000.0;
 /// How long after a command lays one nobody can take it.
 constexpr double kRunnerHeadStartMillis = 15000.0;
 /// The players it keeps clear of while it runs are the ones this near.
@@ -189,18 +203,20 @@ class RunnerGround {
 };
 
 /// Where to run from `at` with players at `people`, as corners with the
-/// nearest last. Empty when there is nowhere to go.
+/// nearest last. Empty when there is nowhere to go. `shun` is a direction to
+/// keep off, of length one, or zero.
 /// Plan the runner's route.
 /// Time O(cells * T + cells log cells), space O(cells).
 std::vector<Vec2> planEscape(const Terrain& terrain, Vec2 at, Realm realm,
-                             const std::vector<Vec2>& people, const std::vector<Vec2>& previous) {
+                             const std::vector<Vec2>& people, const std::vector<Vec2>& previous,
+                             Vec2 shun = {}) {
     RunnerGround ground(terrain, at, realm);
     std::vector<double> chased, mine;
     std::vector<int> back;
     ground.walk(people, chased, back, [](std::size_t, double) { return true; });
     // Only through cells it reaches with room to spare.
     ground.walk({at}, mine, back, [&](std::size_t cell, double there) {
-        return there / kRunnerSpeedShare < chased[cell];
+        return there / kRunnerPlanShare < chased[cell];
     });
 
     // Choose the best cell.
@@ -222,6 +238,10 @@ std::vector<Vec2> planEscape(const Terrain& terrain, Vec2 at, Realm realm,
                 }
                 if (!previous.empty() && distance(previous.front(), spot) < kRunnerCell * 3.0) {
                     score += kRunnerSteadyBonus;
+                }
+                const Vec2 out = spot - at;
+                if (const double length = out.length(); length > 1.0) {
+                    score -= kDecoyTurnPenalty * std::max(0.0, (out.x * shun.x + out.y * shun.y) / length);
                 }
                 if (score > top) {
                     top = score;
@@ -280,13 +300,44 @@ void GameServer::letSacrificeRun(Entity drop, bool announced) {
                       ", go catch it!</b></span>");
 }
 
+// Send a fake off beside a sacrifice that has just bolted.
+// Time O(T), space O(S).
+void GameServer::sendSacrificeDecoy(Entity real, double nowMillis) {
+    const DropItem item = world_.get<DropItem>(real);
+    const Transform at = world_.get<Transform>(real);
+    const Entity fake =
+        loot_->spawnDrop(world_, item.configIndex, item.rarity, at.position, at.realm, {});
+    if (fake == NULL_ENTITY) return;
+    // Everything a player could tell them apart by is the same.
+    DropItem& copy = world_.get<DropItem>(fake);
+    copy.singleCopy = item.singleCopy;
+    copy.humansOnly = item.humansOnly;
+    copy.notForModerators = item.notForModerators;
+    copy.pickableAtMillis = item.pickableAtMillis;
+    world_.get<Lifetime>(fake).remainingSeconds = kDecoyLifeMillis / 1000.0 + 1.0;
+    world_.get<Transform>(fake).angle = at.angle;
+    world_.get<Replicated>(fake).spawnFlags |= net::SpawnSacrificed;
+    SacrificeRunner legs;
+    legs.decoyOf = real;
+    legs.running = true;
+    legs.turnsAtMillis = nowMillis + kDecoyTogetherMillis;
+    legs.goneAtMillis = nowMillis + kDecoyLifeMillis;
+    legs.side = sacrificeRng_.unit() < 0.5 ? -1.0 : 1.0;
+    world_.add<SacrificeRunner>(fake, legs);
+    world_.get<SacrificeRunner>(real).decoy = fake;
+}
+
 // Process the sacrifice runners.
 // Time O(runners * (players + cells log cells + T)), space O(cells + S).
 void GameServer::serviceSacrificeRunners(double nowMillis, double dt) {
-    Query<SacrificeRunner, Transform> runners{world_};
-    // Move each runner.
-    // Callback time O(players + cells log cells + T), space O(cells).
-    runners.each([&](Entity, SacrificeRunner& runner, Transform& at) {
+    // Listed first: a fake is made, and taken away, as they are gone through.
+    Query<SacrificeRunner, Transform> query{world_};
+    std::vector<Entity> runners;
+    query.collect(runners);
+    for (const Entity e : runners) {
+        SacrificeRunner& runner = world_.get<SacrificeRunner>(e);
+        Transform& at = world_.get<Transform>(e);
+        const bool fake = runner.decoyOf != NULL_ENTITY;
         // The people near enough to run from.
         std::vector<Vec2> people;
         double nearest = kFar;
@@ -294,24 +345,66 @@ void GameServer::serviceSacrificeRunners(double nowMillis, double dt) {
         players.without<Dead>();
         // Inspect each player.
         // Callback time O(1), space O(1) (amortized).
-        players.each([&](Entity e, PlayerTag&, PlayerAccount& account, Transform& body) {
+        players.each([&](Entity body, PlayerTag&, PlayerAccount& account, Transform& stand) {
             // A bot cannot pick one up, so it is nothing to run from.
-            if (account.connection == 0 || body.realm != at.realm || !isStanding(world_, e)) return;
-            const double away = distance(body.position, at.position);
+            if (account.connection == 0 || stand.realm != at.realm || !isStanding(world_, body)) return;
+            const double away = distance(stand.position, at.position);
             nearest = std::min(nearest, away);
             if (away > kRunnerNotice) return;
-            people.push_back(body.position);
+            people.push_back(stand.position);
         });
-        runner.running = nearest < (runner.running ? kRunnerSafe : kRunnerStartle);
-        if (!runner.running) {
-            runner.route.clear();
-            runner.replanAtMillis = 0.0;
-            return;
+
+        if (fake) {
+            // Gone with the one it was covering for, and once nobody follows it.
+            if (nowMillis >= runner.goneAtMillis || people.empty() ||
+                !world_.has<SacrificeRunner>(runner.decoyOf)) {
+                commands_.destroy(e);
+                continue;
+            }
+        } else {
+            const bool wasRunning = runner.running;
+            runner.running = nearest < (wasRunning ? kRunnerSafe : kRunnerStartle);
+            if (!runner.running) {
+                runner.route.clear();
+                runner.replanAtMillis = 0.0;
+                continue;
+            }
+            runner.bolted = !wasRunning && !world_.isAlive(runner.decoy);
         }
 
         if (nowMillis >= runner.replanAtMillis || runner.route.empty()) {
-            runner.route = planEscape(*terrain_, at.position, at.realm, people, runner.route);
+            if (fake && nowMillis < runner.turnsAtMillis) {
+                // The real one's way, a little to one side of it where there is room.
+                const std::vector<Vec2>& lead = world_.get<SacrificeRunner>(runner.decoyOf).route;
+                const Vec2 leader = world_.get<Transform>(runner.decoyOf).position;
+                runner.route = lead;
+                if (!lead.empty()) {
+                    const Vec2 along = lead.back() - leader;
+                    if (const double length = along.length(); length > 1.0) {
+                        runner.heading = along / length;
+                        const Vec2 beside =
+                            leader + runner.heading * std::min(kDecoyLead, length) +
+                            Vec2{-runner.heading.y, runner.heading.x} * (kDecoyAside * runner.side);
+                        if (wayClear(*terrain_, at.position, beside, at.realm) &&
+                            wayClear(*terrain_, beside, lead.back(), at.realm)) {
+                            runner.route.push_back(beside);
+                        }
+                    }
+                }
+            } else {
+                // The way it shared is nothing to hold to once it turns off.
+                if (fake && !runner.turned) {
+                    runner.route.clear();
+                    runner.turned = true;
+                }
+                runner.route = planEscape(*terrain_, at.position, at.realm, people, runner.route,
+                                          fake ? runner.heading : Vec2{});
+            }
             runner.replanAtMillis = nowMillis + kRunnerReplanMillis;
+            // It turns when it is due to, not at its next look round.
+            if (nowMillis < runner.turnsAtMillis) {
+                runner.replanAtMillis = std::min(runner.replanAtMillis, runner.turnsAtMillis);
+            }
         }
 
         double left = kPlayerMaxSpeed * kRunnerSpeedShare * dt;
@@ -334,7 +427,12 @@ void GameServer::serviceSacrificeRunners(double nowMillis, double dt) {
             at.position = next;
             left -= step;
         }
-    });
+        // Last: it makes an entity, and the references above do not outlive that.
+        if (runner.bolted) {
+            runner.bolted = false;
+            sendSacrificeDecoy(e, nowMillis);
+        }
+    }
 }
 
 } // namespace flix

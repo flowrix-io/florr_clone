@@ -1086,6 +1086,7 @@ TEST(the_moderators_sacrifice_wait_is_one_across_every_server) {
     Cluster c("cluster-sac-here", 2, [](const std::string& path) {
         seedModerator(path, "mona", kPassword);
         seedModerator(path, "mike", kPassword);
+        seedUser(path, "boss", kPassword, true, 4);
     });
     CHECK(apart(c));
     if (!c.ready) return;
@@ -1094,19 +1095,38 @@ TEST(the_moderators_sacrifice_wait_is_one_across_every_server) {
     CHECK(c.signIn(second, "mike"));
     CHECK(c.join(first, {&second}));
     CHECK(c.join(second, {&first}, "desert"));
-    first.sendChat("/admin sac_here");
+    first.sendChat("/mod sac");
     CHECK(c.stepUntil({&first, &second}, [&] { return heard(first, "Sacrifice summoned."); }));
-    CHECK(c.stepUntil({&first, &second}, [&] { return heard(second, "A sacrifice has spawned in"); }));
-    second.sendChat("/admin sac_here");
+    CHECK(c.stepUntil({&first, &second}, [&] { return heard(second, "An Apex crawling sacrifice has spawned in"); }));
+    second.sendChat("/mod sac");
     CHECK(c.stepUntil({&first, &second}, [&] { return heard(second, "A moderator has already summoned"); }));
     int runners = 0;
     for (const auto& server : c.servers) {
         Query<SacrificeRunner> running{server->world()};
         // Count the running sacrifices.
         // Callback time O(1), space O(1).
-        running.each([&](Entity, SacrificeRunner&) { ++runners; });
+        running.each([&](Entity, SacrificeRunner& runner) {
+            if (runner.decoyOf == NULL_ENTITY) ++runners;
+        });
     }
     CHECK_EQ(runners, 1);
+
+    // The console's name for it is not theirs; an admin has both, and no wait.
+    const std::uint64_t asked = second.chatSequence();
+    second.sendChat("/admin sac_here");
+    CHECK(c.stepUntil({&first, &second}, [&] {
+        return flix::testsupport::sawTextSince(second, asked, "Command does not exist.");
+    }));
+    NetClient boss;
+    CHECK(c.signIn(boss, "boss"));
+    CHECK(c.join(boss, {&first, &second}));
+    for (const char* line : {"/mod sac", "/admin sac_here"}) {
+        const std::uint64_t mark = boss.chatSequence();
+        boss.sendChat(line);
+        CHECK(c.stepUntil({&first, &second, &boss}, [&] {
+            return flix::testsupport::sawTextSince(boss, mark, "Sacrifice summoned. It can be caught in 15 seconds.");
+        }));
+    }
 }
 
 // Check that players online counts a sharded game and lets go of who left.

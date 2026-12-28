@@ -13,7 +13,7 @@ using namespace command;
 namespace {
 constexpr const char* kModCommands =
     "Moderator commands: /mod mute <username> [10s|10m|1h] (no time = until unmuted), /mod unmute <username>, /mod muted (who is "
-    "muted), /mod afk <username> (send them an AFK check), /mod terms (the chat filter's terms). Open chat and select Delete beside a "
+    "muted), /mod afk <username> (send them an AFK check), /mod sac (summon a sacrifice that runs away), /mod terms (the chat filter's terms). Open chat and select Delete beside a "
     "player message, then Confirm to remove it for everyone who received it.";
 constexpr const char* kTermCommands =
     "/mod terms list (every term), /mod terms block <word> [word|start|anywhere], /mod terms "
@@ -80,6 +80,18 @@ void GameServer::runModCommand(Session& session, net::Connection& connection,
         if (from > 0) out("  ... and " + std::to_string(from) + " more before these");
         for (std::size_t i = from; i < rows.size(); ++i)
             out("  " + rows[i]);
+        return;
+    }
+
+    if (verb == "sac") {
+        if (words.size() != 1) {
+            out("Usage: /mod sac");
+        } else if (effectiveAdmin(session)) {
+            // An admin's is the console's own, and goes in the admin log as it does.
+            runAdminCommand(session, connection, "sac_here");
+        } else {
+            out(laySacrificeHere(session));
+        }
         return;
     }
 

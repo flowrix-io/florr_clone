@@ -418,6 +418,15 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
         const Session* session = creditedSession(body);
         return session != nullptr && chatModerator(*session) && !effectiveAdmin(*session);
     };
+    // Tell whoever grabbed a fake sacrifice.
+    // Callback time O(bytes + T), space O(bytes + S).
+    loot_->onDecoyTouched = [this](Entity body) {
+        const Session* session = sessionForEntity(body);
+        if (session == nullptr) return;
+        if (net::Connection* connection = listener_.find(session->connection)) {
+            sendNotice(*connection, net::NoticeSeverity::Warning, "That sacrifice was a fake!");
+        }
+    };
     // On a server of a sharded game, a flower that walked to another server
     // (or is between lives, its row gone home) is still playing: a mob it
     // hurt that dies here after it left pays its share. shBankAbsentLoot

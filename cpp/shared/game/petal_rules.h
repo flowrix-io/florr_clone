@@ -35,6 +35,8 @@ struct PetalMechanics {
     bool splitOnClick = false;
     bool looseBody = false;
     bool anchorRing = false;
+    bool ignoreGoldenLeaf = false;  ///< golden leaves on its bar do not cut its reload
+    bool ignorePetalHealth = false; ///< the Petal Health talent does not reach it
     bool latchOntoMobs = false;
     bool shoveMobs = false;
     bool mimicLeft = false;

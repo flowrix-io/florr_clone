@@ -919,6 +919,15 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
     if (nowMillis_ < drop->pickableAtMillis) return;
     if (drop->notForModerators && playerIsModerator && playerIsModerator(player)) return;
     if (!mayPickUp(*drop, player, owner)) return;
+    // A fake pays nobody. Its claim is only so that one tick has one taker.
+    if (const SacrificeRunner* legs = world.tryGet<SacrificeRunner>(candidate);
+        legs != nullptr && legs->decoyOf != NULL_ENTITY) {
+        if (!drop->pickedUpBy.empty()) return;
+        drop->pickedUpBy.push_back(LootClaim{player, owner});
+        if (onDecoyTouched) onDecoyTouched(player);
+        commands.destroy(candidate);
+        return;
+    }
 
     const Pickup pickup{player, drop->configIndex, drop->rarity, drop->fromBoss, at->realm,
                         world.has<SacrificeRunner>(candidate)};
