@@ -106,7 +106,8 @@ constexpr double kWheelStep = 100.0;
 
 // --- palette ----------------------------------------------------------------
 
-constexpr std::uint32_t kTabActiveFill = 0x8888BBu;
+constexpr std::uint32_t kLight = kSettingsSkin.fill;
+constexpr std::uint32_t kDark = kSettingsSkin.border;
 constexpr std::uint32_t kNeutralFill = 0xA3A3A3u; ///< inactive tab, reset buttons
 constexpr std::uint32_t kActionFill = 0x5A9FDBu;  ///< Save Controls, and the slider fill
 constexpr std::uint32_t kDangerFill = 0xCC4444u;  ///< Reset Tutorial, armed
@@ -908,7 +909,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
         // Hover does not brighten the tab that is already selected, but a
         // press darkens it like any other button.
         ui::button(canvas, r, kTabLabels[static_cast<std::size_t>(i)], hovered && !active,
-                   st.pressed == self, gardnStyle(active ? kTabActiveFill : kNeutralFill, 13.0));
+                   st.pressed == self, gardnStyle(active ? kDark : kLight, 13.0));
         if (hovered && ctx.released()) {
             st.tab = static_cast<Tab>(i);
             scroll_.offset = 0;
