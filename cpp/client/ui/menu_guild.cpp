@@ -36,6 +36,7 @@
 #include "client/ui/text_input.h"
 #include "client/ui/text_select.h"
 #include "shared/core/text.h"
+#include "client/ui/theme.h"
 
 namespace flix {
 
@@ -274,15 +275,14 @@ TextStyle cardText(double size, Align align = Align::Left, Baseline baseline = B
 /// label in the card's own outlined white.
 /// Render the card button.
 /// Time O(bytes + pixels), space O(bytes + pixels).
-void cardButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t face, std::uint32_t rim,
+void cardButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t face,
                 bool hovered, double textSize = kCardButtonTextSize) {
     TextCaptureScope off(false);
     const double inset = r.h >= kButtonHeight ? 3.5 : 3.0;
-    fillRound(canvas, r, 6.0, rim);
-    fillRound(canvas, Rect{r.x + inset, r.y + inset, r.w - inset * 2, r.h - inset * 2}, 3.0,
-              hovered ? lighten(face, 0.18) : face);
-    text(canvas, label, r.x + r.w * 0.5, r.y + r.h * 0.5 + kMiddleNudge,
-         cardText(textSize, Align::Centre));
+    const Rect buttonRect{r.x + inset, r.y + inset, r.w - inset * 2, r.h - inset * 2};
+    ButtonStyle style;
+    style.fill = face;
+    button(canvas, buttonRect, label, hovered, false, style);
 }
 
 /// A button's width: the label with 18.5 units either side of it, and never
@@ -673,7 +673,7 @@ bool GuildPanel::render(MenuContext& ctx) {
             if (canKick) {
                 const double w = buttonWidth("Kick", kRowButtonTextSize, 52.0);
                 const Rect kick{buttonRight - w, buttonY, w, kRowButtonHeight};
-                cardButton(canvas, kick, "Kick", kCloseFace, kCloseRim, kick.contains(mouse),
+                cardButton(canvas, kick, "Kick", kCloseFace, kick.contains(mouse),
                            kRowButtonTextSize);
                 regions.push_back({kick, GuildAction::Kick, member.name});
                 buttonRight = kick.x - 6.0;
@@ -682,7 +682,7 @@ bool GuildPanel::render(MenuContext& ctx) {
                 const char* label = member.officer ? "Demote" : "Promote";
                 const double w = buttonWidth(label, kRowButtonTextSize, 52.0);
                 const Rect role{buttonRight - w, buttonY, w, kRowButtonHeight};
-                cardButton(canvas, role, label, kAcceptFace, kAcceptRim, role.contains(mouse),
+                cardButton(canvas, role, label, kAcceptFace, role.contains(mouse),
                            kRowButtonTextSize);
                 regions.push_back(
                     {role, member.officer ? GuildAction::Demote : GuildAction::Promote, member.name});
@@ -691,7 +691,7 @@ bool GuildPanel::render(MenuContext& ctx) {
             if (canSquad) {
                 const double w = buttonWidth("Squad", kRowButtonTextSize, 52.0);
                 const Rect squad{buttonRight - w, buttonY, w, kRowButtonHeight};
-                cardButton(canvas, squad, "Squad", kGuildThumb, kGuildDeep, squad.contains(mouse),
+                cardButton(canvas, squad, "Squad", kContinue, squad.contains(mouse),
                            kRowButtonTextSize);
                 regions.push_back({squad, GuildAction::SquadOne, member.name});
             }
@@ -718,9 +718,9 @@ bool GuildPanel::render(MenuContext& ctx) {
     // Get the footer button.
     // Callback time O(bytes + pixels), space O(bytes + pixels) (amortized).
     const auto footerButton = [&](double x, const std::string& label, std::uint32_t face,
-                                  std::uint32_t rim, GuildAction action) {
+                                GuildAction action) {
         const Rect r{x, buttonY, buttonWidth(label), kButtonHeight};
-        cardButton(canvas, r, label, face, rim, r.contains(mouse));
+        cardButton(canvas, r, label, face, r.contains(mouse));
         regions.push_back({r, action, {}});
         return r;
     };
@@ -735,7 +735,7 @@ bool GuildPanel::render(MenuContext& ctx) {
         bool first = true;
         for (const auto& [label, action] : row) {
             x -= buttonWidth(label);
-            footerButton(x, label, first ? outerFace : kGuildFrame, first ? outerRim : kGuildThumb,
+            footerButton(x, label, first ? outerFace : kGuildFrame,
                          action);
             x -= kButtonGap;
             first = false;
@@ -759,19 +759,19 @@ bool GuildPanel::render(MenuContext& ctx) {
                 // of one that is not.
                 rightButtons({{"Leave", GuildAction::Leave}}, kCloseFace, kCloseRim);
                 double x = panel.x + kButtonMargin;
-                x = footerButton(x, "Squad", kGuildFrame, kGuildThumb, GuildAction::SquadAll).right() +
+                x = footerButton(x, "Squad", kContinue, GuildAction::SquadAll).right() +
                     kButtonGap;
                 if (canManage) {
-                    x = footerButton(x, "Invite", kGuildFrame, kGuildThumb, GuildAction::Invite)
+                    x = footerButton(x, "Invite", kContinue, GuildAction::Invite)
                             .right() +
                         kButtonGap;
-                    footerButton(x, "Edit", kGuildFrame, kGuildThumb, GuildAction::Edit);
+                    footerButton(x, "Edit", kContinue, GuildAction::Edit);
                 }
                 break;
             }
             case Mode::Edit:
                 rightButtons({{"Save", GuildAction::Save}, {"Cancel", GuildAction::Cancel}},
-                             kConfirmFace, kConfirmRim);
+                             kAccent, kConfirmRim);
                 break;
             case Mode::Invite: {
                 const double left =
