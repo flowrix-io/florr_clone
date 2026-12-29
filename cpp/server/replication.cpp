@@ -81,7 +81,9 @@ double replicatedRadius(World& world, Entity e) {
     // An opened tomb, at the size the tomb was drawn.
     if (const MobRemains* remains = world.tryGet<MobRemains>(e)) return remains->radius;
     if (const GroundEffect* effect = world.tryGet<GroundEffect>(e)) {
-        if ((effect->kind == GroundEffectKind::Web || effect->kind == GroundEffectKind::Radiation) &&
+        if ((effect->kind == GroundEffectKind::Web ||
+             effect->kind == GroundEffectKind::ElectricWeb ||
+             effect->kind == GroundEffectKind::Radiation) &&
             effect->radius > 0.0) {
             return effect->radius;
         }

@@ -80,10 +80,11 @@ void traceWeb(Path2D& path) {
 
 // Render the web.
 // Time O(1), space O(1) (amortized).
-void WorldRenderer::drawWeb(Canvas& canvas, Vec2 screen, double radius, double angle) const {
+void WorldRenderer::drawWeb(Canvas& canvas, Vec2 screen, double radius, double angle, bool electric,
+                           double timeSeconds) const {
     // Queued, not stroked here: drawWebs lays every web of the frame in one
     // batch at the end of the ground-effect pass.
-    if (radius > 0.0) webs_.push_back({screen, radius, angle});
+    if (radius > 0.0) webs_.push_back({screen, radius, angle, electric, timeSeconds});
     (void)canvas;
 }
 
@@ -134,6 +135,7 @@ void WorldRenderer::drawWebs(Canvas& canvas, const Camera& camera) const {
     // radius, so webs well off the screen reach here; they are dropped on
     // their own rim instead.
     bool started = false;
+    bool strokeElectric = false;  // tracks the currently-set stroke colour
     for (const QueuedWeb& web : webs_) {
         const double r = web.radius;
         if (web.screen.x + r < 0.0 || web.screen.x - r > viewW || web.screen.y + r < 0.0 ||
@@ -148,6 +150,15 @@ void WorldRenderer::drawWebs(Canvas& canvas, const Camera& camera) const {
             ui::setStroke(canvas, 0xFFFFFFu);
             canvas.setLineCap("round");
             started = true;
+            strokeElectric = false;
+        }
+        // The electric web is the plain web stroked light-blue. Switch stroke
+        // only when the colour changes, so an all-plain or all-electric frame
+        // still strokes in one state.
+        if (web.electric != strokeElectric) {
+            ui::setStroke(canvas, web.electric ? 0x7FD4FFu : 0xFFFFFFu);
+            canvas.setGlobalAlpha(web.electric ? 0.58f : kWebAlpha);
+            strokeElectric = web.electric;
         }
         const double cs = std::cos(web.angle) * r;
         const double sn = std::sin(web.angle) * r;

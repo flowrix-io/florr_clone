@@ -1359,6 +1359,23 @@
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-12.5 -12.5 25 25\" xmlns=\"http://www.w3.org/2000/svg\">  <path d=\"M 11 0           Q 4.32 3.14 3.4 10.46           Q -1.65 5.08 -8.9 6.47           Q -5.34 0 -8.9 -6.47           Q -1.65 -5.08 3.4 -10.46           Q 4.32 -3.14 11 0 Z\"        fill=\"#ffffff\"        stroke=\"#cfcfcf\"        stroke-width=\"3\"        stroke-linecap=\"round\"        stroke-linejoin=\"round\" /></svg>",
         "isAdminPetal": false
     },
+    "magic_web": {
+        "name": "Electric Web",
+        "damage": 19.5,
+        "health": 10,
+        "size": 1.2,
+        "cooldown": 5175,
+        "price": 10,
+        "description": "A charged web. Fires lightning at what it catches.",
+        "color": "#7FD4FF",
+        "element": "Electro",
+        "count": 1,
+        "defendOnly": true,
+        "webRadius": 90,
+        "damageCooldown": 1000,
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-12.5 -12.5 25 25\" xmlns=\"http://www.w3.org/2000/svg\">  <path d=\"M 11 0           Q 4.32 3.14 3.4 10.46           Q -1.65 5.08 -8.9 6.47           Q -5.34 0 -8.9 -6.47           Q -1.65 -5.08 3.4 -10.46           Q 4.32 -3.14 11 0 Z\"        fill=\"#7FD4FF\"        stroke=\"#2E9BD6\"        stroke-width=\"3\"        stroke-linecap=\"round\"        stroke-linejoin=\"round\" /></svg>",
+        "isAdminPetal": false
+    },
     "guided_missile": {
         "name": "Guided Missile",
         "damage": 85,

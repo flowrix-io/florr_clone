@@ -3265,6 +3265,23 @@ void CombatSystem::tickGroundEffects(World& world, const SpatialGrid& grid,
         if (field.ownerPoisonPerSecond > 0.0 && field.poisonDurationMillis > 0.0) {
             poisonFieldOwner(world, field, nowMillis);
         }
+        // The electric web fires one real lightning strike from its centre on
+        // its own cadence -- the plain lightning petal's range and target count
+        // for the web's tier -- and is otherwise a web: the slow pass below
+        // still catches what it hits, and its per-victim damage stays zero so
+        // the strike is the only damage. No crackle entity, no extra netcode.
+        if (field.kind == GroundEffectKind::ElectricWeb) {
+            if (GroundEffect* live = world.tryGet<GroundEffect>(field.effect);
+                live != nullptr && nowMillis >= live->nextStrikeMillis) {
+                const double interval =
+                    field.damageIntervalMillis > 0.0 ? field.damageIntervalMillis : 1000.0;
+                live->nextStrikeMillis = nowMillis + interval;
+                strikeLightning(world, grid, field.owner, field.position, field.realm,
+                                kLightningRadius * adminReachScale(field.rarity),
+                                live->lightningDamage, nowMillis,
+                                lightningStrikeTargets(field.rarity));
+            }
+        }
         if (field.damagePerSecond <= 0.0 && field.damagePerHit <= 0.0 && field.slowFactor >= 1.0) {
             spendOneShot();
             continue;
@@ -4439,7 +4456,8 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
 // Strike the lightning.
 // Time O(n + T), space O(items + S) (amortized).
 void CombatSystem::strikeLightning(World& world, const SpatialGrid& grid, Entity source, Vec2 at,
-                                   Realm realm, double radius, double damage, double nowMillis) {
+                                   Realm realm, double radius, double damage, double nowMillis,
+                                   int maxTargets) {
     if (radius <= 0.0 || !(damage > 0.0)) return;
 
     grid.query(realm, at, radius + kBroadphasePad, strikeCandidates_);
@@ -4469,6 +4487,27 @@ void CombatSystem::strikeLightning(World& world, const SpatialGrid& grid, Entity
         strikeArms_.push_back(transform->position);
     }
     if (strikeVictims_.empty()) return;
+
+    // A capped strike (the lightning petal, and the electric web) keeps only
+    // the nearest maxTargets, so the bolts drawn and the flowers hit are the
+    // same short list the petal's own strike would pick.
+    if (maxTargets > 0 && static_cast<int>(strikeVictims_.size()) > maxTargets) {
+        std::vector<int> order(strikeVictims_.size());
+        for (int i = 0; i < static_cast<int>(order.size()); ++i) order[i] = i;
+        std::sort(order.begin(), order.end(), [&](int a, int b) {
+            return distanceSq(strikeArms_[a], at) < distanceSq(strikeArms_[b], at);
+        });
+        std::vector<Entity> keepV;
+        std::vector<Vec2> keepA;
+        keepV.reserve(maxTargets);
+        keepA.reserve(maxTargets);
+        for (int i = 0; i < maxTargets; ++i) {
+            keepV.push_back(strikeVictims_[order[i]]);
+            keepA.push_back(strikeArms_[order[i]]);
+        }
+        strikeVictims_.swap(keepV);
+        strikeArms_.swap(keepA);
+    }
 
     // Reported BEFORE the damage lands, and from positions read before it
     // lands: a strike can kill, replication drops a dead entity in the same
@@ -4571,6 +4610,10 @@ void CombatSystem::dischargeOnContact(World& world, const SpatialGrid& grid, con
 // Time O(1), space O(1).
 bool CombatSystem::strikesAt(World& world, Entity source, Entity victim) {
     if (world.has<Pet>(source)) return world.has<MobTag>(victim) && !world.has<Pet>(victim);
+    // A flower's own strike (the electric web) aims at wild mobs, like a pet's
+    // -- without this a player source would fall through to the wild-mob rule
+    // below and shock flowers instead.
+    if (world.has<PlayerTag>(source)) return world.has<MobTag>(victim) && !world.has<Pet>(victim);
     return world.has<PlayerTag>(victim);
 }
 

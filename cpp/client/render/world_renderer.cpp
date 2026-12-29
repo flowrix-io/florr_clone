@@ -404,7 +404,15 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
                 case GroundEffectKind::Web:
                     // Ten spokes out to the rim, then five concentric rings of
                     // quadratic segments sagging between them.
-                    drawWeb(canvas, screen, radius, entity.angle);
+                    drawWeb(canvas, screen, radius, entity.angle, false, timeSeconds);
+                    break;
+                case GroundEffectKind::ElectricWeb:
+                    // Same web, stroked light-blue: the electric (magic) web.
+                    // Drawn only past the hiddenInWorld() gate, so a foreign one
+                    // hides under "show others' petals" with the plain web. Its
+                    // lightning is real strike bolts from the server, not drawn
+                    // here.
+                    drawWeb(canvas, screen, radius, entity.angle, true, timeSeconds);
                     break;
                 case GroundEffectKind::Radiation:
                     // Strongest on the petal and gone at the rim, on the same

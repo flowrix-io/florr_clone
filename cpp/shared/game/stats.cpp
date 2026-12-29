@@ -77,7 +77,7 @@ void applyUtility(PetalStats& stats, const PetalConfig& petal, Rarity tier, doub
     stats.shield = petal.burstShield * heal;
     stats.slowFactor = petal.slowFactor;
     stats.slowDurationMillis = petal.slowDurationMillis * (1.0 + level * scale.slowDurationGrowth);
-    stats.webRadius = petal.webRadius * (1.0 + (rarityIndex(tier) / 8.0) * 1.2);
+    stats.webRadius = petal.webRadius * (1.0 + (rarityIndex(tier) / 8.0) * 3.5);
     stats.spongeDamageDurationMillis = petal.spongeDamageDurationMillis * (1.0 + rarityIndex(tier));
     stats.attractionForce = petal.attractionForce;
     stats.radius = scale.radiusPerTier > 0 ? scale.radiusPerTier * (level + 1)
