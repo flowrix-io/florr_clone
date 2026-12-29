@@ -615,6 +615,12 @@ class SpawnSystem {
     Entity spawnUniversalHelper(World& world, const Terrain& terrain, const ContentRegistry& content,
                                 Entity root, Vec2 position, double nowMillis, Rng& rng);
 
+    /// Drop a biome Super on any flower that has sat still on Ultra ground for
+    /// kIdleUltraSuperMillis. Prestige maps included; the Infinite is left out.
+    /// Time O(flowers + zones), space O(flowers).
+    void stepIdleUltraSupers(World& world, const Terrain& terrain, const ContentRegistry& content,
+                             double nowMillis, Rng& rng);
+
     /// Turns `mob` into an `into` where it stands: a C++ a yin yang landed on
     /// becomes a C-- (CombatSystem::conversions). The old body is destroyed,
     /// not killed, so it pays out nothing; the new one is the same animal
@@ -1448,6 +1454,15 @@ class SpawnSystem {
 
     Census census_;
     double nextPopulationMillis_ = 0;
+
+    /// Per-flower stillness watch for the idle-Ultra Super drop. Keyed by the
+    /// flower entity; rebuilt each sweep so vanished flowers fall out.
+    struct IdleWatch {
+        Vec2 pos{};
+        double stillSince = 0.0;
+    };
+    std::unordered_map<Entity, IdleWatch> idleUltra_;
+    double nextIdleUltraSweep_ = 0.0;
 
     /// Rebuilt when `worldMaps` or the content changes, which in the server is
     /// once. Bands from EVERY staged map, each tagged with its realm, each
