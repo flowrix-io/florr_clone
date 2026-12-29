@@ -11,6 +11,7 @@
 #include "shared/core/file.h"
 #include "shared/game/constants.h"
 #include "shared/game/content_report.h"
+#include "shared/game/worldgen.h"
 
 namespace flix {
 
@@ -27,7 +28,9 @@ constexpr struct {
     const char* kind;
 } kObjectLayers[] = {
     {"spawns", "spawn"},
+    {"dungeon_mob_spawn", "spawn"},
     {"player_spawns", "player_spawn"},
+    {"dungeon_player_spawn", "player_spawn"},
     {"teleporters", "teleporter"},
     {"npcs", "npc"},
 };
@@ -919,7 +922,8 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
         for (const Json* layerPtr : allLayers) {
             const Json& layer = *layerPtr;
             if (layer["type"].asString() != "objectgroup") continue;
-            if (layer["name"].asString() != spec.layer) continue;
+            const std::string layerName = layer["name"].asString();
+            if (layerName != spec.layer) continue;
             for (const Json& object : layer["objects"].items()) {
                 if (!object.isObject()) continue;
                 const std::string kind = classOf(object);
@@ -942,12 +946,21 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
 
                 const Json custom = propertiesOf(object);
                 Json properties = Json::object();
-                for (const auto& allowed : kObjectProperties) {
-                    if (std::string(allowed.kind) != spec.kind) continue;
-                    for (const char* name : allowed.properties) {
-                        if (name == nullptr) break;
-                        if (custom.contains(name)) properties.set(name, custom[name]);
+                if (layerName == "dungeon_mob_spawn") {
+                    // These polygons supply a roster only. Carrying a difficulty
+                    // through would also make them refill as ambient bands.
+                    const std::string mobs = custom["mobs"].asString();
+                    const auto& infinite = worldgen::biomeInfo(worldgen::Infinite);
+                    properties.set("mobs", mobs == infinite.id ? infinite.mobs : mobs);
+                } else {
+                    for (const auto& allowed : kObjectProperties) {
+                        if (std::string(allowed.kind) != spec.kind) continue;
+                        for (const char* name : allowed.properties) {
+                            if (name == nullptr) break;
+                            if (custom.contains(name)) properties.set(name, custom[name]);
+                        }
                     }
+                    if (layerName == "dungeon_player_spawn") properties.set("pickable", false);
                 }
                 // A teleporter may name a point in the target map instead of
                 // one of its spawn rectangles. Both halves are optional and

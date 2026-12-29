@@ -236,6 +236,8 @@ struct DungeonEntrance {
     /// The brood's summed max health when it was put down: what a swing on
     /// one of them is measured against when it is forwarded to the ledger.
     double broodHealth = 0;
+    /// Movement runs the regular teleporter interaction for these entrances.
+    bool portal = false;
 };
 
 /// A mob that lives inside a dungeon, and the nest whose dungeon it is.

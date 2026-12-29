@@ -38,14 +38,10 @@ enum class Realm : std::uint8_t {
 /// runtime, and a fixed-size array indexed by realm is what keeps the
 /// broadphase and the terrain grids allocation-free per tick.
 ///
-/// At most 256, because the realm travels as a byte. Sixty-five: the shipped
-/// manifest fills every one of the kMaxWorldMaps map slots (its maps, their
-/// prestige twins -- see shared/game/prestige.h -- and the termite mound's
-/// copies), and the Custom mode's realm was added on top of them rather than
-/// taken from them. Raising it costs one broadphase Layer and one tile grid
-/// header per realm, and nothing on the wire; a realm nothing was staged for
-/// keeps a one-cell layer and an empty grid.
-inline constexpr int kMaxRealms = 65;
+/// At most 256, because the realm travels as a byte. The manifest uses 44
+/// slots including prestige twins and eight copies of each of three dungeons.
+/// The cluster's Reachable message carries one byte per realm.
+inline constexpr int kMaxRealms = 73;
 
 /// How many world MAPS can be staged: every realm that is not the arena, the
 /// maze, the waves or a hosted game.

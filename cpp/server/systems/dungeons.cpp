@@ -169,6 +169,18 @@ bool DungeonSystem::populate(World& world, const Terrain& terrain, const Content
 
     double broodHealth = 0.0;
     std::vector<Entity> placed;
+    const auto place = [&](std::uint16_t index, Vec2 where) {
+        const bool queen = !queenLaid && index == queenIndex;
+        const Entity mob = spawning.spawnMob(world, terrain, content, index, queen ? queenRarity : rarity,
+                                              where, instance.realm, nowMillis, rng, !queen);
+        if (mob == NULL_ENTITY) return;
+        if (queen) {
+            queenLaid = true;
+            world.add<NestQueen>(mob);
+        }
+        if (const Health* health = world.tryGet<Health>(mob)) broodHealth += health->max;
+        placed.push_back(mob);
+    };
     for (const DungeonSpec::Entry& entry : spec.brood) {
         std::vector<Vec2>* doorSpots = nullptr;
         for (auto& [door, points] : spots) {
@@ -182,17 +194,18 @@ bool DungeonSystem::populate(World& world, const Terrain& terrain, const Content
             } else {
                 where = map->defaultSpawn(rng, terrain);
             }
-            const bool queen = !queenLaid && entry.mobIndex == queenIndex;
-            const Entity mob =
-                spawning.spawnMob(world, terrain, content, entry.mobIndex, queen ? queenRarity : rarity,
-                                  where, instance.realm, nowMillis, rng, !queen);
-            if (mob == NULL_ENTITY) continue;
-            if (queen) {
-                queenLaid = true;
-                world.add<NestQueen>(mob);
+            place(entry.mobIndex, where);
+        }
+    }
+    if (spec.mobsPerRegion > 0) {
+        for (const MapElement& region : map->elements()) {
+            if (!region.isMobRegion()) continue;
+            for (int i = 0; i < spec.mobsPerRegion; ++i) {
+                Vec2 where;
+                if (!map->spawnInElement(region, rng, terrain, where)) continue;
+                const auto index = spawning.chooseDungeonMob(content, instance.realm, where, rarity, rng);
+                if (index != kInvalidIndex) place(index, where);
             }
-            if (const Health* health = world.tryGet<Health>(mob)) broodHealth += health->max;
-            placed.push_back(mob);
         }
     }
     // Tagged after every spawn: a spawn creates entities, and a component
@@ -290,7 +303,7 @@ Entity DungeonSystem::spawnKeyEntrance(World& world, const Terrain& terrain,
         bool occupied = false;
         players.each([&](Entity e, PlayerTag&, Transform& other, Body& body) {
             if (occupied || other.realm != at.realm || !isStanding(world, e)) return;
-            const double gap = radius + body.radius;
+            const double gap = mob.dungeon.portal ? kTeleporterSuctionRadius : radius + body.radius;
             occupied = distanceSq(other.position, spot) <= gap * gap;
         });
         if (occupied) continue;
@@ -298,6 +311,36 @@ Entity DungeonSystem::spawnKeyEntrance(World& world, const Terrain& terrain,
                                  rng);
     }
     return NULL_ENTITY;
+}
+
+void DungeonSystem::enter(World& world, const Terrain& terrain, const ContentRegistry& content,
+                          SpawnSystem& spawning, Rng& rng, double nowMillis, Entity player,
+                          Entity nest) {
+    if (!indexed_) index(content);
+    if (!isStanding(world, nest) || !isStanding(world, player)) return;
+    // Overlapping entrances can finish their dwell together. Only the
+    // first can take this player out of the original realm.
+    if (world.get<Transform>(player).realm != world.get<Transform>(nest).realm) return;
+    const MobType* type = world.tryGet<MobType>(nest);
+    const DungeonEntrance* door = world.tryGet<DungeonEntrance>(nest);
+    if (type == nullptr || door == nullptr) return;
+    Instance* instance = nullptr;
+    if (door->claimed && isInstance(door->realm)) {
+        instance = &instances_[static_cast<std::size_t>(byRealm_[realmIndex(door->realm)])];
+    } else {
+        // Every copy taken: the flower stays out until one comes free.
+        instance = claim(content.mob(type->configIndex).dungeon.mapId);
+        if (instance == nullptr) return;
+        if (!populate(world, terrain, content, spawning, rng, nowMillis, *instance, nest)) {
+            instance->live = false;
+            return;
+        }
+    }
+    if (instance->clearedAtMillis >= 0.0) return;
+    if (moveToRealm) moveToRealm(player, instance->realm, arrivalPoint(*instance, rng, terrain));
+    approaches_.erase(std::remove_if(approaches_.begin(), approaches_.end(),
+                                     [&](const Approach& a) { return a.player == player; }),
+                      approaches_.end());
 }
 
 // Advance active dungeons.
@@ -329,8 +372,9 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
     Query<DungeonEntrance, Transform, Body> nests{world};
     // Collect matching nests.
     // Callback time O(flowers * items + T), space O(S) (amortized).
-    nests.each([&](Entity nest, DungeonEntrance&, Transform& transform, Body& body) {
-        if (!isStanding(world, nest)) return;
+    nests.each([&](Entity nest, DungeonEntrance& door, Transform& transform, Body& body) {
+        // Movement already handled portal suction, charge and entry this tick.
+        if (door.portal || !isStanding(world, nest)) return;
         for (const Flower& flower : flowers) {
             if (flower.realm != transform.realm) continue;
             const double reach = body.radius + flower.radius;
@@ -351,34 +395,7 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
     approaches_ = std::move(stillApproaching);
 
     for (const auto& [player, nest] : entering) {
-        if (!world.isAlive(nest) || !world.isAlive(player)) continue;
-        // Overlapping entrances can finish their dwell together. Only the
-        // first can take this player out of the original realm.
-        if (world.get<Transform>(player).realm != world.get<Transform>(nest).realm) continue;
-        const MobType* type = world.tryGet<MobType>(nest);
-        const DungeonEntrance* door = world.tryGet<DungeonEntrance>(nest);
-        if (type == nullptr || door == nullptr) continue;
-        Instance* instance = nullptr;
-        if (door->claimed && isInstance(door->realm)) {
-            instance = &instances_[static_cast<std::size_t>(byRealm_[realmIndex(door->realm)])];
-        } else {
-            // Every copy taken: the flower stays out until one comes free.
-            instance = claim(content.mob(type->configIndex).dungeon.mapId);
-            if (instance == nullptr) continue;
-            if (!populate(world, terrain, content, spawning, rng, nowMillis, *instance, nest)) {
-                instance->live = false;
-                continue;
-            }
-        }
-        if (instance->clearedAtMillis >= 0.0) continue;
-        if (moveToRealm) moveToRealm(player, instance->realm, arrivalPoint(*instance, rng, terrain));
-        // Copied out: a lambda may not capture a structured binding before C++20.
-        const Entity entered = player;
-        approaches_.erase(std::remove_if(approaches_.begin(), approaches_.end(),
-                                         // Choose which approaches to remove.
-                                         // Callback time O(1), space O(1).
-                                         [&](const Approach& a) { return a.player == entered; }),
-                          approaches_.end());
+        enter(world, terrain, content, spawning, rng, nowMillis, player, nest);
     }
 
     // --- every live copy ------------------------------------------------------

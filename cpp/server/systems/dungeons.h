@@ -72,6 +72,10 @@ class DungeonSystem {
                             SpawnSystem& spawning, Rng& rng, double nowMillis, Entity player,
                             std::uint16_t mobIndex, Rarity rarity);
 
+    /// Join the entrance's instance or populate one on first entry.
+    void enter(World& world, const Terrain& terrain, const ContentRegistry& content,
+               SpawnSystem& spawning, Rng& rng, double nowMillis, Entity player, Entity entrance);
+
     // Advance active dungeons.
     // Time O(n^2 + T), space O(S).
     void run(World& world, const Terrain& terrain, const ContentRegistry& content,

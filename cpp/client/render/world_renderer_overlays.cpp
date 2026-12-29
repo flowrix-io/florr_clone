@@ -446,6 +446,9 @@ void WorldRenderer::drawHitbox(Canvas& canvas, const RemoteEntity& entity, const
                      ? entity.radius * zoom
                      : kPetalHitSize * content_->petal(entity.typeIndex).size * zoom;
     } else if (entity.kind == net::EntityKind::Mob || entity.kind == net::EntityKind::Npc) {
+        if (content_ && content_->mob(entity.typeIndex).dungeon.portal) {
+            radius = kTeleporterRadius * zoom;
+        }
         // A mob's circle is its COLLISION size, drawn in its own tier colour:
         // visual_scale moves the artwork and never the body. An NPC is a
         // mob's body, so it is outlined the same way.

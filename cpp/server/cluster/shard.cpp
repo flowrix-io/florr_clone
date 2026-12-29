@@ -812,7 +812,7 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
     if (state.mana > 0.0) world_.ensure<ManaPool>(body).current = state.mana;
     world_.get<Transform>(body).angle = state.angle;
     TeleporterState& pads = world_.ensure<TeleporterState>(body);
-    pads.pad = -1;
+    pads.clearCharge();
     pads.cooldownUntilMillis = clockMillis_ + kTeleporterCooldownMillis;
     pads.arriving = true;
     if (state.viewWidth > 0) {
@@ -1174,8 +1174,7 @@ void GameServer::crossToServer(Session& session, Realm realm, Vec2 position) {
     net::Connection* connection = listener_.find(session.connection);
     if (!shard_->reachable[realmIndex(realm)]) {
         if (TeleporterState* pads = world_.tryGet<TeleporterState>(session.entity)) {
-            pads->pad = -1;
-            pads->enteredAtMillis = 0;
+            pads->clearCharge();
             pads->cooldownUntilMillis = clockMillis_ + kShutPadMillis;
         }
         if (connection != nullptr) {

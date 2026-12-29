@@ -495,6 +495,9 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
         }
         moveEntityToRealm(entity, realm, position);
     };
+    movement_->onDungeonPortal = [this](Entity player, Entity portal) {
+        dungeons_->enter(world_, *terrain_, content(), *spawning_, rng_, clockMillis_, player, portal);
+    };
     dungeons_->worldMaps = &worldMaps_;
     combat_->worldMaps = &worldMaps_;
     // Get the realm rarity.

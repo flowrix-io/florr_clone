@@ -503,6 +503,10 @@ struct DungeonSpec {
     bool present = false;
     /// The map's file stem; every realm loaded from it is one instance.
     std::string mapId;
+    /// A finite group drawn from each mob region, once on first entry.
+    int mobsPerRegion = 0;
+    /// Use a normal teleporter to enter, independent of the dungeon's tier.
+    bool portal = false;
     struct Entry {
         std::string mobId;
         std::uint16_t mobIndex = kInvalidIndex;

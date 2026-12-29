@@ -3210,5 +3210,38 @@
             "eternal": 0
         },
         "noEggDrop": true
+    },
+    "dungeon_entrance": {
+        "name": "Dungeon Portal",
+        "damage": 0,
+        "health": 1,
+        "size": 1.3333,
+        "speed": 0,
+        "cooldown": 2000,
+        "xp": {
+            "common": 0,
+            "uncommon": 0,
+            "rare": 0,
+            "epic": 0,
+            "legendary": 0,
+            "mythic": 0,
+            "ultra": 0,
+            "super": 0,
+            "eternal": 0
+        },
+        "description": "Stand here to enter the dungeon. Clear all six regions to return.",
+        "color": "#008800",
+        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><g stroke=\"#008800\" stroke-width=\"2.6\" stroke-linejoin=\"round\"><path fill=\"none\" stroke-opacity=\".5\" d=\"M30 16 23 28.12H9L2 16 9 3.88h14Z\"/><path fill=\"none\" stroke-opacity=\".75\" d=\"M16 5 25.53 10.5v11L16 27l-9.53-5.5v-11Z\"/><path fill=\"#008800\" d=\"M24 16 20 22.93h-8L8 16l4-6.93h8Z\"/></g></svg>",
+        "ai_type": "passive",
+        "range": 0,
+        "hideRotation": true,
+        "noEggDrop": true,
+        "hole": true,
+        "intangible": true,
+        "dungeon": {
+            "map": "dungeon",
+            "portal": true,
+            "mobsPerRegion": 4
+        }
     }
 }

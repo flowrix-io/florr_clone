@@ -381,6 +381,15 @@ breaks, with a faster reload at higher rarities.
   `dungeonOnEquip` names a dungeon entrance mob. Each copy on the active
   row opens one entrance at the petal's tier, up to Ultra. The server
   consumes the equipped copy only when it places the entrance successfully.
+  The Key's `dungeon.portal` flag routes its entrance through
+  `MapData::stepTeleporters` alongside the map's pads. It uses the default
+  portal size and timing at every rarity. The dungeon system resolves the
+  destination when the portal fires.
+  The Key leads to `dungeon.tmj`. Its `dungeon_player_spawn` layer sets
+  the arrival point. On first entry, the server draws `mobsPerRegion`
+  enemies from each `dungeon_mob_spawn` polygon's `mobs` table. The
+  `infinite` region uses the Infinite biome's mix of groups. Clearing the
+  dungeon returns everyone to the entrance.
 * **`scaling`** adjusts the common stat formulas. For reloads, start with
   `reloadBaseMs` if supplied or the ordinary reload otherwise. Multiply by
   `reloadFactor` raised to the number of steps above Common, add

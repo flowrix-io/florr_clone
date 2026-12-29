@@ -8,6 +8,7 @@
 
 #include "shared/ecs/components/lifecycle.h"
 #include "shared/ecs/components/universal.h"
+#include "shared/ecs/predicates.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/map_elements.h"
@@ -303,7 +304,7 @@ StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec
 // Initialize the queries.
 // Time O(1), space O(1).
 MovementSystem::Queries::Queries(World& world)
-    : players(world), mobs(world), projectiles(world), mobTargets(world), npcTargets(world),
+    : players(world), entrances(world), mobs(world), projectiles(world), mobTargets(world), npcTargets(world),
       mobBodies(world), npcBodies(world), looseBodies(world), ringAnchors(world) {
     // A body marked Dead is still in the world so later systems can see it die,
     // but a corpse must not keep walking.
@@ -534,6 +535,12 @@ void MovementSystem::pushOutOfNpcs(const Terrain& terrain, Transform& transform,
 // Advance the teleporters.
 // Time O(players + T), space O(S).
 void MovementSystem::stepTeleporters(World& world, double nowMillis, double dt) {
+    // Snapshot the portals before any jump can create a dungeon's inhabitants
+    // and move the components under the query.
+    portals_.clear();
+    queries_->entrances.each([&](Entity e, DungeonEntrance& door, Transform& at) {
+        if (door.portal && isStanding(world, e)) portals_.push_back({e, at.realm, at.position});
+    });
     teleportPlayers_.clear();
     // Collect matching players.
     // Callback time O(1), space O(1) (amortized).
@@ -562,12 +569,16 @@ void MovementSystem::stepTeleporters(World& world, double nowMillis, double dt) 
         TeleporterState& state = world.ensure<TeleporterState>(e);
         transform = world.tryGet<Transform>(e);
         const MapData::TeleportStep step =
-            map->stepTeleporters(transform->position, dt, nowMillis, state);
+            map->stepTeleporters(transform->position, dt, nowMillis, state, portals_);
         // The suction is committed raw, with no wall resolution and no world
         // clamp, exactly as the reference commits it: the pull is small and
         // every pad is authored on open ground.
         transform->position = step.position;
 
+        if (step.firedPortal != NULL_ENTITY) {
+            if (onDungeonPortal) onDungeonPortal(e, step.firedPortal);
+            continue;
+        }
         if (step.fired < 0) continue;
         // A pad that fired leads to ANOTHER map, which means a realm change --
         // a new tile grid on the wire and a cleared view on the client. Only

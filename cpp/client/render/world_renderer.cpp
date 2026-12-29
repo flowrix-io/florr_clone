@@ -764,7 +764,16 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
             for (const auto& entry : entities) {
                 const RemoteEntity& entity = entry.second;
                 if (entity.kind == kind && isHole(entity.typeIndex) && !sacrificed(entity)) {
-                    drawLive(entity);
+                    // The Key's portal travels as a dungeon mob, but stays
+                    // visible like a map portal even when low-tier mobs are hidden.
+                    const MobConfig& type = content_->mob(entity.typeIndex);
+                    if (type.dungeon.portal) {
+                        drawPortal(canvas, camera, entity.position, entity.radius, type.colorRgba >> 8,
+                                   entity.netId, timeSeconds, 1.0);
+                        if (options.hitboxes) drawHitbox(canvas, entity, camera, entity.position);
+                    } else {
+                        drawLive(entity);
+                    }
                 }
             }
             for (const DyingMob& dying : dying_) {

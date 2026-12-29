@@ -264,6 +264,8 @@ class MovementSystem {
     /// that player's client before its next snapshot, and the connection
     /// layer is the only thing that can send it.
     std::function<void(Entity, Realm, Vec2)> onTeleport;
+    /// A spawned portal fires like a map pad. Its entrance owns the destination.
+    std::function<void(Entity, Entity)> onDungeonPortal;
 
     /// Which flowers a pad may take at all. Null means every flower; the
     /// server answers false for its bots, whose controller only knows the
@@ -315,6 +317,7 @@ class MovementSystem {
         explicit Queries(World& world);
 
         Query<PlayerTag, Transform, Motion, Body, PlayerInput> players;
+        Query<DungeonEntrance, Transform> entrances;
         Query<MobTag, Transform, Motion, Body> mobs;
         Query<ProjectileTag, Transform, Motion, Projectile> projectiles;
         Query<MobTag, Transform, Faction, Health> mobTargets;
@@ -516,6 +519,7 @@ class MovementSystem {
     /// TeleporterState here, and adding a component moves the entity to
     /// another archetype -- which is not something a query walk survives.
     std::vector<Entity> teleportPlayers_;
+    std::vector<MapData::Portal> portals_;
     /// The terrain the current phase is running against, so the teleporter
     /// pass can place an arrival in the DESTINATION map without the whole
     /// system having to hold a Terrain of its own.

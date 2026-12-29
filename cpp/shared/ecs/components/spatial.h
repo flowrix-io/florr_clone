@@ -2,6 +2,7 @@
 
 #include "shared/core/types.h"
 #include "shared/ecs/component.h"
+#include "shared/ecs/entity.h"
 #include "shared/game/realm.h"
 
 namespace flix {
@@ -62,8 +63,10 @@ struct Knockback {
 /// every pad -- suction included -- for five, so it does not bounce straight
 /// back through the one it arrived on.
 struct TeleporterState {
-    /// Index into MapData's element list, or -1 when standing on no pad.
+    /// Index of an authored pad or the live handle of a spawned portal.
+    /// A replacement portal must start a new charge even in the same spot.
     int pad = -1;
+    Entity portal = NULL_ENTITY;
     double enteredAtMillis = 0;
     double cooldownUntilMillis = 0;
     /// Set by a jump. Paired pads arrive ON their partner, and a flower left
@@ -75,6 +78,15 @@ struct TeleporterState {
     /// Charging an open rift (GameServer::stepRiftPortal), which is no element
     /// of any map and so has no `pad` index to hold.
     bool chargingRift = false;
+
+    void clearCharge() {
+        pad = -1;
+        portal = NULL_ENTITY;
+        enteredAtMillis = 0;
+    }
+    bool charging() const {
+        return (!arriving && (pad >= 0 || portal != NULL_ENTITY)) || chargingRift;
+    }
 };
 
 } // namespace flix

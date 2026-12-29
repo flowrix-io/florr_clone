@@ -1115,6 +1115,42 @@ TEST(a_pads_radius_and_colour_come_from_the_map_and_its_radius_sizes_its_reach) 
     CHECK(fires(plain + Vec2{50.0, 0.0}));
 }
 
+TEST(a_spawned_portal_charges_only_while_its_own_centre_check_passes) {
+    MapData map;
+    TeleporterState state;
+    const Vec2 at{500, 500};
+    std::vector<MapData::Portal> portals{{makeEntity(1, 1), Realm::Arena, at},
+                                         {makeEntity(2, 1), map.realm(), at}};
+    const auto step = [&](double offset, double now) {
+        return map.stepTeleporters(at + Vec2{offset, 0}, 0.05, now, state, portals);
+    };
+    const double reach = kTeleporterRadius;
+    const double suction = kTeleporterSuctionRadius;
+    CHECK_NEAR(step(suction + 1, 0).position.x, at.x + suction + 1, 1e-6);
+    CHECK(step(reach + 1, 50).position.x < at.x + reach);
+    CHECK(!state.charging()); // entry uses the centre before the pull
+    step(reach, 100);
+    CHECK(state.charging());
+    CHECK_EQ(state.portal, portals.back().entity);
+    step(reach + 1, 150);
+    CHECK(!state.charging());
+
+    // Reusing a destroyed entrance's entity slot cannot finish its charge.
+    step(0, 200);
+    portals.back().entity = makeEntity(2, 2);
+    const double reset = 200 + kTeleporterDwellMillis;
+    CHECK_EQ(step(0, reset).firedPortal, NULL_ENTITY);
+    CHECK_EQ(step(0, reset + kTeleporterDwellMillis - 1).firedPortal, NULL_ENTITY);
+    const double fired = reset + kTeleporterDwellMillis;
+    CHECK_EQ(step(0, fired).firedPortal, portals.back().entity);
+    CHECK(!state.charging());
+    CHECK_NEAR(state.cooldownUntilMillis, fired + kTeleporterCooldownMillis, 1e-6);
+    CHECK_NEAR(step(reach + 1, fired + 50).position.x, at.x + reach + 1, 1e-6);
+    step(0, fired + 100);
+    CHECK_EQ(step(0, fired + kTeleporterCooldownMillis - 1).firedPortal, NULL_ENTITY);
+    CHECK_EQ(step(0, fired + kTeleporterCooldownMillis).firedPortal, portals.back().entity);
+}
+
 // Check that a spawn choice the maps do not define falls back.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_spawn_choice_the_maps_do_not_define_falls_back) {
