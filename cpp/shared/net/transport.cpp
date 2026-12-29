@@ -373,11 +373,8 @@ void Connection::send(const ByteWriter& message) {
 // Time O(bytes + frames), space O(bytes) (per batch).
 bool Connection::readAvailable(std::string& errorOut) {
     // Read into a scratch buffer and appended, rather than read into a
-    // resized inbound_: resizing zero-fills the whole chunk, and the server
-    // reads every connection each time anything arrives on any of them
-    // (flix_server_wake), so that would be 16 KB cleared per connection per
-    // arrival, nearly all of it to find nothing waiting. One buffer will do:
-    // this never re-enters.
+    // resized inbound_: resizing would zero-fill 16 KB even for a small
+    // input or an empty read. One buffer will do: this never re-enters.
     static std::byte scratch[kReadChunk];
     while (true) {
         double ageMillis = 0;
@@ -960,9 +957,11 @@ int Listener::poll(TransportHandler& handler, int timeoutMillis) {
     for (std::size_t i = 0; i < connections_.size(); ++i) {
         Connection& c = *connections_[i];
         if (!c.open() || c.adopted()) continue;
+        // One packet wakes the whole listener. Leave idle sockets alone,
+        // but keep retrying a blocked write and enforcing close deadlines
+        // even if that peer never sends another byte.
+        if (!web::needsService(c.fd()) && !c.wantsWrite() && !c.closing()) continue;
         std::string error;
-        // Both directions every pass: a channel has no readiness to report,
-        // only a queue that is empty or is not, and both calls handle empty.
         if (!service(c, true, true, handler, delivered, error)) {
             drop(c, handler, error.empty() ? "disconnected" : error);
         }
@@ -1329,8 +1328,8 @@ void Dialer::fail(const std::string& reason, TransportHandler* handler) {
 // Time O(bytes + frames), space O(bytes).
 void Dialer::flush() {
     if (!connection_ || !connection_->open() || state_ != State::Connected) return;
-    if (connection_->failed()) return;
-    if (connection_->wantsWrite() && beforeWrite) beforeWrite();
+    if (connection_->failed() || !connection_->wantsWrite()) return;
+    if (beforeWrite) beforeWrite();
     std::string error;
     // Marked, not failed on the spot, for Listener::flush's reason: fail()
     // with no handler took the connection away without onDisconnect, so the

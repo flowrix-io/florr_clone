@@ -2064,6 +2064,71 @@ TEST(shots_from_one_side_pass_through_each_other) {
     CHECK(!a.world.has<Dead>(second));
 }
 
+// Count work instead of timing the machine. All the shots share one cell,
+// while both owners are well outside the query.
+TEST(a_dense_cloud_of_mob_shots_skips_all_allied_pairs) {
+    Arena a;
+    const Entity left = a.mob({200, 1000}, 100.0);
+    const Entity right = a.mob({1800, 1000}, 100.0);
+    for (int i = 0; i < 1024; ++i) {
+        const Entity owner = i % 2 ? left : right;
+        spawnDurableShot(a, {1000, 1000}, {}, 2.0, 500.0, owner, owner, 10.0, Team::Hostiles);
+    }
+    a.stepWithServerGrid(0.0);
+    CHECK_EQ(a.combat.projectileCount(), 1024u);
+    CHECK_EQ(a.combat.projectileCandidates(), 0u);
+}
+
+TEST(an_orphaned_shot_still_trades_with_a_mob_shot_between_allies) {
+    Arena a;
+    const Entity player = a.player({500, 1000});
+    const Entity mob = a.mob({1500, 1000}, 100.0);
+    const Entity first = spawnDurableShot(a, {1000, 1000}, {}, 2, 500, player, player, 100);
+    const Entity middle =
+        spawnDurableShot(a, {1001, 1000}, {}, 1, 500, mob, mob, 100, Team::Hostiles);
+    const Entity last = spawnDurableShot(a, {1002, 1000}, {}, 2, 500, player, player, 100);
+    a.world.destroy(player);
+    a.world.get<Health>(first).invulnerableUntilMillis = 1000;
+    a.world.get<Health>(last).invulnerableUntilMillis = 1000;
+    a.stepWithServerGrid(0.0);
+    CHECK_NEAR(a.health(middle), 96.0, 1e-9);
+    CHECK_NEAR(a.health(first), 99.0, 1e-9);
+    CHECK_NEAR(a.health(last), 99.0, 1e-9);
+}
+
+TEST(a_friendly_fire_mob_shot_hits_other_mobs_shots_but_skips_its_own) {
+    Arena a;
+    const Entity left = a.mob({200, 1000}, 100.0);
+    const Entity right = a.mob({1800, 1000}, 100.0);
+    const Entity first =
+        spawnDurableShot(a, {1000, 1000}, {}, 2, 500, left, left, 100, Team::Hostiles);
+    const Entity sibling =
+        spawnDurableShot(a, {1001, 1000}, {}, 2, 500, left, left, 100, Team::Hostiles);
+    const Entity other =
+        spawnDurableShot(a, {1002, 1000}, {}, 1, 500, right, right, 100, Team::Hostiles);
+    a.world.get<Faction>(first).friendlyFireEnabled = true;
+    a.world.get<Health>(first).invulnerableUntilMillis = 1000;
+    a.stepWithServerGrid(0.0);
+    CHECK_EQ(a.combat.projectileCandidates(), 2u);
+    CHECK_NEAR(a.health(first), 99.0, 1e-9);
+    CHECK_NEAR(a.health(sibling), 100.0, 1e-9);
+    CHECK_NEAR(a.health(other), 98.0, 1e-9);
+}
+
+TEST(shot_side_runs_work_past_the_group_table_limit_and_preserve_corruption) {
+    Arena a;
+    Entity last = NULL_ENTITY;
+    for (int i = 0; i < 65; ++i) {
+        last = a.player({500, 1000.0 + 60 * i});
+        spawnDurableShot(a, {1000, 1000}, {}, 1, 500, last, last, 1000);
+    }
+    a.stepWithServerGrid(0.0);
+    CHECK_EQ(a.combat.projectileCandidates(), 0u);
+    a.world.ensure<PlayerVisuals>(last).corrupted = true;
+    a.stepWithServerGrid(50.0);
+    CHECK_EQ(a.combat.projectileCandidates(), 128u);
+}
+
 // Check that shots are found when the servers grid leaves them out.
 // Time O(T), space O(S) (including stepWithServerGrid()).
 TEST(shots_are_found_when_the_servers_grid_leaves_them_out) {

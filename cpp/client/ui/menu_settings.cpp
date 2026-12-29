@@ -760,7 +760,7 @@ void pushCategories(Painter& p, int muted, bool interactive) {
         ui::toggleBox(p.canvas(), {cell.x + 4.0, middle - kCheckSize * 0.5, kCheckSize, kCheckSize},
                       (muted & (1 << kind)) ? 0.0 : 1.0);
         text(p.canvas(), category.label, cell.x + kCheckSize + 12.0, middle,
-             labelStyle(13.0, interactive ? kPaper : kFooterGrey));
+             labelStyle(13.0, kPaper));
         if (interactive && p.over(cell)) p.ctx.window.setCursorShape(CursorShape::Hand);
         if (interactive && p.click(cell)) flix_toggle_push_kind(kind);
         ++i;
@@ -1071,8 +1071,8 @@ bool SettingsPanel::render(MenuContext& ctx) {
                 ui::toggleBox(canvas, {row.x, row.y + 2.0, kCheckSize, kCheckSize}, enabled ? 1.0 : 0.0);
                 const double left = row.x + kCheckSize + 8.0;
                 text(canvas, "Push Notifications", left, row.y + 13.0,
-                     bodyStyle(13.0, interactive ? kPaper : kFooterGrey, kInk));
-                text(canvas, hint, left, row.y + 32.0, bodyStyle(12.0, kFooterGrey, kInk));
+                     bodyStyle(13.0, kPaper, kInk));
+                text(canvas, hint, left, row.y + 32.0, bodyStyle(12.0, kPaper, kInk));
                 const Rect test{row.right() - 66.0, row.y, 66.0, 24.0};
                 const Rect toggle{row.x, row.y, enabled ? row.w - test.w - 8.0 : row.w, row.h};
                 if (interactive && p.over(toggle)) ctx.window.setCursorShape(CursorShape::Hand);

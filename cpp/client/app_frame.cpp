@@ -114,6 +114,9 @@ void App::frame(double dt) {
     drawSceneWipe(canvas);
     drawBootFade(canvas);
     publishKeyboardRegions();
+    // Panel clicks can queue requests during drawing, after the input
+    // flush. Get them on the wire before present and the next frame.
+    net_.flush();
     takePhase(framePhases_.menus);
     window_.present();
 #ifdef __EMSCRIPTEN__

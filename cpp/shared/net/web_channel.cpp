@@ -81,9 +81,10 @@ EM_JS(void, flix_net_init, (), {
         // When each of `chunks` landed, on performance.now(): what lets the
         // C++ side tell how long a message sat here before it was read.
         arrivals: [],
-        head: null,
+        head: 0,
         headAt: 0,
         queued: 0,
+        wrote: false,
         sender: null,
         bufferedFn: null,
         closer: null,
@@ -180,11 +181,6 @@ EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr,
   const id = net.alloc(channel);
 
 
-  const withTimeout = (promise, ms, what) => Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(what + " timed out")), ms)),
-  ]);
-
   const openWebSocket = () => {
     const url = origin.replace(/^http/, "ws") + (link ? path : "/ws");
     // The page has always had WebSocket; Node has had it as a global since
@@ -193,13 +189,18 @@ EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr,
     const socket = new WebSocket(url, "binary");
     socket.binaryType = "arraybuffer";
     channel.sender = (bytes) => socket.send(bytes);
+    // Browser WebSocket.send copies a typed array during the call. The
+    // Node link, loopback and async stream writers still get owned bytes.
+    channel.copiesPayload = !net.isNode;
     channel.bufferedFn = () => socket.bufferedAmount || 0;
     channel.closer = () => { try { socket.close(); } catch (e) { } };
     socket.onopen = () => { channel.peer = origin; channel.state = 1; };
     socket.onmessage = (event) => {
       const data = event.data;
       if (data instanceof ArrayBuffer) net.deliver(channel, new Uint8Array(data));
-      else if (data && data.byteLength !== undefined) net.deliver(channel, new Uint8Array(data.buffer || data));
+      else if (ArrayBuffer.isView(data)) {
+        net.deliver(channel, new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+      }
     };
     // A browser's error event says nothing (by design); the close event that
     // always follows it carries the code, which is what the player's
@@ -233,8 +234,26 @@ EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr,
       }));
     }
     const session = new WebTransport("https://" + host + ":" + port + path, options);
-    await withTimeout(session.ready, net.webTransportTimeoutMs, "webtransport handshake");
-    const stream = await session.createBidirectionalStream();
+    channel.closer = () => { try { session.close(); } catch (e) { } };
+    // Bound the whole attempt. A QUIC handshake can finish while opening
+    // the first stream is still blocked, which must also allow fallback.
+    let timer;
+    let stream;
+    try {
+      stream = await Promise.race([
+        session.ready.then(() => session.createBidirectionalStream()),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("webtransport handshake timed out")),
+                             net.webTransportTimeoutMs);
+        }),
+      ]);
+    } catch (e) {
+      channel.closer();
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (channel.state === 2) return;
     const writer = stream.writable.getWriter();
     const reader = stream.readable.getReader();
 
@@ -248,7 +267,6 @@ EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr,
         (e) => { channel.outstanding -= bytes.length; net.fail(channel, e); });
     };
     channel.bufferedFn = () => channel.outstanding;
-    channel.closer = () => { try { session.close(); } catch (e) { } };
     channel.peer = origin;
     channel.state = 1;
 
@@ -289,28 +307,33 @@ EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr,
 
   (async () => {
     let info = null;
-    if (!link && !webTransportRemembered()) {
+    // Skip a round trip when this runtime cannot use WebTransport or the
+    // bundle response already identified this exact origin as WS-only.
+    if (!link && secure && typeof WebTransport !== "undefined" &&
+        Module.flixWebSocketOrigin !== origin && !webTransportRemembered()) {
+      let timer;
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), net.infoTimeoutMs);
+        channel.closer = () => controller.abort();
+        timer = setTimeout(channel.closer, net.infoTimeoutMs);
         const response = await fetch(origin + "/transport-info",
                                     { signal: controller.signal, cache: "no-store" });
-        clearTimeout(timer);
         if (response.ok) info = await response.json();
       } catch (e) {
         // No answer means WebSocket only, which is the safe assumption anyway.
+      } finally {
+        clearTimeout(timer);
       }
     }
 
-    // Secure context only, because that is what the API requires -- an http
-    // origin can never use it however willing the server is.
-    const eligible = info && info.webtransport && typeof WebTransport !== "undefined" &&
-                     origin.startsWith("https://");
-    if (eligible) {
+    // A redial can retire this channel while discovery is in flight.
+    if (channel.state === 2) return;
+    if (info && info.webtransport) {
       try {
         await openWebTransport(info);
         return;
       } catch (e) {
+        if (channel.state === 2) return;
         // Anything at all: no UDP path, an untrusted certificate, a timeout.
         // One wasted round trip is the whole cost of trying -- once.
         rememberWebTransportFailure(e);
@@ -446,6 +469,11 @@ EM_JS(int, flix_ch_listen,
   // accepted pinned, and ordinary CA validation is what applies to it.
   if (credentials && credentials.digest) advertisement.certHashes = [credentials.digest];
 
+  // Cloudflare carries the WebSocket, but a QUIC handshake to the same
+  // address cannot reach our WebTransport listener.
+  const proxied = (request) => typeof request.headers["cf-ray"] === "string" ||
+                             typeof request.headers["cf-connecting-ip"] === "string";
+
   // The extensions this actually serves. `application/wasm` is the one that
   // matters: without it the browser will not stream-compile the module and
   // falls back to buffering the whole thing, or refuses it outright.
@@ -560,6 +588,11 @@ EM_JS(int, flix_ch_listen,
           "frame-ancestors * file:",
         ].join("; "),
       };
+      // Piggyback only the negative hint on the bundle download, including
+      // cache revalidation. Direct QUIC clients still fetch fresh pins.
+      if (path.basename(file).startsWith("bundle.")) {
+        headers["X-Flowrix-Transport"] = !credentials || proxied(request) ? "websocket" : "auto";
+      }
       if (notModified(request, etag, stat.mtime)) {
         // Before any read: the browser has these bytes, so neither the disk
         // nor the event loop pays for them.
@@ -600,9 +633,7 @@ EM_JS(int, flix_ch_listen,
       // since the client remembers the failure per tab only. So the answer
       // through the proxy is WebSocket, and the advertisement stands for
       // anyone who reached this server directly.
-      const proxied = typeof request.headers["cf-ray"] === "string" ||
-                      typeof request.headers["cf-connecting-ip"] === "string";
-      const body = JSON.stringify(proxied
+      const body = JSON.stringify(proxied(request)
           ? { webtransport: false, port: advertisement.port, path: advertisement.path }
           : advertisement);
       response.writeHead(200, {
@@ -829,7 +860,8 @@ EM_JS(int, flix_ch_listen,
     // them to finish what the parser is waiting for.
     // `fragments` is a message still being delivered across continuation
     // frames -- which no browser sends, and which the protocol allows.
-    let held = head && head.length ? Buffer.from(head) : Buffer.alloc(0);
+    const empty = Buffer.alloc(0);
+    let held = head && head.length ? head : empty;
     let parts = [];
     let partBytes = 0;
     let need = 2;
@@ -839,13 +871,18 @@ EM_JS(int, flix_ch_listen,
     const consume = (chunk) => {
       if (channel.state === 2) return;
       if (chunk && chunk.length) {
-        parts.push(chunk);
-        partBytes += chunk.length;
-        if (held.length + partBytes < need) return;
-        held = Buffer.concat(held.length === 0 ? parts : [held].concat(parts),
-                             held.length + partBytes);
-        parts = [];
-        partBytes = 0;
+        // Most inputs arrive in one read. Node gives this socket ownership
+        // of the chunk, so only a split frame needs reassembly.
+        if (!held.length && !partBytes) {
+          held = chunk;
+        } else {
+          parts.push(chunk);
+          partBytes += chunk.length;
+          if (held.length + partBytes < need) return;
+          held = Buffer.concat([held, ...parts], held.length + partBytes);
+          parts.length = 0;
+          partBytes = 0;
+        }
       }
       for (;;) {
         if (held.length < 2) { need = 2; return; }
@@ -879,14 +916,12 @@ EM_JS(int, flix_ch_listen,
         if (length > kMaxMessageBytes) return drop("frame too large", 1009);
         if (held.length < at + 4 + length) { need = at + 4 + length; return; }
 
-        // Unmasked into a buffer of its own. What is left of `held` is a view
-        // onto the same memory the next frame will be read from, so the
-        // payload cannot be one.
-        const mask = held.subarray(at, at + 4);
-        at += 4;
-        const payload = Buffer.allocUnsafe(length);
-        for (let i = 0; i < length; ++i) payload[i] = held[at + i] ^ mask[i & 3];
-        held = held.subarray(at + length);
+        // The mask, payload and next frame occupy disjoint ranges. Unmask
+        // in place and hand the queue a view until its next drain.
+        const endAt = at + 4 + length;
+        const payload = held.subarray(at + 4, endAt);
+        for (let i = 0; i < length; ++i) payload[i] ^= held[at + (i & 3)];
+        held = endAt === held.length ? empty : held.subarray(endAt);
 
         if (opcode === 0x8) {                  // close: echo the status back
           end(payload.subarray(0, 2));
@@ -899,7 +934,10 @@ EM_JS(int, flix_ch_listen,
         }
         if (opcode === 0x9) {                  // ping: the pong carries it back
           if ((socket.writableLength || 0) < kPongBacklogBytes) {
-            try { socket.write(encode(0xa, payload)); } catch (e) { }
+            try {
+              socket.write(encode(0xa, payload));
+              channel.wrote = true;
+            } catch (e) { }
           }
           continue;
         }
@@ -909,7 +947,7 @@ EM_JS(int, flix_ch_listen,
           if (!fragments) return drop("continuation without a start", 1002);
           fragmentBytes += length;
           if (fragmentBytes > kMaxMessageBytes) return drop("message too large", 1009);
-          fragments.push(payload);
+          fragments.push(Buffer.from(payload));
           if (fin) {
             net.deliver(channel, Buffer.concat(fragments, fragmentBytes));
             fragments = null;
@@ -922,7 +960,9 @@ EM_JS(int, flix_ch_listen,
         // Text and binary arrive the same way: transport.cpp`s own length
         // prefix is what finds message boundaries, not the opcode.
         if (fin) { net.deliver(channel, payload); continue; }
-        fragments = [payload];
+        // A fragment can outlive this turn. Do not pin a whole TCP read
+        // behind a tiny piece of a message while waiting for the rest.
+        fragments = [Buffer.from(payload)];
         fragmentBytes = length;
       }
     };
@@ -1153,9 +1193,21 @@ EM_JS(int, flix_ch_state, (int id), {
 });
 // clang-format on
 
+// A transport backlog can only grow on a write. Check it once after each
+// batch, including writes made by flush() outside the listener's poll.
+// clang-format off
+EM_JS(int, flix_ch_needs_service, (int id), {
+  const channel = Module.flixNet.get(id);
+  if (!channel || channel.state !== 1) return 1;
+  if (!channel.wrote) return channel.queued !== 0;
+  channel.wrote = false;
+  return 1;
+});
+// clang-format on
+
 // clang-format off
 // Copy incoming bytes into the game buffer.
-// Time O(bytes + queued), space O(bytes).
+// Time O(bytes) amortized, space O(1).
 EM_JS(int, flix_ch_recv, (int id, char* out, int capacity, double* agePtr), {
   const channel = Module.flixNet.get(id);
   if (!channel || channel.listener) return -1;
@@ -1164,15 +1216,19 @@ EM_JS(int, flix_ch_recv, (int id, char* out, int capacity, double* agePtr), {
   if (channel.chunks.length === 0) return channel.state === 2 ? -1 : 0;
   // From the oldest chunk only, never across two, so the one age written
   // back is true of every byte handed out.
-  const chunk = channel.chunks[0];
+  const chunk = channel.chunks[channel.head];
   const take = Math.min(capacity, chunk.length - channel.headAt);
-  HEAPU8.set(chunk.subarray(channel.headAt, channel.headAt + take), out);
-  HEAPF64[agePtr >> 3] = Math.max(0, performance.now() - channel.arrivals[0]);
+  HEAPU8.set(take === chunk.length ? chunk : chunk.subarray(channel.headAt, channel.headAt + take), out);
+  HEAPF64[agePtr >> 3] = Math.max(0, performance.now() - channel.arrivals[channel.head]);
   channel.headAt += take;
   channel.queued -= take;
   if (channel.headAt >= chunk.length) {
-    channel.chunks.shift();
-    channel.arrivals.shift();
+    // readAvailable drains to empty in one turn. Advance through a burst
+    // without shifting every later chunk and timestamp on each read.
+    if (++channel.head === channel.chunks.length) {
+      channel.head = 0;
+      channel.chunks.length = channel.arrivals.length = 0;
+    }
     channel.headAt = 0;
   }
   return take;
@@ -1186,13 +1242,10 @@ EM_JS(int, flix_ch_send, (int id, const char* data, int size), {
   const channel = Module.flixNet.get(id);
   if (!channel || channel.listener || channel.state !== 1 || !channel.sender) return 0;
   try {
-    // Most transports keep the bytes past this call, and the heap can move
-    // under them when memory grows, so they are handed a copy. A server-side
-    // WebSocket copies them into its frame before it returns
-    // (copiesPayload): a view is enough there, and the frame is the only
-    // copy made -- copying twice was twice the work for every byte sent.
+    // Only synchronous, copying senders may see a view of the moving heap.
     const view = HEAPU8.subarray(data, data + size);
     channel.sender(channel.copiesPayload ? view : view.slice());
+    channel.wrote = true;
     return 1;
   } catch (e) {
     Module.flixNet.fail(channel, e);
@@ -1309,8 +1362,12 @@ State state(int channel) {
     return static_cast<State>(flix_ch_state(channel));
 }
 
+bool needsService(int channel) {
+    return flix_ch_needs_service(channel) != 0;
+}
+
 // Read the next network message.
-// Time O(bytes + queued), space O(bytes).
+// Time O(bytes) amortized, space O(1).
 int recv(int channel, void* buffer, int capacity, double& ageMillis) {
     return flix_ch_recv(channel, static_cast<char*>(buffer), capacity, &ageMillis);
 }
@@ -1392,9 +1449,12 @@ void setClusterHosts(int, const std::string&) {}
 State state(int) {
     return State::Closed;
 }
+bool needsService(int) {
+    return true;
+}
 // Read the next network message.
 // Time O(1), space O(1) (native stub).
-int recv(int, void*, int) {
+int recv(int, void*, int, double&) {
     return -1;
 }
 // Send the message.

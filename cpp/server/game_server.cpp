@@ -339,6 +339,8 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // Callback time O(1), space O(1).
     combat_->onPhase = [this](const char* name) { markTickPhase(name); };
     spawning_ = std::make_unique<SpawnSystem>();
+    petals_->customSpawns = &spawning_->customSpawns;
+    mobAi_->customSpawns = &spawning_->customSpawns;
     spawning_->seedBossClocks(config.worldSeed ^ 0xB055C10C5ull);
     modes_ = std::make_unique<ModeSpawner>();
     dungeons_ = std::make_unique<DungeonSystem>();
@@ -982,6 +984,12 @@ std::string GameServer::describeTickPhases(double tookMillis) const {
         if (took < 1.0) continue;
         std::snprintf(buffer, sizeof buffer, "%s %s %.1f", any ? "," : "", tickPhases_[i].name, took);
         line += buffer;
+        if (combat_ && std::strcmp(tickPhases_[i].name, "combat: projectiles") == 0) {
+            std::snprintf(buffer, sizeof buffer, " (%zu shots, %llu candidates)",
+                          combat_->projectileCount(),
+                          static_cast<unsigned long long>(combat_->projectileCandidates()));
+            line += buffer;
+        }
         any = true;
     }
     if (!any) line += " no phase over 1 ms";
@@ -1170,6 +1178,10 @@ void GameServer::tick(double nowMillis) {
     // rather than leaving them simulating for nobody.
     maintainBots(nowMillis);
     markTickPhase("bot population");
+
+    // Player-authored spawns keep a real-time deadline even when the last
+    // player leaves. Reclaim them before the world goes idle or combat runs.
+    spawning_->customSpawns.beginTick(world_, nowMillis);
 
     // Nobody in the world means nothing to simulate. The reference returns out
     // of its tick here and the whole world freezes: mobs stop wandering, nests

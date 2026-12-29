@@ -167,15 +167,33 @@ function startServer() {
     fs.copyFileSync(path.join(ROOT, 'dist/push-worker.js'), path.join(scratch, 'push-worker.js'));
   }
   fs.writeFileSync(path.join(scratch, 'inventory.json'), '{}');
+  fs.writeFileSync(path.join(scratch, 'bundle.js.bin'), 'test bundle');
   const child = spawn(process.execPath,
-                      [server, '--port', String(PORT), '--db', path.join(scratch, 'inventory.json'),
+                      [server, '--host', '127.0.0.1', '--port', String(PORT),
+                       '--db', path.join(scratch, 'inventory.json'),
                        '--web-root', scratch],
                       { cwd: scratch, stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((resolve, reject) => {
     let output = '';
+    // The C++ start line can precede Node binding the loopback address.
+    const probe = () => {
+      const socket = net.createConnection({ host: '127.0.0.1', port: PORT });
+      socket.once('connect', () => {
+        socket.destroy();
+        resolve({ child, scratch });
+      });
+      socket.once('error', (error) => {
+        if (error.code === 'ECONNREFUSED') setTimeout(probe, 10);
+        else reject(error);
+      });
+    };
+    let probing = false;
     const onData = (chunk) => {
       output += chunk;
-      if (output.includes('listening on port')) resolve({ child, scratch });
+      if (!probing && output.includes('listening on port')) {
+        probing = true;
+        probe();
+      }
     };
     child.stdout.on('data', onData);
     child.stderr.on('data', onData);
@@ -187,6 +205,23 @@ function startServer() {
 (async () => {
   const server = await startServer();
   process.on('exit', () => { try { server.child.kill(); } catch (e) { } });
+
+  // A cached bundle must convey the same transport hint as a fresh one.
+  {
+    const bundle = headers => new Promise((resolve, reject) => {
+      require('http').get({ host: '127.0.0.1', port: PORT, path: '/bundle.js.bin', headers }, res => {
+        res.resume();
+        resolve(res);
+      }).on('error', reject);
+    });
+    const direct = await bundle({});
+    check('direct bundle leaves discovery enabled only with a certificate',
+          direct.statusCode === 200 &&
+          direct.headers['x-flowrix-transport'] === (DEV_CERT ? 'auto' : 'websocket'));
+    const cached = await bundle({ 'if-none-match': direct.headers.etag, 'cf-ray': 'test' });
+    check('proxied bundle revalidation advertises WebSocket',
+          cached.statusCode === 304 && cached.headers['x-flowrix-transport'] === 'websocket');
+  }
 
   if (DEV_CERT) {
     const worker = headers => new Promise((resolve, reject) => {
@@ -291,6 +326,22 @@ function startServer() {
     s.socket.destroy();
   }
 
+  // A single application frame across a burst of independently masked WS
+  // messages. The last piece is larger than the WASM receive buffer.
+  {
+    const s = await connect();
+    const body = appFrame(helloBody(32768));
+    const pieces = [];
+    for (let i = 0; i < 256; ++i) {
+      pieces.push(maskedFrame(0x2, body.subarray(i, i + 1)));
+    }
+    pieces.push(maskedFrame(0x2, body.subarray(256)));
+    s.socket.write(Buffer.concat(pieces));
+    await settle(s, 1500);
+    check('queued WS messages preserve application framing and byte order', welcomeIn(s.frames()));
+    s.socket.destroy();
+  }
+
   // 8. a frame arriving in the same write as the handshake, which the HTTP
   //    parser reads past and hands over as `head`
   {
@@ -350,7 +401,9 @@ function startServer() {
   }
 
   console.log(`\n${failures} failed`);
+  const stopped = require('events').once(server.child, 'exit');
   server.child.kill();
+  await stopped;
   fs.rmSync(server.scratch, { recursive: true, force: true });
   process.exit(failures ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
