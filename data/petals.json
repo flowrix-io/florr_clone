@@ -80,8 +80,7 @@
         "rarityCounts": {
             "uncommon": 2,
             "epic": 3,
-            "mythic": 5,
-            "apex": 7
+            "mythic": 5
         },
         "price": 12,
         "description": "Weaker than most petals, but recharges very quickly.",
@@ -2801,7 +2800,7 @@
         }
     },
     "compressed_light": {
-        "name": "Light+",
+        "name": "Light",
         "damage": 5,
         "health": 5,
         "size": 1,
