@@ -1519,23 +1519,22 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
                                std::optional<double> facing, bool clockGated, MobSpawnOptions options,
                                Arrival arrival, Entity universalRoot, bool exactEternalHelper,
                                bool universalHere) {
-    const bool universalEvent = arrival == Arrival::Universal;
+    const bool inherited = arrival == Arrival::Inherited;
+    const bool universalEvent = rarity == Rarity::Universal &&
+                                (arrival == Arrival::Universal || inherited);
     if (!content.mobAllowedIn(mobIndex, realm)) return NULL_ENTITY;
 
     const MobConfig& config = content.mob(mobIndex);
     // A deleted design (or a blank holding its place) never comes back, by
     // whatever path asks: another design's brood naming it, a summon.
     if (config.creationRetired) return NULL_ENTITY;
-    // A mob does not exist below its min_rarity, whoever asked for it -- nor
-    // above apex: universal is a petal tier, and a console `spawn bee
-    // universal` or a nest's offset past the top comes out an apex. Enforced
-    // here rather than at each call site so a nest, a script and the ambient
-    // roll cannot disagree about it.
-    rarity = exactEternalHelper && universalRoot != NULL_ENTITY && rarity == Rarity::Eternal
-                 ? Rarity::Eternal
-             : universalEvent && rarity == Rarity::Universal
-                 ? Rarity::Universal
-                 : clampLadderRarity(std::max(rarityIndex(rarity), rarityIndex(config.minRarity)));
+    // A queen or sameRarity death spawn copies a tier already in the world,
+    // even below the species floor or above Apex. Resolve this before stats.
+    const bool eternalHelper = exactEternalHelper && universalRoot != NULL_ENTITY &&
+                               rarity == Rarity::Eternal;
+    if (!inherited && !universalEvent && !eternalHelper) {
+        rarity = clampLadderRarity(std::max(rarityIndex(rarity), rarityIndex(config.minRarity)));
+    }
 
     // A prestige biome has no boss clocks and never fields an eternal or an
     // apex, whoever asks -- the console and a sacrifice included, which is why
@@ -1754,13 +1753,15 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // the one place a boss can be announced from and there is no way to add a
     // spawn path that quietly produces one in silence.
     //
-    // Roots only. A nest's escorts and a centipede's segments carry their
-    // parent's tier, and announcing those would put a line in chat for every
-    // bead of a super centipede rather than one for the animal.
-    if (depth == 0) {
+    // Apex queens and Diggers get their own line when they emerge. Ordinary
+    // escorts, body segments and Universal encounter helpers stay quiet.
+    if (depth == 0 || (inherited && rarity == Rarity::Apex && !encounter)) {
         announceIfNotable(world, content, e, mobIndex, rarity, at, realm, zone);
-        if (onSpawn && arrival != Arrival::Existing && !options.invisible && !config.neverAmbient)
-            onSpawn(mobIndex, rarity, realm);
+    }
+    // Spawn webhooks report only newly active roots.
+    if (depth == 0 && onSpawn && arrival != Arrival::Existing && !options.invisible &&
+        !config.neverAmbient) {
+        onSpawn(mobIndex, rarity, realm);
     }
 
     return e;
@@ -1884,8 +1885,7 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
                 const Entity child = config.deathSpawn.sameRarity
                     ? spawnMobAt(world, terrain, content, config.deathSpawn.mobIndex, rarity,
                                  escortSpawnPoint(at, rng), realm, nowMillis, rng, 1,
-                                 kInvalidIndex, std::nullopt, false, {},
-                                 rarity == Rarity::Universal ? Arrival::Universal : Arrival::New,
+                                 kInvalidIndex, std::nullopt, false, {}, Arrival::Inherited,
                                  NULL_ENTITY, false, rarity == Rarity::Universal)
                     : spawnEscort(world, terrain, content, config.deathSpawn.mobIndex, rarity,
                                   escortSpawnPoint(at, rng), realm, NULL_ENTITY, nowMillis, rng, 1,
@@ -1909,6 +1909,22 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
     });
 }
 
+Entity SpawnSystem::spawnNestQueen(World& world, const Terrain& terrain, const ContentRegistry& content,
+                                   Entity nest, Vec2 position, Realm realm, double nowMillis, Rng& rng,
+                                   int depth) {
+    const auto* type = world.tryGet<MobType>(nest);
+    if (!type) return NULL_ENTITY;
+    const auto queen = content.mob(type->configIndex).queenIndex;
+    if (queen == kInvalidIndex) return NULL_ENTITY;
+    // A Universal queen shares the nest's encounter and reward owner.
+    const auto* event = world.tryGet<UniversalEvent>(nest);
+    const Entity child = spawnMobAt(world, terrain, content, queen, type->rarity, position, realm,
+                                    nowMillis, rng, depth, kInvalidIndex, std::nullopt, false, {},
+                                    Arrival::Inherited, event ? event->root : NULL_ENTITY);
+    if (child != NULL_ENTITY) world.add<NestQueen>(child);
+    return child;
+}
+
 // An escort is placed by its NEST, not by a band. It comes up at the parent's
 // own centre (escortSpawnPoint, a unit off on a bearing of its own) and walks
 // out from there, so it is routinely standing over the band's edge on ground
@@ -1918,7 +1934,7 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
 // Spawn the escort.
 // Time O(T), space O(S) (including spawnMobAt()).
 Entity SpawnSystem::spawnEscort(World& world, const Terrain& terrain, const ContentRegistry& content,
-                                std::uint16_t childIndex, Rarity nestRarity, Vec2 at, Realm realm,
+                                std::uint16_t childIndex, Rarity minionTier, Vec2 at, Realm realm,
                                 Entity parent, double nowMillis, Rng& rng, int depth,
                                 Entity universalRoot) {
     if (census_.mobs >= mobCap) return NULL_ENTITY;
@@ -1934,19 +1950,14 @@ Entity SpawnSystem::spawnEscort(World& world, const Terrain& terrain, const Cont
                     content.mob(nest->configIndex).queenIndex == childIndex;
         }
     }
-    // Every such path comes through here -- a hole's opening guard, its
-    // waves, a queen's soldiers and a broken tomb's mummy -- so this is where
-    // a minion is held to ultra, however far above that its nest stands. The
-    // queen is not: an eternal hole has an eternal queen. An escort is never
-    // clock-gated (depth > 0), so she is past the boss clock too.
-    const Entity child = spawnMobAt(
-        world, terrain, content, childIndex, queen ? nestRarity : minionRarity(nestRarity), at, realm,
-        nowMillis, rng, depth, kInvalidIndex, std::nullopt, !queen, {}, Arrival::New, universalRoot);
+    // Only minions take the spawn path's rarity offset and Ultra cap.
+    const Entity child = queen
+        ? spawnNestQueen(world, terrain, content, parent, at, realm, nowMillis, rng, depth)
+        : spawnMobAt(world, terrain, content, childIndex, minionRarity(minionTier), at, realm,
+                     nowMillis, rng, depth, kInvalidIndex, std::nullopt, true, {}, Arrival::New,
+                     universalRoot);
     if (child == NULL_ENTITY || parent == NULL_ENTITY) return child;
-    if (queen) {
-        world.add<NestQueen>(child);
-        world.add<QueenLaid>(parent);
-    }
+    if (queen) world.add<QueenLaid>(parent);
 
     // The leash, on all three paths that put a child into the world. Dragged
     // past the retreat radius from whatever made it, an escort drops its target
@@ -2590,7 +2601,13 @@ void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRe
         for (int band = startBand; band >= endBand; --band) {
             const int index = lastWave - band;
             if (index < 0 || index > lastWave) continue;
-            for (const std::uint16_t member : config.spawnWaves[static_cast<std::size_t>(index)]) {
+            const auto& wave = config.spawnWaves[static_cast<std::size_t>(index)];
+            // Healing can cross a band again. A dedicated queen wave fires
+            // once, even when the nest has healed since she emerged.
+            if (wave.size() == 1 && wave.front() == config.queenIndex && world.has<QueenLaid>(nest)) {
+                continue;
+            }
+            for (const std::uint16_t member : wave) {
                 const Entity child =
                     spawnEscort(world, terrain, content, member, nestRarity,
                                 escortSpawnPoint(anchor, rng), nestRealm, nest, nowMillis, rng, 1);
@@ -2647,13 +2664,17 @@ void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRe
             continue;
         }
 
-        const AmbushSpec& spec = content.mob(type->configIndex).ambush;
+        const MobConfig& config = content.mob(type->configIndex);
+        const AmbushSpec& spec = config.ambush;
         if (!spec.present) continue;
         // Read out before the first create() below, which relocates every row
         // these point into.
         const Vec2 mouth = transform->position;
         const Realm nestRealm = transform->realm;
-        const Rarity nestRarity = type->rarity;
+        // One soldier fire ant is the queen. Its siblings come out a tier
+        // lower, stopping at Common.
+        const Rarity minionTier = spec.mobIndex == config.queenIndex
+            ? downgradeRarity(type->rarity) : type->rarity;
         const double rim = body->radius * (1.0 + spec.triggerRadiusScale);
 
         // Edge to edge, so a flower grown huge by its petals springs it from
@@ -2674,7 +2695,7 @@ void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRe
         double broodHealth = 0;
         for (int i = 0; i < spec.count; ++i) {
             const Entity child =
-                spawnEscort(world, terrain, content, spec.mobIndex, nestRarity,
+                spawnEscort(world, terrain, content, spec.mobIndex, minionTier,
                             escortSpawnPoint(mouth, rng), nestRealm, nest, nowMillis, rng, 1);
             if (child == NULL_ENTITY) break; // the global cap, nothing else
             // A hostile brood finds the flower on its own; a neutral one is

@@ -125,7 +125,6 @@ bool DungeonSystem::populate(World& world, const Terrain& terrain, const Content
     // Its queen (the overmind) is the exception: the mound's own tier, past
     // the boss clock, one per mound.
     const Rarity rarity = minionRarity(type->rarity);
-    const Rarity queenRarity = type->rarity;
     const std::uint16_t queenIndex = content.mob(type->configIndex).queenIndex;
     bool queenLaid = false;
 
@@ -171,13 +170,13 @@ bool DungeonSystem::populate(World& world, const Terrain& terrain, const Content
     std::vector<Entity> placed;
     const auto place = [&](std::uint16_t index, Vec2 where) {
         const bool queen = !queenLaid && index == queenIndex;
-        const Entity mob = spawning.spawnMob(world, terrain, content, index, queen ? queenRarity : rarity,
-                                              where, instance.realm, nowMillis, rng, !queen);
+        const Entity mob = queen
+            ? spawning.spawnNestQueen(world, terrain, content, entrance, where, instance.realm,
+                                      nowMillis, rng)
+            : spawning.spawnMob(world, terrain, content, index, rarity, where, instance.realm,
+                                nowMillis, rng);
         if (mob == NULL_ENTITY) return;
-        if (queen) {
-            queenLaid = true;
-            world.add<NestQueen>(mob);
-        }
+        if (queen) queenLaid = true;
         if (const Health* health = world.tryGet<Health>(mob)) broodHealth += health->max;
         placed.push_back(mob);
     };

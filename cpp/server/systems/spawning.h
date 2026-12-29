@@ -575,14 +575,19 @@ class SpawnSystem {
     /// makes "every boss is announced" a property of the system rather than of
     /// each caller.
     ///
-    /// `clockGated` false lets an eternal or apex past a cooling biome clock: a
-    /// dungeon's queen (DungeonSystem::populate) is her nest's, not the biome's.
+    /// `clockGated` false lets an eternal or apex past a cooling biome clock.
     /// Spawn the mob.
     /// Time O(T), space O(S) (including spawnMobAt()).
     Entity spawnMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                     std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm, double nowMillis,
                     Rng& rng, bool clockGated = true, std::optional<double> facing = std::nullopt,
                     MobSpawnOptions options = {});
+
+    /// Place the configured queen at her nest's exact rarity. A dungeon places
+    /// her in its own realm, while an escort stays tethered to the nest.
+    Entity spawnNestQueen(World& world, const Terrain& terrain, const ContentRegistry& content,
+                          Entity nest, Vec2 position, Realm realm, double nowMillis, Rng& rng,
+                          int depth = 0);
 
     struct UniversalCandidate {
         std::uint16_t mobIndex = kInvalidIndex;
@@ -1371,7 +1376,8 @@ class SpawnSystem {
     bool seenBy(const std::vector<Viewer>& viewers, Realm realm, Vec2 position, double margin) const;
 
     /// Waking an existing mob or changing its form is not a new arrival.
-    enum class Arrival { New, Existing, Universal };
+    /// Inherited copies an existing mob's tier for a queen or sameRarity death spawn.
+    enum class Arrival { New, Existing, Universal, Inherited };
 
     /// `facing` is the way the mob faces when it appears, and so the way a
     /// chain head's body trails away behind it; unset, it is rolled. The roll
@@ -1423,7 +1429,7 @@ class SpawnSystem {
     /// Spawn the escort.
     /// Time O(T), space O(S) (including spawnMobAt()).
     Entity spawnEscort(World& world, const Terrain& terrain, const ContentRegistry& content,
-                       std::uint16_t childIndex, Rarity nestRarity, Vec2 at, Realm realm, Entity parent,
+                       std::uint16_t childIndex, Rarity minionTier, Vec2 at, Realm realm, Entity parent,
                        double nowMillis, Rng& rng, int depth, Entity universalRoot = NULL_ENTITY);
 
     World* boundWorld_ = nullptr;

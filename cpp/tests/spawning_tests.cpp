@@ -9,6 +9,7 @@
 #include "server/loot_eligibility.h"
 #include "server/squads.h"
 #include "server/systems/combat.h"
+#include "server/systems/dungeons.h"
 #include "server/systems/loot.h"
 #include "server/systems/spawning.h"
 
@@ -182,6 +183,9 @@ int bandTarget(const Rect& bounds);
 /// Time O(elements), space O(1).
 Vec2 firstBandCentre(const MapData& map);
 
+/// The centre of section 4, comfortably away from every section border.
+const Vec2 kCentre{30000.0, 30000.0};
+
 /// A world plus everything the spawner needs to be driven one tick at a time.
 struct Sim {
     World world;
@@ -190,6 +194,15 @@ struct Sim {
     SpawnSystem spawner;
     Rng rng{0xC0FFEEu};
     double now = 0;
+
+    Entity spawnNest(std::uint16_t index, Rarity rarity) {
+        if (rarity == Rarity::Universal) {
+            return spawner.spawnUniversalMobHere(world, terrain, shipped(), index, kCentre,
+                                                  Realm::Overworld, now, rng);
+        }
+        return spawner.spawnMob(world, terrain, shipped(), index, rarity, kCentre,
+                                Realm::Overworld, now, rng);
+    }
 
     /// The tests speak in bare overworld coordinates; the system wants to know
     /// which realm each one is in.
@@ -309,9 +322,6 @@ struct Sim {
         return link != nullptr && !link->head;
     }
 };
-
-/// The centre of section 4, comfortably away from every section border.
-const Vec2 kCentre{30000.0, 30000.0};
 
 // Rebuild the grid.
 // Time O(bodies + T), space O(S).
@@ -3131,32 +3141,68 @@ Brood broodOf(World& world, Entity nest) {
     return out;
 }
 
-// Check that an ant hole above ultra sends out nothing above ultra but its queen.
+// Check the actual brood, including the queen's stats and encounter ownership.
 // Time O(setup + ticks * tickCost), space O(state).
-TEST(an_ant_hole_above_ultra_sends_out_nothing_above_ultra_but_its_queen) {
-    // The hole is the boss; what comes out of it is not. Its opening guard
-    // and every wave the damage releases are held to ultra, however high the
-    // hole itself stands -- all but its one queen, who stands at the hole's
-    // own tier.
-    for (const Rarity tier : {Rarity::Super, Rarity::Eternal, Rarity::Apex}) {
-        Sim sim;
-        const std::uint16_t hole = shipped().mobIndex("ant_hole");
-        CHECK(hole != kInvalidIndex);
-        const Entity nest = sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), hole, tier,
-                                                 kCentre, Realm::Overworld, sim.now, sim.rng);
-        CHECK(nest != NULL_ENTITY);
-        const Brood guard = broodOf(sim.world, nest);
-        CHECK(!guard.minions.empty());
-        for (const Rarity r : guard.minions) CHECK(r == Rarity::Ultra);
+TEST(nest_queens_match_their_parent_at_every_rarity) {
+    for (const char* id : {"ant_hole", "fire_ant_hole", "server", "termite_mound", "folder"}) {
+        const auto index = shipped().mobIndex(id);
+        const MobConfig& config = shipped().mob(index);
+        CHECK(config.queenIndex != kInvalidIndex);
+        for (int i = rarityIndex(config.minRarity); i <= rarityIndex(Rarity::Universal); ++i) {
+            Sim sim;
+            const auto tier = static_cast<Rarity>(i);
+            const Entity nest = sim.spawnNest(index, tier);
+            CHECK(nest != NULL_ENTITY);
+            if (nest == NULL_ENTITY) continue;
+            if (config.dungeon.present) {
+                DungeonSystem dungeons;
+                dungeons.worldMaps = &shippedMaps();
+                const Entity player = makePlayer(sim.world, kCentre);
+                dungeons.enter(sim.world, sim.terrain, shipped(), sim.spawner, sim.rng, sim.now,
+                               player, nest);
+            } else if (config.ambush.present) {
+                makePlayer(sim.world, kCentre);
+                sim.tick({kCentre});
+                const Brood brood = broodOf(sim.world, nest);
+                CHECK_EQ(static_cast<int>(brood.minions.size()), config.ambush.count - 1);
+                // Common is the only tier with no lower rung for the rest of the brood.
+                const Rarity expected = std::min(downgradeRarity(tier), Rarity::Ultra);
+                for (const Rarity r : brood.minions) CHECK_EQ(r, expected);
+            } else {
+                const Brood guard = broodOf(sim.world, nest);
+                CHECK(!guard.minions.empty());
+                sim.world.get<Health>(nest).current *= 0.1;
+                sim.tick({});
+                const Brood all = broodOf(sim.world, nest);
+                CHECK(all.minions.size() > guard.minions.size());
+                for (const Rarity r : all.minions) CHECK_EQ(r, std::min(tier, Rarity::Ultra));
+            }
 
-        // Nine tenths of it gone in one blow: every band it crossed fires.
-        sim.world.get<Health>(nest).current = sim.world.get<Health>(nest).max * 0.1;
-        sim.tick({});
-        const Brood all = broodOf(sim.world, nest);
-        CHECK(all.minions.size() > guard.minions.size());
-        for (const Rarity r : all.minions) CHECK(r == Rarity::Ultra);
-        CHECK(all.queens.size() <= 1);
-        for (const Rarity r : all.queenTiers) CHECK(r == tier);
+            Query<NestQueen, MobType, Health> queens{sim.world};
+            CHECK_EQ(queens.count(), std::size_t(1));
+            queens.each([&](Entity e, NestQueen&, MobType& type, Health& hp) {
+                CHECK_EQ(type.configIndex, config.queenIndex);
+                CHECK_EQ(type.rarity, tier);
+                const auto stats = tier == Rarity::Universal
+                    ? shipped().universalMobStats(config.queenIndex)
+                    : shipped().mobStats(config.queenIndex, tier);
+                CHECK_EQ(hp.max, stats.health);
+                if (tier == Rarity::Apex) {
+                    // One announcement for the nest and one for its queen.
+                    const auto& news = sim.spawner.bossSpawns;
+                    CHECK_EQ(news.size(), std::size_t(2));
+                    CHECK_EQ(std::count_if(news.begin(), news.end(), [&](const auto& spawn) {
+                        return spawn.entity == e && spawn.mobIndex == config.queenIndex &&
+                               spawn.rarity == tier && spawn.realm == sim.world.get<Transform>(e).realm;
+                    }), 1);
+                }
+                if (tier == Rarity::Universal) {
+                    const auto* event = sim.world.tryGet<UniversalEvent>(e);
+                    CHECK(event && event->root == nest);
+                    CHECK(!sim.world.has<UniversalBoss>(e));
+                }
+            });
+        }
     }
 }
 
@@ -4268,6 +4314,11 @@ TEST(a_nest_sends_its_waves_as_it_is_worn_down_and_holds_at_the_last) {
     sim.tick(players);
     CHECK_EQ(static_cast<int>(sim.world.get<NestWaves>(nest).nextWave), lastWave);
     CHECK(escortCount() > 0);
+    // The queen came out before the heal. Crossing her wave again must
+    // not produce another Queen Ant at the ordinary minion tier.
+    for (const Entity escort : sim.world.get<NestWaves>(nest).children) {
+        CHECK(sim.world.get<MobType>(escort).configIndex != shipped().mobIndex("queen_ant"));
+    }
 }
 
 // Check that every nest sends its escorts up out of its centre.
@@ -4586,6 +4637,10 @@ TEST(a_fire_ant_hole_whose_brood_vanished_unbeaten_is_armed_again) {
     sim.tick({kCentre});
     CHECK(sim.world.get<AmbushNest>(nest).released);
     CHECK_EQ(static_cast<int>(sim.world.get<AmbushNest>(nest).brood.size()), spec.count);
+    const Brood fresh = broodOf(sim.world, nest);
+    CHECK_EQ(fresh.queens.size(), std::size_t(1));
+    for (const Rarity tier : fresh.queenTiers) CHECK_EQ(tier, Rarity::Epic);
+    for (const Rarity tier : fresh.minions) CHECK_EQ(tier, Rarity::Rare);
 }
 
 // Check that a holes neutral ants come up after whoever hit it.
@@ -9056,11 +9111,7 @@ TEST(digger_death_spawns_use_nest_chances_and_preserve_exact_rarity) {
             for (int tier = rarityIndex(Rarity::Common); tier <= rarityIndex(Rarity::Universal); ++tier) {
                 Sim sim;
                 const auto rarity = static_cast<Rarity>(tier);
-                const Entity nest = rarity == Rarity::Universal
-                    ? sim.spawner.spawnUniversalMobHere(sim.world, sim.terrain, shipped(), hole,
-                                                        kCentre, Realm::Overworld, sim.now, sim.rng)
-                    : sim.spawner.spawnMob(sim.world, sim.terrain, shipped(), hole,
-                                          rarity, kCentre, Realm::Overworld, sim.now, sim.rng);
+                const Entity nest = sim.spawnNest(hole, rarity);
                 CHECK(nest != NULL_ENTITY);
                 if (nest == NULL_ENTITY) continue;
                 const auto countDiggers = [&] {
@@ -9079,6 +9130,7 @@ TEST(digger_death_spawns_use_nest_chances_and_preserve_exact_rarity) {
                     return count;
                 };
                 CHECK_EQ(countDiggers(), 0);
+                sim.spawner.bossSpawns.clear();
                 sim.world.add<Dead>(nest, Dead{NULL_ENTITY});
                 sim.rng.reseed(seed);
                 sim.spawner.answerDeaths(sim.world, sim.terrain, shipped(), {nest}, sim.rng,
@@ -9090,6 +9142,13 @@ TEST(digger_death_spawns_use_nest_chances_and_preserve_exact_rarity) {
                                          sim.now, 0.0, sim.commands);
                 sim.commands.flush();
                 CHECK_EQ(countDiggers(), expected);
+                const auto& news = sim.spawner.bossSpawns;
+                CHECK_EQ(static_cast<int>(news.size()), rarity == Rarity::Apex ? expected : 0);
+                for (const auto& spawn : news) {
+                    CHECK_EQ(spawn.mobIndex, digger);
+                    CHECK_EQ(spawn.rarity, Rarity::Apex);
+                    CHECK(sim.world.isAlive(spawn.entity));
+                }
             }
         }
     }

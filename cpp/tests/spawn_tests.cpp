@@ -2201,6 +2201,38 @@ TEST(a_super_that_is_not_a_boss_gets_no_damage_line) {
     CHECK_EQ(lines, 0);
 }
 
+// The client should hear about both Apex mobs, each at the time it appears.
+TEST(an_apex_ant_hole_announces_its_queen_once_when_she_emerges) {
+    Harness h("apex-nest-news", {}, dataDir(), 0);
+    CHECK(h.ready);
+    if (!h.ready) return;
+    NetClient client;
+    CHECK(loginNew(h, client, "watcher", "password7"));
+    client.joinGame(1280, 720);
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
+
+    World& world = h.server.world();
+    auto& spawner = flix::testsupport::GameServerPeer::spawning(h.server);
+    const Entity hole = spawner.spawnMob(world, h.server.terrain(), content(),
+                                         content().mobIndex("ant_hole"), Rarity::Apex,
+                                         {30000, 30000}, Realm::Overworld, h.clock, h.probeRng, false);
+    CHECK(hole != NULL_ENTITY);
+    if (hole == NULL_ENTITY) return;
+    const auto heard = [&](const char* text) {
+        int count = 0;
+        for (const auto& line : client.chat()) {
+            if (line.text.find(text) != std::string::npos) ++count;
+        }
+        return count;
+    };
+    CHECK(h.stepUntil({&client}, [&] { return heard("Apex Ant Hole has spawned") == 1; }, 60));
+    CHECK_EQ(heard("Apex Queen Ant has spawned"), 0);
+    world.get<Health>(hole).current *= 0.1;
+    h.step(30, {&client});
+    CHECK_EQ(heard("Apex Queen Ant has spawned"), 1);
+    CHECK_EQ(heard("Apex Ant Hole has spawned"), 1);
+}
+
 // Check that a boss in the admin arena is never spawn or defeat news.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_boss_in_the_admin_arena_is_never_spawn_or_defeat_news) {
