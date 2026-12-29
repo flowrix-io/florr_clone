@@ -1532,19 +1532,19 @@
     },
     "honey": {
         "name": "Honey",
-        "damage": 10,
-        "health": 10,
+        "damage": 30,
+        "health": 50,
         "size": 1.1,
-        "cooldown": 1700,
+        "cooldown": 1100,
         "mechanics": {
-            "lureRadius": 400,
-            "lureRadiusPerTier": 50
+            "lureRadius": 1000,
+            "lureRadiusPerTier": 175
         },
         "scaling": {
             "slowDurationGrowth": 0.375
         },
         "price": 10,
-        "description": "Sticky and sweet. Lures every mob around you to you for 30s.",
+        "description": "Sticky and sweet. Lures every mob around you to you for 90s, over a huge radius.",
         "color": "#f7cf2f",
         "count": 1,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-12.5 -12.5 25 25\" xmlns=\"http://www.w3.org/2000/svg\">  <polygon points=\"11,0 5.5,9.526 -5.5,9.526 -11,0 -5.5,-9.526 5.5,-9.526\"           fill=\"#f7cf2f\"           stroke=\"#c8a826\"           stroke-width=\"3\"           stroke-linejoin=\"round\" /></svg>",

@@ -9,7 +9,8 @@
 //   B    the highest ladder tier the account holds at least one petal of,
 //        but never above kDailyRewardTopRarity (eternal)
 //   luck 1 + min(streak, 100) / 50                    1.0 on day one, 3.0 at day 100
-//   P(B)   = min(25%, luck * nB^2  / 16000)           nB:  copies held at B
+//   P(B)   = min(cap, luck * nB^2 / 16000)            nB:  copies at B and up
+//          cap rises from 25% toward 50% with apex (and higher) held
 //   P(B-1) = min(65%, luck * nB1^2 / 500000)          nB1: copies held at B-1
 //   P(B-2) = whatever is left                         never below 10%
 //
@@ -76,6 +77,14 @@ inline constexpr double kDailyRewardBestScale = 16000.0;
 inline constexpr double kDailyRewardSecondCap = 0.65;
 inline constexpr double kDailyRewardSecondScale = 500000.0;
 
+/// Apex (and higher) copies are never handed out, but they now improve the
+/// daily: they count toward the top tier's odds like eternals, and each lifts
+/// the top tier's ceiling above kDailyRewardBestCap, up to kDailyRewardBestCapMax.
+/// 64 copies above the cap reach the max; the bonus squares the count, as the
+/// tier chances do.
+inline constexpr double kDailyRewardBestCapMax = 0.50;
+inline constexpr double kDailyRewardApexCapScale = 16384.0;
+
 /// The streak's multiplier on both of the top two chances.
 /// Get the daily reward luck.
 /// Time O(1), space O(1).
@@ -113,9 +122,16 @@ inline DailyRewardOdds dailyRewardOdds(const DailyRewardTotals& totals, int stre
     odds.best = dailyRewardBest(totals);
     const int b = rarityIndex(odds.best);
     const double luck = dailyRewardLuck(streak);
-    const double held = totals[static_cast<std::size_t>(b)];
+    // Copies held above the daily cap (apex, universal): never given, but they
+    // count toward the top tier's chance and raise its ceiling.
+    double aboveCap = 0.0;
+    for (int i = b + 1; i < kLadderRarityCount; ++i)
+        aboveCap += totals[static_cast<std::size_t>(i)];
+    const double held = totals[static_cast<std::size_t>(b)] + aboveCap;
     const double heldBelow = b >= 1 ? totals[static_cast<std::size_t>(b - 1)] : 0.0;
-    odds.chance[0] = std::min(kDailyRewardBestCap, luck * held * held / kDailyRewardBestScale);
+    const double bestCap = std::min(kDailyRewardBestCapMax,
+                                    kDailyRewardBestCap + aboveCap * aboveCap / kDailyRewardApexCapScale);
+    odds.chance[0] = std::min(bestCap, luck * held * held / kDailyRewardBestScale);
     odds.chance[1] =
         std::min(kDailyRewardSecondCap, luck * heldBelow * heldBelow / kDailyRewardSecondScale);
     odds.chance[2] = 1.0 - odds.chance[0] - odds.chance[1];

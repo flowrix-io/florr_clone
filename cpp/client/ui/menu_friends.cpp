@@ -112,6 +112,7 @@ enum class FriendAction : std::uint8_t {
     Star,
     View,
     Whisper,
+    Squad,
     Block,
     Unfriend,
     Accept,
@@ -363,6 +364,8 @@ bool FriendsPanel::render(MenuContext& ctx) {
             rowButton("Block", kCloseFace, kCloseRim, FriendAction::Block);
             // Nobody hears a whisper to somebody who is not here.
             if (entry.online) rowButton("DM", kThumb, kDeep, FriendAction::Whisper);
+            // Only an online friend can be pulled into the squad.
+            if (entry.online) rowButton("Squad", kAcceptFace, kAcceptRim, FriendAction::Squad);
             rowButton("View", kThumb, kDeep, FriendAction::View);
 
             const Rect star{panel.x + kStarX - 14.0, midY - 14.0, 28.0, 28.0};
@@ -546,6 +549,9 @@ bool FriendsPanel::render(MenuContext& ctx) {
                 break;
             case FriendAction::Whisper:
                 ctx.whisperTo = region.member;
+                break;
+            case FriendAction::Squad:
+                ctx.net.sendChat("/squad invite " + region.member);
                 break;
             case FriendAction::Block:
             case FriendAction::Unfriend:
