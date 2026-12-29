@@ -19,6 +19,7 @@
 #include "server/text.h"
 #include "server/systems/petals.h"
 #include "server/systems/spawning.h"
+#include "shared/ecs/components/digger.h"
 #include "shared/ecs/components/replication.h"
 #include "shared/ecs/prefabs/player.h"
 #include "shared/game/config.h"
@@ -906,6 +907,15 @@ void GameServer::handOverCredit(Entity from, Entity to) {
     // Process each ledger.
     // Callback time O(contributors), space O(contributors).
     ledgers.each([&](Entity, Bounty& bounty) { bounty.transferCredit(from, to); });
+    Query<WildDigger>{world_}.each([&](Entity, WildDigger& digger) {
+        auto& players = digger.looters;
+        const auto old = std::find(players.begin(), players.end(), from);
+        if (old == players.end()) return;
+        if (std::find(players.begin(), players.end(), to) == players.end())
+            *old = to;
+        else
+            players.erase(old);
+    });
     // The snapshot a wave nest weighs its ledger against moves with it, or the
     // whole inherited row reads as damage landed this tick and the next wave
     // turns on a flower that has not touched the nest.

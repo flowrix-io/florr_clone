@@ -44,13 +44,10 @@ inline void runUniversalDashes(World& world, const ContentRegistry& content,
         const auto at = world.get<Transform>(root);
         double nearest = std::numeric_limits<double>::infinity();
         Vec2 direction{};
-        Query<PlayerTag, Transform> players{world};
-        // Process each player.
-        // Callback time O(1), space O(1).
-        players.each([&](Entity player, PlayerTag&, Transform& target) {
-            if (target.realm != at.realm || !isStanding(world, player) ||
-                world.has<Intangible>(player) || world.has<ProjectileTag>(player)) return;
-            if (const auto* afflictions = world.tryGet<Afflictions>(player);
+        const auto consider = [&](Entity entity, const Transform& target) {
+            if (target.realm != at.realm || !isStanding(world, entity) ||
+                world.has<Intangible>(entity) || world.has<ProjectileTag>(entity)) return;
+            if (const auto* afflictions = world.tryGet<Afflictions>(entity);
                 afflictions && afflictions->burrowed) return;
             const Vec2 delta = target.position - at.position;
             const double d = delta.lengthSq();
@@ -58,7 +55,19 @@ inline void runUniversalDashes(World& world, const ContentRegistry& content,
                 nearest = d;
                 direction = delta * (1.0 / std::sqrt(d));
             }
-        });
+        };
+        if (onPlayerTeam(world, root)) {
+            // An allied Digger dashes only at the enemy it is pursuing.
+            const auto* ai = world.tryGet<MobAi>(root);
+            if (ai && !ai->fleeing && ai->target != NULL_ENTITY) {
+                const auto* side = world.tryGet<Faction>(ai->target);
+                const auto* target = world.tryGet<Transform>(ai->target);
+                if (side && side->team == Team::Hostiles && target) consider(ai->target, *target);
+            }
+        } else {
+            Query<PlayerTag, Transform> players{world};
+            players.each([&](Entity player, PlayerTag&, Transform& target) { consider(player, target); });
+        }
         if (!std::isfinite(nearest)) {
             dash.nextAtMillis = nowMillis + 1000;
             continue;

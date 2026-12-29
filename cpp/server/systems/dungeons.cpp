@@ -465,6 +465,9 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
                     }
                 }
                 combat.fell(world, nest, killer);
+                // Dungeon entrances fall after the regular death pass. Roll
+                // their Digger now, before this tick's loot pass and reaper.
+                spawning.answerDeaths(world, terrain, content, {nest}, rng, nowMillis, 0.0, commands);
                 instance.clearedAtMillis = nowMillis;
                 continue;
             }

@@ -8,6 +8,12 @@
 
 namespace flix {
 
+/// A mob can fight alongside players without being anyone's pet.
+inline bool onPlayerTeam(const World& world, Entity e) {
+    const auto* faction = world.tryGet<Faction>(e);
+    return faction && faction->team == Team::Players;
+}
+
 /// Whether `e` is still a standing body: in the world, not yet marked Dead
 /// for the reaper, and -- if it has a pool at all -- with health left in it.
 inline bool isStanding(const World& world, Entity e) {

@@ -1095,13 +1095,12 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain, double d
             if (other.emergingFrom == self.entity) continue;
             if (!(distance > 0.0)) continue;
 
-            // A pet and a wild mob: the overlap goes whole -- out to half the
-            // buffer, so the pair still TOUCHES for the contact pass (whose
-            // reach is the radii plus the whole buffer) and a pet held off a
-            // mob still bites it. By rarity mass: two of one tier take half
+            // Pets and independent allies stop half a buffer from enemies.
+            // The contact pass reaches across the whole buffer so they can
+            // still trade hits. By rarity mass: two of one tier take half
             // each, and otherwise the lighter takes all of it, so it never
             // sinks in, while the heavier is only leaned on (leanPush).
-            if (self.pet != other.pet) {
+            if (self.pet != other.pet || (self.team == Team::Players) != (other.team == Team::Players)) {
                 const double solid = self.radius + other.radius + kMobCollisionBuffer * 0.5;
                 if (distance < solid) {
                     const Vec2 away = toOther * (-(solid - distance) / distance);
@@ -1216,8 +1215,9 @@ void MovementSystem::collideMoons(World& world, const Terrain& terrain, double d
                     index < separationSlot_.size() ? separationSlot_[index] : kNoSeparationEntry;
                 if (slot == kNoSeparationEntry) continue;
                 const SeparationEntry& entry = separationSet_[slot];
-                // Its own side's pets walk through it as the flowers do.
-                if (entry.entity != mob || entry.noCollision || entry.pet) continue;
+                // Allies walk through the moon as flowers do.
+                if (entry.entity != mob || entry.noCollision || entry.pet || entry.team == Team::Players)
+                    continue;
                 Transform* transform = world.tryGet<Transform>(mob);
                 if (transform == nullptr) continue;
 

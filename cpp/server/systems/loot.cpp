@@ -2,6 +2,7 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
 #include "server/systems/loot.h"
+#include "shared/ecs/components/digger.h"
 #include "shared/ecs/components/replication.h"
 #include "shared/ecs/components/universal.h"
 #include "shared/ecs/predicates.h"
@@ -970,6 +971,16 @@ void LootSystem::creditDirectly(World& world, Entity player, std::uint16_t petal
     }
 }
 
+namespace {
+// Use the nest's final list, including squad members and any Universal rules.
+// The nest is reaped this tick, but its Digger can outlive it by a minute.
+void rememberDiggerLooters(World& world, Entity corpse, const std::vector<Entity>& recipients) {
+    if (const auto* spawn = world.tryGet<DiggerSpawn>(corpse)) {
+        if (auto* digger = world.tryGet<WildDigger>(spawn->child)) digger->looters = recipients;
+    }
+}
+} // namespace
+
 // Award the deaths.
 // Time O(entities * items + T), space O(entities + S).
 void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& rng,
@@ -1009,8 +1020,13 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
             continue;
         }
 
-        rankContributors(world, world.tryGet<Bounty>(corpse), Credit::IncludeDeparted, ranked_);
-        selectMobRewardRecipients(world, corpse, mobRarity, ranked_, squads, eligible_);
+        if (const auto* digger = world.tryGet<WildDigger>(corpse)) {
+            eligible_ = digger->looters;
+        } else {
+            rankContributors(world, world.tryGet<Bounty>(corpse), Credit::IncludeDeparted, ranked_);
+            selectMobRewardRecipients(world, corpse, mobRarity, ranked_, squads, eligible_);
+            rememberDiggerLooters(world, corpse, eligible_);
+        }
 
         // Marked before a single drop is rolled: a corpse with an empty table
         // must be just as finished as one that paid out.
@@ -1056,7 +1072,12 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
 void LootSystem::awardUniversal(World& world, const ContentRegistry& content, Entity corpse,
                                 std::uint16_t mobIndex, Vec2 at, Realm realm, Rng& rng,
                                 EventQueue& events) {
-    eligible_ = universalRecipients ? universalRecipients(corpse) : std::vector<Entity>{};
+    if (const auto* digger = world.tryGet<WildDigger>(corpse)) {
+        eligible_ = digger->looters;
+    } else {
+        eligible_ = universalRecipients ? universalRecipients(corpse) : std::vector<Entity>{};
+        rememberDiggerLooters(world, corpse, eligible_);
+    }
     if (eligible_.empty()) return;
     // Each normal row pays 60 copies, with 50 guaranteed Eternal before
     // ordinary orb conversions. The remaining copies use event rarity rolls.

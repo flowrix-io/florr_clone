@@ -2,6 +2,7 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
 #include "server/systems/combat.h"
+#include "shared/ecs/components/digger.h"
 #include "shared/ecs/components/drop.h"
 #include "shared/ecs/components/lifecycle.h"
 #include "shared/ecs/components/replication.h"
@@ -765,14 +766,24 @@ Entity damageCreditedPlayer(const World& world, Entity source) {
     return credited;
 }
 
-// Credit the swing.
-// Time O(items), space O(1) (amortized).
-void creditSwing(World& world, Entity victim, Entity source, double amount) {
-    Bounty* bounty = world.tryGet<Bounty>(victim);
-    if (bounty == nullptr) return;
+// A Digger's body and its Universal ring share one hit between the nest's
+// looters. Ownership stays with the Digger for targeting and damage checks.
+template <class CreditHit>
+void forDamageCredits(const World& world, Entity source, double amount, CreditHit credit) {
     const Entity credited = damageCreditedPlayer(world, source);
-    if (credited == NULL_ENTITY) return;
-    bounty->credit(credited, amount);
+    if (credited != NULL_ENTITY) {
+        credit(credited, amount);
+        return;
+    }
+    const auto* digger = world.tryGet<WildDigger>(combatOwner(world, source));
+    if (!digger || digger->looters.empty()) return;
+    const double share = amount / static_cast<double>(digger->looters.size());
+    for (Entity player : digger->looters) credit(player, share);
+}
+
+// Credit one player's share of a swing to the mob and any nest behind it.
+void creditPlayerSwing(World& world, Entity victim, Bounty& bounty, Entity credited, double amount) {
+    bounty.credit(credited, amount);
     // Remember the boss-tier mobs this flower is fighting, for its damage
     // board. A list append on a component that is already there: nothing
     // structural. Only Super and above are worth a board, so nothing else is
@@ -826,6 +837,14 @@ void creditSwing(World& world, Entity victim, Entity source, double amount) {
         return;
     }
     nestBounty->credit(credited, amount * nestHealth->max / ambush->broodHealth);
+}
+
+void creditSwing(World& world, Entity victim, Entity source, double amount) {
+    Bounty* bounty = world.tryGet<Bounty>(victim);
+    if (bounty == nullptr) return;
+    forDamageCredits(world, source, amount, [&](Entity player, double share) {
+        creditPlayerSwing(world, victim, *bounty, player, share);
+    });
 }
 
 /// Which segment of a shared-health chain holds the pool: the one at the FRONT
@@ -1630,8 +1649,9 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     if (applied > 0.0 && onUniversalDamage) {
         const UniversalEvent* event = world.tryGet<UniversalEvent>(victim);
         if (event != nullptr && event->root == victim) {
-            const Entity credited = damageCreditedPlayer(world, source);
-            if (credited != NULL_ENTITY) onUniversalDamage(victim, credited, applied);
+            forDamageCredits(world, source, applied, [&](Entity player, double share) {
+                onUniversalDamage(victim, player, share);
+            });
         }
     }
 
@@ -2890,6 +2910,20 @@ void CombatSystem::beginTick(World& world, double nowMillis, double dt, EventQue
     tickRealmDamage(world, nowMillis, dt);
     tickShieldDecay(world, dt);
     tickUndead(world, nowMillis);
+
+    // Drain one full health bar in a minute, even off screen. Subtract only
+    // this tick's share so damage taken in combat shortens the remaining life.
+    std::vector<Entity> expired;
+    Query<WildDigger, Bounty, Health> diggers{world};
+    diggers.without<Dead>();
+    diggers.each([&](Entity e, WildDigger& digger, Bounty& bounty, Health& hp) {
+        const double age = nowMillis - bounty.spawnedAtMillis;
+        if (age <= digger.drainedMillis) return;
+        hp.current -= hp.max * ((age - digger.drainedMillis) / WildDigger::lifetimeMillis);
+        digger.drainedMillis = age;
+        if (age >= WildDigger::lifetimeMillis || hp.current <= 0.0) expired.push_back(e);
+    });
+    for (Entity e : expired) fell(world, e, NULL_ENTITY);
 }
 
 // Run the contact phase.
@@ -4004,7 +4038,12 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid, const Con
                                    (source.isPlayerBody && world.has<NpcTag>(victim)) ||
                                    (looseVictim && !source.isPetal) || source.isLoose;
 
-            const double reach = source.radius + body->radius + (petPair ? kMobCollisionBuffer : 0.0) +
+            // An independent ally meets enemies at the same separation gap
+            // as a pet, but keeps its normal contact damage interval.
+            const bool buffered =
+                petPair || (source.isMobBody && world.has<MobTag>(victim) &&
+                            onPlayerTeam(world, source.attacker) != onPlayerTeam(world, victim));
+            const double reach = source.radius + body->radius + (buffered ? kMobCollisionBuffer : 0.0) +
                                  (flushPair ? kNpcTouchSlack : 0.0);
             if (offset.lengthSq() > reach * reach) continue;
 

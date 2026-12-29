@@ -5,6 +5,7 @@
 #include "server/systems/spawning.h"
 #include "server/systems/mob_ai.h"
 #include "server/systems/movement.h"
+#include "server/universal_dash.h"
 #include "server/universal_petals.h"
 #include "server/game_server_internal.h"
 #include "shared/ecs/components/replication.h"
@@ -174,6 +175,44 @@ TEST(universal_encounter_stats_are_constantly_five_times_apex_with_ten_times_hea
         CHECK_NEAR(u.chaseSpeed,a.chaseSpeed*5,1e-5);
         CHECK_NEAR(u.cruiseSpeed,a.cruiseSpeed*5,1e-5);
     }
+}
+
+TEST(a_universal_digger_dashes_at_its_prey_and_spares_players_when_its_ring_opens) {
+    Harness h("universal-digger", {}, dataDir(), 0);
+    CHECK(h.ready);
+    if (!h.ready) return;
+    World& world = h.server.world();
+    Terrain terrain;
+    SpawnSystem spawning;
+    Rng rng{42};
+    const Vec2 origin{16000, 16000};
+    const Entity digger = spawning.spawnUniversalMobHere(world, terrain, content(),
+        content().mobIndex("digger"), origin, Realm::Overworld, 1000, rng);
+    const Entity player = world.create();
+    world.add<PlayerTag>(player);
+    world.add<Faction>(player, Faction{Team::Players});
+    world.add<Transform>(player, Transform{origin + Vec2{100, 0}});
+    world.add<Body>(player, Body{20, 2});
+    world.add<Motion>(player);
+    world.add<Health>(player, Health{100, 100});
+
+    runUniversalDashes(world, content(), 1000, rng);
+    const double due = world.get<UniversalDash>(digger).nextAtMillis;
+    runUniversalDashes(world, content(), due, rng);
+    CHECK_EQ(world.get<UniversalDash>(digger).untilMillis, 0.0);
+    const Entity enemy = spawning.spawnMob(world, terrain, content(), content().mobIndex("soldier_ant"),
+        Rarity::Common, origin + Vec2{0, 300}, Realm::Overworld, due, rng);
+    world.get<MobAi>(digger).target = enemy;
+    runUniversalDashes(world, content(), due + 1000, rng);
+    CHECK_NEAR(world.get<Motion>(digger).velocity.x, 0, 1e-9);
+    CHECK(world.get<Motion>(digger).velocity.y > 0);
+
+    world.get<Health>(digger).current = world.get<Health>(digger).max * 0.5;
+    GameServerPeer::universalPhases(h.server, due + 2000);
+    CHECK(!world.has<Knockback>(player));
+    const auto& seats = world.get<MobPetalRing>(digger).seats;
+    CHECK_EQ(seats.size(), kUniversalPetalRingCount);
+    for (Entity petal : seats) CHECK_EQ(world.get<Faction>(petal).team, Team::Players);
 }
 
 // Check that universal ring activation launches nearby players once without damage or visual

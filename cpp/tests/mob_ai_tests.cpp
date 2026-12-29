@@ -6,6 +6,7 @@
 #include "server/replication.h"
 #include "server/systems/mob_ai.h"
 #include "server/systems/movement.h"
+#include "server/systems/spawning.h"
 
 // The hold below is sized against the CLIENT's facing ease, so the test that
 // guards it reads that rate from the client rather than restating it.
@@ -4417,6 +4418,13 @@ TEST(a_centipedes_beads_touch_and_a_pushed_one_swings_about_its_joint) {
 // The digger (`digger_ai`)
 // ---------------------------------------------------------------------------
 
+Entity spawnWildDigger(Sim& sim) {
+    SpawnSystem spawning;
+    Rng rng(42);
+    return spawning.spawnMob(sim.world, sim.terrain, content(), content().mobIndex("digger"),
+                             Rarity::Common, kOrigin, Realm::Overworld, sim.now, rng);
+}
+
 // Check that an idle digger roams one heading for five seconds then picks another.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_idle_digger_roams_one_heading_for_five_seconds_then_picks_another) {
@@ -4426,7 +4434,7 @@ TEST(an_idle_digger_roams_one_heading_for_five_seconds_then_picks_another) {
     const double speed = content().mobStats(index, Rarity::Common).speed;
 
     Sim sim;
-    const Entity digger = sim.spawnMob("digger", kOrigin);
+    const Entity digger = spawnWildDigger(sim);
     sim.tick();
     const double heading = sim.brainOf(digger).wanderAngle;
     const int roam = static_cast<int>(kDiggerRoamMillis / net::kTickMillis);
@@ -4443,19 +4451,43 @@ TEST(an_idle_digger_roams_one_heading_for_five_seconds_then_picks_another) {
     CHECK(std::abs(angleDelta(sim.brainOf(digger).wanderAngle, heading)) > 1e-9);
 }
 
+TEST(a_hostile_can_hunt_a_wild_digger_when_no_player_is_nearby) {
+    CHECK(contentReady());
+    Sim sim;
+    const Entity digger = spawnWildDigger(sim);
+    const Entity soldier = sim.spawnMob("soldier_ant", kOrigin + Vec2{100, 0});
+    sim.tickIntent();
+    CHECK_EQ(sim.brainOf(soldier).target, digger);
+    CHECK_EQ(sim.brainOf(digger).target, soldier);
+
+    const Entity player = sim.spawnPlayer(kOrigin + Vec2{250, 0});
+    sim.tickIntent();
+    CHECK_EQ(sim.brainOf(soldier).target, player);
+    CHECK_EQ(sim.brainOf(digger).target, soldier);
+}
+
 // Check that a digger fights until its last tenth then runs from its target.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_digger_fights_until_its_last_tenth_then_runs_from_its_target) {
     CHECK(contentReady());
     Sim sim;
-    const Entity digger = sim.spawnMob("digger", kOrigin);
-    const Entity player = sim.spawnPlayer(kOrigin + Vec2{300, 0});
+    const Entity digger = spawnWildDigger(sim);
+    const Entity player = sim.spawnPlayer(kOrigin + Vec2{-100, 0});
+    sim.world.add<Faction>(player, Faction{Team::Players});
+    const Entity pet = sim.spawnMob("soldier_ant", kOrigin + Vec2{-50, 0});
+    sim.world.get<Faction>(pet).team = Team::Players;
+    sim.world.add<Pet>(pet, Pet{player, 0});
+    sim.tickIntent();
+    CHECK_EQ(sim.brainOf(digger).target, NULL_ENTITY);
+    CHECK_EQ(sim.brainOf(pet).target, NULL_ENTITY);
+    const Entity enemy = sim.spawnMob("rock", kOrigin + Vec2{300, 0});
     const double max = sim.world.get<Health>(digger).max;
 
     // At a tenth and a bit it is still fighting.
     sim.world.get<Health>(digger).current = 0.11 * max;
     sim.tickIntent(30);
-    CHECK_EQ(sim.brainOf(digger).target, player);
+    CHECK_EQ(sim.brainOf(digger).target, enemy);
+    CHECK_EQ(sim.brainOf(pet).target, enemy);
     CHECK(sim.velocityOf(digger).x > 0.0);
     CHECK(!sim.brainOf(digger).fleeing);
     CHECK((computeEntityState(sim.world, digger, sim.now) & net::StateChasing) != 0);
@@ -4464,14 +4496,14 @@ TEST(a_digger_fights_until_its_last_tenth_then_runs_from_its_target) {
     // target only to run from it.
     sim.world.get<Health>(digger).current = 0.1 * max;
     sim.tickIntent(30);
-    CHECK_EQ(sim.brainOf(digger).target, player);
+    CHECK_EQ(sim.brainOf(digger).target, enemy);
     CHECK(sim.brainOf(digger).fleeing);
     const double chase = content().mobStats(content().mobIndex("digger"), Rarity::Common).chaseSpeed;
     CHECK_NEAR(sim.velocityOf(digger).x, -chase, 0.01 * chase);
     CHECK((computeEntityState(sim.world, digger, sim.now) & net::StateChasing) == 0);
-    const double before = sim.gap(digger, player);
+    const double before = sim.gap(digger, enemy);
     sim.tick(30);
-    CHECK(sim.gap(digger, player) > before + 100.0);
+    CHECK(sim.gap(digger, enemy) > before + 100.0);
 }
 
 // ---------------------------------------------------------------------------

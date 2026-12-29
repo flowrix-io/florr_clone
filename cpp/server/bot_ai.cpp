@@ -35,6 +35,7 @@
 #include "server/text.h"
 #include "shared/ecs/components/drop.h"
 #include "shared/ecs/components/replication.h"
+#include "shared/ecs/predicates.h"
 #include "shared/ecs/prefabs/player.h"
 #include "shared/game/config.h"
 #include "shared/game/difficulty.h"
@@ -904,7 +905,7 @@ Vec2 GameServer::botAvoidMobs(Realm realm, Vec2 at, Entity except, Vec2 heading,
     for (const Entity candidate : botAvoidCandidates_) {
         if (candidate == except) continue;
         if (!world_.isAlive(candidate) || world_.has<Dead>(candidate)) continue;
-        if (!world_.has<MobTag>(candidate)) continue;
+        if (!world_.has<MobTag>(candidate) || onPlayerTeam(world_, candidate)) continue;
         const MobType* type = world_.tryGet<MobType>(candidate);
         if (type == nullptr || excludedMobType(type->configIndex)) continue;
         const Transform* other = world_.tryGet<Transform>(candidate);
@@ -1587,7 +1588,7 @@ int GameServer::botStrafeDirection(Bot& bot, double nowMillis) {
 // Note the boss sighting.
 // Time O(items + entities), space O(1) (expected, amortized).
 void GameServer::noteBossSighting(Entity boss, double nowMillis) {
-    if (boss == NULL_ENTITY || !world_.isAlive(boss)) return;
+    if (boss == NULL_ENTITY || !world_.isAlive(boss) || onPlayerTeam(world_, boss)) return;
     // The true spawn moment, from the system that did the spawning. The index
     // sweep below stamps first SIGHT, which for a boss that appeared while the
     // controller was between passes is a tick late and, for one that was
@@ -1616,7 +1617,7 @@ void GameServer::rebuildBotBossIndex(double nowMillis) {
         if (!isBotBossTier(type.rarity)) return;
         // A wave's super is stock, on a disc no bot can reach.
         if (at.realm == kWavesRealm) return;
-        if (world_.has<Dead>(e) || world_.has<Pet>(e)) return;
+        if (world_.has<Dead>(e) || world_.has<Pet>(e) || onPlayerTeam(world_, e)) return;
         if (excludedMobType(type.configIndex)) return;
         botBosses_.push_back(e);
         botBossFirstSeen_.emplace(e, nowMillis);
@@ -1679,7 +1680,7 @@ void GameServer::rebuildBotMobHeat() {
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& transform) {
         BotHeatGrid& grid = botMobHeat_[realmIndex(transform.realm)];
         if (grid.cells.empty()) return; // no bot works this realm
-        if (world_.has<Dead>(e) || world_.has<Pet>(e)) return;
+        if (world_.has<Dead>(e) || world_.has<Pet>(e) || onPlayerTeam(world_, e)) return;
         if (excludedMobType(type.configIndex)) return;
         // A mob a person is standing next to is not one a bot may take
         // (kBotPlayerClaimRadius), so counting it here would send bots to work
@@ -2311,7 +2312,8 @@ void GameServer::botSense(Bot& bot, double nowMillis, BotSenses& out) {
 
         // -- mobs ----------------------------------------------------------
         if (world_.has<Dead>(candidate)) continue;
-        if (!world_.has<MobTag>(candidate) || world_.has<Pet>(candidate)) continue;
+        if (!world_.has<MobTag>(candidate) || world_.has<Pet>(candidate) ||
+            onPlayerTeam(world_, candidate)) continue;
         const MobType* type = world_.tryGet<MobType>(candidate);
         if (type == nullptr || excludedMobType(type->configIndex)) continue;
         const Body* mobBody = world_.tryGet<Body>(candidate);

@@ -1706,6 +1706,17 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
     // super wasp's is 3,355 units against a 436-unit body.
     const double range = ai.aggroRange > 0.0 ? ai.aggroRange : kEnemyChaseRange;
 
+    // Wild Diggers hunt from their own position, with no owner to follow.
+    if (drive.diggerAi && onPlayerTeam(world, self)) {
+        ai.target = acquirePetPrey(world, terrain, grid, self, transform.position, transform.realm,
+                                   ai, false, {}, range);
+        ai.fleeing = ai.target != NULL_ENTITY && runsLow(world, self, drive);
+        if (ai.target == NULL_ENTITY) return false;
+        if (ai.fleeing) return fleeTarget(world, transform, ai, chaseSpeed, desired);
+        return pursueTarget(world, self, type, transform, body, ai, drive, chaseSpeed, nowMillis, dt,
+                            desired, facing, commands);
+    }
+
     // Gamblers fight living creatures on either faction, but never chase their
     // own ring or friendly NPC services. A spatial query bounds this to their
     // ordinary awareness circle; visibility still controls target acquisition.
@@ -1798,7 +1809,8 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
         // The player scan runs even while a pet is being chased: a flower
         // outranks a summon, so it takes the mob over the moment one comes
         // into range rather than waiting for the pet to die or walk off.
-        if (ai.target == NULL_ENTITY || world.has<Pet>(ai.target)) {
+        if (ai.target == NULL_ENTITY || world.has<Pet>(ai.target) ||
+            (world.has<MobTag>(ai.target) && onPlayerTeam(world, ai.target))) {
             const Entity player = acquireTarget(world, terrain, self, transform.position,
                                                 transform.realm, range, /*raisedOnly=*/false, &type);
             if (player != NULL_ENTITY) ai.target = player;
@@ -2236,7 +2248,8 @@ Entity MobAiSystem::acquirePetPrey(World& world, const Terrain& terrain, const S
             const Faction* faction = world.tryGet<Faction>(candidate);
             return faction != nullptr && faction->team == Team::Hostiles;
         }();
-        if (!hostileNpc && (!world.has<MobTag>(candidate) || world.has<Pet>(candidate))) continue;
+        if (!hostileNpc && (!world.has<MobTag>(candidate) || world.has<Pet>(candidate) ||
+                            onPlayerTeam(world, candidate))) continue;
         if (!isStanding(world, candidate)) continue;
         const Transform* at = world.tryGet<Transform>(candidate);
         if (at == nullptr) continue;
@@ -3104,7 +3117,14 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
     // components its type calls for on the first tick it thinks, and that --
     // like a volley -- is a structural change, which relocates the very
     // columns an in-place walk would be holding.
-    mobs_.collect(stepList_);
+    // Independent allies are fallback targets for hostiles, alongside pets.
+    stepList_.clear();
+    mobs_.each([&](Entity self, Transform& at, Motion&, Body&, MobType&, MobAi&) {
+        stepList_.push_back(self);
+        if (onPlayerTeam(world, self) && isStanding(world, self)) {
+            petList_.push_back(Candidate{self, at.position, 0.0, at.realm});
+        }
+    });
     for (const Entity self : stepList_) {
         if (!world.isAlive(self) || world.tryGet<Dead>(self) != nullptr) continue;
         ++stats_.considered;

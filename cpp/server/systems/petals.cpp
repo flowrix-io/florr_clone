@@ -800,6 +800,7 @@ void PetalSystem::rebuildAttractionGrid(World& world) {
     // Add the mob to the spatial grid.
     // Callback time O(cells + newSlots), space O(S) (including insert()).
     mobs_->each([&](Entity mob, MobTag&, Transform& transform, Body& body) {
+        if (onPlayerTeam(world, mob)) return;
         attractionGrid_.insert(mob, transform.realm, transform.position, body.radius);
     });
     // A hostile NPC reaches for petals like the mob it is built from. The
@@ -3649,7 +3650,7 @@ void PetalSystem::collectStrikeTargets(World& world, Realm realm, Vec2 at, doubl
     // Check the matching mob.
     // Callback time O(1), space O(1).
     mobs_->each([&](Entity e, MobTag&, Transform& transform, Body& body) {
-        if (world.has<Pet>(e)) return;
+        if (onPlayerTeam(world, e)) return;
         consider(e, transform, body);
     });
     // Check the matching NPC.
@@ -3827,8 +3828,8 @@ bool PetalSystem::touchesMob(World& world, Realm realm, Vec2 at, double radius) 
     // a charged battery on every tick it is ready.
     // Process each mob.
     // Callback time O(1), space O(1).
-    mobs_->each([&](Entity, MobTag&, Transform& transform, Body& body) {
-        if (touching) return;
+    mobs_->each([&](Entity e, MobTag&, Transform& transform, Body& body) {
+        if (touching || onPlayerTeam(world, e)) return;
         if (transform.realm != realm) return;
         const double reach = radius + body.radius;
         const double gap = distanceSq(transform.position, at);
@@ -3858,7 +3859,7 @@ void PetalSystem::collectMobsNear(World& world, Realm realm, Vec2 at, double rad
     // Collect matching mobs.
     // Callback time O(1), space O(1) (amortized).
     mobs_->each([&](Entity e, MobTag&, Transform& transform, Body&) {
-        if (transform.realm != realm) return;
+        if (transform.realm != realm || onPlayerTeam(world, e)) return;
         if (distanceSq(transform.position, at) <= reachSq) out.push_back(e);
     });
     // Collect matching NPCs.

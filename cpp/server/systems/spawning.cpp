@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <limits>
 
+#include "shared/ecs/components/digger.h"
 #include "shared/ecs/components/replication.h"
 #include "shared/ecs/components/universal.h"
 #include "shared/ecs/predicates.h"
@@ -1598,9 +1599,11 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     ai.wanderAngle = rng.angle();
     ai.disguised = config.disguise.present;
     if (realm == kCustomRealm && !customSpawns.reserveMob(world, nowMillis)) return NULL_ENTITY;
+    // A wild Digger is an independent ally, with no pet owner or leash.
+    const Team team = config.id == "digger" ? Team::Players : Team::Hostiles;
     const Entity e =
         prefab::mob(world, MobType{mobIndex, rarity, sizeJitter, options}, Transform{at, angle, realm},
-                    Body{radius, mass}, Faction{Team::Hostiles, config.petalRing.combatOrbit},
+                    Body{radius, mass}, Faction{team, config.petalRing.combatOrbit},
                     Health{maxHealth, maxHealth}, Armor{stats.armor}, ai);
     if (config.creation) {
         const double lifetime = rarity == Rarity::Apex ? kCustomApexLifetimeMillis
@@ -1618,10 +1621,11 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
         world.add<ContactDamage>(e, ContactDamage{stats.damage, kMobHitIntervalMillis});
     }
     const bool encounter = universalEvent || universalRoot != NULL_ENTITY;
+    if (team == Team::Players) world.add<WildDigger>(e);
+    if (encounter || team == Team::Players) world.add<KeepAwake>(e);
     if (encounter) {
         const Entity root = universalRoot != NULL_ENTITY ? universalRoot : e;
         world.add<UniversalEvent>(e, UniversalEvent{root});
-        world.add<KeepAwake>(e);
         if (root == e && rarity == Rarity::Universal) {
             UniversalBoss boss;
             boss.spawnedAtMillis = nowMillis;
@@ -1891,6 +1895,7 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
                                   escortSpawnPoint(at, rng), realm, NULL_ENTITY, nowMillis, rng, 1,
                                   universalRoot);
                 if (child == NULL_ENTITY) break;   // the global cap, nothing else
+                if (world.has<WildDigger>(child)) world.add<DiggerSpawn>(e, DiggerSpawn{child});
             }
         }
     }
@@ -2228,7 +2233,7 @@ void SpawnSystem::takeCensus(World& world, const ContentRegistry& content,
             // condition (mazeSpawner.ts hasMazePlayers). Once the realm empties
             // the usual grace period runs and the population drains.
             if (!isWorldRealm(transform.realm)) {
-                if (realmOccupied_[realmIndex(transform.realm)]) {
+                if (realmOccupied_[realmIndex(transform.realm)] || world.has<WildDigger>(e)) {
                     ambient.lastNearPlayerMillis = nowMillis;
                 } else if (nowMillis - ambient.lastNearPlayerMillis >= kMobDespawnDelayMillis) {
                     doomed_.push_back(e);

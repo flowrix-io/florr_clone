@@ -3,6 +3,7 @@
 // n bounds the size of each input or loop range, including nested ranges.
 // setup covers the fixture, tickCost covers one tick and state is peak test storage.
 #include "test.h"
+#include "shared/ecs/components/digger.h"
 #include "shared/ecs/components/replication.h"
 #include "shared/ecs/components/universal.h"
 
@@ -195,7 +196,7 @@ struct Sim {
     Rng rng{0xC0FFEEu};
     double now = 0;
 
-    Entity spawnNest(std::uint16_t index, Rarity rarity) {
+    Entity spawnAtCentre(std::uint16_t index, Rarity rarity) {
         if (rarity == Rarity::Universal) {
             return spawner.spawnUniversalMobHere(world, terrain, shipped(), index, kCentre,
                                                   Realm::Overworld, now, rng);
@@ -3151,7 +3152,7 @@ TEST(nest_queens_match_their_parent_at_every_rarity) {
         for (int i = rarityIndex(config.minRarity); i <= rarityIndex(Rarity::Universal); ++i) {
             Sim sim;
             const auto tier = static_cast<Rarity>(i);
-            const Entity nest = sim.spawnNest(index, tier);
+            const Entity nest = sim.spawnAtCentre(index, tier);
             CHECK(nest != NULL_ENTITY);
             if (nest == NULL_ENTITY) continue;
             if (config.dungeon.present) {
@@ -9082,6 +9083,176 @@ TEST(shipped_hel_runs_at_1_2x_with_a_thinner_mythic_ring_and_ultra_pit) {
     CHECK_EQ(thinned, 26);
 }
 
+TEST(wild_diggers_fight_hostiles_and_spare_players_at_contact) {
+    Sim sim;
+    World& world = sim.world;
+    const Entity digger = sim.spawnAtCentre(shipped().mobIndex("digger"), Rarity::Common);
+    const Entity player = makeFighter(world, kCentre - Vec2{30, 0});
+    world.add<ContactDamage>(player, ContactDamage{100, kMobHitIntervalMillis});
+    CHECK(!CombatSystem::canDamage(world, player, digger));
+    CHECK(!CombatSystem::canDamage(world, digger, player));
+    const Entity enemy = sim.spawnAtCentre(shipped().mobIndex("soldier_ant"), Rarity::Common);
+    const double gap = world.get<Body>(digger).radius + world.get<Body>(enemy).radius +
+                       kMobCollisionBuffer * 0.5;
+    world.get<Transform>(enemy).position = kCentre + Vec2{gap, 0};
+    SpatialGrid grid;
+    rebuildGrid(world, grid);
+    CombatSystem combat;
+    EventQueue events;
+    combat.run(world, grid, shipped(), 1000.0, net::kTickSeconds, sim.commands, events);
+    sim.commands.flush();
+    CHECK_EQ(world.get<Health>(player).current, world.get<Health>(player).max);
+    CHECK(world.get<Health>(digger).current < world.get<Health>(digger).max * (59.0 / 60.0));
+    CHECK(world.get<Health>(enemy).current < world.get<Health>(enemy).max);
+}
+
+TEST(wild_diggers_lose_health_even_off_screen_and_die_once_at_one_minute) {
+    Sim sim;
+    World& world = sim.world;
+    sim.now = 12345.0;
+    const Entity digger = sim.spawnAtCentre(shipped().mobIndex("digger"), Rarity::Uncommon);
+    const double maxHp = world.get<Health>(digger).max;
+    CombatSystem combat;
+    EventQueue events;
+    const auto advance = [&](double millis) {
+        sim.jump(millis, {kCentre + Vec2{10000, 0}});
+        combat.beginTick(world, sim.now, millis / 1000.0, events);
+    };
+    advance(30000);
+    CHECK(world.isAlive(digger));
+    if (!world.isAlive(digger)) return;
+    CHECK_NEAR(world.get<Health>(digger).current, maxHp * 0.5, 1e-8);
+    advance(29999);
+    CHECK(!world.has<Dead>(digger));
+    CHECK(world.get<Health>(digger).current > 0);
+    advance(1);
+    CHECK(world.has<Dead>(digger));
+    CHECK_EQ(world.get<Health>(digger).current, 0.0);
+    CHECK_EQ(combat.deaths().size(), std::size_t(1));
+    advance(1000);
+    CHECK(combat.deaths().empty());
+
+    const Entity hurt = sim.spawnAtCentre(shipped().mobIndex("digger"), Rarity::Common);
+    world.get<Health>(hurt).current *= 0.75;
+    advance(45000);
+    CHECK(world.has<Dead>(hurt));
+}
+
+TEST(a_digger_shares_its_kills_and_its_own_drops_with_the_nest_looters) {
+    Sim sim;
+    World& world = sim.world;
+    CombatSystem combat;
+    EventQueue events;
+    SpatialGrid grid;
+    ShippedLoot loot;
+    const Entity fighter = makeFighter(world, kCentre + Vec2{5000, 0});
+    const Entity squadmate = makeFighter(world, kCentre + Vec2{5000, 0});
+    const Entity bystander = makeFighter(world, kCentre + Vec2{5000, 0});
+    SquadEntityIndex squads;
+    squads.group[fighter] = squads.group[squadmate] = 0;
+    squads.groups.push_back({SquadBody{fighter, 1}, SquadBody{squadmate, 2}});
+    loot.squads = &squads;
+    combat.squads = &squads;
+    const Entity nest = sim.spawnAtCentre(shipped().mobIndex("fire_ant_hole"), Rarity::Uncommon);
+    const double hp = world.get<Health>(nest).max;
+    world.get<Bounty>(nest).credit(fighter, hp * 0.99);
+    world.get<Bounty>(nest).credit(bystander, hp * 0.01);
+    combat.fell(world, nest, fighter);
+    std::uint64_t seed = 0;
+    while (seed < 10000 && !Rng(seed).chance(0.05)) ++seed;
+    sim.rng.reseed(seed);
+    sim.spawner.answerDeaths(world, sim.terrain, shipped(), {nest}, sim.rng, 0, 0, sim.commands);
+    const auto diggers = Query<WildDigger>{world}.collect();
+    CHECK_EQ(diggers.size(), std::size_t(1));
+    if (diggers.empty()) return;
+    const Entity digger = diggers.front();
+    const auto award = [&] {
+        loot.run(world, grid, shipped(), sim.rng, sim.now, net::kTickSeconds, sim.commands, events);
+        sim.commands.flush();
+    };
+    const auto checkAndClearDrops = [&] {
+        bool first = false, second = false;
+        for (Entity drop : liveDrops(world)) {
+            const auto& claims = world.get<DropItem>(drop).eligible;
+            first |= claimed(claims, fighter, 0);
+            second |= claimed(claims, squadmate, 0);
+            CHECK(!claimed(claims, bystander, 0));
+            world.destroy(drop);
+        }
+        CHECK(first);
+        CHECK(second);
+    };
+    award();
+    checkAndClearDrops();
+    world.destroy(nest);
+
+    // Only the Digger hits the new mob, after the nest is gone.
+    const Entity enemy = sim.spawnAtCentre(shipped().mobIndex("starfish"), Rarity::Uncommon);
+    world.get<Health>(enemy) = Health{10, 10};
+    world.get<Transform>(enemy).position = world.get<Transform>(digger).position;
+    rebuildGrid(world, grid);
+    sim.now = 1000;
+    combat.run(world, grid, shipped(), sim.now, net::kTickSeconds, sim.commands, events);
+    CHECK(world.has<Dead>(enemy));
+    const Bounty& ledger = world.get<Bounty>(enemy);
+    CHECK(ledger.damageBy(fighter) > 0.0);
+    CHECK_EQ(ledger.damageBy(fighter), ledger.damageBy(squadmate));
+    CHECK_EQ(ledger.damageBy(bystander), 0.0);
+    award();
+    checkAndClearDrops();
+    sim.now = 60000;
+    combat.beginTick(world, sim.now, net::kTickSeconds, events);
+    CHECK(world.has<Dead>(digger));
+    award();
+    checkAndClearDrops();
+    award();
+    CHECK(liveDrops(world).empty());
+}
+
+TEST(a_cleared_universal_termite_mound_passes_its_looters_to_its_digger) {
+    Sim sim;
+    World& world = sim.world;
+    CombatSystem combat;
+    DungeonSystem dungeons;
+    dungeons.worldMaps = &shippedMaps();
+    const Entity nest = sim.spawnAtCentre(shipped().mobIndex("termite_mound"), Rarity::Universal);
+    const Entity player = makeFighter(world, kCentre);
+    dungeons.enter(world, sim.terrain, shipped(), sim.spawner, sim.rng, sim.now, player, nest);
+    const auto brood = Query<DungeonDweller>{world}.collect();
+    CHECK(!brood.empty());
+    for (Entity mob : brood) world.destroy(mob);
+    std::uint64_t seed = 0;
+    while (seed < 10000 && !Rng(seed).chance(0.10)) ++seed;
+    sim.rng.reseed(seed);
+    dungeons.run(world, sim.terrain, shipped(), sim.spawner, combat, sim.rng, sim.now, sim.commands);
+    CHECK(world.has<Dead>(nest));
+    const auto diggers = Query<WildDigger>{world}.collect();
+    CHECK_EQ(diggers.size(), std::size_t(1));
+    if (diggers.empty()) return;
+    const Entity digger = diggers.front();
+    ShippedLoot loot;
+    int selections = 0;
+    loot.universalRecipients = [&](Entity root) {
+        CHECK_EQ(root, nest);
+        ++selections;
+        return std::vector<Entity>{player};
+    };
+    SpatialGrid grid;
+    EventQueue events;
+    loot.run(world, grid, shipped(), sim.rng, sim.now, net::kTickSeconds, sim.commands, events);
+    sim.commands.flush();
+    CHECK(world.get<WildDigger>(digger).looters == std::vector<Entity>{player});
+    world.destroy(nest);
+    for (Entity drop : liveDrops(world)) world.destroy(drop);
+    combat.fell(world, digger, NULL_ENTITY);
+    loot.run(world, grid, shipped(), sim.rng, 1000, net::kTickSeconds, sim.commands, events);
+    sim.commands.flush();
+    CHECK_EQ(selections, 1);
+    CHECK(!liveDrops(world).empty() || !loot.pickups().empty());
+    for (Entity drop : liveDrops(world))
+        CHECK(claimed(world.get<DropItem>(drop).eligible, player, 0));
+}
+
 TEST(digger_death_spawns_use_nest_chances_and_preserve_exact_rarity) {
     const auto digger = shipped().mobIndex("digger");
     struct NestCase { const char* id; double chance; };
@@ -9111,7 +9282,7 @@ TEST(digger_death_spawns_use_nest_chances_and_preserve_exact_rarity) {
             for (int tier = rarityIndex(Rarity::Common); tier <= rarityIndex(Rarity::Universal); ++tier) {
                 Sim sim;
                 const auto rarity = static_cast<Rarity>(tier);
-                const Entity nest = sim.spawnNest(hole, rarity);
+                const Entity nest = sim.spawnAtCentre(hole, rarity);
                 CHECK(nest != NULL_ENTITY);
                 if (nest == NULL_ENTITY) continue;
                 const auto countDiggers = [&] {
@@ -9121,6 +9292,7 @@ TEST(digger_death_spawns_use_nest_chances_and_preserve_exact_rarity) {
                         if (type.configIndex != digger) return;
                         ++count;
                         CHECK_EQ(type.rarity, rarity);
+                        CHECK_EQ(sim.world.get<Faction>(entity).team, Team::Players);
                         CHECK(!sim.world.has<Pet>(entity));
                         CHECK(!sim.world.has<HoleTether>(entity));
                         CHECK(distance(sim.world.get<Transform>(entity).position, kCentre) <=

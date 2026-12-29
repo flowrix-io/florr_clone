@@ -64,7 +64,8 @@ void GameServer::serviceUniversalPetalRings(double nowMillis) {
             world_, content(), root, spec, 0, 0, Rarity::Universal, [this]() { return netIds_.next(); },
             nowMillis);
 
-        // The ring's first appearance launches nearby flowers outwards once.
+        // Only an enemy's ring launches nearby flowers outwards.
+        if (onPlayerTeam(world_, root)) continue;
         // Use normal knockback movement (including walls and Rubber), with no
         // damage, announcement, overlay, or screen effect.
         const auto* at = world_.tryGet<Transform>(root);
