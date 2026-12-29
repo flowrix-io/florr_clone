@@ -3205,7 +3205,7 @@
         "mechanics": {
             "dungeonOnEquip": "dungeon_entrance"
         },
-        "price": 10,
+        "price": 10000,
         "description": "Equip to open a dungeon at the Key's rarity, up to Ultra. The Key is consumed when the entrance appears. Stand on it to enter.",
         "color": "#90EE90",
         "count": 1,
