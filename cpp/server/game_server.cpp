@@ -1322,8 +1322,10 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // playerModifiers system sits in Phase.Input, ahead of playerMovement).
     // Folded only inside the petal phase below, a speed or size petal would not
     // reach movement until the tick after it was equipped.
-    for (auto& entry : sessions_)
+    for (auto& entry : sessions_) {
         activateHelCorruption(entry.second);
+        useDungeonKeys(entry.second, nowMillis);
+    }
     petals_->foldModifiers(world_, content());
 
     serviceAdminPhase();

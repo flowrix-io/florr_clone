@@ -67,6 +67,11 @@ class DungeonSystem {
     /// controller only knows the overworld.
     std::function<bool(Entity)> admits;
 
+    /// A Key is spent only if a usable entrance could be placed.
+    Entity spawnKeyEntrance(World& world, const Terrain& terrain, const ContentRegistry& content,
+                            SpawnSystem& spawning, Rng& rng, double nowMillis, Entity player,
+                            std::uint16_t mobIndex, Rarity rarity);
+
     // Advance active dungeons.
     // Time O(n^2 + T), space O(S).
     void run(World& world, const Terrain& terrain, const ContentRegistry& content,

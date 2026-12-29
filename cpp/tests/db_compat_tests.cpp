@@ -885,6 +885,22 @@ TEST(magic_eyes_saved_under_the_old_id_load_as_one_magic_third_eye_stack) {
     CHECK_EQ(saved["loadout"][0]["petalType"].asString(), std::string("magic_third_eye"));
 }
 
+TEST(legacy_keys_keep_their_inventory_counts_and_saved_slots) {
+    Json stored;
+    std::string error;
+    CHECK(Json::parse(R"({"loadoutInInventory":true,
+        "inventory":{"rare":{"petal_key":2,"petal_dungeon_key":1}},
+        "loadout":[{"type":"petal","rarity":"rare","petalType":"key"}],
+        "loadoutPresets":{"K1":[{"type":"petal","rarity":"rare","petalType":"key"}]}})",
+                      stored, error));
+    const PlayerRecord record = parsePlayerRecord(stored);
+    CHECK_EQ(record.itemCount(Rarity::Rare, "petal_dungeon_key"), 2);
+    CHECK(!record.inventory["rare"].contains("petal_key"));
+    CHECK(record.loadout[0] && record.loadout[0]->petalType == "dungeon_key");
+    const auto& preset = record.loadoutPresets.at("K1");
+    CHECK(preset[0] && preset[0]->petalType == "dungeon_key");
+}
+
 // Check that the two old sponge mobs kills load as one sponge.
 // Time O(log fields + T), space O(S).
 TEST(the_two_old_sponge_mobs_kills_load_as_one_sponge) {

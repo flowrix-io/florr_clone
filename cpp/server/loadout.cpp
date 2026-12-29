@@ -7,9 +7,13 @@
 
 #include <algorithm>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "server/game_server_internal.h"
+#include "server/systems/dungeons.h"
+#include "shared/ecs/components/loadout.h"
+#include "shared/ecs/predicates.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/skills.h"
@@ -126,6 +130,55 @@ void GameServer::recordEdited(Session& session, net::Connection& connection) {
                            " work at once. The extra ones do nothing.");
         }
     }
+}
+
+void GameServer::useDungeonKeys(Session& session, double nowMillis) {
+    if (!session.playing() || session.userId.empty() || session.arena || session.eventKit ||
+        session.parkedUntilMillis > 0 || !isWorldRealm(session.realm)) return;
+    const Entity player = session.entity;
+    const Loadout* bar = world_.tryGet<Loadout>(player);
+    if (!bar) return;
+
+    struct UsedKey {
+        std::size_t slot;
+        Entity entrance;
+        StoredItem item;
+    };
+    std::vector<UsedKey> used;
+    for (std::size_t i = 0; i < kLoadoutActiveSlots; ++i) {
+        // Only a real Key on the account's active row can pay. A split
+        // flower shares this bar and uses it once, from the steered body.
+        const LoadoutSlot& worn = bar->slots[i];
+        if (worn.empty()) continue;
+        const PetalConfig& petal = content().petal(worn.configIndex);
+        const auto mob = petal.mechanics.dungeonOnEquip;
+        if (mob == kInvalidIndex) continue;
+        if (!isStanding(world_, player) || helConfinementRemaining(session) > 0) return;
+        const auto& saved = viewRecord(session).loadout;
+        if (i >= saved.size() || !saved[i] || saved[i]->petalType != petal.id ||
+            saved[i]->rarity != worn.rarity) continue;
+
+        const Entity entrance = dungeons_->spawnKeyEntrance(
+            world_, *terrain_, content(), *spawning_, rng_, nowMillis, player, mob, worn.rarity);
+        if (entrance == NULL_ENTITY) continue;
+        // Equipping already removed this copy from the bag.
+        auto& item = database_.progress(session.userId).loadout[i];
+        used.push_back({i, entrance, std::move(*item)});
+        item.reset();
+        bar = &world_.get<Loadout>(player);
+    }
+    if (used.empty()) return;
+    database_.markDirty();
+    if (!database_.flushJournal()) {
+        auto& slots = database_.progress(session.userId).loadout;
+        for (auto& key : used) {
+            slots[key.slot] = std::move(key.item);
+            world_.destroy(key.entrance);
+        }
+        return;
+    }
+    applyAccountToSession(session);
+    sendProfile(session);
 }
 
 // Check the loadout locked in maze.

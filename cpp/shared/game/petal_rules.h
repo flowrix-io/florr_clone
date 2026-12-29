@@ -68,6 +68,7 @@ struct PetalMechanics {
     std::uint8_t charges = 0;
     std::uint16_t mimickedAs = kInvalidIndex;
     std::uint16_t contactSummon = kInvalidIndex;
+    std::uint16_t dungeonOnEquip = kInvalidIndex; ///< entrance mob
     int summonCount = 1;
     double corruptChance = 0;
 

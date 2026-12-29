@@ -1620,6 +1620,8 @@ struct PetalStats {
 
 /// Catalogue identifiers used by grants, saves and artwork.
 inline constexpr const char* kSplitterPetalId = "splitter";
+inline constexpr const char* kDungeonKeyPetalId = "dungeon_key";
+inline constexpr const char* kLegacyKeyPetalId = "key";
 
 /// Whether this petal DOES something when its slot is clicked on the bar.
 ///

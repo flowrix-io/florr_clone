@@ -264,6 +264,42 @@ void DungeonSystem::release(World& world, Instance& instance, CommandBuffer& com
     instance.players = 0;
 }
 
+Entity DungeonSystem::spawnKeyEntrance(World& world, const Terrain& terrain,
+                                       const ContentRegistry& content, SpawnSystem& spawning,
+                                       Rng& rng, double nowMillis, Entity player,
+                                       std::uint16_t mobIndex, Rarity rarity) {
+    if (!indexed_) index(content);
+    const Transform at = world.get<Transform>(player);
+    if (!isWorldRealm(at.realm) || isInstance(at.realm)) return NULL_ENTITY;
+    const MobConfig& mob = content.mob(mobIndex);
+    if (!claim(mob.dungeon.mapId)) return NULL_ENTITY;
+
+    // Keep the door outside the flower's reach so entry is a choice. A
+    // player summon follows the same tier ceiling as a nest's minions.
+    const Rarity tier = minionRarity(rarity);
+    const double radius = content.mobStats(mobIndex, tier).radius * mob.maxRandomSize();
+    const double reach = radius + world.get<Body>(player).radius + kDungeonExitGap;
+    const double start = rng.angle();
+    constexpr int directions = 16;
+    Query<PlayerTag, Transform, Body> players{world};
+    for (int i = 0; i < directions; ++i) {
+        const Vec2 spot = at.position + Vec2::fromAngle(start + i * kTau / directions, reach);
+        if (terrain.blocked(spot, at.realm) || terrain.segmentBlocked(at.position, spot, at.realm))
+            continue;
+        // Never pull another flower in by placing a door under it.
+        bool occupied = false;
+        players.each([&](Entity e, PlayerTag&, Transform& other, Body& body) {
+            if (occupied || other.realm != at.realm || !isStanding(world, e)) return;
+            const double gap = radius + body.radius;
+            occupied = distanceSq(other.position, spot) <= gap * gap;
+        });
+        if (occupied) continue;
+        return spawning.spawnMob(world, terrain, content, mobIndex, tier, spot, at.realm, nowMillis,
+                                 rng);
+    }
+    return NULL_ENTITY;
+}
+
 // Advance active dungeons.
 // Time O(n^2 + T), space O(S).
 void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegistry& content,
@@ -316,6 +352,9 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
 
     for (const auto& [player, nest] : entering) {
         if (!world.isAlive(nest) || !world.isAlive(player)) continue;
+        // Overlapping entrances can finish their dwell together. Only the
+        // first can take this player out of the original realm.
+        if (world.get<Transform>(player).realm != world.get<Transform>(nest).realm) continue;
         const MobType* type = world.tryGet<MobType>(nest);
         const DungeonEntrance* door = world.tryGet<DungeonEntrance>(nest);
         if (type == nullptr || door == nullptr) continue;

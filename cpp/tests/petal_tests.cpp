@@ -8016,7 +8016,7 @@ TEST(terminal_rejects_mob_spawning_and_unbreakable_forms_even_when_restoring_a_r
     // Supply each forbidden form directly so coverage does not depend on luck.
     for (const char* id : {"bee_egg", "stick", "magic_stick", "magic_wand", "spaceship",
                            "flower", "divider", "sacrifice", "air", "glass", "infinity", "sponge",
-                           "basil", "totem", "glitch", "dark_mark"}) {
+                           "basil", "totem", "glitch", "dark_mark", "dungeon_key"}) {
         Rig rig;
         auto& bar = rig.world.get<Loadout>(rig.player);
         bar.scaling = StatScaling::Rift;

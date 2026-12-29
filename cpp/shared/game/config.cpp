@@ -1733,6 +1733,8 @@ void parsePetalMechanics(Ctx& ctx, PetalMechanics& m, const Json& node,
             m.mimickedAs = ctx.link(petals, ctx.text(node, field), field);
         else if (key == "contactSummon")
             m.contactSummon = ctx.link(mobs, ctx.text(node, field), field);
+        else if (key == "dungeonOnEquip")
+            m.dungeonOnEquip = ctx.link(mobs, ctx.text(node, field), field);
         else if (key == "reloadRoll") {
             const auto kind = ctx.text(node, field);
             if (kind == "domino") m.reloadRoll = ReloadRoll::Domino;
@@ -2418,6 +2420,11 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
         if (std::binary_search(petalKeys.sorted.begin(), petalKeys.sorted.end(), key)) {
             ctx.subject = "petal '" + key + "'";
             petals.push_back(parsePetal(ctx, key, petalsRoot[key], mobIds, &petalIds));
+            const auto entrance = petals.back().mechanics.dungeonOnEquip;
+            if (petalsRoot[key]["mechanics"].contains("dungeonOnEquip") &&
+                (entrance >= mobs.size() || !mobs[entrance].dungeon.present)) {
+                ctx.fail("dungeonOnEquip must name a mob with a dungeon");
+            }
             const std::string& bonusGroup = petals.back().bonusMobGroup;
             if (!bonusGroup.empty() && mobGroupIds.find(bonusGroup) == mobGroupIds.end()) {
                 ctx.fail("bonusMobGroup '" + bonusGroup + "' is no mob's group");
@@ -2992,6 +2999,7 @@ std::uint16_t ContentRegistry::petalIndex(const std::string& id) const {
     }
     auto it = petalIds_.find(id);
     if (it == petalIds_.end() && id == kLegacyMagicEyePetalId) it = petalIds_.find(kMagicEyePetalId);
+    if (it == petalIds_.end() && id == kLegacyKeyPetalId) it = petalIds_.find(kDungeonKeyPetalId);
     return it == petalIds_.end() ? kInvalidIndex : it->second;
 }
 

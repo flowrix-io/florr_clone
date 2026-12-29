@@ -111,7 +111,8 @@ bool terminalCanBecome(const ContentRegistry& registry, std::uint16_t index, Rar
     // Eggs, sticks and wands summon directly. Spaceship summons on impact,
     // Flower cracks open into a squad, and Divider creates extra mobs.
     if (config.hatchesPets() || config.projectile.summonMobIndex != kInvalidIndex ||
-        config.mechanics.contactSummon != kInvalidIndex || petalDividesMobs(config)) return false;
+        config.mechanics.contactSummon != kInvalidIndex ||
+        config.mechanics.dungeonOnEquip != kInvalidIndex || petalDividesMobs(config)) return false;
     if (config.mechanics.randomForm || petalMimicsLeft(config) || !petalComesAt(config, rarity) ||
         config.noPhysics || config.ignoresMobs || petalIsClickToUse(config) ||
         petalOnlyBestCopyCounts(config) || config.maxEquipped > 0) return false;

@@ -1364,6 +1364,8 @@ class GameServer : public net::TransportHandler {
     /// Record the edited.
     /// Time O(T), space O(S) (including applyAccountToSession() and sendProfile()).
     void recordEdited(Session&, net::Connection&);
+    /// Spend equipped Keys that successfully open a dungeon.
+    void useDungeonKeys(Session&, double nowMillis);
     // Handle the request for a crafting attempt.
     // Time O(n + T), space O(bytes + S).
     void handleCraft(Session&, net::Connection&, ByteReader&);

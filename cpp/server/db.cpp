@@ -191,6 +191,7 @@ constexpr LegacyConsumable kLegacyConsumables[] = {
     // the old id, so a bag holding both showed two Magic Eye stacks, and only
     // the new one could be crafted, sold or equipped from.
     {"petal_magic_eye", "petal_magic_third_eye"},
+    {"petal_key", "petal_dungeon_key"},
 };
 
 /// A stored slot's petal id under its current name (see kLegacyConsumables).
@@ -198,6 +199,7 @@ constexpr LegacyConsumable kLegacyConsumables[] = {
 /// Time O(bytes), space O(bytes).
 std::string currentPetalType(std::string petalType) {
     if (petalType == kLegacyMagicEyePetalId) return kMagicEyePetalId;
+    if (petalType == kLegacyKeyPetalId) return kDungeonKeyPetalId;
     return petalType;
 }
 

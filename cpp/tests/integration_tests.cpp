@@ -2330,6 +2330,129 @@ TEST(a_dandelion_sheds_a_seed_through_the_real_server_loop) {
     CHECK(h.stepUntil({&client}, [&] { return shotsInFlight() == 0; }, budget));
 }
 
+TEST(dungeon_key_consumes_only_the_copy_that_opens_an_entrance) {
+    Harness h("dungeon-key", [](const std::string& path) {
+        seedUser(path, "keeper", "password7");
+        testsupport::seedStack(path, "keeper", "petal_key", Rarity::Rare, 2);
+    }, testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient client;
+    CHECK(testsupport::loginAs(h, client, "keeper", "password7"));
+    const auto key = content().petalIndex("dungeon_key");
+    CHECK(key != kInvalidIndex);
+    CHECK_EQ(content().petalIndex("key"), key);
+    client.joinGame(1280, 720);
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
+    World& world = h.server.world();
+    const Entity player = onlyPlayer(world);
+    if (player == NULL_ENTITY) { CHECK(false); return; }
+    world.get<Health>(player).invulnerableUntilMillis = h.clock + 60000;
+    const Realm home = world.get<Transform>(player).realm;
+    const auto entrances = [&] {
+        std::vector<Entity> doors;
+        Query<DungeonEntrance, Transform>{world}.each([&](Entity e, DungeonEntrance&, Transform& at) {
+            if (at.realm == home) doors.push_back(e);
+        });
+        return doors;
+    };
+
+    client.setLoadoutSlot(kLoadoutActiveSlots, key, Rarity::Rare);
+    CHECK(h.stepUntil({&client}, [&] {
+        return world.get<Loadout>(player).slots[kLoadoutActiveSlots].configIndex == key;
+    }));
+    CHECK(entrances().empty());
+    client.swapLoadoutSlots(0, kLoadoutActiveSlots);
+    CHECK(h.stepUntil({&client}, [&] { return entrances().size() == 1; }, 20));
+    if (entrances().empty()) return;
+    const Entity mound = entrances().front();
+    CHECK(world.get<Loadout>(player).slots[0].empty());
+    CHECK(h.stepUntil({&client}, [&] {
+        return client.profile().loadout[0].empty() && client.profile().stackCount(key, Rarity::Rare) == 1;
+    }));
+    CHECK_EQ(world.get<MobType>(mound).configIndex, content().mobIndex("termite_mound"));
+    CHECK(world.get<MobType>(mound).rarity == Rarity::Rare);
+    const Vec2 spot = world.get<Transform>(mound).position;
+    CHECK(!h.server.terrain().blocked(spot, home));
+    CHECK(distance(spot, world.get<Transform>(player).position) >
+          world.get<Body>(mound).radius + world.get<Body>(player).radius);
+
+    // Taking the spent slot off the bar can't refund the Key or close its door.
+    client.setLoadoutSlot(0, kNoPetal, Rarity::Common);
+    h.step(60, {&client});
+    CHECK_EQ(client.profile().stackCount(key, Rarity::Rare), 1u);
+    CHECK(entrances() == std::vector<Entity>{mound});
+    CHECK(world.get<Transform>(player).realm == home);
+    world.get<Transform>(player).position = spot;
+    CHECK(h.stepUntil({&client}, [&] { return world.get<Transform>(player).realm != home; }, 100));
+    const Realm inside = world.get<Transform>(player).realm;
+    const auto* map = h.server.worldMaps().forRealm(inside);
+    CHECK(map && map->templateId() == "termite_mound");
+    CHECK(world.get<DungeonEntrance>(mound).claimed);
+
+    // Another Key cannot open a nested dungeon. It stays equipped and
+    // can be returned to the bag without losing a copy.
+    client.setLoadoutSlot(0, key, Rarity::Rare);
+    CHECK(h.stepUntil({&client}, [&] { return client.profile().loadout[0].petalIndex == key; }));
+    h.step(5, {&client});
+    CHECK(world.get<Loadout>(player).slots[0].configIndex == key);
+    CHECK(entrances() == std::vector<Entity>{mound});
+    Query<DungeonEntrance, Transform>{world}.each([&](Entity, DungeonEntrance&, Transform& at) {
+        CHECK(at.realm != inside);
+    });
+    client.setLoadoutSlot(0, kNoPetal, Rarity::Common);
+    CHECK(h.stepUntil({&client}, [&] {
+        return client.profile().loadout[0].empty() && client.profile().stackCount(key, Rarity::Rare) == 1;
+    }));
+}
+
+TEST(dungeon_keys_in_a_starting_loadout_are_spent_once_and_stay_spent_on_disk) {
+    Harness h("dungeon-key-start", [](const std::string& path) {
+        seedUser(path, "keeper", "password7");
+        testsupport::seedStack(path, "keeper", "petal_dungeon_key", Rarity::Apex, 2);
+    }, testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(testsupport::loginAs(h, client, "keeper", "password7"));
+    const auto key = content().petalIndex("dungeon_key");
+    client.setLoadoutSlot(0, key, Rarity::Apex);
+    client.setLoadoutSlot(1, key, Rarity::Apex);
+    CHECK(h.stepUntil({&client}, [&] {
+        const auto& slots = client.profile().loadout;
+        return slots.size() >= 2 && slots[0].petalIndex == key && slots[1].petalIndex == key;
+    }));
+    client.joinGame(1280, 720);
+    World& world = h.server.world();
+    CHECK(h.stepUntil({&client}, [&] {
+        const auto& slots = client.profile().loadout;
+        return client.status() == NetClient::Status::Playing && slots[0].empty() && slots[1].empty();
+    }));
+    const auto entrances = [&] {
+        int count = 0;
+        Query<DungeonEntrance, Transform>{world}.each([&](Entity e, DungeonEntrance&, Transform& at) {
+            if (at.realm != Realm::Overworld) return;
+            CHECK(world.get<MobType>(e).rarity == Rarity::Ultra);
+            ++count;
+        });
+        return count;
+    };
+    CHECK_EQ(entrances(), 2);
+    client.swapLoadoutRows();
+    client.swapLoadoutRows();
+    h.step(10, {&client});
+    CHECK_EQ(entrances(), 2);
+    CHECK_EQ(client.profile().stackCount(key, Rarity::Apex), 0u);
+
+    Database reopened;
+    std::string error;
+    CHECK(reopened.load(h.dbPath, error));
+    const auto* account = reopened.findUser("keeper");
+    const auto* saved = account ? reopened.findProgress(account->id) : nullptr;
+    if (!saved) { CHECK(false); return; }
+    CHECK_EQ(saved->itemCount(Rarity::Apex, "petal_dungeon_key"), 0);
+    for (const auto& slot : saved->loadout) CHECK(!slot || slot->petalType != "dungeon_key");
+}
+
 // Check that a loadout edit keeps the XP earned since the last save.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_loadout_edit_keeps_the_xp_earned_since_the_last_save) {

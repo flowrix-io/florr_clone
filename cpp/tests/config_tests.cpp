@@ -360,6 +360,8 @@ TEST(invalid_petal_rules_fail_at_content_load) {
              R"("effect":{"onCollision":true,"heal":1},"mechanics":{"contactSummon":"plain"})",
              R"("effect":{"onBreak":true,"blastDamge":50})",
              R"("mechanics":{"maxCharge":3})",
+             R"("mechanics":{"dungeonOnEquip":"plain"})",
+             R"("mechanics":{"dungeonOnEquip":"missing"})",
              R"("mechanics":{"wardHitScale":0.02,"charges":2,"slamIntervalMs":50})",
              R"("scaling":{"reloadFactor":-0.5})",
              R"("rarityStats":{"cameraZoom":[1,1,1,1,1,1,1,1,1,0]})",

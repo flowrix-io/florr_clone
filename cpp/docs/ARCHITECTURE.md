@@ -378,6 +378,9 @@ breaks, with a faster reload at higher rarities.
   for latching, `battery` for a timed discharge with limited charges, and
   `capacitor` for a discharge that builds up during contact. The loader
   resolves `mimickedAs` to a petal and `contactSummon` to a mob.
+  `dungeonOnEquip` names a dungeon entrance mob. Each copy on the active
+  row opens one entrance at the petal's tier, up to Ultra. The server
+  consumes the equipped copy only when it places the entrance successfully.
 * **`scaling`** adjusts the common stat formulas. For reloads, start with
   `reloadBaseMs` if supplied or the ordinary reload otherwise. Multiply by
   `reloadFactor` raised to the number of steps above Common, add
