@@ -422,6 +422,7 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
         w.str(ownHost);
         w.u16(ownPort);
         w.u16(config_.port);
+        w.u16(webhookMask());
         gwSend(slot, w);
         for (const char* key : {"guilds", "chatTerms", kUniversalForgesTable}) {
             const Json& table = std::as_const(database_).storedTable(key);
@@ -709,6 +710,16 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
                 contributors.erase(root);
             else
                 contributors[root].insert(user);
+            break;
+        }
+        case ToGateway::Webhook: {
+            // Global player chat is handled here already. Only the simulation
+            // can tell us about spawns and a playing flower's craft results.
+            if (!config_.publishWebhook || reader.remaining() > 65536) break;
+            const std::string type = reader.str();
+            const std::string data = reader.blob();
+            if (!reader.ok() || reader.remaining() != 0) break;
+            if (type == "mob.spawn" || type == "craft.result") publishWebhook(type, data);
             break;
         }
         case ToGateway::Notification: {
@@ -2710,6 +2721,7 @@ void GameServer::gwTick(double) {
     if (now >= g.nextHeartbeatMillis) {
         g.nextHeartbeatMillis = now + cluster::kLinkHeartbeatMillis;
         ByteWriter beat = begin(ToServer::Heartbeat);
+        beat.u16(webhookMask());
         for (auto& entry : g.servers) {
             net::Connection* link = g.door.find(entry.first);
             if (link == nullptr) continue;

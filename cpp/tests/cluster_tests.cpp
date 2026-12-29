@@ -65,7 +65,8 @@ struct Cluster {
 
     // Initialize the cluster.
     // Time O(bytes + T), space O(bytes + S).
-    Cluster(const char* name, int count, const std::function<void(const std::string&)>& seed = {})
+    Cluster(const char* name, int count, const std::function<void(const std::string&)>& seed = {},
+            const std::function<void(ServerConfig&)>& configure = {})
         : files(name) {
         if (seed) seed(files.dbPath);
         ServerConfig config;
@@ -78,6 +79,7 @@ struct Cluster {
         config.role = ServerConfig::Role::Gateway;
         config.clusterSecret = "a secret between servers";
         config.expectedShards = count;
+        if (configure) configure(config);
         std::string error;
         bool up = false;
         for (std::uint16_t candidate = 47200; candidate < 47240 && !up; ++candidate) {
@@ -756,6 +758,30 @@ TEST(a_flower_that_crosses_servers_starts_its_ping_and_server_stats_over) {
     // Check whether the server replied to a ping.
     // Callback time O(1), space O(1).
     CHECK(c.stepUntil({&alice}, [&] { return alice.averagePingMillis() > 0; }));
+}
+
+TEST(webhooks_reach_the_gateway_once_from_a_playing_flower) {
+    std::vector<std::string> events;
+    Cluster c("cluster-webhooks", 2, seedTwo, [&](ServerConfig& config) {
+        config.webhookMask = [] { return 3; };
+        config.publishWebhook = [&](const std::string& type, const std::string& json) {
+            events.push_back(type);
+            const Json data = Json::parseOrNull(json);
+            if (type == "chat.message") CHECK_EQ(data["text"].asString(), "hello across the water");
+            if (type == "craft.result") CHECK_EQ(data["player"].asString(), "alice");
+        };
+    });
+    if (!apart(c)) { CHECK(false); return; }
+    NetClient alice;
+    CHECK(c.signIn(alice, "alice"));
+    CHECK(c.join(alice, {}));
+    alice.sendChat("hello across the water");
+    alice.requestCraft(content().petalIndex("rose"), Rarity::Common, 40);
+    CHECK(c.stepUntil({&alice}, [&] { return events.size() >= 2; }));
+    c.step(10, {&alice});
+    CHECK_EQ(events.size(), std::size_t(2));
+    CHECK_EQ(std::count(events.begin(), events.end(), "chat.message"), 1);
+    CHECK_EQ(std::count(events.begin(), events.end(), "craft.result"), 1);
 }
 
 // Check that global chat reaches every server and local chat stays put.

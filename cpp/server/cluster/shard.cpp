@@ -306,6 +306,7 @@ void GameServer::shLinkMessage(ByteReader& frame) {
                 s.gatewayPublicHost = reader.str();
                 s.gatewayPublicPort = reader.u16();
                 s.gatewayDirectPort = reader.u16();
+                s.webhookMask = reader.u16();
                 if (!reader.ok()) return;
                 // A new authenticated link cannot deliver old-link frames.
                 // The gateway does not replay pending Universal requests on
@@ -353,6 +354,9 @@ void GameServer::shLinkMessage(ByteReader& frame) {
     }
 
     switch (message) {
+        case ToServer::Heartbeat:
+            s.webhookMask = reader.u16();
+            break;
         case ToServer::Address: {
             const std::string host = reader.str();
             const std::uint16_t port = reader.u16();

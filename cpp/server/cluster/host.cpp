@@ -77,6 +77,19 @@ bool ServerHost::boot(std::string& errorOut) {
     }
     const bool simulates = config.simulates && config.role == ServerConfig::Role::Gateway;
     if (simulates) config.maxPollMillis = 1;
+#ifdef __EMSCRIPTEN__
+    if (config.role != ServerConfig::Role::Shard) {
+        config.webhookMask = [] {
+            return EM_ASM_INT({ return Module.flixWebhooks ? Module.flixWebhooks.mask : 0; });
+        };
+        config.publishWebhook = [](const std::string& type, const std::string& data) {
+            EM_ASM({
+                if (Module.flixWebhooks)
+                    Module.flixWebhooks.publish(UTF8ToString($0), UTF8ToString($1));
+            }, type.c_str(), data.c_str());
+        };
+    }
+#endif
 
     auto server = std::make_unique<GameServer>();
     if (!server->start(config, errorOut)) return false;
@@ -91,6 +104,8 @@ bool ServerHost::boot(std::string& errorOut) {
     // A cluster role can change without restarting the Node process.
     EM_ASM({
         Module.flixPush = $1 ? null : Module.createWebPush(UTF8ToString($0));
+        if (Module.flixWebhooks) Module.flixWebhooks.close();
+        Module.flixWebhooks = $1 ? null : Module.createWebhooks(UTF8ToString($0));
     }, config.databasePath.c_str(), config.role == ServerConfig::Role::Shard);
 #endif
     // Told to stop while there was nothing running to be told.

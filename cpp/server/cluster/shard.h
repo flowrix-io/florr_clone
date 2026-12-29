@@ -97,6 +97,7 @@ struct GameServer::Shard : net::TransportHandler {
     cluster::LinkCipher cipher;
     /// The gateway has proven itself and answered Welcome.
     bool welcomed = false;
+    std::uint16_t webhookMask = 0;
     int slot = 0;
     double nextDialMillis = 0;
     double dialDelayMillis = 250;

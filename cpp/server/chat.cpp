@@ -294,6 +294,15 @@ void GameServer::sayInPublic(Session& session, net::Connection& connection, net:
         sendLocalChat(session, said, speakerNetId);
     } else {
         broadcastChat(net::ChatChannel::Global, session.username, said, speakerNetId);
+        // Only the accepted player line. History, bot calls and private
+        // channels have separate paths and must never become webhook events.
+        if (webhookMask() & kWebhookChat) {
+            Json data = Json::object();
+            data["channel"] = "global";
+            data["author"] = session.username;
+            data["text"] = said;
+            publishWebhook("chat.message", data.dump());
+        }
     }
 
     // Somebody saying "super" or "eternal" (or "unique", its old name) rallies every bot onto the best boss

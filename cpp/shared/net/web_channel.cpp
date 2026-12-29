@@ -614,6 +614,10 @@ EM_JS(int, flix_ch_listen,
 
   const onRequest = (request, response) => {
     const url = (request.url || "/").split("?")[0];
+    if (Module.flixWebhooks && (url === "/api/v1/webhooks" || url.startsWith("/api/v1/webhooks/"))) {
+      Module.flixWebhooks.handle(request, response, url);
+      return;
+    }
     if (Module.flixPush && url.startsWith("/push/")) {
       Module.flixPush.handle(request, response, url);
       return;

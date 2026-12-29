@@ -35,7 +35,7 @@ namespace flix::cluster {
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
 inline constexpr std::uint32_t kLinkVersion =
-    19; // Reachable includes the eight Key dungeon realms.
+    20; // Webhook event forwarding and subscription mask in Welcome and Heartbeat.
 
 /// Which NPCs a fence or a carried request found the body standing at: the
 /// gateway answers the requests those NPCs gate (the market, the kill-coin
@@ -111,6 +111,7 @@ enum class ToGateway : std::uint8_t {
                           ///< here, for the gateway to put in their bag
     UniversalSpawnResult, ///< str request id, u8 placed -- only the addressed host answers
     UniversalDamage,      ///< u64 root, str user -- empty user retires the encounter
+    Webhook,              ///< str type, blob event data (JSON)
 };
 
 enum class ToServer : std::uint8_t {
@@ -120,7 +121,7 @@ enum class ToServer : std::uint8_t {
     Welcome,       ///< u8 slot, i64 mazeDay, u64 taken, str host, u16 port --
                    ///< `taken` the last lease journal entry of this server's
                    ///< that the gateway has; host:port where clients sign in
-                   ///< (an empty host: the one the server dials)
+                   ///< (an empty host: the one the server dials), u16 direct port, u16 webhook mask
     Client,        ///< u32 client, ClientInfo -- opens it, or restates it
     ClientGone,    ///< u32 client
     ClientFrame,   ///< u32 client, bytes -- a frame of that client's for this server
@@ -137,7 +138,7 @@ enum class ToServer : std::uint8_t {
     BotRaid,
     SquadLeaving, ///< u32 client, str biome -- about to appear there
     Squad,        ///< SquadState
-    Heartbeat,
+    Heartbeat,    ///< u16 webhook mask
     Restart,      ///< stop, handing everything back, and exit to be started again
     Update,       ///< f64 delay -- install the latest build, if it is this server's own to install
     Leave,        ///< be a server of one again, as it was before it was linked

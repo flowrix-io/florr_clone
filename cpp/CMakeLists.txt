@@ -721,7 +721,8 @@ if(EMSCRIPTEN)
                ${CMAKE_CURRENT_SOURCE_DIR}/client/web/push.js)
   set_property(TARGET flowrix_server APPEND PROPERTY LINK_DEPENDS ${FLIX_DATA_STAGED}
                ${CMAKE_CURRENT_SOURCE_DIR}/server/node/pre_init.js
-               ${CMAKE_CURRENT_SOURCE_DIR}/server/node/push.js)
+               ${CMAKE_CURRENT_SOURCE_DIR}/server/node/push.js
+               ${CMAKE_CURRENT_SOURCE_DIR}/server/node/webhooks.js)
 
   # Shared by every web target, the asm.js offline page included -- so neither
   # -msimd128 (which wasm2js cannot translate; each wasm target passes it
@@ -862,6 +863,7 @@ if(EMSCRIPTEN)
     # per tick.
     "SHELL:--pre-js \"${CMAKE_CURRENT_SOURCE_DIR}/server/node/pre_init.js\""
     "SHELL:--pre-js \"${CMAKE_CURRENT_SOURCE_DIR}/server/node/push.js\""
+    "SHELL:--pre-js \"${CMAKE_CURRENT_SOURCE_DIR}/server/node/webhooks.js\""
     "--profiling-funcs"
     "-flto"
     "-msimd128"

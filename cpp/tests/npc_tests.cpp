@@ -1186,16 +1186,29 @@ TEST(spawn_makes_the_oracle_an_enemy_and_spawn_npc_puts_down_any_mob) {
 // The service
 // ---------------------------------------------------------------------------
 
+// Capture the same structured result the Node host would sign.
+static auto captureCraft(Json& result) {
+    return [&](ServerConfig& config) {
+        config.webhookMask = [] { return 2; };
+        config.publishWebhook = [&](const std::string& type, const std::string& data) {
+            CHECK_EQ(type, "craft.result");
+            CHECK(result.isNull());
+            result = Json::parseOrNull(data);
+        };
+    };
+}
+
 // Check that an oracle craft is certain and costs exactly its price.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_oracle_craft_is_certain_and_costs_exactly_its_price) {
+    Json event;
     const std::string dir = oracleWorld("oracle-craft");
     // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("oracle-craft", [](const std::string& path) {
         seedAccount(path, "seer");
         seedStack(path, "seer", "petal_rose", Rarity::Common, 20);
-    }, dir, 0);
+    }, dir, 0, captureCraft(event));
     if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
     const std::uint16_t rose = content().petalIndex("rose");
     if (rose == kInvalidIndex) { CHECK(false); removeDataDir(dir); return; }
@@ -1221,6 +1234,9 @@ TEST(an_oracle_craft_is_certain_and_costs_exactly_its_price) {
     CHECK_EQ(outcome.crafted, 1);
     CHECK_EQ(outcome.spent, 7u);
     CHECK(outcome.rarity == Rarity::Uncommon);
+    CHECK_EQ(event["method"].asString(), "oracle");
+    CHECK_EQ(event["inputs"].size(), std::size_t(1));
+    for (const auto& input : event["inputs"].items()) CHECK_EQ(input["count"].asInt(), 7);
     // Check whether the item count matches.
     // Callback time O(1), space O(1).
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
@@ -2379,13 +2395,14 @@ TEST(the_shipped_titan_stands_in_the_jungle_wearing_a_universal_ring) {
 // Check that a titan forge turns five apex into one universal.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_titan_forge_turns_five_apex_into_one_universal) {
+    Json event;
     const std::string dir = titanWorld("titan-forge");
     // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("titan-forge", [](const std::string& path) {
         seedAccount(path, "smith");
         seedStack(path, "smith", "petal_rose", Rarity::Apex, 7);
-    }, dir, 0);
+    }, dir, 0, captureCraft(event));
     if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
     const std::uint16_t rose = content().petalIndex("rose");
     // The petal's display name is the author's; the sentence around it is not.
@@ -2406,6 +2423,10 @@ TEST(a_titan_forge_turns_five_apex_into_one_universal) {
     CHECK(awaitForge(h, {&client}, client, outcome));
     CHECK(outcome.success);
     CHECK_EQ(outcome.petalIndex, rose);
+    CHECK_EQ(event["method"].asString(), "titan");
+    CHECK_EQ(event["outputs"].size(), std::size_t(1));
+    for (const auto& output : event["outputs"].items())
+        CHECK_EQ(output["rarity"].asString(), "universal");
     // Exactly five out, exactly one universal in, no roll: the two left over
     // are untouched.
     // Check whether the item count matches.
@@ -3621,6 +3642,7 @@ TEST(an_assembler_never_moves_or_turns_whoever_walks_round_or_into_it) {
 // Check that an assembly takes one of each input per run at the assemblers tier.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_assembly_takes_one_of_each_input_per_run_at_the_assemblers_tier) {
+    Json event;
     const std::string dir = assemblerWorld("assembler-make");
     // Prepare the test inventory.
     // Callback time O(bytes * log records), space O(bytes).
@@ -3630,7 +3652,7 @@ TEST(an_assembly_takes_one_of_each_input_per_run_at_the_assemblers_tier) {
         seedStack(path, "builder", "petal_light", Rarity::Epic, 2);
         seedStack(path, "builder", "petal_rose", Rarity::Rare, 4);
         seedStack(path, "builder", "petal_light", Rarity::Rare, 4);
-    }, dir, 0);
+    }, dir, 0, captureCraft(event));
     if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
     const std::uint16_t mimic = content().petalIndex("rose");
     const std::uint16_t ram = content().petalIndex("light");
@@ -3654,6 +3676,13 @@ TEST(an_assembly_takes_one_of_each_input_per_run_at_the_assemblers_tier) {
     CHECK(outcome.rarity == Rarity::Epic);
     CHECK_EQ(outcome.recipe, recipe);
     CHECK_EQ(outcome.made, 2);
+    CHECK_EQ(event["method"].asString(), "assembler");
+    CHECK_EQ(event["inputs"].size(), std::size_t(2));
+    CHECK_EQ(event["outputs"].size(), std::size_t(1));
+    for (const auto& output : event["outputs"].items()) {
+        CHECK_EQ(output["petal"].asString(), "dahlia");
+        CHECK_EQ(output["count"].asInt(), 2);
+    }
     // Two of each in, two dahlias out, all at the assembler's tier; the
     // rare stacks are another tier's, and untouched.
     // Check whether the item count matches.

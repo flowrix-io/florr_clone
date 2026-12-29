@@ -68,6 +68,25 @@ namespace {
 /// The batch a craft consumes.
 constexpr int kCraftBatch = 5;
 
+Json craftStack(std::uint16_t petal, Rarity rarity, std::int64_t count) {
+    Json stack = Json::object();
+    stack["petal"] = content().petal(petal).id;
+    stack["rarity"] = rarityName(rarity);
+    stack["count"] = static_cast<double>(count);
+    return stack;
+}
+
+Json craftResult(const Session& session, const char* method, bool success = true, int returned = 0) {
+    Json data = Json::object();
+    data["player"] = session.username;
+    data["method"] = method;
+    data["success"] = success;
+    data["inputs"] = Json::array();
+    data["outputs"] = Json::array();
+    data["returned"] = returned;
+    return data;
+}
+
 /// Rng as a standard bit generator, which is all the <random> distributions
 /// ask of one.
 struct RngBits {
@@ -106,6 +125,11 @@ std::int64_t countSuccesses(Rng& rng, std::int64_t trials, double chance) {
 }
 
 } // namespace
+
+bool GameServer::reportsCraft(const Session& session) const {
+    return !session.customRun && !session.inTrial() && session.accountRealm() != kAdminArenaRealm &&
+           (webhookMask() & kWebhookCraft);
+}
 
 // Handle the request for a crafting attempt.
 // Time O(n + T), space O(bytes + S).
@@ -202,6 +226,13 @@ void GameServer::handleCraft(Session& session, net::Connection& connection, Byte
     w.str(upgrades > 0 ? "" : "The craft failed.");
     connection.send(w);
     sendProfile(session, connection);
+    if (reportsCraft(session)) {
+        Json data = craftResult(session, "table", upgrades > 0, petalsReturned);
+        data["inputs"].push(craftStack(petalIndex, rarity, count));
+        if (upgrades > 0)
+            data["outputs"].push(craftStack(petalIndex, upgradeRarity(rarity), upgrades));
+        publishWebhook("craft.result", data.dump());
+    }
 }
 
 // Handle the request for an oracle crafting attempt.
@@ -270,6 +301,12 @@ void GameServer::handleOracleCraft(Session& session, net::Connection& connection
     // The profile carries the new wait, which is what turns the panel's line
     // red the moment the upgrade has landed.
     sendProfile(session, connection);
+    if (reportsCraft(session)) {
+        Json data = craftResult(session, "oracle");
+        data["inputs"].push(craftStack(petalIndex, rarity, cost));
+        data["outputs"].push(craftStack(petalIndex, made, 1));
+        publishWebhook("craft.result", data.dump());
+    }
 }
 
 // Process at hand.
@@ -478,6 +515,14 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection, B
     sendProfile(session, connection);
     announceRareCraft(session, recipe.outputs.front().petal, rarity,
                       std::min<std::int64_t>(recipe.outputs.front().count * count, kMaxStackCount));
+    if (reportsCraft(session)) {
+        Json data = craftResult(session, "assembler");
+        for (const auto& input : recipe.inputs)
+            data["inputs"].push(craftStack(input.petal, rarity, input.count * count));
+        for (const auto& output : recipe.outputs)
+            data["outputs"].push(craftStack(output.petal, rarity, output.count * count));
+        publishWebhook("craft.result", data.dump());
+    }
 }
 
 // Handle the request for petal absorption.
@@ -693,6 +738,12 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
 
     reply(true, "");
     sendProfile(session, connection);
+    if (tracked && reportsCraft(session)) {
+        Json data = craftResult(session, "titan");
+        data["inputs"].push(craftStack(petalIndex, Rarity::Apex, kTitanForgeCost));
+        data["outputs"].push(craftStack(product, Rarity::Universal, 1));
+        publishWebhook("craft.result", data.dump());
+    }
 }
 
 // Handle the request for the Titan holder.

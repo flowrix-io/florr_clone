@@ -200,6 +200,25 @@ GameServer::GameServer() = default;
 // Time O(ownedItems + T), space O(S) (including shutdown).
 GameServer::~GameServer() = default;
 
+std::uint16_t GameServer::webhookMask() const {
+    if (shard_) return shard_->welcomed ? shard_->webhookMask : 0;
+    return config_.webhookMask ? config_.webhookMask() : 0;
+}
+
+void GameServer::publishWebhook(const std::string& type, const std::string& data) {
+    if (shard_) {
+        // As with a rare craft announcement, send the inventory change first.
+        if (type == "craft.result") shSendRows();
+        ByteWriter w;
+        w.u8(static_cast<std::uint8_t>(cluster::ToGateway::Webhook));
+        w.str(type);
+        w.blob(data);
+        shSend(w);
+    } else if (config_.publishWebhook && (type != "craft.result" || database_.flushJournal())) {
+        config_.publishWebhook(type, data);
+    }
+}
+
 // Get the admin database key.
 // Time O(bytes), space O(bytes).
 std::string GameServer::adminDbKey() const {
@@ -339,6 +358,16 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // Callback time O(1), space O(1).
     combat_->onPhase = [this](const char* name) { markTickPhase(name); };
     spawning_ = std::make_unique<SpawnSystem>();
+    spawning_->onSpawn = [this](std::uint16_t mob, Rarity rarity, Realm realm) {
+        static_assert(kRarityCount <= 14, "webhook mask has two non-mob bits");
+        if (isTrialRealm(realm) || realm == kAdminArenaRealm || realm == kCustomRealm ||
+            !(webhookMask() & (kWebhookMob << rarityIndex(rarity)))) return;
+        Json data = Json::object();
+        data["mob"] = content().mob(mob).id;
+        data["rarity"] = rarityName(rarity);
+        data["biome"] = biomeOfRealm(realm);
+        publishWebhook("mob.spawn", data.dump());
+    };
     petals_->customSpawns = &spawning_->customSpawns;
     mobAi_->customSpawns = &spawning_->customSpawns;
     spawning_->seedBossClocks(config.worldSeed ^ 0xB055C10C5ull);

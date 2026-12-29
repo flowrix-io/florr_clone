@@ -1499,6 +1499,8 @@ TEST(a_mob_nobody_is_near_becomes_a_record_again_and_comes_back) {
     makeBandedWorld(maps, {band}, "bee 100%");
     Sim sim;
     sim.spawner.worldMaps = &maps;
+    int arrivals = 0;
+    sim.spawner.onSpawn = [&](std::uint16_t, Rarity, Realm) { ++arrivals; };
     const std::vector<Vec2> here{kCentre};
     for (int i = 0; i < 400; ++i) sim.tick(here);
 
@@ -1523,9 +1525,12 @@ TEST(a_mob_nobody_is_near_becomes_a_record_again_and_comes_back) {
     // Walk back. It is awake again within a population pass or two, and it did
     // not have to be spawned from nothing to get there.
     const int promotedBefore = sim.spawner.census().promotedTotal;
+    const int arrivalsBefore = arrivals;
+    CHECK(arrivalsBefore > 0);
     for (int i = 0; i < 60; ++i) sim.tick(here);
     CHECK(sim.mobsIn(band) > 0);
     CHECK(sim.spawner.census().promotedTotal > promotedBefore);
+    CHECK_EQ(arrivals, arrivalsBefore);
 }
 
 // Check that ground a player has just cleared does not refill in front of them.

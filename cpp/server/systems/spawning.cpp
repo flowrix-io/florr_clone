@@ -857,7 +857,7 @@ Entity SpawnSystem::spawnUniversalMob(World& world, const Terrain& terrain,
             wakingFacing(viewers_, realm, at, footprint, kMinSpawnDistance, rng);
         if (!clearOfEveryLap(viewers_, realm, at, footprint, facing, kMinSpawnDistance)) continue;
         return spawnMobAt(world, terrain, content, mobIndex, Rarity::Universal, at, realm, nowMillis,
-                          rng, 0, kInvalidIndex, facing, false, {}, true);
+                          rng, 0, kInvalidIndex, facing, false, {}, Arrival::Universal);
     }
     return NULL_ENTITY;
 }
@@ -873,7 +873,8 @@ Entity SpawnSystem::spawnUniversalMobHere(World& world, const Terrain& terrain,
         !std::isfinite(position.x) || !std::isfinite(position.y))
         return NULL_ENTITY;
     return spawnMobAt(world, terrain, content, mobIndex, Rarity::Universal, position, realm, nowMillis,
-                      rng, 0, kInvalidIndex, std::nullopt, false, {}, true, NULL_ENTITY, false, true);
+                      rng, 0, kInvalidIndex, std::nullopt, false, {}, Arrival::Universal,
+                      NULL_ENTITY, false, true);
 }
 
 // Spawn the universal helper.
@@ -893,7 +894,7 @@ Entity SpawnSystem::spawnUniversalHelper(World& world, const Terrain& terrain,
     // Encounter guardians use the same species at Apex.
     // Normal spawns still enforce the authored floor in spawnMobAt.
     return spawnMobAt(world, terrain, content, index, Rarity::Apex, at, realm, nowMillis, rng, 1,
-                      kInvalidIndex, std::nullopt, false, {}, false, root, true);
+                      kInvalidIndex, std::nullopt, false, {}, Arrival::New, root, true);
 }
 
 // Convert the mob.
@@ -940,7 +941,8 @@ Entity SpawnSystem::convertMob(World& world, const Terrain& terrain, const Conte
     // standing, not a new one asking to be let in.
     const std::size_t announced = bossSpawns.size();
     const Entity turned = spawnMobAt(world, terrain, content, into, rarity, place.position, place.realm,
-                                     nowMillis, rng, 0, kInvalidIndex, place.angle, false, options);
+                                     nowMillis, rng, 0, kInvalidIndex, place.angle, false, options,
+                                     Arrival::Existing);
     if (turned == NULL_ENTITY) return NULL_ENTITY;
     bossSpawns.resize(announced);
     // Gone in the same breath, so nothing after -- a census, the cull of a
@@ -1260,7 +1262,7 @@ Entity SpawnSystem::spawnSacrifice(World& world, const Terrain& terrain, const C
     // loot, its gallery kill -- and charges no clock at all.
     if (plan.rarity == Rarity::Universal) {
         return spawnMobAt(world, terrain, content, plan.mobIndex, Rarity::Universal, at, realm,
-                          nowMillis, rng, 0, kInvalidIndex, std::nullopt, false, {}, true);
+                          nowMillis, rng, 0, kInvalidIndex, std::nullopt, false, {}, Arrival::Universal);
     }
     // Nobody's band: the summon is not part of any band's population, and like
     // every boss it stays live wherever it stands.
@@ -1436,8 +1438,9 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
                                std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                                double nowMillis, Rng& rng, int depth, std::uint16_t zone,
                                std::optional<double> facing, bool clockGated, MobSpawnOptions options,
-                               bool universalEvent, Entity universalRoot, bool exactEternalHelper,
+                               Arrival arrival, Entity universalRoot, bool exactEternalHelper,
                                bool universalHere) {
+    const bool universalEvent = arrival == Arrival::Universal;
     if (!content.mobAllowedIn(mobIndex, realm)) return NULL_ENTITY;
 
     const MobConfig& config = content.mob(mobIndex);
@@ -1675,7 +1678,11 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // Roots only. A nest's escorts and a centipede's segments carry their
     // parent's tier, and announcing those would put a line in chat for every
     // bead of a super centipede rather than one for the animal.
-    if (depth == 0) announceIfNotable(world, content, e, mobIndex, rarity, at, realm, zone);
+    if (depth == 0) {
+        announceIfNotable(world, content, e, mobIndex, rarity, at, realm, zone);
+        if (onSpawn && arrival != Arrival::Existing && !options.invisible && !config.neverAmbient)
+            onSpawn(mobIndex, rarity, realm);
+    }
 
     return e;
 }
@@ -1708,6 +1715,7 @@ void SpawnSystem::spawnBodyChain(World& world, const Terrain& terrain, const Con
     // from the next tick onwards, and it starts from a straight animal.
     const Vec2 back = Vec2::fromAngle(headAngle + kPi);
 
+    const Arrival arrival = rarity == Rarity::Universal ? Arrival::Universal : Arrival::New;
     Entity ahead = head;
     Vec2 at = headPosition;
     for (int i = 1; i <= config.segmentCount; ++i) {
@@ -1720,7 +1728,7 @@ void SpawnSystem::spawnBodyChain(World& world, const Terrain& terrain, const Con
         // time that head comes back to life.
         const Entity segment = spawnMobAt(world, terrain, content, config.segmentBodyIndex, rarity, at,
                                           realm, nowMillis, rng, depth, kInvalidIndex, std::nullopt,
-                                          true, options, rarity == Rarity::Universal, universalRoot);
+                                          true, options, arrival, universalRoot);
         if (segment == NULL_ENTITY) break;
 
         BodySegment link;
@@ -1798,8 +1806,8 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
                     ? spawnMobAt(world, terrain, content, config.deathSpawn.mobIndex, rarity,
                                  escortSpawnPoint(at, rng), realm, nowMillis, rng, 1,
                                  kInvalidIndex, std::nullopt, false, {},
-                                 rarity == Rarity::Universal, NULL_ENTITY, false,
-                                 rarity == Rarity::Universal)
+                                 rarity == Rarity::Universal ? Arrival::Universal : Arrival::New,
+                                 NULL_ENTITY, false, rarity == Rarity::Universal)
                     : spawnEscort(world, terrain, content, config.deathSpawn.mobIndex, rarity,
                                   escortSpawnPoint(at, rng), realm, NULL_ENTITY, nowMillis, rng, 1,
                                   universalRoot);
@@ -1854,7 +1862,7 @@ Entity SpawnSystem::spawnEscort(World& world, const Terrain& terrain, const Cont
     // clock-gated (depth > 0), so she is past the boss clock too.
     const Entity child = spawnMobAt(
         world, terrain, content, childIndex, queen ? nestRarity : minionRarity(nestRarity), at, realm,
-        nowMillis, rng, depth, kInvalidIndex, std::nullopt, !queen, {}, false, universalRoot);
+        nowMillis, rng, depth, kInvalidIndex, std::nullopt, !queen, {}, Arrival::New, universalRoot);
     if (child == NULL_ENTITY || parent == NULL_ENTITY) return child;
     if (queen) {
         world.add<NestQueen>(child);
@@ -2174,7 +2182,7 @@ void SpawnSystem::takeCensus(World& world, const ContentRegistry& content,
                 if (sleeps) {
                     SpawnZone& zone = zones_[ambient.zone];
                     zone.latent.push_back(
-                        LatentMob{transform.position, nowMillis, type.configIndex, type.rarity});
+                        LatentMob{transform.position, nowMillis, type.configIndex, type.rarity, true});
                     ++census_.demotedTotal;
                     sleepers_.push_back(e);
                 }
@@ -3762,7 +3770,8 @@ void SpawnSystem::promoteLatent(World& world, const Terrain& terrain, const Cont
         const LatentMob& record = zone.latent[candidate.index];
         const Entity spawned =
             spawnMobAt(world, terrain, content, record.mobIndex, record.rarity, record.position,
-                       zone.realm, nowMillis, rng, 0, candidate.zone, candidate.facing);
+                       zone.realm, nowMillis, rng, 0, candidate.zone, candidate.facing, true, {},
+                       record.previouslyActive ? Arrival::Existing : Arrival::New);
         if (spawned == NULL_ENTITY) continue;
         // census_.mobs is spawnMobAt's to raise -- it is the cap every spawn
         // path shares, and counting it twice here would halve the ceiling for

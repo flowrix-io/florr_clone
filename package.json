@@ -16,7 +16,8 @@
     "start_nobuild": "node dist/server.js --port ${PORT:-2096} --db dist/inventory.json --web-root dist",
     "start_cluster": "node scripts/run-cluster.js",
     "test:ws": "node scripts/ws-conformance.js",
-    "test:push": "node --test scripts/push-tests.js"
+    "test:push": "node --test scripts/push-tests.js",
+    "test:webhooks": "node --test scripts/webhook-tests.js"
   },
   "keywords": [],
   "author": "",

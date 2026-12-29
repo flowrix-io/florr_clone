@@ -78,6 +78,7 @@ struct LatentMob {
     double readyMillis = 0;
     std::uint16_t mobIndex = kInvalidIndex;
     Rarity rarity = Rarity::Common;
+    bool previouslyActive = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -533,6 +534,9 @@ class SpawnSystem {
     /// Drained by the runtime. Bounded rather than unbounded, so a server that
     /// never drains it keeps the newest announcements instead of growing.
     std::vector<BossSpawn> bossSpawns;
+
+    /// Once per newly active root mob, regardless of the chat announcement cap.
+    std::function<void(std::uint16_t, Rarity, Realm)> onSpawn;
 
     /// `players` is every flower with a body -- bots included, because a bot
     /// standing in a band is something the band has to be awake for. The
@@ -1360,6 +1364,9 @@ class SpawnSystem {
     /// Time O(viewers), space O(1).
     bool seenBy(const std::vector<Viewer>& viewers, Realm realm, Vec2 position, double margin) const;
 
+    /// Waking an existing mob or changing its form is not a new arrival.
+    enum class Arrival { New, Existing, Universal };
+
     /// `facing` is the way the mob faces when it appears, and so the way a
     /// chain head's body trails away behind it; unset, it is rolled. The roll
     /// is drawn either way, so asking for a facing never shifts the stream
@@ -1373,7 +1380,7 @@ class SpawnSystem {
                       std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                       double nowMillis, Rng& rng, int depth, std::uint16_t zone,
                       std::optional<double> facing = std::nullopt, bool clockGated = true,
-                      MobSpawnOptions options = {}, bool universalEvent = false,
+                      MobSpawnOptions options = {}, Arrival arrival = Arrival::New,
                       Entity universalRoot = NULL_ENTITY, bool exactEternalHelper = false,
                       bool universalHere = false);
 

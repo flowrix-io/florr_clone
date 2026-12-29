@@ -164,6 +164,10 @@ struct ServerConfig {
     /// port the game itself uses. Empty means the build directory the server
     /// module was loaded from. Unused natively.
     std::string webRoot;
+    /// The HTTP host owns subscriptions. Only the requested event mask travels
+    /// to simulation servers, never callback URLs or keys.
+    std::function<std::uint16_t()> webhookMask;
+    std::function<void(const std::string& type, const std::string& data)> publishWebhook;
     /// How many bots to keep in the world, or -1 for the usual population
     /// (kBotTargetTotalPlayers minus the humans online). Zero is a world with
     /// no bots in it at all.
@@ -506,6 +510,14 @@ class GameServer : public net::TransportHandler {
     void onDisconnect(net::Connection& c, const std::string& reason) override;
 
   private:
+    // Shared with server/node/webhooks.js. One bit per mob rarity after these two.
+    static constexpr std::uint16_t kWebhookChat = 1;
+    static constexpr std::uint16_t kWebhookCraft = 2;
+    static constexpr std::uint16_t kWebhookMob = 4;
+    std::uint16_t webhookMask() const;
+    void publishWebhook(const std::string& type, const std::string& data);
+    bool reportsCraft(const Session&) const;
+
     // -- sharding: the gateway (server/cluster/gateway.cpp) ------------------
 
     struct Gateway;
