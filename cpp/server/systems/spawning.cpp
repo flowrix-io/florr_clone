@@ -930,7 +930,7 @@ void SpawnSystem::stepIdleUltraSupers(World& world, const Terrain& terrain,
                     Rarity rarity = Rarity::Super;
                     if (prestigeRealm(realm)) rarity = prestigeRarity(rarity);
                     spawnMobAt(world, terrain, content, mobIndex, rarity, at, realm, nowMillis, rng, 0,
-                               kInvalidIndex, std::nullopt, false, {}, false);
+                               kInvalidIndex, std::nullopt, false, {}, Arrival::New);
                     // Re-arm: a flower that stays put keeps drawing them.
                     watch.stillSince = nowMillis;
                 }
