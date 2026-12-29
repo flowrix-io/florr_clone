@@ -649,6 +649,12 @@ DungeonSpec parseDungeon(Ctx& ctx, const Json& owner,
         ctx.warn("dungeon names no map; ignored");
         return spec;
     }
+    spec.portal = ctx.boolean(node, "portal");
+    spec.mobsPerRegion = ctx.integer(node, "mobsPerRegion", 0, 0, 200);
+    if (spec.mobsPerRegion > 0 && !node.contains("brood")) {
+        spec.present = true;
+        return spec;
+    }
     const Json& brood = node["brood"];
     if (!brood.isArray()) {
         ctx.warn(std::string("dungeon brood is ") + typeName(brood) + ", not a list; ignored");
@@ -667,7 +673,7 @@ DungeonSpec parseDungeon(Ctx& ctx, const Json& owner,
         entry.door = ctx.text(row, "door");
         if (entry.mobIndex != kInvalidIndex && entry.count > 0) spec.brood.push_back(entry);
     }
-    spec.present = !spec.brood.empty();
+    spec.present = !spec.brood.empty() || spec.mobsPerRegion > 0;
     return spec;
 }
 

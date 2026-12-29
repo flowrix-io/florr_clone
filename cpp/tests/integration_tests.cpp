@@ -2365,30 +2365,73 @@ TEST(dungeon_key_consumes_only_the_copy_that_opens_an_entrance) {
     client.swapLoadoutSlots(0, kLoadoutActiveSlots);
     CHECK(h.stepUntil({&client}, [&] { return entrances().size() == 1; }, 20));
     if (entrances().empty()) return;
-    const Entity mound = entrances().front();
+    const Entity entrance = entrances().front();
     CHECK(world.get<Loadout>(player).slots[0].empty());
     CHECK(h.stepUntil({&client}, [&] {
         return client.profile().loadout[0].empty() && client.profile().stackCount(key, Rarity::Rare) == 1;
     }));
-    CHECK_EQ(world.get<MobType>(mound).configIndex, content().mobIndex("termite_mound"));
-    CHECK(world.get<MobType>(mound).rarity == Rarity::Rare);
-    const Vec2 spot = world.get<Transform>(mound).position;
+    CHECK_EQ(world.get<MobType>(entrance).configIndex, content().mobIndex("dungeon_entrance"));
+    CHECK(world.get<MobType>(entrance).rarity == Rarity::Rare);
+    CHECK_NEAR(world.get<Body>(entrance).radius, kTeleporterArtRadius, 1e-6);
+    const Vec2 spot = world.get<Transform>(entrance).position;
     CHECK(!h.server.terrain().blocked(spot, home));
     CHECK(distance(spot, world.get<Transform>(player).position) >
-          world.get<Body>(mound).radius + world.get<Body>(player).radius);
+          world.get<Body>(entrance).radius + world.get<Body>(player).radius);
 
     // Taking the spent slot off the bar can't refund the Key or close its door.
     client.setLoadoutSlot(0, kNoPetal, Rarity::Common);
     h.step(60, {&client});
     CHECK_EQ(client.profile().stackCount(key, Rarity::Rare), 1u);
-    CHECK(entrances() == std::vector<Entity>{mound});
+    CHECK(entrances() == std::vector<Entity>{entrance});
     CHECK(world.get<Transform>(player).realm == home);
+    // The flower overlaps the portal art here, but its centre is only in
+    // suction range. The first tick pulls it without starting the charge.
+    const Vec2 outside = (world.get<Transform>(player).position - spot).normalized();
+    world.get<Transform>(player).position = spot + outside * kTeleporterArtRadius;
+    h.step(1, {&client});
+    CHECK(distance(world.get<Transform>(player).position, spot) < kTeleporterArtRadius);
+    CHECK(!world.get<TeleporterState>(player).charging());
     world.get<Transform>(player).position = spot;
+    // The old nest dwell was 600 ms. A portal must still be charging at 800 ms.
+    h.step(static_cast<int>(800 / net::kTickMillis), {&client});
+    CHECK(world.get<Transform>(player).realm == home);
+    CHECK(world.get<TeleporterState>(player).portal == entrance);
+    const auto self = client.view().entities().find(client.view().self().netId);
+    CHECK(self != client.view().entities().end() && (self->second.state & net::StatePadCharging));
     CHECK(h.stepUntil({&client}, [&] { return world.get<Transform>(player).realm != home; }, 100));
+    CHECK(!world.get<TeleporterState>(player).charging());
+    CHECK_NEAR(world.get<TeleporterState>(player).cooldownUntilMillis,
+               h.clock + kTeleporterCooldownMillis, 1.0);
     const Realm inside = world.get<Transform>(player).realm;
     const auto* map = h.server.worldMaps().forRealm(inside);
-    CHECK(map && map->templateId() == "termite_mound");
-    CHECK(world.get<DungeonEntrance>(mound).claimed);
+    CHECK(map && map->templateId() == "dungeon");
+    CHECK(world.get<DungeonEntrance>(entrance).claimed);
+    if (!map || inside == home) return;
+    CHECK_EQ(map->playerSpawns().size(), 1u);
+    if (map->playerSpawns().empty()) return;
+    const auto& start = *map->playerSpawns().front();
+    CHECK(!start.pickable);
+    CHECK(start.contains(world.get<Transform>(player).position));
+    CHECK(!h.server.terrain().blocked({7.5 * 256, 7.5 * 256}, inside)); // bridge over water
+
+    int regions = 0;
+    for (const auto& area : map->elements()) {
+        CHECK(!area.isSpawnBand()); // no ambient refills
+        if (!area.isMobRegion()) continue;
+        ++regions;
+        int inhabitants = 0;
+        Query<DungeonDweller, Transform>{world}.each([&](Entity e, DungeonDweller& mob, Transform& at) {
+            if (at.realm != inside || !area.contains(at.position)) return;
+            CHECK(mob.entrance == entrance);
+            CHECK(!world.has<DungeonEntrance>(e));
+            ++inhabitants;
+        });
+        CHECK(inhabitants > 0);
+    }
+    CHECK_EQ(regions, 6);
+    CHECK(h.stepUntil({&client}, [&] { return client.view().realm() == inside; }));
+    CHECK_EQ(client.terrain().tileCols(inside), map->width());
+    CHECK_EQ(client.terrain().tileRows(inside), map->height());
 
     // Another Key cannot open a nested dungeon. It stays equipped and
     // can be returned to the bag without losing a copy.
@@ -2396,7 +2439,7 @@ TEST(dungeon_key_consumes_only_the_copy_that_opens_an_entrance) {
     CHECK(h.stepUntil({&client}, [&] { return client.profile().loadout[0].petalIndex == key; }));
     h.step(5, {&client});
     CHECK(world.get<Loadout>(player).slots[0].configIndex == key);
-    CHECK(entrances() == std::vector<Entity>{mound});
+    CHECK(entrances() == std::vector<Entity>{entrance});
     Query<DungeonEntrance, Transform>{world}.each([&](Entity, DungeonEntrance&, Transform& at) {
         CHECK(at.realm != inside);
     });
@@ -2404,6 +2447,18 @@ TEST(dungeon_key_consumes_only_the_copy_that_opens_an_entrance) {
     CHECK(h.stepUntil({&client}, [&] {
         return client.profile().loadout[0].empty() && client.profile().stackCount(key, Rarity::Rare) == 1;
     }));
+
+    // Clearing the instance closes the entrance and returns the player home.
+    std::vector<Entity> dwellers;
+    Query<DungeonDweller>{world}.each([&](Entity e, DungeonDweller& mob) {
+        if (mob.entrance == entrance) dwellers.push_back(e);
+    });
+    for (const Entity e : dwellers) world.destroy(e);
+    CHECK(h.stepUntil({&client}, [&] { return world.get<Transform>(player).realm == home; },
+                      7 * net::kTicksPerSecond));
+    CHECK(h.stepUntil({&client}, [&] { return client.view().realm() == home; }));
+    CHECK(entrances().empty());
+    CHECK_EQ(client.profile().stackCount(key, Rarity::Rare), 1u);
 }
 
 TEST(dungeon_keys_in_a_starting_loadout_are_spent_once_and_stay_spent_on_disk) {
@@ -2432,6 +2487,7 @@ TEST(dungeon_keys_in_a_starting_loadout_are_spent_once_and_stay_spent_on_disk) {
         Query<DungeonEntrance, Transform>{world}.each([&](Entity e, DungeonEntrance&, Transform& at) {
             if (at.realm != Realm::Overworld) return;
             CHECK(world.get<MobType>(e).rarity == Rarity::Ultra);
+            CHECK_NEAR(world.get<Body>(e).radius, kTeleporterArtRadius, 1e-6);
             ++count;
         });
         return count;

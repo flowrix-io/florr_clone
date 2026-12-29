@@ -595,6 +595,13 @@ class MapData {
     bool spawnInElement(const MapElement&, Rng&, const Terrain&, Vec2& out,
                         const std::vector<MobDisc>* mobs = nullptr) const;
 
+    /// A standard-size portal placed in the world while the game is running.
+    struct Portal {
+        Entity entity;
+        Realm realm;
+        Vec2 position;
+    };
+
     /// What one tick of teleporter interaction did to a flower.
     struct TeleportStep {
         /// Where the flower ends up -- pulled toward a pad, or unchanged.
@@ -604,6 +611,8 @@ class MapData {
         /// The pad that fired this tick, or -1. Its destination is
         /// elements()[fired]'s targetMap/targetSpawn, which WorldMaps resolves.
         int fired = -1;
+        /// A spawned portal resolves its destination through its owner.
+        Entity firedPortal = NULL_ENTITY;
     };
 
     /// Runs every pad against one flower for one tick, as the reference's
@@ -616,9 +625,9 @@ class MapData {
     /// the one it arrived on. Only the first pad the flower is standing on
     /// gets to act, but every pad's suction is applied on the way there.
     /// Advance the teleporters.
-    /// Time O(elements), space O(1).
+    /// Time O(elements + portals), space O(1).
     TeleportStep stepTeleporters(Vec2 centre, double deltaSeconds, double nowMillis,
-                                 TeleporterState& state) const;
+                                 TeleporterState& state, const std::vector<Portal>& portals = {}) const;
 
   private:
     /// WorldMaps resolves pad-to-pad links (`to`) into ordinary destinations

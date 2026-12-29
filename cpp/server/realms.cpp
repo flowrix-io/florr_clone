@@ -59,8 +59,7 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
         if (shard_ && owner != nullptr && owner->entity == entity) {
             crossToServer(*owner, realm, position);
         } else if (TeleporterState* pads = world_.tryGet<TeleporterState>(entity)) {
-            pads->pad = -1;
-            pads->enteredAtMillis = 0;
+            pads->clearCharge();
             pads->cooldownUntilMillis = clockMillis_ + kTeleporterCooldownMillis;
         }
         return;
@@ -78,8 +77,7 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
     // A pad the flower is standing on at the far end must not grab it back on
     // the very next tick, and its charge-up belongs to the map it was on.
     if (TeleporterState* pads = world_.tryGet<TeleporterState>(entity)) {
-        pads->pad = -1;
-        pads->enteredAtMillis = 0;
+        pads->clearCharge();
         pads->cooldownUntilMillis = clockMillis_ + kTeleporterCooldownMillis;
         pads->arriving = true;
     }

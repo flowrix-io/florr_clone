@@ -1805,6 +1805,37 @@ TEST(an_eternal_on_the_disc_has_ten_times_its_health_and_an_apex_fifty) {
 
 // -- the screen -------------------------------------------------------------
 
+TEST(the_dungeon_key_opens_an_animated_green_portal) {
+    const auto& data = shippedContent();
+    const auto key = data.petalIndex("dungeon_key");
+    CHECK(key != kInvalidIndex);
+    if (key == kInvalidIndex) return;
+    RemoteEntity portal;
+    portal.netId = 42;
+    portal.kind = net::EntityKind::Mob;
+    portal.typeIndex = data.petal(key).mechanics.dungeonOnEquip;
+    CHECK(portal.typeIndex != kInvalidIndex);
+    if (portal.typeIndex == kInvalidIndex) return;
+    CHECK_EQ(data.mob(portal.typeIndex).colorRgba, 0x008800FFu);
+    portal.position = {500, 500};
+    constexpr int size = 240;
+    const auto camera = frameCamera(size, portal.position);
+    portal.radius = 80.0 / camera.zoom();
+    WorldRenderer renderer;
+    renderer.setContent(&data);
+    renderer.options.hideMobsBelow = static_cast<int>(Rarity::Rare);
+    const WorldRenderer::EntityMap entities{{portal.netId, portal}};
+    const auto frame = [&](double time) {
+        Canvas canvas = Canvas::createVirtual(size, size);
+        renderer.draw(canvas, entities, camera, portal.position, time);
+        return canvas.getImageData(0, 0, size, size);
+    };
+    const auto first = frame(1.0);
+    const int centre = (size / 2 * size + size / 2) * 4;
+    CHECK(first[centre] == 0 && first[centre + 1] == 136 && first[centre + 2] == 0);
+    CHECK(differingPixels(first, frame(1.2), 10) > 500);
+}
+
 // Check that a black portal grows cracks and a white one has none.
 // Time O(T), space O(S) (including setTiles()).
 TEST(a_black_portal_grows_cracks_and_a_white_one_has_none) {

@@ -533,6 +533,20 @@ std::uint16_t SpawnSystem::chooseGroupMob(const ContentRegistry& content, std::u
     return last;
 }
 
+std::uint16_t SpawnSystem::chooseDungeonMob(const ContentRegistry& content, Realm realm, Vec2 at,
+                                            Rarity rarity, Rng& rng) {
+    rebuildZones(content);
+    // A region may roll a nest or a group with no eligible member at this
+    // tier. Bound retries so an entirely unsuitable table cannot stall entry.
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        const auto index = chooseRegionMobAt(content, realm, at, rarity, rng);
+        if (index == kInvalidIndex) continue;
+        const MobConfig& mob = content.mob(index);
+        if (!mob.hole && !mob.intangible && !mob.dungeon.present) return index;
+    }
+    return kInvalidIndex;
+}
+
 // Look up the choose region mob at the given position.
 // Time O(regions + T), space O(1).
 std::uint16_t SpawnSystem::chooseRegionMobAt(const ContentRegistry& content, Realm realm, Vec2 at,
@@ -546,15 +560,6 @@ std::uint16_t SpawnSystem::chooseRegionMobAt(const ContentRegistry& content, Rea
     }
     // Outside every region: the map's own default group, which is the only
     // thing left that can say what belongs here.
-    //
-    // There is no arm below this one. A map is always in hand by the time we
-    // get here: this is reached only from chooseZoneMobType, which is reached
-    // only from stockZone, which needs a band -- and a band exists only
-    // because rebuildZones read it off a map in `worldMaps`, whose realm
-    // therefore resolves. A harness with no map has no band, so it spawns
-    // nothing at all and never arrives here; that is what spawning.h's
-    // `worldMaps` says, and it used to be untrue while the density fill could
-    // reach this function with a bare Terrain.
     const MapData* map = worldMaps != nullptr ? worldMaps->forRealm(realm) : nullptr;
     if (map == nullptr) return kInvalidIndex;
     return chooseGroupMob(content, content.mobGroupIndex(map->defaultMobGroup()), rarity, rng);
@@ -1635,7 +1640,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
         }
         // Unclaimed: the dungeon is built the first time a flower walks in
         // (DungeonSystem).
-        if (config.dungeon.present) world.add<DungeonEntrance>(e);
+        if (config.dungeon.present) world.add<DungeonEntrance>(e).portal = config.dungeon.portal;
     }
 
     // Last, because each of these is a create() that can relocate the rows the

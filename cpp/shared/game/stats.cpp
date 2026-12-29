@@ -274,7 +274,7 @@ MobStats buildMobStats(const MobConfig& mob, Rarity rarity, StatScaling scaling)
     stats.damage = mob.damage * (rift ? riftScale(rarity) : kMobDamageScale[t]);
     stats.armor = mob.armor * (rift ? riftScale(rarity) : kMobArmorScale[t]);
     stats.evasion = mob.evasion;
-    stats.radius = scaledSize * kMobBaseRadius;
+    stats.radius = mob.dungeon.portal ? kTeleporterArtRadius : scaledSize * kMobBaseRadius;
     stats.mass = bodyMassForRadius(stats.radius) * (mob.speed == 0.0 ? kAnchoredMassScale : 1.0);
     stats.speed = mob.speed * kMobSpeedUnitsPerSecond;
     stats.chaseSpeed = mob.chaseSpeed > 0.0 ? mob.chaseSpeed * kMobSpeedUnitsPerSecond : stats.speed;

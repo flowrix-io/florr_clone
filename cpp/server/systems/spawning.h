@@ -775,6 +775,10 @@ class SpawnSystem {
     std::uint16_t chooseGroupMob(const ContentRegistry& content, std::uint16_t group, Rarity rarity,
                                  Rng& rng, bool noRare = false) const;
 
+    /// Roll the region's roster for a finite dungeon fight, excluding nests
+    /// and entrances that would require a second encounter to defeat.
+    std::uint16_t chooseDungeonMob(const ContentRegistry&, Realm, Vec2 at, Rarity, Rng&);
+
     /// The rarity one mob spawns at on difficulty-`difficulty` ground: the
     /// difficulty curve's own roll (shared/game/difficulty.h), then raised to
     /// the mob's own min_rarity floor.
@@ -1316,10 +1320,8 @@ class SpawnSystem {
     /// covering it, or the map's `defaultMobGroup`. kInvalidIndex when neither
     /// names anything the content has.
     ///
-    /// Only ever asked about a point INSIDE a band -- a band with no `mobs` of
-    /// its own falls through to here -- which is what makes a region a
-    /// statement about which roster belongs where rather than a second
-    /// population driver.
+    /// Used by bands with no `mobs` of their own and on first entry into a
+    /// dungeon with a regional roster.
     /// Look up the choose region mob at the given position.
     /// Time O(regions + T), space O(1).
     std::uint16_t chooseRegionMobAt(const ContentRegistry&, Realm, Vec2 at, Rarity, Rng&);

@@ -854,27 +854,21 @@ const MapElement* MapData::playerSpawn(const std::string& spawnId) const {
 }
 
 // Advance the teleporters.
-// Time O(elements), space O(1).
+// Time O(elements + portals), space O(1).
 MapData::TeleportStep MapData::stepTeleporters(Vec2 centre, double deltaSeconds, double nowMillis,
-                                               TeleporterState& state) const {
+                                               TeleporterState& state,
+                                               const std::vector<Portal>& portals) const {
     TeleportStep step;
     step.position = centre;
 
     const bool onCooldown = nowMillis < state.cooldownUntilMillis;
-    int standingOn = -1;
-
-    for (std::size_t i = 0; i < elements_.size(); ++i) {
-        const MapElement& element = elements_[i];
-        // A pad with no destination map is scenery: it draws, but it does not
-        // charge and it does not pull. WorldMaps reports those at load.
-        if (element.kind != MapElementKind::Teleporter || element.targetMap.empty()) continue;
-
-        const Vec2 offset = step.position - element.centre();
+    // The first pad under the flower owns the charge, whether it came from
+    // the map or was opened by a player.
+    const auto visit = [&](Vec2 at, double scale, int pad, Entity portal) {
+        const Vec2 offset = step.position - at;
         const double distSq = offset.lengthSq();
-        // Both reaches are stated for a pad of the default size and grow with
-        // the one the map gave it.
-        const double suction = kTeleporterSuctionRadius * element.padScale();
-        const double reach = kTeleporterRadius * element.padScale();
+        const double suction = kTeleporterSuctionRadius * scale;
+        const double reach = kTeleporterRadius * scale;
 
         // Suction reads the distance from BEFORE its own pull, and the pull of
         // one pad is carried into the next pad's measurement. Both fall out of
@@ -891,13 +885,13 @@ MapData::TeleportStep MapData::stepTeleporters(Vec2 centre, double deltaSeconds,
             step.position -= offset / safe * pull;
         }
 
-        if (distSq > reach * reach) continue;
-        standingOn = static_cast<int>(i);
+        if (distSq > reach * reach) return false;
 
         // The pad a jump put the flower down on does not charge: its clock is
         // held at zero until the flower has left it (see `arriving`).
-        if (state.pad != standingOn || state.arriving) {
-            state.pad = standingOn;
+        if (state.pad != pad || state.portal != portal || state.arriving) {
+            state.pad = pad;
+            state.portal = portal;
             state.enteredAtMillis = nowMillis;
         }
         // The cooldown blocks the jump but NOT the charge-up: a flower that
@@ -905,25 +899,24 @@ MapData::TeleportStep MapData::stepTeleporters(Vec2 centre, double deltaSeconds,
         // go anywhere until the five seconds are up.
         if (nowMillis - state.enteredAtMillis >= kTeleporterDwellMillis && !onCooldown) {
             state.cooldownUntilMillis = nowMillis + kTeleporterCooldownMillis;
-            state.pad = -1;
-            state.enteredAtMillis = 0;
-            // The destination is in ANOTHER map, so the jump is not something
-            // this class can carry out: it reports which pad fired and the
-            // caller -- which holds the other maps and the terrain to place a
-            // body in -- does the move. `position` is left where the suction
-            // put it, and the caller overwrites it.
-            step.fired = standingOn;
+            state.clearCharge();
+            step.fired = pad;
+            step.firedPortal = portal;
         }
-        // One pad acts per tick, even when the jump was refused: pads come in
-        // pairs close enough that the far one would otherwise grab the arrival.
-        break;
-    }
+        return true;
+    };
 
-    if (standingOn < 0) {
-        state.pad = -1;
-        state.enteredAtMillis = 0;
-        state.arriving = false;
+    for (std::size_t i = 0; i < elements_.size(); ++i) {
+        const MapElement& element = elements_[i];
+        // A pad with no destination map is scenery.
+        if (element.kind != MapElementKind::Teleporter || element.targetMap.empty()) continue;
+        if (visit(element.centre(), element.padScale(), static_cast<int>(i), NULL_ENTITY)) return step;
     }
+    for (const Portal& portal : portals) {
+        if (portal.realm == realm_ && visit(portal.position, 1.0, -1, portal.entity)) return step;
+    }
+    state.clearCharge();
+    state.arriving = false;
     return step;
 }
 

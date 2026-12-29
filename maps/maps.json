@@ -36,6 +36,7 @@
     { "file": "termite_mound.tmj", "copies": 8 },
     { "file": "folder.tmj", "copies": 8 },
     { "file": "trial_secret.tmj" },
-    { "generated": "infinite", "seed": "FLOWRIX1" }
+    { "generated": "infinite", "seed": "FLOWRIX1" },
+    { "file": "dungeon.tmj", "copies": 8 }
   ]
 }
