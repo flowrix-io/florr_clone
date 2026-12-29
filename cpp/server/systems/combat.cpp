@@ -43,7 +43,7 @@ constexpr unsigned markBit(Element element) {
 }
 constexpr double kElementMarkMillis = 4000.0;
 /// How long a mob goes on after a Honey's flower once it is out of its reach.
-constexpr double kHoneyLureMillis = 30000.0;
+constexpr double kHoneyLureMillis = 90000.0;
 /// The lure lasts far longer than this, so it is not swept for every tick.
 constexpr double kHoneySweepMillis = 250.0;
 constexpr double kReactionMillis = 5000.0;

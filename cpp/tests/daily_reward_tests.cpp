@@ -109,8 +109,8 @@ TEST(daily_reward_best_never_climbs_past_eternal) {
 // Check that daily reward odds for a veteran with four apex.
 // Time O(tiers), space O(1).
 TEST(daily_reward_odds_for_a_veteran_with_four_apex) {
-    // A real account: its apex are out of reach, and it holds so many
-    // eternals and supers that both top chances are capped.
+    // A real account: its apex are never given, but they now lift the top
+    // chance a little past the base cap; its supers cap the second tier.
     const DailyRewardTotals veteran = holding({
         {Rarity::Common, 5539791}, {Rarity::Uncommon, 3727395}, {Rarity::Rare, 893258},
         {Rarity::Epic, 605482},    {Rarity::Legendary, 2402247}, {Rarity::Mythic, 41360},
@@ -122,9 +122,29 @@ TEST(daily_reward_odds_for_a_veteran_with_four_apex) {
     CHECK_EQ(odds.tier[0], Rarity::Eternal);
     CHECK_EQ(odds.tier[1], Rarity::Super);
     CHECK_EQ(odds.tier[2], Rarity::Ultra);
-    CHECK_NEAR(odds.chance[0], kDailyRewardBestCap, 1e-12);
+    // The 4 apex lift the top chance just past the base cap (4^2 / scale), and
+    // the supers still cap the second tier.
+    CHECK_NEAR(odds.chance[0], kDailyRewardBestCap + 16.0 / kDailyRewardApexCapScale, 1e-12);
     CHECK_NEAR(odds.chance[1], kDailyRewardSecondCap, 1e-12);
-    CHECK_NEAR(odds.chance[2], 0.10, 1e-12);
+    CHECK_NEAR(odds.chance[2], 1.0 - odds.chance[0] - odds.chance[1], 1e-12);
+}
+
+// Check that more apex raises the top chance and never gives above eternal.
+// Time O(tiers), space O(1).
+TEST(daily_reward_more_apex_raises_the_top_chance) {
+    const auto chanceWith = [](double apex) {
+        return dailyRewardOdds(holding({{Rarity::Eternal, 376}, {Rarity::Apex, apex}}), 1).chance[0];
+    };
+    const double none = chanceWith(0);
+    const double few = chanceWith(1);
+    const double many = chanceWith(64);
+    CHECK(few > none);
+    CHECK(many > few);
+    CHECK_NEAR(none, kDailyRewardBestCap, 1e-12);
+    CHECK_NEAR(many, kDailyRewardBestCapMax, 1e-12);  // 64^2 / scale reaches the max
+    const DailyRewardOdds odds =
+        dailyRewardOdds(holding({{Rarity::Eternal, 376}, {Rarity::Apex, 64}}), 1);
+    for (const Rarity tier : odds.tier) CHECK(rarityIndex(tier) <= rarityIndex(Rarity::Eternal));
 }
 
 // Check that daily reward odds for a newer account with four mythics.

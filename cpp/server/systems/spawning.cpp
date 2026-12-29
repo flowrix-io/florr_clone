@@ -857,6 +857,85 @@ Entity SpawnSystem::spawnUniversalMob(World& world, const Terrain& terrain,
     return NULL_ENTITY;
 }
 
+// Drop a biome Super on a flower that has not moved for 30s on Ultra ground.
+// Time O(flowers + zones), space O(flowers).
+void SpawnSystem::stepIdleUltraSupers(World& world, const Terrain& terrain,
+                                      const ContentRegistry& content, double nowMillis, Rng& rng) {
+    constexpr double kIdleUltraSuperMillis = 30000.0;
+    constexpr double kIdleUltraSweepMillis = 1000.0;
+    constexpr double kIdleUltraMoveEpsilon = 6.0;
+    bind(world);
+    // A clock that went back (a fresh world) sweeps at once.
+    if (nowMillis < nextIdleUltraSweep_ && nextIdleUltraSweep_ - nowMillis <= kIdleUltraSweepMillis) {
+        return;
+    }
+    nextIdleUltraSweep_ = nowMillis + kIdleUltraSweepMillis;
+    rebuildZones(content);
+
+    std::unordered_map<Entity, IdleWatch> next;
+    // Collect the parked flowers.
+    // Callback time O(zones + T), space O(1) (amortized).
+    playerBodies_->each([&](Entity e, PlayerTag&, Transform& transform) {
+        const Realm realm = transform.realm;
+        // Authored biome maps only, prestige twins included, but never the
+        // Infinite -- its Ultra zones are the point of the mode.
+        if (!isWorldRealm(realm) || endlessRealm(realm)) return;
+        if (!isStanding(world, e)) return;
+        const Vec2 at = transform.position;
+
+        IdleWatch watch;
+        const auto prior = idleUltra_.find(e);
+        if (prior == idleUltra_.end()) {
+            watch.pos = at;
+            watch.stillSince = nowMillis;
+        } else {
+            watch = prior->second;
+            const Vec2 moved = at - watch.pos;
+            if (moved.x * moved.x + moved.y * moved.y >
+                kIdleUltraMoveEpsilon * kIdleUltraMoveEpsilon) {
+                watch.stillSince = nowMillis;
+            }
+            watch.pos = at;
+        }
+
+        if (nowMillis - watch.stillSince >= kIdleUltraSuperMillis && census_.mobs < mobCap &&
+            dominantTierForDifficulty(difficultyAt(realm, at)) == Rarity::Ultra) {
+            // The band the flower stands in, and a mob that lives there.
+            const SpawnZone* zone = nullptr;
+            for (const SpawnZone& candidate : zones_) {
+                if (candidate.realm != realm || candidate.retired) continue;
+                if (!zoneContains(candidate.bounds, candidate.polygon, at)) continue;
+                zone = &candidate;
+                break;
+            }
+            if (zone != nullptr && dominantTierForDifficulty(zone->difficulty) == Rarity::Ultra) {
+                std::vector<std::uint16_t> types = universalMobTypes(content, *zone, &at);
+                types.erase(std::remove_if(types.begin(), types.end(),
+                                           // Choose which types to remove.
+                                           // Callback time O(1), space O(1).
+                                           [&](std::uint16_t type) {
+                                               return type >= content.mobCount() ||
+                                                      content.mob(type).neverAmbient;
+                                           }),
+                            types.end());
+                if (!types.empty()) {
+                    const std::uint16_t mobIndex =
+                        types[rng.below(static_cast<std::uint32_t>(types.size()))];
+                    // A prestige biome raises every mob a tier; match it.
+                    Rarity rarity = Rarity::Super;
+                    if (prestigeRealm(realm)) rarity = prestigeRarity(rarity);
+                    spawnMobAt(world, terrain, content, mobIndex, rarity, at, realm, nowMillis, rng, 0,
+                               kInvalidIndex, std::nullopt, false, {}, false);
+                    // Re-arm: a flower that stays put keeps drawing them.
+                    watch.stillSince = nowMillis;
+                }
+            }
+        }
+        next.emplace(e, watch);
+    });
+    idleUltra_.swap(next);
+}
+
 // Spawn the universal mob here.
 // Time O(T), space O(S) (including rebuildZones() and spawnMobAt()).
 Entity SpawnSystem::spawnUniversalMobHere(World& world, const Terrain& terrain,
@@ -1922,6 +2001,9 @@ void SpawnSystem::run(World& world, const Terrain& terrain, const ContentRegistr
     } else {
         wakeAhead(world, terrain, content, rng, nowMillis);
     }
+
+    // A flower parked on Ultra ground draws a Super of the biome onto itself.
+    stepIdleUltraSupers(world, terrain, content, nowMillis, rng);
 
     // And that is all of it. There is no second pass behind the bands covering
     // the ground the author left unbanded -- a square no band covers grows
