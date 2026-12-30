@@ -1442,7 +1442,7 @@
     },
     "javascript": {
         "name": "JavaScript",
-        "health": 175,
+        "health": 125,
         "damage": 22,
         "size": 0.6667,
         "visual_scale": 0.7076,
@@ -1529,7 +1529,7 @@
     },
     "glitch": {
         "name": "Glitch",
-        "health": 250,
+        "health": 175,
         "damage": 25,
         "size": 0.6667,
         "visual_scale": 0.7328,
@@ -1558,7 +1558,7 @@
         "projectile": {
             "count": 1,
             "distance": 300,
-            "petalType": "javascript",
+            "petalType": "glitch_javascript",
             "petalRarity": "common",
             "speed": 200,
             "spreadAngle": 0.2
@@ -1566,7 +1566,7 @@
     },
     "glitch_flower": {
         "name": "Glitch Flower",
-        "health": 400,
+        "health": 200,
         "damage": 30,
         "size": 0.6667,
         "visual_scale": 1,
