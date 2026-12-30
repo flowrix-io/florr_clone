@@ -2677,11 +2677,15 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
                            ? NULL_ENTITY
                            : attractor(world, orbit, transform.realm, attractionRadius,
                                        instance.attractedTo);
+    const bool newTarget = mob != NULL_ENTITY && mob != instance.attractedTo;
+    double maxPerTick = 0.0;
     if (mob != NULL_ENTITY) {
+        maxPerTick = std::clamp(2.0 * spinSpeed, kAttractedPetalMaxSpeed,
+                                kAttractedPetalTopSpeed) * net::kTickSeconds;
         const Vec2 centre = world.get<Transform>(mob).position;
         const double radius = world.get<Body>(mob).radius;
         const double edge = radius > 0.0 ? radius : kMobBaseRadius;
-        if (mob != instance.attractedTo) {
+        if (newTarget) {
             const Vec2 from = transform.position - centre;
             instance.attractedBearing = std::atan2(from.y, from.x);
         } else {
@@ -2715,15 +2719,10 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
     const double elapsedTicks = std::max(0.0, dt) / net::kTickSeconds;
     const int steps = dt > 0.0 ? std::clamp(static_cast<int>(std::lround(elapsedTicks)), 1, 4) : 0;
     Vec2 perTick = instance.ringVelocity * net::kTickSeconds;
-    // A petal a mob has is flown there at no more than kAttractedPetalMaxSpeed.
-    const double maxPerTick =
-        mob != NULL_ENTITY
-            ? std::min(std::max(kAttractedPetalMaxSpeed, 2.0 * spinSpeed),
-                       kAttractedPetalTopSpeed) * net::kTickSeconds
-            : 0.0;
     for (int step = 0; step < steps; ++step) {
         const Vec2 gap = target - transform.position;
-        Vec2 acceleration = gap * kPetalPull;
+        const double pullRate = newTarget && step == 0 ? kAttractedPetalInitialPull : kPetalPull;
+        Vec2 acceleration = gap * pullRate;
         if (instance.homing) {
             const double distance = gap.length();
             acceleration = distance > 0.0 ? gap * (kPetalHomingPush / distance) : Vec2{};

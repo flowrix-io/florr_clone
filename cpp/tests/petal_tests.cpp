@@ -1161,10 +1161,35 @@ TEST(a_mob_in_reach_draws_a_petal_onto_its_edge) {
     }
 }
 
-/// A lentil build reaches a long way, and the ring's step would cross that in
-/// two or three ticks -- faster than the client draws it. A petal a mob has is
-/// flown there no faster than kAttractedPetalMaxSpeed, so the flight can be
-/// watched and a nearer mob is reached sooner.
+/// Lentil extends attraction range. It makes no difference to either the
+/// first pull at close range or the speed limit when a petal trails its orbit.
+TEST(petal_attraction_is_equally_fast_with_and_without_lentil) {
+    if (!contentLoaded()) return;
+    const double clear = 25.0;
+    for (const bool withLentil : {false, true}) {
+        Rig rig;
+        rig.equip(0, "basic");
+        if (withLentil) rig.equip(1, "lentil");
+        rig.freezeRing();
+        rig.settleRing();
+        const Entity petal = rig.petals(0).front();
+        const Vec2 orbit = rig.position(petal);
+        const Vec2 away = (orbit - rig.position(rig.player)).normalized();
+        const double radius = 20.0;
+        addAttractor(rig, orbit + away * (clear + radius), radius);
+        rig.tick();
+        const double moved = (rig.position(petal) - orbit).length();
+        CHECK_NEAR(moved, clear * kPetalPull * 1.5, 1e-6);
+
+        // The mob is in range of the ring point even if the petal falls behind.
+        const Vec2 behind = orbit - away * 175.0;
+        rig.world.get<Transform>(petal).position = behind;
+        rig.tick();
+        CHECK_NEAR((rig.position(petal) - behind).length() / net::kTickSeconds, 1200.0, 1e-6);
+    }
+}
+
+/// A long flight with stacked Lentils still uses the same speed limit.
 TEST(an_attracted_petal_flies_to_a_far_mob_no_faster_than_the_cap) {
     if (!contentLoaded()) return;
     Rig rig;
@@ -1191,10 +1216,11 @@ TEST(an_attracted_petal_flies_to_a_far_mob_no_faster_than_the_cap) {
         if ((rig.position(petal) - at).length() <= radius + 1.0) break;
     }
     CHECK(rig.world.get<PetalInstance>(petal).attractedTo != NULL_ENTITY);
-    CHECK(fastest <= kAttractedPetalMaxSpeed + 1e-6);
-    // And it still gets there: 200 units at 800 a second is a quarter second.
+    CHECK_NEAR(fastest, kAttractedPetalMaxSpeed, 1e-6);
     CHECK((rig.position(petal) - at).length() <= radius + 1.0);
-    CHECK(ticks * net::kTickSeconds >= clear / kAttractedPetalMaxSpeed - 2 * net::kTickSeconds);
+    const double flight = (ticks + 1) * net::kTickSeconds;
+    CHECK(flight >= (clear - 1.0) / kAttractedPetalMaxSpeed);
+    CHECK(flight <= clear / kAttractedPetalMaxSpeed + net::kTickSeconds);
 }
 
 /// A petal whose ring point is buried in a mob is put on its edge too.

@@ -524,7 +524,7 @@ inline constexpr double kGardnPetalPull = 0.5;
 /// gap: a ring step overshoots by about 39% instead of gardn's 25%, settles in
 /// about 0.65 s instead of 0.45 s, and trails a running flower nearly as far.
 inline constexpr double kRingPetalKeep = 0.65;
-inline constexpr double kRingPetalPull = 0.4;
+inline constexpr double kRingPetalPull = 0.6;
 
 /// The share of a petal's velocity it keeps from one tick to the next.
 inline constexpr double kPetalFriction = tickrate::retainedPerTick(kRingPetalKeep, kGardnPetalRate);
@@ -581,18 +581,13 @@ inline constexpr double kPetalHomingTimeoutMillis = 1000.0;
 // as smooth as the ring. It replaced a force toward the edge, which landed a
 // petal in a zig-zag of bounces and could only hold it, never carry it round.
 
-/// The fastest a petal flies while a mob has it, units per second (the user's
-/// call, 2026-12-13). The ring's step crosses any gap in two or three ticks,
-/// so a lentil build's petals reached a mob 400 units off before the client
-/// had drawn them halfway there. Capped, the flight is one a player can watch,
-/// and it takes time: the nearer the mob, the sooner each petal lands and the
-/// sooner its reload starts. The same top speed as a homing dive
-/// (kPetalHomingPush). Never below twice the ring's own speed, so a petal
-/// circling a mob's edge keeps up with its point.
-inline constexpr double kAttractedPetalMaxSpeed = 800.0;
-/// ...and however fast the ring turns, never more than this: a ring spun by a
-/// stack of admin Fasters otherwise slings the petal round the mob too fast to
-/// ever touch it.
+/// Apply a stronger first pull even on short flights that never reach the cap.
+/// Lentil only extends the range. All attracted petals share these speeds.
+inline constexpr double kAttractedPetalInitialPull = 1.5 * kPetalPull;
+/// Flight speed limit in units per second. Fast rings can raise it to twice
+/// their speed, up to the absolute limit below.
+inline constexpr double kAttractedPetalMaxSpeed = 1200.0;
+/// Keep stacks of admin Fasters from flinging petals past the mob.
 inline constexpr double kAttractedPetalTopSpeed = 2400.0;
 
 /// Flower-vs-flower collision (MovementSystem::separatePlayers): the share of
