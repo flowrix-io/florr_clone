@@ -741,6 +741,19 @@ constexpr ChangelogEntry kChangelog[] = {
         "Fixed Apex and Universal mobs vanishing while part of them was still on screen",
         "Fixed petals sliding on Universals",
      }},
+    {"December 29, 2026",
+     {
+        "Made Computer biome a bit easier",
+        "New petal: Electric Web",
+        "Splitter's reload now scales with rarity",
+        "Jungle and Computer biomes now have checkpoints",
+        "New petal: Key",
+        "Dungeons can be opened by consuming a Key petal",
+        "Ant Hole and similar mobs now can spawn a mob with the same rarity as itself, at Super+ rarities",
+        "Digger now spawns at 10% chance from Ant Hole and 5% chance from Fire Ant Hole",
+        "Garbage now only drops obtainable petals",
+        "Light now has 7 petals at Apex and above"
+     }}
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
