@@ -3207,6 +3207,47 @@ TEST(nest_queens_match_their_parent_at_every_rarity) {
     }
 }
 
+TEST(a_key_dungeon_has_one_boss_at_the_keys_full_rarity_for_the_whole_party) {
+    const auto& data = shipped();
+    const auto entrance = data.petal(data.petalIndex(kDungeonKeyPetalId)).mechanics.dungeonOnEquip;
+    for (int i = 0; i < kRarityCount; ++i) {
+        Sim sim;
+        sim.rng.reseed(600 + i);
+        sim.spawner.worldMaps = &shippedMaps();
+        DungeonSystem dungeons;
+        dungeons.worldMaps = &shippedMaps();
+        World& world = sim.world;
+        const auto tier = static_cast<Rarity>(i);
+        const Entity first = makePlayer(world, kCentre);
+        const Entity door = dungeons.spawnKeyEntrance(world, sim.terrain, data, sim.spawner, sim.rng,
+                                                      sim.now, first, entrance, tier);
+        CHECK(door != NULL_ENTITY);
+        if (door == NULL_ENTITY) continue;
+        CHECK_EQ(world.get<MobType>(door).rarity, minionRarity(tier));
+        dungeons.enter(world, sim.terrain, data, sim.spawner, sim.rng, sim.now, first, door);
+        const auto bosses = Query<NestQueen>{world}.collect();
+        CHECK_EQ(bosses.size(), std::size_t{1});
+        if (bosses.empty()) continue;
+        const Entity boss = bosses.front();
+        const auto& type = world.get<MobType>(boss);
+        CHECK_EQ(type.rarity, tier);
+        CHECK(world.has<KeepAwake>(boss));
+        CHECK_EQ(world.get<DungeonDweller>(boss).entrance, door);
+        const auto stats = tier == Rarity::Universal ? data.universalMobStats(type.configIndex)
+                                                     : data.mobStats(type.configIndex, tier);
+        CHECK_EQ(world.get<Health>(boss).max, stats.health);
+        const auto residents = Query<DungeonDweller>{world}.collect();
+        CHECK(residents.size() > 1);
+        for (const Entity mob : residents) {
+            if (mob != boss) CHECK_EQ(world.get<MobType>(mob).rarity, minionRarity(tier));
+        }
+        const Entity second = makePlayer(world, kCentre);
+        dungeons.enter(world, sim.terrain, data, sim.spawner, sim.rng, sim.now, second, door);
+        CHECK(Query<NestQueen>{world}.collect() == bosses);
+        CHECK_EQ(Query<DungeonDweller>{world}.count(), residents.size());
+    }
+}
+
 // Check that a nest sends one queen at its own tier past the boss clock.
 // Time O(items + T), space O(S).
 TEST(a_nest_sends_one_queen_at_its_own_tier_past_the_boss_clock) {

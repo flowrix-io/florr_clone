@@ -413,8 +413,10 @@ breaks, with a faster reload at higher rarities.
   The Key leads to `dungeon.tmj`. Its `dungeon_player_spawn` layer sets
   the arrival point. On first entry, the server draws `mobsPerRegion`
   enemies from each `dungeon_mob_spawn` polygon's `mobs` table. The
-  `infinite` region uses the Infinite biome's mix of groups. Clearing the
-  dungeon returns everyone to the entrance.
+  `infinite` region uses the Infinite biome's mix of groups. One regional
+  enemy becomes the boss at the original Key's rarity. Like a nest's queen,
+  it bypasses the biome's boss clock. Other enemies cap at Ultra. Clearing
+  the dungeon returns everyone to the entrance.
 * **`scaling`** adjusts the common stat formulas. For reloads, start with
   `reloadBaseMs` if supplied or the ordinary reload otherwise. Multiply by
   `reloadFactor` raised to the number of steps above Common, add

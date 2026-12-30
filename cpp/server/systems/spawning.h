@@ -583,11 +583,10 @@ class SpawnSystem {
                     Rng& rng, bool clockGated = true, std::optional<double> facing = std::nullopt,
                     MobSpawnOptions options = {});
 
-    /// Place the configured queen at her nest's exact rarity. A dungeon places
-    /// her in its own realm, while an escort stays tethered to the nest.
-    Entity spawnNestQueen(World& world, const Terrain& terrain, const ContentRegistry& content,
-                          Entity nest, Vec2 position, Realm realm, double nowMillis, Rng& rng,
-                          int depth = 0);
+    /// A named queen or a regional dungeon boss inherits the full nest or Key tier.
+    Entity spawnNestBoss(World& world, const Terrain& terrain, const ContentRegistry& content,
+                         Entity nest, std::uint16_t bossIndex, Vec2 position, Realm realm,
+                         double nowMillis, Rng& rng, int depth = 0);
 
     struct UniversalCandidate {
         std::uint16_t mobIndex = kInvalidIndex;

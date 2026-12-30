@@ -2453,7 +2453,20 @@ TEST(dungeon_key_consumes_only_the_copy_that_opens_an_entrance) {
     Query<DungeonDweller>{world}.each([&](Entity e, DungeonDweller& mob) {
         if (mob.entrance == entrance) dwellers.push_back(e);
     });
-    for (const Entity e : dwellers) world.destroy(e);
+    Entity boss = NULL_ENTITY;
+    for (const Entity e : dwellers) {
+        if (world.has<NestQueen>(e)) {
+            CHECK(boss == NULL_ENTITY);
+            boss = e;
+            CHECK_EQ(world.get<MobType>(boss).rarity, Rarity::Rare);
+        } else {
+            world.destroy(e);
+        }
+    }
+    CHECK(boss != NULL_ENTITY);
+    h.step(2, {&client});
+    CHECK(!world.has<Dead>(entrance) && world.isAlive(entrance));
+    if (boss != NULL_ENTITY) world.destroy(boss);
     CHECK(h.stepUntil({&client}, [&] { return world.get<Transform>(player).realm == home; },
                       7 * net::kTicksPerSecond));
     CHECK(h.stepUntil({&client}, [&] { return client.view().realm() == home; }));
@@ -2487,6 +2500,7 @@ TEST(dungeon_keys_in_a_starting_loadout_are_spent_once_and_stay_spent_on_disk) {
         Query<DungeonEntrance, Transform>{world}.each([&](Entity e, DungeonEntrance&, Transform& at) {
             if (at.realm != Realm::Overworld) return;
             CHECK(world.get<MobType>(e).rarity == Rarity::Ultra);
+            CHECK(world.get<DungeonEntrance>(e).keyRarity == Rarity::Apex);
             CHECK_NEAR(world.get<Body>(e).radius, kTeleporterArtRadius, 1e-6);
             ++count;
         });

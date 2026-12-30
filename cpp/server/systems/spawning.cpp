@@ -543,7 +543,9 @@ std::uint16_t SpawnSystem::chooseDungeonMob(const ContentRegistry& content, Real
         const auto index = chooseRegionMobAt(content, realm, at, rarity, rng);
         if (index == kInvalidIndex) continue;
         const MobConfig& mob = content.mob(index);
-        if (!mob.hole && !mob.intangible && !mob.dungeon.present) return index;
+        // A Server can produce a second queen even though it isn't a hole.
+        if (!mob.hole && !mob.intangible && !mob.dungeon.present && mob.queenIndex == kInvalidIndex)
+            return index;
     }
     return kInvalidIndex;
 }
@@ -1914,18 +1916,21 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
     });
 }
 
-Entity SpawnSystem::spawnNestQueen(World& world, const Terrain& terrain, const ContentRegistry& content,
-                                   Entity nest, Vec2 position, Realm realm, double nowMillis, Rng& rng,
-                                   int depth) {
+Entity SpawnSystem::spawnNestBoss(World& world, const Terrain& terrain, const ContentRegistry& content,
+                                  Entity nest, std::uint16_t bossIndex, Vec2 position, Realm realm,
+                                  double nowMillis, Rng& rng, int depth) {
     const auto* type = world.tryGet<MobType>(nest);
-    if (!type) return NULL_ENTITY;
-    const auto queen = content.mob(type->configIndex).queenIndex;
-    if (queen == kInvalidIndex) return NULL_ENTITY;
-    // A Universal queen shares the nest's encounter and reward owner.
+    if (!type || bossIndex == kInvalidIndex) return NULL_ENTITY;
+    const auto* door = world.tryGet<DungeonEntrance>(nest);
+    const Rarity tier = door && door->keyRarity ? *door->keyRarity : type->rarity;
+    // A Universal queen shares its nest's encounter. A Universal Key starts
+    // its own encounter at the selected dungeon location.
     const auto* event = world.tryGet<UniversalEvent>(nest);
-    const Entity child = spawnMobAt(world, terrain, content, queen, type->rarity, position, realm,
-                                    nowMillis, rng, depth, kInvalidIndex, std::nullopt, false, {},
-                                    Arrival::Inherited, event ? event->root : NULL_ENTITY);
+    const Entity child = tier == Rarity::Universal && !event
+        ? spawnUniversalMobHere(world, terrain, content, bossIndex, position, realm, nowMillis, rng)
+        : spawnMobAt(world, terrain, content, bossIndex, tier, position, realm, nowMillis, rng,
+                     depth, kInvalidIndex, std::nullopt, false, {}, Arrival::Inherited,
+                     event ? event->root : NULL_ENTITY);
     if (child != NULL_ENTITY) world.add<NestQueen>(child);
     return child;
 }
@@ -1957,7 +1962,7 @@ Entity SpawnSystem::spawnEscort(World& world, const Terrain& terrain, const Cont
     }
     // Only minions take the spawn path's rarity offset and Ultra cap.
     const Entity child = queen
-        ? spawnNestQueen(world, terrain, content, parent, at, realm, nowMillis, rng, depth)
+        ? spawnNestBoss(world, terrain, content, parent, childIndex, at, realm, nowMillis, rng, depth)
         : spawnMobAt(world, terrain, content, childIndex, minionRarity(minionTier), at, realm,
                      nowMillis, rng, depth, kInvalidIndex, std::nullopt, true, {}, Arrival::New,
                      universalRoot);

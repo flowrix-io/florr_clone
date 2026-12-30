@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "shared/core/types.h"
@@ -238,6 +239,8 @@ struct DungeonEntrance {
     double broodHealth = 0;
     /// Movement runs the regular teleporter interaction for these entrances.
     bool portal = false;
+    /// The portal itself caps at Ultra. The boss inherits the original Key.
+    std::optional<Rarity> keyRarity;
 };
 
 /// A mob that lives inside a dungeon, and the nest whose dungeon it is.
@@ -255,11 +258,9 @@ struct ColonyMember {};
 /// and a nest standing in the overworld while its dungeon is occupied.
 struct KeepAwake {};
 
-/// A nest's queen (MobConfig::queenIndex): out at the nest's own tier, which
-/// may be above ultra, and past the boss clock. She belongs to her nest, not
-/// to her biome, so she neither spends nor holds that biome's eternal or apex
-/// slot: noteStandingBosses and topBossTaken skip her, and the
-/// one-per-biome cull leaves her standing.
+/// A nest's queen or a dungeon's boss inherits the full tier of its nest or
+/// Key. It bypasses the biome's boss clock and one-per-biome limit without
+/// spending or holding an Eternal or Apex slot.
 struct NestQueen {};
 
 /// On a nest whose queen has come out: the next child of her type is a

@@ -168,11 +168,10 @@ bool DungeonSystem::populate(World& world, const Terrain& terrain, const Content
 
     double broodHealth = 0.0;
     std::vector<Entity> placed;
-    const auto place = [&](std::uint16_t index, Vec2 where) {
-        const bool queen = !queenLaid && index == queenIndex;
+    const auto place = [&](std::uint16_t index, Vec2 where, bool queen) {
         const Entity mob = queen
-            ? spawning.spawnNestQueen(world, terrain, content, entrance, where, instance.realm,
-                                      nowMillis, rng)
+            ? spawning.spawnNestBoss(world, terrain, content, entrance, index, where, instance.realm,
+                                     nowMillis, rng)
             : spawning.spawnMob(world, terrain, content, index, rarity, where, instance.realm,
                                 nowMillis, rng);
         if (mob == NULL_ENTITY) return;
@@ -193,19 +192,37 @@ bool DungeonSystem::populate(World& world, const Terrain& terrain, const Content
             } else {
                 where = map->defaultSpawn(rng, terrain);
             }
-            place(entry.mobIndex, where);
+            place(entry.mobIndex, where, !queenLaid && entry.mobIndex == queenIndex);
         }
     }
     if (spec.mobsPerRegion > 0) {
+        // Pick one of the actual regional rolls, so each room keeps its
+        // population and the boss belongs to the region where it appears.
+        struct Resident {
+            std::uint16_t index;
+            Vec2 where;
+        };
+        std::vector<Resident> residents;
         for (const MapElement& region : map->elements()) {
             if (!region.isMobRegion()) continue;
             for (int i = 0; i < spec.mobsPerRegion; ++i) {
                 Vec2 where;
                 if (!map->spawnInElement(region, rng, terrain, where)) continue;
                 const auto index = spawning.chooseDungeonMob(content, instance.realm, where, rarity, rng);
-                if (index != kInvalidIndex) place(index, where);
+                if (index != kInvalidIndex) residents.push_back({index, where});
             }
         }
+        if (!queenLaid && !residents.empty()) {
+            // A centipede would also give its tier to every segment.
+            const auto end = std::partition(residents.begin(), residents.end(), [&](const Resident& r) {
+                return content.mob(r.index).segmentCount == 0;
+            });
+            const auto limit = end == residents.begin() ? residents.end() : end;
+            const auto boss = rng.below(static_cast<std::uint32_t>(limit - residents.begin()));
+            place(residents[boss].index, residents[boss].where, true);
+            residents.erase(residents.begin() + boss);
+        }
+        for (const auto& mob : residents) place(mob.index, mob.where, false);
     }
     // Tagged after every spawn: a spawn creates entities, and a component
     // added between two of them could be relocated under the next.
@@ -306,8 +323,10 @@ Entity DungeonSystem::spawnKeyEntrance(World& world, const Terrain& terrain,
             occupied = distanceSq(other.position, spot) <= gap * gap;
         });
         if (occupied) continue;
-        return spawning.spawnMob(world, terrain, content, mobIndex, tier, spot, at.realm, nowMillis,
-                                 rng);
+        const Entity entrance = spawning.spawnMob(world, terrain, content, mobIndex, tier, spot,
+                                                   at.realm, nowMillis, rng);
+        if (entrance != NULL_ENTITY) world.get<DungeonEntrance>(entrance).keyRarity = rarity;
+        return entrance;
     }
     return NULL_ENTITY;
 }
