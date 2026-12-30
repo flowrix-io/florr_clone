@@ -28,7 +28,7 @@ inline constexpr int kPermanentTrialEdition = 692;
 /// permanent floors are untouched. Only ever increase it, so no old save can
 /// match. (693 is the December 1, 2026 rotation, which ran on a monthly clock
 /// before this; keeping it leaves that month's progress in place.)
-inline constexpr int kTrialSeason = 693;
+inline constexpr int kTrialSeason = 695;
 inline constexpr double kTrialReviveMillis = 5000.0;
 /// The waiting room's disc, before a floor starts and after it ends. A running
 /// chamber is sized from its wave (trialChamberRadius) instead.
@@ -158,8 +158,8 @@ inline constexpr std::array<std::string_view, 10> kTrialRewardPetals{
 // Get the trial reward petal.
 // Time O(bytes), space O(bytes).
 inline std::string_view trialRewardPetal(int floor) {
-    if (floor >= 19) return "rock";
-    if (floor >= 17) return "bone";
+    if (floor >= 19) return "glitch_light";
+    if (floor >= 17) return "missile";
     // An allowlist is intentional: admin, debug, bespoke-source and extreme
     // petals (including C++ and C--) can never enter Trial rewards merely by
     // being added to the general catalogue.
