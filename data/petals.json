@@ -1237,9 +1237,12 @@
         "damage": 5,
         "health": 15,
         "size": 1,
-        "cooldown": 10000,
+        "cooldown": 60000,
         "mechanics": {
             "splitOnClick": true
+        },
+        "scaling": {
+            "reloadFactor": 0.85
         },
         "price": 562,
         "description": "Fractures your soul into two.<c val=\"#FFE763\">Select this petal again to control the other half.</c>",
