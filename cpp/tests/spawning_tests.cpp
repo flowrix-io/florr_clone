@@ -5747,6 +5747,73 @@ TEST(apex_magician_elemental_sticks_grade_at_three_percent_eternal_per_copy) {
     for (auto stick : loot.dropTables().elementalSticks()) CHECK(byStick[stick] > 0);
 }
 
+TEST(every_sixth_apex_across_players_drops_a_dungeon_key_for_one_random_looter) {
+    const auto& data = shipped();
+    const auto key = data.petalIndex(kDungeonKeyPetalId);
+    CHECK(key != kInvalidIndex);
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    EventQueue events;
+    Rng rng(637);
+    const Entity earlier = makePlayer(world, kCentre + Vec2{4999, 0});
+    const Entity first = makePlayer(world, kCentre + Vec2{5000, 0});
+    const Entity second = makePlayer(world, kCentre + Vec2{5001, 0});
+    const Entity otherHalf = makePlayer(world, kCentre + Vec2{5002, 0});
+    const Entity bot = makePlayer(world, kCentre + Vec2{5003, 0});
+    world.add<PlayerAccount>(earlier, PlayerAccount{"old", "Old", 40, false, "old"});
+    world.add<PlayerAccount>(first, PlayerAccount{"one", "One", 41, false, "one"});
+    world.add<PlayerAccount>(otherHalf, PlayerAccount{"one", "One", 41, false, "one"});
+    world.add<PlayerAccount>(second, PlayerAccount{"two", "Two", 42, false, "two"});
+    world.add<PlayerAccount>(bot, PlayerAccount{});
+    loot.universalRecipients = [&](Entity) { return std::vector<Entity>{first, second}; };
+
+    int firstWins = 0;
+    const auto kill = [&](const char* id, Rarity tier, const std::vector<Entity>& players) {
+        const Entity corpse = makeCorpse(world, data.mobIndex(id), tier, kCentre, players.front(),
+                                         players);
+        if (tier == Rarity::Universal) world.add<UniversalEvent>(corpse, UniversalEvent{corpse});
+        loot.run(world, grid, data, rng, 0.0, net::kTickSeconds, commands, events);
+        commands.flush();
+        int keys = 0;
+        for (const Entity drop : liveDrops(world)) {
+            const auto& item = world.get<DropItem>(drop);
+            if (item.configIndex == key) {
+                ++keys;
+                CHECK(item.fromBoss);
+                CHECK_EQ(item.eligible.size(), std::size_t{1});
+                const bool won = LootSystem::mayPickUp(item, first, 41);
+                CHECK_EQ(LootSystem::mayPickUp(item, otherHalf, 41), won);
+                CHECK_EQ(LootSystem::mayPickUp(item, second, 42), !won);
+                CHECK(!LootSystem::mayPickUp(item, earlier, 40));
+                CHECK(!LootSystem::mayPickUp(item, bot, 0));
+                if (won) ++firstWins;
+                CHECK(item.rarity == Rarity::Apex);
+            }
+            world.destroy(drop);
+        }
+        return keys;
+    };
+
+    // Garbage and Glitch can both trigger the sixth-kill reward. The sixth
+    // fight has entirely different looters from the first five.
+    constexpr std::array<const char*, 3> sixth = {"garbage", "glitch", "ladybug"};
+    constexpr int cycles = 256;
+    for (int cycle = 0; cycle < cycles; ++cycle) {
+        for (const char* mob : {"bee", "garbage", "starfish", "glitch", "bee"})
+            CHECK_EQ(kill(mob, Rarity::Apex, {earlier}), 0);
+        if (cycle == 0) {
+            CHECK_EQ(kill("bee", Rarity::Eternal, {earlier}), 0);
+            CHECK_EQ(kill("bee", Rarity::Universal, {earlier}), 0);
+            makeCorpse(world, data.mobIndex("bee"), Rarity::Apex, kCentre, NULL_ENTITY, {});
+        }
+        CHECK_EQ(kill(sixth[cycle % sixth.size()], Rarity::Apex, {first, otherHalf, second, bot}), 1);
+    }
+    // Two players, even though one has two bodies contributing damage.
+    CHECK_NEAR(double(firstWins) / cycles, 0.5, 0.10);
+}
+
 // Check that each flower paid for an apex rolls the universal crown on its own.
 // Time O(bytes + T), space O(bytes + S) (amortized).
 TEST(each_flower_paid_for_an_apex_rolls_the_universal_crown_on_its_own) {
@@ -6333,6 +6400,25 @@ TEST(the_magic_form_table_is_derived_from_the_petal_ids) {
     // petal is a destination rather than a source.
     CHECK_EQ(r.magicFormOf(r.petalIndex("root")), kInvalidIndex);
     CHECK_EQ(r.magicFormOf(r.petalIndex("magic_leaf")), kInvalidIndex);
+}
+
+TEST(dungeon_key_is_excluded_from_named_random_and_studio_mob_drops) {
+    const auto& data = shipped();
+    const auto key = data.petalIndex(kDungeonKeyPetalId);
+    CHECK(key != kInvalidIndex);
+    CHECK(!petalIsDesignDrop(data, key));
+    CHECK(!garbagePetalEligible(data, key));
+    const auto tables = shippedTables();
+    for (std::uint16_t mob = 0; mob < data.mobCount(); ++mob) {
+        CHECK(!mobAllowsDropRow(data, data.mob(mob).id, key));
+    }
+    for (const char* id : {"garbage", "glitch"}) {
+        const auto mob = data.mobIndex(id);
+        CHECK(mob != kInvalidIndex);
+        const auto& pool = tables.droppablePetals(mob);
+        CHECK(!pool.empty());
+        CHECK(std::find(pool.begin(), pool.end(), key) == pool.end());
+    }
 }
 
 TEST(garbage_only_drops_obtainable_petals) {

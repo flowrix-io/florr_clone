@@ -332,6 +332,10 @@ class LootSystem {
     /// callback pays nobody; it never falls back to ordinary mob eligibility.
     std::function<std::vector<Entity>(Entity)> universalRecipients;
 
+    /// Restoring a world must not itself trigger a journal write.
+    void restoreDungeonKeyProgress(int kills) { apexKillsSinceKey_ = kills; }
+    std::function<void(int)> onDungeonKeyProgress;
+
     /// The tile world the per-tick pass pushes drops out of. Null in a unit
     /// test, where there is no map; the runtime MUST point it at the server's
     /// terrain or a drop scattered into a rock or into water stays there for
@@ -498,6 +502,10 @@ class LootSystem {
     // Award the deaths.
     // Time O(entities * items + T), space O(entities + S).
     void awardDeaths(World& world, const ContentRegistry& content, Rng& rng, EventQueue& events);
+    bool countApexKill();
+    net::ConnectionId lootOwner(const World& world, Entity body) const;
+    /// Index into eligible_, with one chance per player on this kill.
+    std::optional<std::uint32_t> pickDungeonKeyRecipient(const World& world, Rng& rng) const;
     // Award the universal.
     // Time O(T), space O(S) (including rollMobRewards() and placeOutcomes()).
     void awardUniversal(World& world, const ContentRegistry& content, Entity corpse,
@@ -534,6 +542,7 @@ class LootSystem {
     std::size_t pickFeatured(Rng& rng) const;
 
     World* boundWorld_ = nullptr;
+    int apexKillsSinceKey_ = 0;
     /// The clock run() was last handed: what a drop's magnetReadyAtMillis is
     /// stamped from and checked against.
     double nowMillis_ = 0.0;

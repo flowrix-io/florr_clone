@@ -2912,6 +2912,9 @@ bool petalIsMobLoot(const ContentRegistry& content, std::uint16_t index) {
     if (petal.id == "cutter" || petal.id == "lightning_cutter") return false;
     // Prism is made from Glass in the crafting panel, not mob loot.
     if (petal.id == "prism_mirror") return false;
+    // The Apex kill counter awards Keys. Keep them out of random and studio
+    // drops without excluding them from the star shop.
+    if (petal.id == kDungeonKeyPetalId) return false;
     // Handed out by a rule of their own: the sacrifice, the crown.
     if (petalHasOwnSource(petal)) return false;
     // A magic petal is CONVERTED into, never dropped. Leaving it in the

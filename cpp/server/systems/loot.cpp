@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <unordered_set>
 
 #include "server/loot_eligibility.h"
 #include "shared/core/json.h"
@@ -686,6 +687,12 @@ void LootSystem::spawnPublicMobLoot(World& world, const ContentRegistry& content
     }
 }
 
+net::ConnectionId LootSystem::lootOwner(const World& world, Entity body) const {
+    if (const auto* account = world.tryGet<PlayerAccount>(body)) return account->connection;
+    // A reservation follows a player between lives to their next body.
+    return !world.isAlive(body) && ownerOfGoneBody ? ownerOfGoneBody(body) : 0;
+}
+
 // Spawn the drop.
 // Time O(n + T), space O(items + S + bytes) (including allowsDrop()).
 Entity LootSystem::spawnDrop(World& world, std::uint16_t petalIndex, Rarity rarity, Vec2 position,
@@ -704,14 +711,7 @@ Entity LootSystem::spawnDrop(World& world, std::uint16_t petalIndex, Rarity rari
     // belongs to.
     item.eligible.reserve(eligible.size());
     for (const Entity claimant : eligible) {
-        const PlayerAccount* account = world.tryGet<PlayerAccount>(claimant);
-        net::ConnectionId owner = account != nullptr ? account->connection : 0;
-        // Between lives: claimed by who it was, so the body they come back in
-        // can see it and pick it up (ownerOfGoneBody).
-        if (account == nullptr && !world.isAlive(claimant) && ownerOfGoneBody) {
-            owner = ownerOfGoneBody(claimant);
-        }
-        item.eligible.push_back(LootClaim{claimant, owner});
+        item.eligible.emplace_back(claimant, lootOwner(world, claimant));
     }
     const Lifetime lifetime{kDropLifetimeByRarity[static_cast<std::size_t>(rarityIndex(rarity))]};
     const Entity e = prefab::drop(world, std::move(item), Transform{position, 0.0, realm},
@@ -773,6 +773,8 @@ bool corpseOnScreen(const World& world, Entity claimant, Vec2 at, Realm realm) {
 // Time O(1), space O(1).
 void LootSystem::bind(World& world) {
     if (boundWorld_ == &world) return;
+    // The server can restore progress before the first tick.
+    if (boundWorld_ != nullptr) apexKillsSinceKey_ = 0;
     boundWorld_ = &world;
     collectors_.emplace(world);
     collectors_->without<Dead>();
@@ -982,6 +984,30 @@ void rememberDiggerLooters(World& world, Entity corpse, const std::vector<Entity
 }
 } // namespace
 
+bool LootSystem::countApexKill() {
+    apexKillsSinceKey_ = (apexKillsSinceKey_ + 1) % kApexKillsPerDungeonKey;
+    if (onDungeonKeyProgress) onDungeonKeyProgress(apexKillsSinceKey_);
+    return apexKillsSinceKey_ == 0;
+}
+
+std::optional<std::uint32_t> LootSystem::pickDungeonKeyRecipient(const World& world, Rng& rng) const {
+    std::unordered_set<net::ConnectionId> owners;
+    std::optional<std::uint32_t> winner;
+    std::uint32_t players = 0;
+    for (std::uint32_t i = 0; i < eligible_.size(); ++i) {
+        const Entity body = eligible_[i];
+        const auto owner = lootOwner(world, body);
+        if (owner != 0) {
+            if (!owners.insert(owner).second) continue; // Both halves of a split flower.
+        } else if (world.has<PlayerAccount>(body) || !world.has<PlayerTag>(body)) {
+            continue; // Bot or departed player. Standalone worlds can have bare player bodies.
+        }
+        // Reservoir sampling gives every distinct player the same chance.
+        if (rng.below(++players) == 0) winner = i;
+    }
+    return winner;
+}
+
 // Award the deaths.
 // Time O(entities * items + T), space O(entities + S).
 void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& rng,
@@ -1061,6 +1087,16 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
         rollMobRewards(world, content, mobIndex, mobRarity,
                        mobRarity == Rarity::Apex ? kApexDropCopies : 1, dropShare, universalCrownChance,
                        rng);
+
+        // This reward is independent of the species' loot table. Garbage
+        // and Glitch count even though their random rows cannot roll Keys.
+        if (mobRarity == Rarity::Apex && countApexKill()) {
+            const auto key = content.petalIndex(kDungeonKeyPetalId);
+            const auto winner = pickDungeonKeyRecipient(world, rng);
+            if (key != kInvalidIndex && winner) {
+                outcomes_.push_back({key, Rarity::Apex, *winner});
+            }
+        }
 
         placingBossLoot_ = mobRarity == Rarity::Eternal || mobRarity == Rarity::Apex;
         placeOutcomes(world, at, realm, rng, events);

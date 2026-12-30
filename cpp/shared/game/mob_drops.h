@@ -15,6 +15,10 @@ inline constexpr int kUniversalDropCopies = 60;
 inline constexpr int kUniversalBonusCopies = 100;
 inline constexpr int kUniversalGuaranteedEternalCopies = 50;
 
+/// Count Apex kills across all players and species, separately from the
+/// random petal rows on Garbage and Glitch.
+inline constexpr int kApexKillsPerDungeonKey = 6;
+
 /// Garbage shows regular petals and can award them by name. Its random
 /// rolls additionally require another drop source or an explicit opt-in.
 inline bool garbagePetalEligible(const ContentRegistry& content, std::uint16_t index) {
@@ -25,8 +29,9 @@ inline bool garbagePetalEligible(const ContentRegistry& content, std::uint16_t i
 /// Sentinels such as `random` have no petal index until the roll.
 inline bool mobAllowsDropRow(const ContentRegistry& content, std::string_view mobId,
                              std::uint16_t petalIndex) {
-    return mobId != "garbage" || petalIndex == kInvalidIndex ||
-           garbagePetalEligible(content, petalIndex);
+    if (petalIndex == kInvalidIndex) return true;
+    if (content.petal(petalIndex).id == kDungeonKeyPetalId) return false;
+    return mobId != "garbage" || garbagePetalEligible(content, petalIndex);
 }
 
 /// The mob's own egg. Explicit rewards such as an ant hole's soldier ant

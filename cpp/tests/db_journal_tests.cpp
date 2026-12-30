@@ -16,6 +16,7 @@
 #include "server/crypto.h"
 #include "server/db.h"
 #include "server/game_server.h"
+#include "pickup_fixture.h"
 #include "server_harness.h"
 #include "shared/core/json.h"
 #include "test_data.h"
@@ -378,6 +379,31 @@ TEST(a_journal_that_grows_past_its_cap_asks_for_a_save) {
     CHECK(db.save());
     CHECK(!db.wantsSaveNow());
     CHECK(db.journalBytes() < 100);
+}
+
+TEST(dungeon_key_progress_survives_journal_replay_and_a_clean_restart_after_payout) {
+    HarnessFiles copy("key-recovery");
+    const auto reopen = [&](ServerConfig& config) { config.databasePath = copy.dbPath; };
+    {
+        Harness h("key-before", {}, dataDir(), 0);
+        if (!h.ready) { CHECK(false); return; }
+        CHECK_EQ(apexKeyDrops(h.server.world(), GameServerPeer::loot(h.server), content(), 5), 0);
+        h.step(1, {});
+        copyAsKilled(h.dbPath, copy.dbPath);
+    }
+    {
+        Harness h("key-sixth", {}, dataDir(), 0, reopen);
+        if (!h.ready) { CHECK(false); return; }
+        CHECK(h.server.database().journalLinesReplayed() > 0);
+        CHECK_EQ(apexKeyDrops(h.server.world(), GameServerPeer::loot(h.server), content(), 1), 1);
+        h.server.shutdown();
+    }
+    {
+        Harness h("key-seventh", {}, dataDir(), 0, reopen);
+        if (!h.ready) { CHECK(false); return; }
+        CHECK_EQ(h.server.database().storedTable("dungeonKeyProgress")["local"].asInt(-1), 0);
+        CHECK_EQ(apexKeyDrops(h.server.world(), GameServerPeer::loot(h.server), content(), 1), 0);
+    }
 }
 
 // Check that XP a client has been shown survives the server being killed.

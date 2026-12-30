@@ -507,6 +507,9 @@ void GameServer::shLinkMessage(ByteReader& frame) {
                 return shLinkLost("invalid table");
             }
             database_.putTable(key, Json::parseOrNull(text), false);
+            if (key == kDungeonKeyProgressTable) {
+                loot_->restoreDungeonKeyProgress(dungeonKeyProgress(database_.storedTable(key)));
+            }
             break;
         }
         case ToServer::Host:

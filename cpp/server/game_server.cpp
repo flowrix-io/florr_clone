@@ -437,6 +437,12 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // Choose who receives the Universal drop.
     // Callback time O(T), space O(S) (including universalRecipients()).
     loot_->universalRecipients = [this](Entity corpse) { return universalRecipients(corpse); };
+    loot_->restoreDungeonKeyProgress(dungeonKeyProgress(database_.storedTable(kDungeonKeyProgressTable)));
+    // Journal each qualifying kill, including the return to zero on payout.
+    loot_->onDungeonKeyProgress = [this](int kills) {
+        database_.rawTable(kDungeonKeyProgressTable)["local"] = kills;
+        database_.markDirty();
+    };
     // Find the owner of a removed body.
     // Callback time O(sessions * bytes), space O(1).
     loot_->ownerOfGoneBody = [this](Entity body) -> net::ConnectionId {

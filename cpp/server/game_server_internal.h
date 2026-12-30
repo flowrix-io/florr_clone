@@ -21,9 +21,21 @@
 #include "server/session.h"
 #include "shared/ecs/world.h"
 #include "shared/game/config.h"
+#include "shared/game/mob_drops.h"
 #include "shared/game/rarity.h"
 
 namespace flix {
+
+/// One counter per simulation. The gateway stores remote counters by the
+/// server's stable journal key, never by the slot assigned on connection.
+inline constexpr char kDungeonKeyProgressTable[] = "dungeonKeyProgress";
+
+inline int dungeonKeyProgress(const Json& table, const std::string& key = "local") {
+    const double kills = table[key].asDouble();
+    return kills >= 0 && kills < kApexKillsPerDungeonKey && kills == static_cast<int>(kills)
+               ? static_cast<int>(kills)
+               : 0;
+}
 
 /// How long `userId` has left to wait in `readyAt` as of `now`, 0 when it
 /// need not. A lapsed wait is forgotten on the way. The per-account cooldowns

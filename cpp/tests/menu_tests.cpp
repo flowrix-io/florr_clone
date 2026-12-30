@@ -752,6 +752,20 @@ TEST(the_shop_never_stocks_a_sacrifice_or_an_admin_petal) {
     }
 }
 
+TEST(the_dungeon_key_appears_in_the_rotating_shop) {
+    CHECK(ensureShippedContent());
+    const auto key = content().petalIndex(kDungeonKeyPetalId);
+    CHECK(shopMayOffer(key, kShopWatchAnyTier));
+    for (int rotation = 0; rotation < 500; ++rotation) {
+        for (const auto& offer : shopOffers(rotation)) {
+            if (offer.petalIndex != key) continue;
+            CHECK(offer.price > 0);
+            return;
+        }
+    }
+    CHECK(false);
+}
+
 // Check that the shop never offers a petal below its floor.
 // Time O(offers + T), space O(S).
 TEST(the_shop_never_offers_a_petal_below_its_floor) {

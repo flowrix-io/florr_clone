@@ -946,6 +946,11 @@ void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds
     // a flower's top speed, so two places: a bee is 0.1, a fly 0.48.
     stat("Speed: " + fixedDecimals(mobRows().speed[mob], 2), 0.0);
     stat("XP: " + abbreviateNumber(stats.xp), 0.0);
+    if (rarity == Rarity::Apex) {
+        stat("Every " + std::to_string(kApexKillsPerDungeonKey) + " Apex kills across all players",
+             4.0);
+        stat("One random eligible player gets an Apex Key.", 0.0);
+    }
 
     std::array<bool, kDropTiers> usedTiers{};
     const bool universal = rarity == Rarity::Universal;

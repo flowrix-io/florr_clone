@@ -424,6 +424,15 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
         w.u16(config_.port);
         w.u16(webhookMask());
         gwSend(slot, w);
+        // Restore this simulation's count once per connection, before it can
+        // host players. Moving a biome must not reset the rest of the world.
+        const auto& progress = database_.storedTable(kDungeonKeyProgressTable);
+        Json counter = Json::object();
+        counter["local"] = dungeonKeyProgress(progress, server.journalKey);
+        ByteWriter restore = begin(ToServer::Table);
+        restore.str(kDungeonKeyProgressTable);
+        cluster::writeBlock(restore, counter.dump(0), !server.greeting.local);
+        gwSend(slot, restore);
         for (const char* key : {"guilds", "chatTerms", kUniversalForgesTable}) {
             const Json& table = std::as_const(database_).storedTable(key);
             if (table.isNull()) continue;
@@ -2495,7 +2504,12 @@ void GameServer::gwTable(int slot, const std::string& key, const std::string& te
     if (!value.isObject()) return;
     bool found = false;
     const Realm hel = worldMaps_.realmOfId("hel", found);
-    if (key == "bossClocks") {
+    if (key == kDungeonKeyProgressTable) {
+        const auto* server = gateway_->bySlot(slot);
+        if (!server || server->journalKey.empty()) return;
+        database_.rawTable(key)[server->journalKey] = dungeonKeyProgress(value);
+        database_.markDirty();
+    } else if (key == "bossClocks") {
         // One row per biome, and each is the business of that biome's server.
         Json& table = database_.rawTable(key);
         for (const std::string& biome : value.keys()) {

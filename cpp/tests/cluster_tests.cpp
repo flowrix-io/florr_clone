@@ -477,6 +477,33 @@ TEST(a_server_without_the_secret_is_given_nothing) {
 // The game
 // ---------------------------------------------------------------------------
 
+TEST(cluster_restarts_restore_dungeon_key_progress_for_the_same_server) {
+    Cluster c("cluster-key", 2);
+    if (!c.ready) { CHECK(false); return; }
+    const auto kill = [](GameServer& s, int count) {
+        return testsupport::apexKeyDrops(s.world(), GameServerPeer::loot(s), content(), count);
+    };
+    CHECK_EQ(kill(*c.servers[0], 2), 0);
+    CHECK_EQ(kill(*c.servers[1], 5), 0);
+    CHECK(c.stepUntil({}, [&] {
+        const auto& saved = c.gateway.database().storedTable("dungeonKeyProgress");
+        return saved["name:A"].asInt(-1) == 2 && saved["name:B"].asInt(-1) == 5;
+    }));
+    c.servers.back()->shutdown();
+    c.servers.pop_back();
+    c.serverPorts.pop_back();
+    c.step(5, {});
+    GameServer& replacement = c.addServer("B");
+    CHECK(c.stepUntil({}, [&] {
+        return replacement.database().storedTable("dungeonKeyProgress")["local"].asInt(-1) == 5;
+    }));
+    CHECK_EQ(kill(replacement, 1), 1);
+    CHECK(c.stepUntil({}, [&] {
+        const auto& saved = c.gateway.database().storedTable("dungeonKeyProgress");
+        return saved["name:A"].asInt(-1) == 2 && saved["name:B"].asInt(-1) == 0;
+    }));
+}
+
 // Check that every biome has one server and no server has them all.
 // Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
 TEST(every_biome_has_one_server_and_no_server_has_them_all) {
