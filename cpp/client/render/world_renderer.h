@@ -708,7 +708,8 @@ class WorldRenderer {
     /// path in a single batch (world_renderer_ground.cpp).
     /// Render the web.
     /// Time O(1), space O(1) (amortized).
-    void drawWeb(Canvas&, Vec2 screen, double radius, double angle) const;
+    void drawWeb(Canvas&, Vec2 screen, double radius, double angle, bool electric = false,
+                 double timeSeconds = 0.0) const;
     // Render the webs.
     // Time O(items), space O(1).
     void drawWebs(Canvas&, const Camera&) const;
@@ -1395,6 +1396,8 @@ class WorldRenderer {
         Vec2 screen;
         double radius = 0.0;
         double angle = 0.0;
+        bool electric = false;
+        double timeSeconds = 0.0;
     };
     /// This frame's webs, queued by drawEntity for drawWebs.
     mutable std::vector<QueuedWeb> webs_;

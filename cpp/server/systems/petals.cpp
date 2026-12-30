@@ -2875,12 +2875,36 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 if (attacking)
                     at += Vec2::fromAngle(transform->angle,
                                           kWebThrowDistance * adminReachScale(instance->rarity));
+                const bool electricWeb = config.element != ElementalDamage::None;
+                double strikeDamage = 0.0;
+                double strikeInterval = 0.0;
+                if (electricWeb) {
+                    strikeDamage = std::max(0.0, stats.damage);
+                    if (const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(player))
+                        strikeDamage *= modifiers->petalDamageScale;
+                    // One strike per second; fall back if no cooldown is set.
+                    strikeInterval = stats.damageIntervalMillis > 0.0 ? stats.damageIntervalMillis
+                                                                      : 1000.0;
+                }
+                // The electric web lays a plain web (same slow, no per-victim
+                // damage) and carries its strike damage/cadence for the field
+                // tick to fire real lightning from -- see CombatSystem.
                 const Entity web = emitGroundEffect(
-                    world, player, at, GroundEffectKind::Web, stats.webRadius, 0.0,
+                    world, player, at,
+                    electricWeb ? GroundEffectKind::ElectricWeb : GroundEffectKind::Web,
+                    stats.webRadius, 0.0,
                     instance->rarity == Rarity::Admin ? kAdminWebSlowFactor : kWebSlowFactor,
                     instance->rarity, config.creation,
-                    kWebLifetimeSeconds * adminReachScale(instance->rarity));
-                if (web != NULL_ENTITY) world.add<Dead>(petal, Dead{player});
+                    kWebLifetimeSeconds * adminReachScale(instance->rarity),
+                    0.0, electricWeb ? strikeInterval : 0.0);
+                if (web != NULL_ENTITY) {
+                    if (electricWeb) {
+                        GroundEffect& field = world.get<GroundEffect>(web);
+                        field.elemental = config.elementalHit();
+                        field.lightningDamage = strikeDamage;
+                    }
+                    world.add<Dead>(petal, Dead{player});
+                }
                 continue;
             }
             if (config.mechanics.puffRadiusPerSize > 0) {

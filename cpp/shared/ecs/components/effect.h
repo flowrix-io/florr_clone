@@ -24,6 +24,11 @@ enum class GroundEffectKind : std::uint8_t {
     Sacrifice = 3,
     /// What is left of a tomb once it is broken open: see MobRemains.
     OpenTomb = 4,
+    /// A web that zaps what it catches: behaves as Web in every system
+    /// (slow, discrete-hit tick, replication, hide-others) and differs only
+    /// in that the client strokes it light-blue and it fires a lightning
+    /// strike from its centre. Appended so existing wire values are untouched.
+    ElectricWeb = 5,
 };
 
 /// What is left lying where a mob with `remains_ms` died -- florr's opened
@@ -149,6 +154,12 @@ struct GroundEffect {
     /// smoothed step passed the 1.5 ticks such a burst was given, it expired
     /// before the pass that should have landed it, and a strike did nothing.
     bool oneShot = false;
+    /// The electric web's per-strike damage and its next-strike clock. The web
+    /// does no per-victim field damage (damagePerHit stays 0); every
+    /// damageIntervalMillis it fires one real lightning strike from its centre
+    /// instead (CombatSystem::tickGroundEffects).
+    double lightningDamage = 0;
+    double nextStrikeMillis = 0;
 };
 
 /// The share of a uranium pulse that lands `gap` from the petal in a cloud of

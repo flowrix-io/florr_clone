@@ -378,7 +378,7 @@ class CombatSystem {
     /// Strike the lightning.
     /// Time O(n + T), space O(items + S) (amortized).
     void strikeLightning(World& world, const SpatialGrid& grid, Entity source, Vec2 at, Realm realm,
-                         double radius, double damage, double nowMillis);
+                         double radius, double damage, double nowMillis, int maxTargets = 0);
 
     /// Queue the TypeScript petal/projectile mob push: direction times
     /// `strength / victimMass`. This REPLACES a prior queued push, matching
