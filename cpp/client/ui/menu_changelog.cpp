@@ -752,7 +752,9 @@ constexpr ChangelogEntry kChangelog[] = {
         "Ant Hole and similar mobs now can spawn a mob with the same rarity as itself, at Super+ rarities",
         "Digger now spawns at 10% chance from Ant Hole and 5% chance from Fire Ant Hole",
         "Garbage now only drops obtainable petals",
-        "Light now has 7 petals at Apex and above"
+        "Light now has 7 petals at Apex and above",
+        "Buffed Blood Leaf to deal more damage and explode more often",
+        "Buffed Lighting cutter so it actually deals lightning damage"
      }}
 };
 
