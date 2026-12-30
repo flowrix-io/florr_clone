@@ -755,9 +755,12 @@ constexpr ChangelogEntry kChangelog[] = {
         "Light now has 7 petals at Apex and above",
         "Buffed Blood Leaf to deal more damage and explode more often",
         "Buffed Lighting cutter so it actually deals lightning damage",
-        "Lightning cutter only works when the player is moving"
-     }}
-};
+        "Lightning cutter only works when the player is moving",
+        "Buffed honey: Pulls mobs from way farther (radius 400 -> 1000, and more per tier) Lasts 90s instead of 30s More damage, more health, faster cooldown",
+        "Buffed daily reward ods",
+        "Added squad button for friend menu",
+    }},
+    };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
 
