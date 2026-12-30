@@ -401,7 +401,7 @@ class PetalSystem {
     void applyRaindropAura(World& world, const ContentRegistry& registry, Entity player,
                            PetalSlotState& state, const Aggregate& aggregate, double nowMillis);
 
-    /// The lightning cutter's strike, driven from the loadout.
+    /// The lightning cutter strikes only while the player actively moves the flower.
     ///
     /// A cutter is worn rather than spawned -- it takes no place on the ring
     /// and has no instance -- so there is nothing for a per-petal timer to hang
@@ -409,7 +409,7 @@ class PetalSystem {
     /// Strike the worn lightning.
     /// Time O(T), space O(S) (including equippedPetal() and strikeLightning()).
     void strikeWornLightning(World& world, const ContentRegistry& registry, Entity player,
-                             double nowMillis);
+                             double nowMillis, double dt);
     // Strike the magic eye.
     // Time O(slots + bytes + T), space O(bytes + S).
     void strikeMagicEye(World& world, const ContentRegistry& registry, Entity player, double nowMillis);

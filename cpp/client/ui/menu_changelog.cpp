@@ -754,7 +754,8 @@ constexpr ChangelogEntry kChangelog[] = {
         "Garbage now only drops obtainable petals",
         "Light now has 7 petals at Apex and above",
         "Buffed Blood Leaf to deal more damage and explode more often",
-        "Buffed Lighting cutter so it actually deals lightning damage"
+        "Buffed Lighting cutter so it actually deals lightning damage",
+        "Lightning cutter only works when the player is moving"
      }}
 };
 

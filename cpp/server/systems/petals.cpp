@@ -735,7 +735,7 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
         updateManaPool(world, player, aggregate, dt);
         applyRaindropAura(world, registry, player, world.get<PetalSlotState>(player), aggregate,
                           nowMillis);
-        strikeWornLightning(world, registry, player, nowMillis);
+        strikeWornLightning(world, registry, player, nowMillis, dt);
         strikeMagicEye(world, registry, player, nowMillis);
         updateRing(world, player, aggregate, dt);
         placePetals(world, registry, player, aggregate, nowMillis, dt, terrain);
@@ -4040,9 +4040,16 @@ void PetalSystem::strikeMagicEye(World& world, const ContentRegistry& registry, 
 // Strike the worn lightning.
 // Time O(T), space O(S) (including equippedPetal() and strikeLightning()).
 void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& registry, Entity player,
-                                      double nowMillis) {
+                                      double nowMillis, double dt) {
     PetalSlotState* state = world.tryGet<PetalSlotState>(player);
-    if (state == nullptr || nowMillis < state->nextLightningMillis) return;
+    if (state == nullptr || !state->ringCentreValid || nowMillis < state->nextLightningMillis) return;
+
+    // Ignore coasting, unsteered knockback and small mouse or stick deflections.
+    // Keyboard movement always has full strength.
+    constexpr double kMinMoveStrength = 0.15;
+    const PlayerInput* input = world.tryGet<PlayerInput>(player);
+    if (input == nullptr || input->current.moveStrength < kMinMoveStrength) return;
+
     const Loadout* loadout = world.tryGet<Loadout>(player);
     const Transform* transform = world.tryGet<Transform>(player);
     if (loadout == nullptr || transform == nullptr) return;
@@ -4076,6 +4083,13 @@ void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& regis
         if (rarityIndex(slot.rarity) > rarityIndex(tier)) tier = slot.rarity;
     }
     if (interval == 0) return;
+
+    // Require actual progress in the chosen direction. Pressing into a wall
+    // or being pushed backwards can leave input and velocity nonzero.
+    constexpr double kMinForwardSpeed = 1.0; // world units per second
+    const Vec2 travel = transform->position - state->wornCentre;
+    const Vec2 heading = Vec2::fromAngle(input->current.moveAngle);
+    if (travel.x * heading.x + travel.y * heading.y <= kMinForwardSpeed * dt) return;
 
     // Armed before the strike: emitting creates an entity, and nothing after
     // this line may depend on the flower's columns staying put.

@@ -95,7 +95,8 @@ const char* const kPetalsJson = R"JSON({
   "stormwand":{"name":"Stormwand","damage":0,"health":null,"size":1,"cooldown":1000,"count":1,"petMobRandom":true,"petCount":1,"petCountMax":3,"petLifetimeMs":20000,"petManaCost":20,"color":"#FF00FF"},
   "toxic":    {"name":"Toxic","damage":2,"health":5,"size":1,"cooldown":1000,"count":1,"poison":0.05,"poisonDuration":3000,"color":"#00AA00"},
   "blade":    {"name":"Blade","damage":0,"health":null,"size":4,"cooldown":1,"count":0,"range":0,"bodyDamage":10,"equipFlags":"Cutter","noPhysics":true,"color":"#111111"},
-  "sparkblade":{"name":"Spark Blade","damage":1,"health":null,"size":4,"cooldown":1,"count":0,"range":0,"bodyDamage":10,"equipFlags":"Cutter","noPhysics":true,"color":"#00FFFF"},
+  "sparkblade":{"mechanics":{"wornStrikeIntervalMs":500,"bestCopyOnly":true},
+      "name":"Spark Blade","damage":1,"health":null,"size":4,"cooldown":1,"count":0,"range":0,"bodyDamage":10,"equipFlags":"Cutter","noPhysics":true,"color":"#00FFFF"},
   "gazer":    {"name":"Gazer","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"fixedDirection":0,"equipFlags":"ThirdEye","noPhysics":true,"color":"#000000"},
   "lightning":{"effect":{"onCollision":true,"onBreak":true,"consumeOnCollision":true,"lightning":"nearest"},
       "name":"Lightning","damage":25,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#FFFFFF"},
@@ -1745,6 +1746,80 @@ const WireEvent* firstStrike(const Rig& rig) {
         if (e.kind == net::EventKind::Lightning) return &e;
     }
     return nullptr;
+}
+
+TEST(lightning_cutter_only_strikes_while_the_flower_moves) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "sparkblade");
+    addMob(rig, {1400.0, 1000.0});
+    Query<LightningBurst> bursts{rig.world};
+
+    rig.tick(ticksFor(1.0));
+    CHECK(firstStrike(rig) == nullptr);
+    CHECK_EQ(bursts.count(), std::size_t(0));
+    CHECK_NEAR(rig.modifiers().bodyDamageBonus, 10.0, 1e-9);
+
+    rig.withMovement();
+    rig.setMove(0.0);
+    rig.tick();
+    CHECK(firstStrike(rig) != nullptr);
+    rig.tick(ticksFor(0.5) - 1);
+    CHECK_EQ(bursts.count(), std::size_t(1));
+    rig.tick();
+    CHECK_EQ(bursts.count(), std::size_t(2));
+
+    // Like pressing into a wall, keep the input and velocity but hold position.
+    rig.events.clear();
+    rig.stepMovement = false;
+    rig.tick(ticksFor(1.0));
+    CHECK(firstStrike(rig) == nullptr);
+    CHECK_EQ(bursts.count(), std::size_t(2));
+
+    rig.withMovement();
+    rig.tick();
+    CHECK(firstStrike(rig) != nullptr);
+    CHECK_EQ(bursts.count(), std::size_t(3));
+
+    // Releasing the controls stops strikes even while the flower coasts.
+    rig.events.clear();
+    rig.setMove(0.0, 0.0);
+    rig.tick(ticksFor(1.0));
+    CHECK(firstStrike(rig) == nullptr);
+    CHECK_EQ(bursts.count(), std::size_t(3));
+}
+
+TEST(lightning_cutter_ignores_knockback_and_small_cursor_movements) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "sparkblade");
+    rig.withMovement();
+    addMob(rig, {1400.0, 1000.0});
+    rig.settleEquips();
+    Query<LightningBurst> bursts{rig.world};
+
+    const Vec2 start = rig.position(rig.player);
+    rig.world.get<Knockback>(rig.player).impulse = {50.0, 0.0};
+    rig.tick(ticksFor(1.0));
+    CHECK(rig.position(rig.player).x > start.x);
+    CHECK_EQ(bursts.count(), std::size_t(0));
+
+    const Vec2 pushed = rig.position(rig.player);
+    rig.setMove(0.0, 0.10);
+    rig.tick(ticksFor(1.0));
+    CHECK(rig.position(rig.player).x > pushed.x);
+    CHECK_EQ(bursts.count(), std::size_t(0));
+
+    // Even a deliberate input cannot fire while a shove carries us backwards.
+    rig.setMove(0.0, 0.25);
+    rig.world.get<Knockback>(rig.player).impulse = {-50.0, 0.0};
+    rig.tick();
+    CHECK(rig.velocity(rig.player).x < 0.0);
+    CHECK(firstStrike(rig) == nullptr);
+    CHECK_EQ(bursts.count(), std::size_t(0));
+    CHECK(rig.tickUntil([&] { return firstStrike(rig) != nullptr; }, ticksFor(0.5)));
+    CHECK(rig.velocity(rig.player).x > 0.0);
+    CHECK_EQ(bursts.count(), std::size_t(1));
 }
 
 // Check that a strike reports a bolt to every mob it hit.

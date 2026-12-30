@@ -439,7 +439,7 @@
         },
         "ignoresMobs": true,
         "price": 60,
-        "description": "It increases your body damage and has lightning",
+        "description": "Increases your body damage and strikes nearby enemies with lightning while you move.",
         "color": "#000000",
         "speed": 2,
         "count": 0,
