@@ -21,6 +21,7 @@
 
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,7 +36,7 @@ namespace flix::cluster {
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
 inline constexpr std::uint32_t kLinkVersion =
-    20; // Webhook event forwarding and subscription mask in Welcome and Heartbeat.
+    22; // Carry run checkpoints to the lobby and back on Ready.
 
 /// Which NPCs a fence or a carried request found the body standing at: the
 /// gateway answers the requests those NPCs gate (the market, the kill-coin
@@ -78,7 +79,7 @@ enum class ToGateway : std::uint8_t {
     Table,          ///< str key, block json
     LeaseReturned,  ///< u64 seq, u32 client, str user, u32 lease, u32 patchAck, row delta,
                     ///< u32 profileRevision, f64 oracleWait, f64 traderWait, u8 onward,
-                    ///< FlowerState -- when onward, for the gateway to find a server
+                    ///< FlowerState if onward, otherwise RunCheckpoint for the lobby
     ClientState,    ///< u32 client, ClientState
     FenceAck,       ///< u32 client, u32 fence, u8 access (kAtMarket | kAtKillCoins)
     Released,       ///< str biome, blob drops
@@ -239,6 +240,18 @@ struct RingSlot {
     bool terminalDeployed = false;
 };
 
+/// Server-owned from the current life through the lobby to the next Ready. A normal
+/// spawn starts a fresh allowance. Reviving the current body spends none.
+struct RunCheckpoint {
+    static constexpr std::uint8_t kLimit = 2;
+    std::uint8_t used = 0;
+    /// Position at death or at a voluntary exit while alive.
+    std::optional<RealmPoint> origin;
+
+    void write(ByteWriter& w) const;
+    static RunCheckpoint read(ByteReader& r);
+};
+
 /// A flower on its way to a server.
 struct FlowerState {
     enum class How : std::uint8_t {
@@ -252,6 +265,7 @@ struct FlowerState {
     std::string displayName;
     std::string spawnChoice;
     bool prestige = false;
+    RunCheckpoint checkpoint;
     std::int32_t trialFloor = 0;
     double viewWidth = 0;
     double viewHeight = 0;

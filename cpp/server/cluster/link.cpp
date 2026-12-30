@@ -284,6 +284,25 @@ ClientInfo ClientInfo::read(ByteReader& r) {
     return c;
 }
 
+void RunCheckpoint::write(ByteWriter& w) const {
+    w.u8(used);
+    w.boolean(origin.has_value());
+    if (origin) {
+        writeRealm(w, origin->realm);
+        writePoint(w, origin->position);
+    }
+}
+
+RunCheckpoint RunCheckpoint::read(ByteReader& r) {
+    RunCheckpoint state;
+    state.used = r.u8();
+    if (r.boolean()) {
+        const Realm realm = readRealm(r);
+        state.origin = RealmPoint{readPoint(r), realm};
+    }
+    return state;
+}
+
 // Write the flower state.
 // Time O(items^2 + bytes), space O(bytes).
 void FlowerState::write(ByteWriter& w) const {
@@ -293,6 +312,7 @@ void FlowerState::write(ByteWriter& w) const {
     w.str(displayName);
     w.str(spawnChoice);
     w.boolean(prestige);
+    checkpoint.write(w);
     w.i32(trialFloor);
     w.f64(viewWidth);
     w.f64(viewHeight);
@@ -342,6 +362,7 @@ FlowerState FlowerState::read(ByteReader& r) {
     s.displayName = r.str();
     s.spawnChoice = r.str();
     s.prestige = r.boolean();
+    s.checkpoint = RunCheckpoint::read(r);
     s.trialFloor = r.i32();
     s.viewWidth = r.f64();
     s.viewHeight = r.f64();

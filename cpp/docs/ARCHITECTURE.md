@@ -345,6 +345,31 @@ that is what puts the dead face on the wire and makes every system step over
 it — and lies where it fell until it is revived or replaced. So does a bot's,
 because bots revive each other.
 
+### Checkpoints on death and Abandon Game
+
+On a Tiled `spawns` object layer, set `checkpoint_levels` to one numeric
+difficulty such as `85` or a comma-separated string such as `"67, 85, 100"`.
+Each number names the entrance to a band of that difficulty on that layer.
+Leaving at difficulty 90 in this example selects the entrance to 85.
+For an exact match, the player's zone takes precedence over other zones
+of the same difficulty.
+
+The server records the position and realm at death or when a living player
+uses **Abandon Game**. **Continue** preserves the original death position
+even if the corpse moves. On the title screen, **Ready** places the next
+body at the checkpoint if the player stays in the same biome. Switching
+biomes, even briefly, cancels the pending return.
+
+Deaths and voluntary exits share two checkpoint returns per run across
+all levels. A normal spawn starts a new run. A revival clears the pending
+death and costs no retry.
+
+The entrance is the nearest safe crossing into the highest lower difficulty
+bordering the checkpoint band. Rectangles and polygons can share an edge or
+leave up to one tile of unmarked ground between them. The server checks
+walls and live mobs on Ready. If no checkpoint applies or the crossing is
+blocked, the usual spawn rules apply.
+
 ### Petal rules
 
 Each built-in entry in `data/petals.json` can opt into the following rules.

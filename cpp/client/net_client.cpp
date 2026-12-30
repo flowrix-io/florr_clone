@@ -781,17 +781,19 @@ void NetClient::requestCheckpoint(CheckpointOp op, int slot) {
 
 // Set the title pick.
 // Time O(bytes + frames), space O(bytes).
-void NetClient::setTitlePick(const std::string& spawnChoice) {
+void NetClient::setTitlePick(const std::string& spawnChoice, bool prestige) {
     // Only once the handshake is through: before the Welcome the server takes
     // nothing else, and the dedup below would never send it again.
     if (status_ != Status::Ready && status_ != Status::LoggedIn && status_ != Status::Playing) {
         return;
     }
-    if (titlePickSent_ && *titlePickSent_ == spawnChoice) return;
-    titlePickSent_ = spawnChoice;
+    if (titlePickSent_ && titlePickSent_->first == spawnChoice && titlePickSent_->second == prestige)
+        return;
+    titlePickSent_.emplace(spawnChoice, prestige);
     ByteWriter w;
     beginMessage(w, net::ClientMessage::SetTitlePick);
     w.str(spawnChoice.substr(0, net::kMaxTitlePickLength));
+    w.boolean(prestige);
     send(w);
 }
 

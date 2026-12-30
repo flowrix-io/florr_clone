@@ -511,6 +511,7 @@
                  "height":2432,
                  "id":1,
                  "name":"",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"biome",
@@ -554,6 +555,7 @@
                  "height":0,
                  "id":17,
                  "name":"",
+                 "opacity":1,
                  "point":true,
                  "properties":[
                         {
@@ -593,6 +595,7 @@
                  "height":4224,
                  "id":2,
                  "name":"common zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -615,6 +618,7 @@
                  "height":7808,
                  "id":3,
                  "name":"ultra zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -637,6 +641,7 @@
                  "height":2972.44444444445,
                  "id":4,
                  "name":"javascript zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -659,6 +664,7 @@
                  "height":4792.88888888889,
                  "id":5,
                  "name":"mythic zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -681,6 +687,7 @@
                  "height":3299.55555555556,
                  "id":6,
                  "name":"rare zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -703,6 +710,7 @@
                  "height":4067.55555555556,
                  "id":7,
                  "name":"unusual zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -725,6 +733,7 @@
                  "height":8149.33333333333,
                  "id":8,
                  "name":"legendary zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -747,6 +756,7 @@
                  "height":3299.55555555556,
                  "id":9,
                  "name":"dust zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -769,6 +779,7 @@
                  "height":7153.77777777778,
                  "id":11,
                  "name":"epic zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -791,6 +802,7 @@
                  "height":8035.55555555556,
                  "id":12,
                  "name":"glitch flower zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -813,6 +825,7 @@
                  "height":8082.77333333333,
                  "id":13,
                  "name":"epic zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -835,6 +848,7 @@
                  "height":12069.5466666667,
                  "id":14,
                  "name":"glitch zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -857,6 +871,7 @@
                  "height":18950.8266666667,
                  "id":15,
                  "name":"mythic zone",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"difficulty",
@@ -876,6 +891,12 @@
                  "y":8519.68
                 }],
          "opacity":1,
+         "properties":[
+                {
+                 "name":"checkpoint_levels",
+                 "type":"float",
+                 "value":100
+                }],
          "type":"objectgroup",
          "visible":true,
          "x":0,
@@ -890,6 +911,7 @@
                  "height":27136,
                  "id":18,
                  "name":"assemblers",
+                 "opacity":1,
                  "properties":[
                         {
                          "name":"npc",
@@ -918,7 +940,7 @@
  "nextobjectid":19,
  "orientation":"orthogonal",
  "renderorder":"right-down",
- "tiledversion":"1.10.1",
+ "tiledversion":"1.12.2",
  "tileheight":256,
  "tilesets":[
         {

@@ -903,7 +903,7 @@ class NetClient : public net::TransportHandler {
     /// changes, and again on every new connection. Cheap to call every frame.
     /// Set the title pick.
     /// Time O(bytes + frames), space O(bytes).
-    void setTitlePick(const std::string& spawnChoice);
+    void setTitlePick(const std::string& spawnChoice, bool prestige = false);
     /// The areas this player's flower has discovered since the last call
     /// (AreaDiscovered), oldest first, for the minimap and the map to
     /// celebrate; each is handed out once.
@@ -2284,7 +2284,7 @@ class NetClient : public net::TransportHandler {
     /// it was sent in.
     int exploringSent_ = -1;
     /// What SetTitlePick last told this connection; unset until it has.
-    std::optional<std::string> titlePickSent_;
+    std::optional<std::pair<std::string, bool>> titlePickSent_;
     int exploringSentRealm_ = -1;
     std::uint8_t mobDamageBoardPrefsSent_ = 3;
     bool leaderboardPending_ = false;

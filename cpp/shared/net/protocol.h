@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    140; // Cluster link v20 forwards webhook events.
+    142; // Prestige in SetTitlePick and run checkpoints on cluster link v22.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.
@@ -354,11 +354,8 @@ enum class ClientMessage : std::uint8_t {
                             ///< one random petal (shared/game/kill_coins.h
                             ///< rollKillCoinPetal). Answered with a ShopResult of
                             ///< kind KillCoinRoll naming the petal. (Version 124.)
-    SetTitlePick,           ///< str spawnChoice -- what the title screen's picker
-                            ///< has selected, sent when it changes. Only the
-                            ///< Custom mode's news reads it: an apex there is
-                            ///< told to the flowers in it and to whoever has it
-                            ///< picked. Unanswered. (Version 127.)
+    SetTitlePick,           ///< str spawnChoice, u8 prestige. The current picker selection for
+                            ///< Custom news and cancelling a checkpoint on a biome change.
     DeleteChat,             ///< u64 messageId -- remove a received player message
                             ///< as an admin or chat moderator. (Version 130.)
     RefundSkill,            ///< u8 skillId, u8 tier -- refund this tier and its dependents

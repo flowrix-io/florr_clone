@@ -695,6 +695,7 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
     session.displayName = state.displayName;
     session.spawnChoice = state.spawnChoice;
     session.prestige = state.prestige;
+    session.checkpoint = state.checkpoint;
     session.trialFloor = 0;
     session.trialRealm = Realm::Overworld;
     session.adminArenaAdmitted = state.arenaAdmitted;
@@ -742,7 +743,7 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
             shReturnLease(session, &again);
             return;
         }
-        if (spawnPlayer(session) == NULL_ENTITY) {
+        if (spawnPlayer(session, state.how == FlowerState::How::Join) == NULL_ENTITY) {
             sendNotice(connection, net::NoticeSeverity::Bad, "Could not find a spawn point.");
             return;
         }
@@ -864,7 +865,10 @@ void GameServer::shReturnLease(Session& session, const FlowerState* onward) {
     w.f64(oracleWaitMillis(session.userId));
     w.f64(traderWaitMillis(session.userId));
     w.boolean(onward != nullptr);
-    if (onward != nullptr) onward->write(w);
+    if (onward != nullptr)
+        onward->write(w);
+    else
+        session.checkpoint.write(w);
     shSend(w);
     s.leased.erase(session.userId);
     database_.forgetProgress(session.userId);
@@ -1128,6 +1132,7 @@ FlowerState GameServer::shCapture(Session& session, FlowerState::How how) {
     state.displayName = session.displayName;
     state.spawnChoice = session.spawnChoice;
     state.prestige = session.prestige;
+    state.checkpoint = session.checkpoint;
     state.arenaAdmitted = session.adminArenaAdmitted;
     state.arenaReturn = session.adminArenaHasReturn;
     state.arenaReturnRealm = session.adminArenaReturnRealm;
@@ -1721,6 +1726,10 @@ void GameServer::shClientFrame(net::ConnectionId id, ByteReader& reader) {
             return;
         }
         onMessage(*client, reader);
+        // A title pick or Ready can follow LeaveGame in this very same read.
+        // Return the checkpoint before forwarding any of those lobby frames.
+        if (kind == net::ClientMessage::LeaveGame && !session->playing())
+            shReturnLease(*session, nullptr);
         return;
     }
     // The gateway's to answer. Everything sent before it has been carried

@@ -306,6 +306,8 @@ struct Session {
     /// the reaper sees it again every tick and needs to know it is done with
     /// it. Cleared when a new body is spawned.
     bool deathReported = false;
+    /// Remains on the session when the player returns to the title screen.
+    cluster::RunCheckpoint checkpoint;
 
     // -- abuse limits ------------------------------------------------------
     //

@@ -107,7 +107,10 @@ void GameServer::signInAs(Session& session, const std::string& userId, const std
     }
     releaseOnAccountChange(session, userId);
     replaceOtherSessions(session, userId, token);
-    if (session.userId != userId) session.receivedChat.clear();
+    if (session.userId != userId) {
+        session.receivedChat.clear();
+        session.checkpoint = {};
+    }
     session.userId = userId;
     session.username = username;
     session.petalSpinFraction = 1.0;
@@ -703,6 +706,7 @@ void GameServer::signOut(Session& session) {
     session.token.clear();
     session.receivedChat.clear();
     session.userId.clear();
+    session.checkpoint = {};
     // Both of these gate later messages -- `admin` unlocks the console
     // commands, `username` is who the chat and the guild take this connection
     // for -- so an anonymous session must not keep either.

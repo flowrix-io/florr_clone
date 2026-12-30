@@ -661,9 +661,18 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         }
         case net::ClientMessage::SetTitlePick: {
             std::string pick = reader.str();
-            // An id, never more: a spawn choice is a short word.
-            if (reader.ok() && pick.size() <= net::kMaxTitlePickLength)
-                session->titlePick = std::move(pick);
+            const bool prestige = reader.boolean();
+            if (!reader.ok() || pick.size() > net::kMaxTitlePickLength) break;
+            if (!session->playing() && session->checkpoint.origin) {
+                const MapData* map = worldMaps_.forRealm(session->checkpoint.origin->realm);
+                const SpawnChoice* door = worldMaps_.choice(pick);
+                const bool sameBiome =
+                    map && map->prestige() == prestige &&
+                    (door ? door->biome == map->biome()
+                          : (pick.empty() || pick == "default") && map->realm() == Realm::Overworld);
+                if (!sameBiome) session->checkpoint = {};
+            }
+            session->titlePick = std::move(pick);
             break;
         }
         case net::ClientMessage::Checkpoint:

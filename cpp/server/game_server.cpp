@@ -1566,6 +1566,9 @@ void GameServer::reapDead() {
         if (isPlayer) {
             if (session != nullptr) {
                 session->deathReported = true;
+                // Record the actual death before a corpse can move or be removed by Continue.
+                const Transform& fallen = world_.get<Transform>(e);
+                session->checkpoint.origin = RealmPoint{fallen.position, fallen.realm};
                 clearHelCorruption(*session);
                 // In the ring a death hands the run over to the killer before
                 // anything is written down.

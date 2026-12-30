@@ -245,8 +245,71 @@ bool tooManyMobsNearby(const std::vector<MobDisc>& mobs, Vec2 centre) {
     return false;
 }
 
+bool clearOfMobs(Vec2 point, const std::vector<MobDisc>* mobs) {
+    return !mobs || (!overlapsMob(*mobs, point, kPlayerBaseRadius) && !tooManyMobsNearby(*mobs, point));
+}
+
+// Close the outline and orient it so (dy, -dx) always points out of the band.
+std::vector<Vec2> clockwiseOutline(const MapElement& band) {
+    std::vector<Vec2> points = band.polygon;
+    if (points.empty()) {
+        const Rect& r = band.bounds;
+        points = {
+            {r.left(), r.top()}, {r.right(), r.top()}, {r.right(), r.bottom()}, {r.left(), r.bottom()}};
+    }
+    points.push_back(points.front());
+    double area = 0;
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        const Vec2 a = points[i - 1], b = points[i];
+        area += a.x * b.y - a.y * b.x;
+    }
+    if (area < 0) std::reverse(points.begin(), points.end());
+    return points;
+}
+
 /// How far off an edge still counts as on it, in world units.
 constexpr double kEdgeEpsilon = 1e-6;
+
+// Sample along the real outline of two bands, including concave polygons.
+// Time O(edges * neighbour edges * samples), constant extra space.
+template <class Visit>
+void visitCrossings(const std::vector<Vec2>& outline, const std::vector<Vec2>& neighbour, Vec2 origin,
+                    Visit visit) {
+    for (std::size_t i = 1; i < outline.size(); ++i) {
+        const Vec2 a = outline[i - 1], edge = outline[i] - a;
+        const double length = edge.length();
+        if (length <= kEdgeEpsilon) continue;
+        const Vec2 along = edge / length;
+        const Vec2 outward{along.y, -along.x};
+        const auto project = [&](Vec2 p) { return (p.x - a.x) * along.x + (p.y - a.y) * along.y; };
+        for (std::size_t j = 1; j < neighbour.size(); ++j) {
+            // Facing edges run in opposite directions. Intersect their
+            // spans along this edge, excluding mere corner contacts.
+            const Vec2 b = neighbour[j], c = neighbour[j - 1];
+            const double start = project(b), end = project(c);
+            const double lo = std::max(0.0, start), hi = std::min(length, end);
+            if (hi - lo <= kEdgeEpsilon) continue;
+
+            // Check the projection of the exit point first, then search the
+            // length of the crossing for a gap in walls or live mobs.
+            // Bound the work even for an edge drawn far beyond the map.
+            constexpr double maxSpan = 2 * kMaxTilesPerAxis * kTileSize;
+            const int steps =
+                static_cast<int>(std::ceil(std::min(hi - lo, maxSpan) / kPlayerBaseRadius));
+            for (int k = 0; k <= steps; ++k) {
+                const double s =
+                    k == 0 ? std::clamp(project(origin), lo, hi) : lo + (hi - lo) * (k - 0.5) / steps;
+                const Vec2 from = a + along * s;
+                const Vec2 to = b + (c - b) * ((s - start) / (end - start));
+                // Hand-drawn bands can leave a strip of unlabelled ground
+                // (half a tile in Computer). Use the middle of that strip.
+                const double gap = (to.x - from.x) * outward.x + (to.y - from.y) * outward.y;
+                if (gap < -kEdgeEpsilon || gap > kTileSize) continue;
+                visit(from, to, gap);
+            }
+        }
+    }
+}
 
 /// True when `at` lies on the segment a-b.
 /// Respond to the segment event.
@@ -707,6 +770,8 @@ void MapData::adopt(const Json& array) {
                 if (authored.isNumber()) {
                     element.difficulty = authored.asDouble();
                     element.hasDifficulty = true;
+                    element.checkpointLayer = value["checkpointLayer"].asInt();
+                    element.checkpoint = value["checkpoint"].asBool();
                 } else {
                     contentWarning("[map] a spawn object's `difficulty` is not a number; the band "
                                    "was read as a mob region\n");
@@ -941,12 +1006,83 @@ bool MapData::findOpenPoint(const MapElement& area, Rng& rng, const Terrain& ter
         // the body sits in, then the mob it would be sitting inside, then the
         // crowd around it.
         if (bodyInsideWall(terrain, candidate, kPlayerBaseRadius, realm_)) continue;
-        if (mobs && overlapsMob(*mobs, candidate, kPlayerBaseRadius)) continue;
-        if (mobs && tooManyMobsNearby(*mobs, candidate)) continue;
+        if (!clearOfMobs(candidate, mobs)) continue;
         out = candidate;
         return true;
     }
     return false;
+}
+
+std::optional<Vec2> MapData::checkpointSpawn(Vec2 origin, const Terrain& terrain,
+                                             const std::vector<MobDisc>* mobs) const {
+    // The first ground band in map order owns an overlap. A singular hunt
+    // overlaid on it is a creature's range, not a different zone.
+    const auto groundAt = [&](Vec2 point) {
+        return std::find_if(elements_.begin(), elements_.end(), [&](const MapElement& band) {
+            return band.isSpawnBand() && !band.singular && band.contains(point);
+        });
+    };
+    const auto source = groundAt(origin);
+    if (source == elements_.end() || !source->checkpointLayer) return std::nullopt;
+
+    // An exact match uses the actual exit band, even if the same difficulty
+    // also occurs elsewhere. Beyond a checkpoint, use the highest one reached.
+    double level = -1;
+    for (const MapElement& band : elements_) {
+        if (band.checkpoint && !band.singular && band.checkpointLayer == source->checkpointLayer &&
+            band.difficulty <= source->difficulty)
+            level = std::max(level, band.difficulty);
+    }
+    if (level < 0) return std::nullopt;
+    std::optional<Vec2> nearest;
+    for (const MapElement& here : elements_) {
+        if (!here.checkpoint || here.singular || here.checkpointLayer != source->checkpointLayer ||
+            here.difficulty != level || (source->checkpoint && &here != &*source))
+            continue;
+        // The next lower difficulty must actually border this zone. A higher
+        // number on a remote island (e.g. Jungle's termite nest) is irrelevant.
+        const auto outline = clockwiseOutline(here);
+        std::optional<Vec2> best;
+        double below = -1, bestDistance = std::numeric_limits<double>::infinity();
+        for (const MapElement& other : elements_) {
+            if (!other.isSpawnBand() || other.singular ||
+                other.checkpointLayer != here.checkpointLayer || other.difficulty < 0 ||
+                other.difficulty >= here.difficulty || other.difficulty < below)
+                continue;
+            const auto neighbour = clockwiseOutline(other);
+            visitCrossings(outline, neighbour, origin, [&](Vec2 from, Vec2 to, double gap) {
+                const Vec2 point = (from + to) * 0.5;
+                const double d = distanceSq(point, origin);
+                if (other.difficulty == below && d >= bestDistance) return;
+                if (!(terrain.clampInside(point, kPlayerBaseRadius, realm_) == point) ||
+                    terrain.segmentBlocked(from, to, realm_) ||
+                    bodyInsideWall(terrain, point, kPlayerBaseRadius, realm_))
+                    return;
+                // Only bridge unmarked ground. A narrow third zone between the
+                // outlines is an intervening neighbour, even when it is walkable.
+                if (gap > kEdgeEpsilon) {
+                    const int steps = static_cast<int>(std::ceil(gap / kPlayerBaseRadius));
+                    for (int i = 0; i < steps; ++i) {
+                        const Vec2 at = from + (to - from) * ((i + 0.5) / steps);
+                        if (groundAt(at) != elements_.end()) return;
+                    }
+                }
+
+                // A crowd can close a crossing, but cannot change which
+                // difficulty is immediately below this one.
+                if (other.difficulty > below) {
+                    below = other.difficulty;
+                    bestDistance = std::numeric_limits<double>::infinity();
+                    best.reset();
+                }
+                if (!clearOfMobs(point, mobs)) return;
+                bestDistance = d;
+                best = point;
+            });
+        }
+        if (best && (!nearest || bestDistance < distanceSq(*nearest, origin))) nearest = best;
+    }
+    return nearest;
 }
 
 // Get the default spawn.

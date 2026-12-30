@@ -142,6 +142,11 @@ struct MapElement {
     double difficulty = 0.0;
     bool hasDifficulty = false;
 
+    /// Nonzero for bands on a layer with checkpoint_levels. Only marked
+    /// difficulties offer a checkpoint, and both sides must share a layer.
+    int checkpointLayer = 0;
+    bool checkpoint = false;
+
     /// What this shape spawns, as weighted rows of group names and mob ids.
     /// Empty on a band means "whatever the region under it says".
     std::vector<ZoneMobEntry> mobDistribution;
@@ -594,6 +599,10 @@ class MapData {
     /// Time O(T), space O(S) (including findOpenPoint()).
     bool spawnInElement(const MapElement&, Rng&, const Terrain&, Vec2& out,
                         const std::vector<MobDisc>* mobs = nullptr) const;
+
+    /// The nearest safe entrance to the highest checkpoint reached at death or exit.
+    std::optional<Vec2> checkpointSpawn(Vec2 origin, const Terrain&,
+                                        const std::vector<MobDisc>* mobs = nullptr) const;
 
     /// A standard-size portal placed in the world while the game is running.
     struct Portal {

@@ -1294,7 +1294,7 @@ class GameServer : public net::TransportHandler {
     /// temporary admin grant, lent for one life, dropped. Nothing for a
     /// session with no body. Keyed on the body rather than on playing(), and
     /// saving only a Playing session's (spawnPlayer says why). handleLeave is
-    /// this plus the profile that tells the client where it is now. A login,
+    /// the voluntary exit that also records a checkpoint and sends a profile. A login,
     /// a registration or a resume that arrives on a socket still in the world
     /// calls it before the incoming account is installed: the stage drops
     /// back to signed-in there, and a body left standing would belong to no
@@ -3191,7 +3191,8 @@ class GameServer : public net::TransportHandler {
     // -- lifecycle ---------------------------------------------------------
     // Spawn the player.
     // Time O(bytes + T), space O(S).
-    Entity spawnPlayer(Session&);
+    Entity spawnPlayer(Session&, bool fromTitle = false);
+    std::optional<RealmPoint> checkpointForJoin(const Session&, Realm chosenRealm) const;
     /// Assembles one player body in `realm` at `position` and writes the
     /// account onto it. Everything spawnPlayer does EXCEPT choosing where to
     /// stand, settling the session's realm and starting an arena run -- which

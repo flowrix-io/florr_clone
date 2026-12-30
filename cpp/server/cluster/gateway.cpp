@@ -1375,6 +1375,7 @@ void GameServer::gwJoin(Session& session, double viewWidth, double viewHeight) {
     Session::Elsewhere& e = session.elsewhere;
     e.entering = std::make_unique<FlowerState>();
     e.entering->how = FlowerState::How::Join;
+    e.entering->checkpoint = session.checkpoint;
     e.entering->trialFloor = session.trialFloor;
     e.entering->viewWidth = viewWidth;
     e.entering->viewHeight = viewHeight;
@@ -1482,6 +1483,8 @@ void GameServer::gwDispatch(Session& session) {
     w.f64(traderWaitMillis(session.userId));
     state.write(w);
     gwSend(slot, w);
+    // Only the simulation owns the pending checkpoint until it returns the lease.
+    session.checkpoint = {};
     g.leases[session.userId] = std::move(lease);
     e.entering.reset();
     gwDrainHeld(session.connection);
@@ -2448,7 +2451,10 @@ void GameServer::gwLeaseReturned(int slot, ByteReader& reader) {
     const double trader = reader.f64();
     const bool onward = reader.boolean();
     FlowerState state;
-    if (onward) state = FlowerState::read(reader);
+    if (onward)
+        state = FlowerState::read(reader);
+    else
+        state.checkpoint = cluster::RunCheckpoint::read(reader);
     if (!reader.ok()) return;
     gwTakeRow(userId, id, slot, ack, std::move(row));
     gwNoteTaken(slot, seq);
@@ -2470,8 +2476,9 @@ void GameServer::gwLeaseReturned(int slot, ByteReader& reader) {
             e.entering = std::make_unique<FlowerState>(std::move(state));
             e.enteringSinceMillis = monotonicMillis();
         } else {
-            // Out of the world: back to the title screen, which is this
-            // server's to show.
+            // Leaving returns the checkpoint and retry count to the gateway.
+            // The next Ready can be sent to a different simulation server.
+            session->checkpoint = state.checkpoint;
             gwRedirect(*session, 0);
         }
     }

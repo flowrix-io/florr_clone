@@ -139,6 +139,38 @@ Json propertiesOf(const Json& node) {
     return out;
 }
 
+// Tiled can store a single float directly. For multiple levels use a
+// string such as "67, 85, 100". Also accept an exported numeric array.
+std::vector<double> checkpointLevels(const Json& layer, const std::string& path) {
+    std::vector<double> levels;
+    const auto add = [&](const Json& item) {
+        const double level = item.asDouble(-1.0);
+        if (level >= 0 && std::isfinite(level)) {
+            levels.push_back(level);
+        } else {
+            contentWarning("[map] %s: invalid difficulty in checkpoint_levels, ignored\n",
+                           path.c_str());
+        }
+    };
+    for (const Json& property : layer["properties"].items()) {
+        if (property["name"].asString() != "checkpoint_levels") continue;
+        Json values = property["value"];
+        if (values.isString()) {
+            const std::string text = values.asString();
+            const auto first = text.find_first_not_of(" \t\r\n");
+            if (first == std::string::npos) continue;
+            values = Json::parseOrNull(text[first] == '[' ? text : "[" + text + "]");
+        }
+        if (values.isArray()) {
+            for (const Json& value : values.items())
+                add(value);
+        } else {
+            add(values);
+        }
+    }
+    return levels;
+}
+
 /// One tile layer's cells, as raw gids.
 ///
 /// Tiled writes a layer as a plain array of numbers or as base64. Compressed
@@ -918,12 +950,18 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
     }
 
     // -- annotations --------------------------------------------------------
+    int spawnLayer = 0;
     for (const auto& spec : kObjectLayers) {
         for (const Json* layerPtr : allLayers) {
             const Json& layer = *layerPtr;
             if (layer["type"].asString() != "objectgroup") continue;
             const std::string layerName = layer["name"].asString();
             if (layerName != spec.layer) continue;
+            std::vector<double> levels;
+            if (layerName == "spawns") {
+                levels = checkpointLevels(layer, path);
+                ++spawnLayer;
+            }
             for (const Json& object : layer["objects"].items()) {
                 if (!object.isObject()) continue;
                 const std::string kind = classOf(object);
@@ -983,6 +1021,12 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
 
                 Json element = Json::object();
                 element.set("type", spec.kind);
+                if (!levels.empty()) {
+                    element.set("checkpointLayer", spawnLayer);
+                    const double difficulty = custom["difficulty"].asDouble(-1.0);
+                    if (std::find(levels.begin(), levels.end(), difficulty) != levels.end())
+                        element.set("checkpoint", true);
+                }
                 element.set("x", object["x"].asDouble());
                 element.set("y", object["y"].asDouble());
                 element.set("width", object["width"].asDouble());

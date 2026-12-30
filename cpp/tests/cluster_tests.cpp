@@ -414,6 +414,8 @@ TEST(a_flower_state_survives_the_link) {
     s.realm = static_cast<Realm>(5);
     s.position = {1234.5678901, 99999.125};
     s.spawnChoice = "desert:1";
+    s.checkpoint.used = 1;
+    s.checkpoint.origin = RealmPoint{{111, 222}, s.realm};
     s.health = 0.375;
     s.inputSequence = 77;
     s.ring.push_back({3, 4, true, 1250.0, 0.5, {10.f, 0.f}});
@@ -427,6 +429,9 @@ TEST(a_flower_state_survives_the_link) {
     CHECK(back.how == s.how && back.realm == s.realm);
     CHECK_EQ(back.position.x, s.position.x);
     CHECK_EQ(back.spawnChoice, s.spawnChoice);
+    CHECK_EQ(back.checkpoint.used, 1);
+    CHECK(back.checkpoint.origin && back.checkpoint.origin->realm == s.realm &&
+          back.checkpoint.origin->position == s.checkpoint.origin->position);
     CHECK_EQ(back.ring.size(), std::size_t{1});
     CHECK_EQ(back.ring[0].reloadLeft, 1250.0);
     CHECK_EQ(back.ring[0].terminalForm, 27u);
@@ -636,6 +641,58 @@ TEST(a_craft_and_a_purchase_back_to_back_spend_the_same_bag_once) {
     CHECK_EQ(stacked(alice, "rose", Rarity::Common), owned(c, "alice", "petal_rose", Rarity::Common));
     CHECK_NEAR(garden.world().get<PlayerProgress>(GameServerPeer::bodyOf(garden, "alice")).stars,
                row->stars, 0.5);
+}
+
+TEST(checkpoint_survives_continue_and_abandon_game_through_the_gateway) {
+    Cluster c("cluster-checkpoint", 2, seedTwo);
+    NetClient alice;
+    CHECK(c.ready && c.signIn(alice, "alice"));
+    CHECK(c.join(alice, {}, "computer"));
+    const Realm realm = c.realm("computer");
+    const MapData* map = c.gateway.worldMaps().forRealm(realm);
+    CHECK(map != nullptr);
+    if (!map) return;
+    const auto& bands = map->elements();
+    const auto band = std::find_if(bands.begin(), bands.end(), [](const MapElement& zone) {
+        return zone.isSpawnBand() && zone.checkpoint;
+    });
+    CHECK(band != bands.end());
+    if (band == bands.end()) return;
+    Rng rng{1337};
+    Vec2 origin;
+    CHECK(map->spawnInElement(*band, rng, c.gateway.terrain(), origin));
+    const auto crossing = map->checkpointSpawn(origin, c.gateway.terrain());
+    CHECK(crossing);
+    if (!crossing) return;
+
+    for (int attempt = 1; attempt <= 4; ++attempt) {
+        GameServer* host = c.serverFor("computer");
+        CHECK(host != nullptr);
+        if (!host) return;
+        World& world = host->world();
+        const Entity body = GameServerPeer::bodyOf(*host, "alice");
+        world.get<Transform>(body).position = origin;
+        // A death, then two live exits. Both paths share the two returns.
+        if (attempt == 1) {
+            world.get<Health>(body).current = 0;
+            world.add<Dead>(body, Dead{});
+            CHECK(c.stepUntil({&alice}, [&] { return alice.dead(); }));
+        }
+        alice.leaveGame();
+        if (attempt == 4) {
+            // Switching immediately after abandoning may share a packet with LeaveGame.
+            alice.setTitlePick("garden");
+            alice.setTitlePick("computer");
+        }
+        CHECK(c.stepUntil({&alice}, [&] { return c.gateway.leaseCount() == 0; }));
+        CHECK(c.join(alice, {}, "computer"));
+        CHECK(c.stepUntil({&alice}, [&] { return alice.selfPlaced(); }));
+        const Vec2 arrival = alice.view().self().position;
+        if (attempt <= 2)
+            CHECK(distance(arrival, *crossing) < kTileSize);
+        else
+            CHECK(map->playerSpawn("computer")->contains(arrival));
+    }
 }
 
 // Check that a pad to another servers biome carries the flower across.

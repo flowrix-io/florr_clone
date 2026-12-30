@@ -232,7 +232,7 @@ void GameServer::handleJoin(Session& session, net::Connection& connection, ByteR
         return;
     }
 
-    const Entity entity = spawnPlayer(session);
+    const Entity entity = spawnPlayer(session, true);
     if (entity == NULL_ENTITY) {
         sendNotice(connection, net::NoticeSeverity::Bad, "Could not find a spawn point.");
         return;
@@ -275,6 +275,12 @@ void GameServer::welcomeIntoWorld(Session& session, net::Connection& connection)
 void GameServer::handleLeave(Session& session, net::Connection& connection) {
     if (!session.playing()) return;
     if (leaveTrial(session)) return;
+    // Abandon Game uses the active body's position before it is removed.
+    // Continue keeps the original death position, even if the corpse moved.
+    if (!session.checkpoint.origin) {
+        if (const Transform* at = world_.tryGet<Transform>(session.entity))
+            session.checkpoint.origin = RealmPoint{at->position, at->realm};
+    }
     leaveWorld(session);
     sendProfile(session, connection);
 }
@@ -427,6 +433,7 @@ void GameServer::onPlayerRevived(Entity revived, Entity reviver) {
     // time: without it the next death is silent and the player is left standing
     // as a corpse nobody told them about.
     session->deathReported = false;
+    session->checkpoint.origin.reset();
     net::Connection* connection = listener_.find(session->connection);
     if (connection == nullptr) return;
 
@@ -449,9 +456,33 @@ void GameServer::onPlayerRevived(Entity revived, Entity reviver) {
     connection->send(w);
 }
 
+// Ready may use a checkpoint only in the same biome. Check the live
+// population now, since the player can spend any amount of time in the lobby.
+std::optional<RealmPoint> GameServer::checkpointForJoin(const Session& session,
+                                                        Realm chosenRealm) const {
+    const auto& checkpoint = session.checkpoint;
+    if (!checkpoint.origin || checkpoint.used >= cluster::RunCheckpoint::kLimit ||
+        session.trialFloor > 0 || helConfinementRemaining(session) > 0)
+        return std::nullopt;
+    const RealmPoint origin = *checkpoint.origin;
+    const MapData* map = worldMaps_.forRealm(origin.realm);
+    if (!map || biomeOfRealm(origin.realm) != biomeOfRealm(chosenRealm)) return std::nullopt;
+    // Avoid a second population scan on maps with only ordinary spawns.
+    const auto& elements = map->elements();
+    if (std::none_of(elements.begin(), elements.end(),
+                     [](const MapElement& band) { return band.checkpoint; }))
+        return std::nullopt;
+
+    std::vector<MobDisc> blockers;
+    collectSpawnBlockers(origin.realm, blockers);
+    const auto point = map->checkpointSpawn(origin.position, *terrain_, &blockers);
+    if (!point) return std::nullopt;
+    return RealmPoint{*point, origin.realm};
+}
+
 // Spawn the player.
 // Time O(bytes + T), space O(S).
-Entity GameServer::spawnPlayer(Session& session) {
+Entity GameServer::spawnPlayer(Session& session, bool fromTitle) {
     session.marketAccess = false;
     // A fresh body is a new life; a shard Walk restores the same life instead.
     clearHelCorruption(session);
@@ -504,8 +535,13 @@ Entity GameServer::spawnPlayer(Session& session) {
             realm = heldRealm;
         }
     }
+    const auto checkpoint =
+        fromTitle && !resume.held() ? checkpointForJoin(session, realm) : std::nullopt;
     Vec2 spawn;
-    if (resume.held()) {
+    if (checkpoint) {
+        realm = checkpoint->realm;
+        spawn = checkpoint->position;
+    } else if (resume.held()) {
         // On floor even if the map was edited under the spot.
         const Vec2 left = terrain_->settled(Vec2{resume.x, resume.y}, realm);
         spawn = terrain_->findOpenSpawn(rng_, left, kTileSize, realm);
@@ -586,6 +622,8 @@ Entity GameServer::spawnPlayer(Session& session) {
     session.lastBodyUserId.clear();
     // A fresh body has a death of its own still to announce.
     session.deathReported = false;
+    session.checkpoint.origin.reset();
+    session.checkpoint.used = checkpoint ? session.checkpoint.used + 1 : 0;
     // And a fresh life owes nothing to the last one's losses: a splitter on
     // the bar cuts this body in two on the next tick.
     session.splitReadyAtMillis = 0;
