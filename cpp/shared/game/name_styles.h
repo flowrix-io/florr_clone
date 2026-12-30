@@ -117,6 +117,15 @@ inline constexpr NameStyle kNameStyles[] = {
     {"infinite_500", NameEffect::Pulse, 0x54B8FFu, 0xC3A0FFu},
     {"infinite_1000", NameEffect::Shimmer, 0x986FFFu, 0xAEFFEAu},
     {"infinite_5000", NameEffect::Rainbow, 0xAEFFEAu, 0xFFFFFFu, 0x352064u},
+    {"afk_25", NameEffect::Pulse, 0x8C929Cu, 0xD8DCE2u},
+    {"afk_close_call", NameEffect::Duo, 0xFF5E5Eu, 0xFFE763u},
+    {"afk_100", NameEffect::Shimmer, 0x6A707Cu, 0xE2E6ECu, 0x1E2128u},
+    {"eternal_1000", NameEffect::Pulse, 0xFFFFFFu, 0xFFE27Au, 0x6E5A1Cu},
+    {"eternal_2500", NameEffect::Shimmer, 0xFFD24Au, 0xFFFFFFu, 0x4A3A0Au},
+    {"og", NameEffect::Solid, 0xD9C38Eu, 0xFFFFFFu, 0x3E3018u},
+    {"joined_2026", NameEffect::Duo, 0x7FD4FFu, 0xFFFFFFu, 0x0E3A52u},
+    {"unlisted_petal", NameEffect::Shimmer, 0xB07CFFu, 0xFFFFFFu, 0x22104Au},
+    {"undropped_petal", NameEffect::Rainbow, 0x161616u, 0xFFFFFFu, 0x000000u},
 };
 
 inline constexpr int kNameStyleCount = static_cast<int>(sizeof(kNameStyles) / sizeof(kNameStyles[0]));

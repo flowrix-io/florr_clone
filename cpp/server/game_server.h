@@ -57,6 +57,7 @@ class CombatSystem;
 class SpawnSystem;
 class ModeSpawner;
 class LootSystem;
+struct AchievementStats;
 class NpcSystem;
 class DungeonSystem;
 struct UniversalDamageLedger;
@@ -1985,6 +1986,10 @@ class GameServer : public net::TransportHandler {
     /// Send the achievements.
     /// Time O(T), space O(S) (including findProgress() and achievementStats()).
     void sendAchievements(Session&, net::Connection&);
+    /// The record's achievement figures, with what the row does not keep --
+    /// the join date, the clock, the odd-petal tables -- filled in.
+    /// achievements.cpp.
+    AchievementStats achievementStatsFor(const Session&, const PlayerRecord&) const;
     /// Records a complete, unclaimed achievement's claim, which unlocks its
     /// name style, and wears that style if the account wears none.
     /// Handle the request for the achievement reward.

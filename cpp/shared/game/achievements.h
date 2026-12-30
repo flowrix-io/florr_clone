@@ -89,6 +89,21 @@ enum class AchievementGoal : std::uint8_t {
     /// goal existed (kBestCraftKey in server/achievements.h).
     CraftedAtRarity,
     InfiniteZones,       ///< new zones explored in Infinite
+    AfkDespawns,         ///< times sent to the title screen by a failed AFK check
+    /// 1 once an AFK check has been passed in its last two seconds.
+    AfkCloseCall,
+    /// 1 for an account with no join date (made before the rework), from
+    /// Jan 1 of `year` + 1 on.
+    NoJoinDate,
+    /// 1 for an account that joined in `year` or before, or has no join date,
+    /// from Jan 1 of `year` + 1 on.
+    JoinedByYear,
+    /// 1 while holding a petal no game mob names as a drop
+    /// (DropTables::namedDrop). The starter Basic and admin petals never count.
+    UnlistedPetal,
+    /// 1 while holding a petal nothing drops at all (DropTables::dropsAnywhere),
+    /// or an NPC's egg however it came.
+    UndroppedPetal,
 };
 
 struct AchievementDef {
@@ -107,6 +122,13 @@ struct AchievementDef {
     /// heading. Not counted by AchievementsClaimed either, so the
     /// completionist never needs it and can never be reached through it.
     bool secret = false;
+    /// NoJoinDate / JoinedByYear: the year the goal is about. The row opens on
+    /// Jan 1 of the year after.
+    int year = 0;
+    /// The achievement-only Impossible tier, above Universal: drawn under its
+    /// own heading and colour (achievementTierLabel / achievementTierColor).
+    /// Always secret, and nothing to work towards -- you have it or you don't.
+    bool impossible = false;
 };
 
 /// Every achievement, in the order the wire carries them (the panel sorts its
@@ -207,7 +229,7 @@ inline constexpr AchievementDef kAchievements[] = {
     {"kill_apex", "Apex Predator", "Kill an Apex mob.", Rarity::Apex, AchievementDifficulty::Insane,
      AchievementGoal::KillsAtRarity, 1, Rarity::Apex},
     {"completionist", "Completionist", "Claim every other achievement.", Rarity::Apex,
-     AchievementDifficulty::Insane, AchievementGoal::AchievementsClaimed, 50},
+     AchievementDifficulty::Insane, AchievementGoal::AchievementsClaimed, 51},
 
     // --- Secret (Universal) ---------------------------------------------------
     {"apex_500", "Beyond the Apex", "Kill 500 Apex mobs.", Rarity::Universal,
@@ -235,6 +257,27 @@ inline constexpr AchievementDef kAchievements[] = {
     {"infinite_5000", "Beyond the Horizon",
      "Be first to discover 5,000 zones in Infinite with Exploring on.", Rarity::Eternal,
      AchievementDifficulty::Insane, AchievementGoal::InfiniteZones, 5000},
+    {"afk_25", "AFK", "Get sent back by the AFK check 25 times.", Rarity::Mythic,
+     AchievementDifficulty::Hard, AchievementGoal::AfkDespawns, 25, Rarity::Common, "", true},
+    {"afk_close_call", "Close One", "Pass an AFK check in its last two seconds.", Rarity::Ultra,
+     AchievementDifficulty::Normal, AchievementGoal::AfkCloseCall, 1, Rarity::Common, "", true},
+    {"afk_100", "AFK Master", "Get sent back by the AFK check 100 times.", Rarity::Super,
+     AchievementDifficulty::Expert, AchievementGoal::AfkDespawns, 100, Rarity::Common, "", true},
+    {"eternal_1000", "Hoarder", "Hold 1,000 Eternal petals or better.", Rarity::Apex,
+     AchievementDifficulty::Insane, AchievementGoal::PetalAtRarity, 1000, Rarity::Eternal},
+    {"eternal_2500", "Mega-save", "Hold 2,500 Eternal petals or better.", Rarity::Universal,
+     AchievementDifficulty::Insane, AchievementGoal::PetalAtRarity, 2500, Rarity::Eternal, "", true},
+    {"og", "OG", "Play the game before the rework.", Rarity::Universal,
+     AchievementDifficulty::Insane, AchievementGoal::NoJoinDate, 1, Rarity::Common, "", true, 2026,
+     true},
+    {"joined_2026", "2026", "Play the game in 2026.", Rarity::Universal, AchievementDifficulty::Insane,
+     AchievementGoal::JoinedByYear, 1, Rarity::Common, "", true, 2026, true},
+    {"unlisted_petal", "What???", "Hold a petal that no mob lists as a drop.", Rarity::Universal,
+     AchievementDifficulty::Insane, AchievementGoal::UnlistedPetal, 1, Rarity::Common, "", true, 0,
+     true},
+    {"undropped_petal", "?????", "Hold a petal that nothing drops at all.", Rarity::Universal,
+     AchievementDifficulty::Insane, AchievementGoal::UndroppedPetal, 1, Rarity::Common, "", true, 0,
+     true},
 };
 
 inline constexpr int kAchievementCount =
@@ -274,8 +317,25 @@ constexpr double completionistTarget() {
 static_assert(achievement_detail::completionistTarget() == achievement_detail::publicCount() - 1,
               "completionist must count every other non-secret achievement");
 
+/// The achievement-only tier above Universal (AchievementDef::impossible).
+inline constexpr const char* kImpossibleLabel = "Impossible";
+inline constexpr std::uint32_t kImpossibleColor = 0x161616u;
+
+/// The heading a row is listed under: its rarity, or Impossible.
+inline constexpr const char* achievementTierLabel(const AchievementDef& def) {
+    return def.impossible ? kImpossibleLabel : rarityLabel(def.rarity);
+}
+/// The colour a row's card and heading are drawn in.
+inline constexpr std::uint32_t achievementTierColor(const AchievementDef& def) {
+    return def.impossible ? kImpossibleColor : rarityColor(def.rarity);
+}
+/// Where the row's tier sorts: Impossible after every rarity.
+inline constexpr int achievementTierRank(const AchievementDef& def) {
+    return def.impossible ? kRarityCount : rarityIndex(def.rarity);
+}
+
 /// Every row's index, in the order the panel lists them: by rarity, Common
-/// first, then by difficulty, then in table order.
+/// first (Impossible last), then by difficulty, then in table order.
 /// Get the achievement display order.
 /// Time O(items log items), space O(items).
 inline const std::vector<int>& achievementDisplayOrder() {
@@ -290,7 +350,8 @@ inline const std::vector<int>& achievementDisplayOrder() {
         std::stable_sort(out.begin(), out.end(), [](int a, int b) {
             const AchievementDef& x = kAchievements[a];
             const AchievementDef& y = kAchievements[b];
-            if (x.rarity != y.rarity) return rarityIndex(x.rarity) < rarityIndex(y.rarity);
+            if (achievementTierRank(x) != achievementTierRank(y))
+                return achievementTierRank(x) < achievementTierRank(y);
             return static_cast<int>(x.difficulty) < static_cast<int>(y.difficulty);
         });
         return out;

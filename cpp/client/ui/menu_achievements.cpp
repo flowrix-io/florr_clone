@@ -218,6 +218,8 @@ bool rowHidden(const AchievementDef& def, RowState state) {
 struct Item {
     bool heading = false;
     Rarity rarity = Rarity::Common;
+    /// The achievement-only Impossible tier, drawn in place of `rarity`.
+    bool impossible = false;
     int index = -1;
     RowState state = RowState::InProgress;
     std::vector<std::string> lines;
@@ -327,25 +329,29 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         }
         bool any = false;
         Rarity current = Rarity::Common;
+        bool currentImpossible = false;
         for (const int i : achievementDisplayOrder()) {
             const AchievementDef& def = kAchievements[i];
             const RowState s = stateOf(i);
             if (rowHidden(def, s)) continue;
             if (hideClaimed_ && s == RowState::Claimed) continue;
-            if (!any || def.rarity != current) {
+            if (!any || def.rarity != current || def.impossible != currentImpossible) {
                 Item heading;
                 heading.heading = true;
                 heading.rarity = def.rarity;
+                heading.impossible = def.impossible;
                 heading.top = contentHeight;
                 heading.height = kHeadingHeight;
                 contentHeight += heading.height;
                 items.push_back(std::move(heading));
                 current = def.rarity;
+                currentImpossible = def.impossible;
                 any = true;
             }
             Item card;
             card.index = i;
             card.rarity = def.rarity;
+            card.impossible = def.impossible;
             card.state = s;
             card.lines = wrapWords(def.description, kDescSize, textWidth);
             if (card.lines.empty()) card.lines.emplace_back();
@@ -474,10 +480,11 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     for (const Item& item : items) {
         const Rect card = cardRect(item);
         if (card.bottom() < view.y || card.y > view.bottom()) continue;
-        const std::uint32_t tier = rarityColor(item.rarity);
+        const std::uint32_t tier = item.impossible ? kImpossibleColor : rarityColor(item.rarity);
 
         if (item.heading) {
-            ruledHeading(canvas, rarityLabel(item.rarity), view.x, listWidth,
+            ruledHeading(canvas, item.impossible ? kImpossibleLabel : rarityLabel(item.rarity),
+                         view.x, listWidth,
                          card.y + kHeadingHeight * 0.5, tier, skin.border);
             continue;
         }

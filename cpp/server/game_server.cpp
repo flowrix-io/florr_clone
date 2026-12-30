@@ -43,6 +43,7 @@
 #include "shared/ecs/components/universal.h"
 #include "shared/game/afk_check.h"
 #include "shared/ecs/components/replication.h"
+#include "server/achievements.h"
 #include "server/text.h"
 #include <cctype>
 #include "server/game_server.h"
@@ -1862,6 +1863,8 @@ void GameServer::stepAfkChecks(double nowMillis) {
         if (watch.id != 0 && nowMillis >= watch.deadlineMillis) {
             // Out of time: back to the title screen, as an admin's kick.
             watch.id = 0;
+            recordAfkDespawn(database_.progress(session.userId));
+            database_.markDirty();
             leaveWorld(session);
             ByteWriter w;
             w.u8(static_cast<std::uint8_t>(net::ServerMessage::LeftWorld));
@@ -1986,6 +1989,14 @@ bool GameServer::handleAfkAnswer(Session& session, net::Connection& connection,
     const std::vector<afk_check::Point> points = afk_check::decodePoints(rest.substr(space + 1));
     const bool inTime = clockMillis_ - watch.sentMillis >= afk_check::kFastestMillis;
     if (id == std::to_string(watch.id) && inTime && afk_check::judge(watch.path, points)) {
+        // The countdown the player saw ends kGraceSeconds before the deadline;
+        // passing with two seconds or less of it left is a close call.
+        const double shownLeftMillis =
+            watch.deadlineMillis - afk_check::kGraceSeconds * 1000.0 - clockMillis_;
+        if (watch.shown && shownLeftMillis <= 2000.0) {
+            recordAfkCloseCall(database_.progress(session.userId));
+            database_.markDirty();
+        }
         watch.id = 0;
         sendNotice(connection, net::NoticeSeverity::Info, std::string(afk_check::kTag) + "done");
         sendNotice(connection, net::NoticeSeverity::Good, "AFK check passed.");

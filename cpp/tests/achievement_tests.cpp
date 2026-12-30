@@ -66,9 +66,12 @@ TEST(every_achievement_has_a_unique_id_a_target_and_a_real_mob) {
     for (int r = rarityIndex(Rarity::Common); r <= rarityIndex(Rarity::Apex); ++r) {
         CHECK(rarities.count(r) == 1);
     }
-    // Universal is the secret rung, and only the secret rung.
+    // Universal is only ever secret, and every Impossible row is too.
     CHECK(rarities.count(rarityIndex(Rarity::Universal)) == 0);
-    CHECK(secretRarities.size() == 1 && secretRarities.count(rarityIndex(Rarity::Universal)) == 1);
+    CHECK(secretRarities.count(rarityIndex(Rarity::Universal)) == 1);
+    for (const AchievementDef& a : kAchievements) {
+        if (a.impossible) CHECK(a.secret);
+    }
     CHECK(rarities.count(rarityIndex(Rarity::Admin)) == 0);
     CHECK_EQ(achievementIndex("no_such_achievement"), -1);
 }
@@ -82,11 +85,48 @@ TEST(the_panel_lists_achievements_by_rarity_then_difficulty) {
     for (std::size_t n = 1; n < order.size(); ++n) {
         const AchievementDef& before = kAchievements[order[n - 1]];
         const AchievementDef& after = kAchievements[order[n]];
-        CHECK(rarityIndex(before.rarity) <= rarityIndex(after.rarity));
-        if (before.rarity == after.rarity) CHECK(before.difficulty <= after.difficulty);
+        CHECK(achievementTierRank(before) <= achievementTierRank(after));
+        if (achievementTierRank(before) == achievementTierRank(after))
+            CHECK(before.difficulty <= after.difficulty);
     }
     CHECK(kAchievements[order.front()].rarity == Rarity::Common);
-    CHECK(kAchievements[order.back()].rarity == Rarity::Universal);
+    CHECK(kAchievements[order.back()].impossible);
+}
+
+// The AFK goals count off the record; the join-date goals open on Jan 1 of
+// the year after theirs and read the account's join date.
+TEST(afk_and_join_date_achievements) {
+    PlayerRecord record;
+    for (int i = 0; i < 24; ++i) recordAfkDespawn(record);
+    CHECK(!achievementComplete(def("afk_25"), achievementStats(record)));
+    recordAfkDespawn(record);
+    CHECK(achievementComplete(def("afk_25"), achievementStats(record)));
+    CHECK(!achievementComplete(def("afk_close_call"), achievementStats(record)));
+    recordAfkCloseCall(record);
+    CHECK(achievementComplete(def("afk_close_call"), achievementStats(record)));
+
+    constexpr std::int64_t kDay = 86400000LL;
+    constexpr std::int64_t k2027 = 20819 * kDay; // 2027-01-01T00:00Z
+    AchievementContext context;
+    context.nowMillis = k2027 - 1;
+    context.createdAtMillis = 0;
+    // Not open yet on the last moment of 2026.
+    CHECK(!achievementComplete(def("og"), achievementStats(record, context)));
+    CHECK(!achievementComplete(def("joined_2026"), achievementStats(record, context)));
+    context.nowMillis = k2027;
+    CHECK(achievementComplete(def("og"), achievementStats(record, context)));
+    CHECK(achievementComplete(def("joined_2026"), achievementStats(record, context)));
+    // Joined in 2026: no OG, but 2026.
+    context.createdAtMillis = k2027 - 30 * kDay;
+    CHECK(!achievementComplete(def("og"), achievementStats(record, context)));
+    CHECK(achievementComplete(def("joined_2026"), achievementStats(record, context)));
+    // Joined in 2027: neither.
+    context.createdAtMillis = k2027 + kDay;
+    CHECK(!achievementComplete(def("joined_2026"), achievementStats(record, context)));
+    // An account that was not looked up completes neither.
+    context.createdAtMillis = -1;
+    CHECK(!achievementComplete(def("og"), achievementStats(record, context)));
+    CHECK(!achievementComplete(def("joined_2026"), achievementStats(record, context)));
 }
 
 // Check that the appended achievements read off the record.

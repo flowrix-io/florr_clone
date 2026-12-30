@@ -215,6 +215,16 @@ class DropTables {
     /// Time O(1), space O(1).
     const std::vector<std::uint16_t>& elementalSticks() const { return elementalSticks_; }
 
+    /// Whether a game mob's own drop row names this petal (generated eggs
+    /// included): what the gallery would list as its source. An NPC's rows
+    /// and `random` rows never count.
+    bool namedDrop(std::uint16_t petal) const { return petal < named_.size() && named_[petal]; }
+
+    /// Whether a `random` row (garbage, glitch...) can hand this petal out.
+    bool inRandomPool(std::uint16_t petal) const {
+        return petal < inPool_.size() && inPool_[petal];
+    }
+
     /// One uniformly chosen elemental stick, per copy like randomPetal. A
     /// pick that does not come at `rarity` is drawn again; kNoPetal when none
     /// does (or the content has none), which drops nothing.
@@ -262,6 +272,9 @@ class DropTables {
     std::vector<std::uint16_t> droppable_;
     std::unordered_map<std::uint16_t, std::vector<std::uint16_t>> randomByMob_;
     std::vector<std::uint16_t> elementalSticks_;
+    /// By petal index: namedDrop() and inRandomPool().
+    std::vector<bool> named_;
+    std::vector<bool> inPool_;
     const ContentRegistry* content_ = nullptr;
     std::uint32_t contentHash_ = 0;
     /// ContentRegistry::creationRevision() as of the last resolve: a design

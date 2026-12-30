@@ -16,12 +16,16 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 
 #include "server/game_server.h"
 #include "server/game_server_internal.h"
+#include "server/systems/loot.h"
+#include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/name_styles.h"
+#include "shared/game/npc.h"
 #include "shared/game/skills.h"
 #include "shared/game/trials.h"
 
@@ -30,6 +34,24 @@ namespace flix {
 namespace {
 
 constexpr const char* kInfiniteZonesKey = "infiniteZonesDiscovered";
+constexpr const char* kAfkDespawnsKey = "afkDespawns";
+constexpr const char* kAfkCloseCallKey = "afkCloseCall";
+
+/// Days from 1970-01-01 to `year`-01-01 (proleptic Gregorian).
+constexpr std::int64_t daysToYear(std::int64_t year) {
+    const std::int64_t y = year - 1; // Jan 1 sits before March, in the year before
+    const std::int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const std::int64_t yoe = y - era * 400;
+    const std::int64_t doy = 306; // Jan 1 counted from March 1
+    const std::int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+static_assert(daysToYear(1970) == 0 && daysToYear(2027) == 20819, "civil date arithmetic");
+
+/// Midnight UTC on Jan 1 of `year`, in epoch milliseconds.
+constexpr std::int64_t yearStartMillis(int year) {
+    return daysToYear(year) * 86400000LL;
+}
 
 /// The rung a database tier key names, or -1. Takes the old "unique" key the
 /// file still files eternals under (kRaritySaveKeys).
@@ -74,8 +96,24 @@ int trialFloorsCleared(const PlayerRecord& record) {
 
 // Get the achievement stats.
 // Time O(n^3 + T), space O(members + bytes + slots) (expected).
-AchievementStats achievementStats(const PlayerRecord& record) {
+AchievementStats achievementStats(const PlayerRecord& record, const AchievementContext& context) {
     AchievementStats stats;
+    stats.afkDespawns = positiveCount(record.extra[kAfkDespawnsKey]);
+    stats.afkCloseCall = positiveCount(record.extra[kAfkCloseCallKey]) > 0;
+    stats.createdAtMillis = context.createdAtMillis;
+    stats.nowMillis = context.nowMillis;
+    // Look the petal up against the context's odd-petal tables.
+    // Callback time O(log petals), space O(1).
+    const auto notePetal = [&](const std::string& id) {
+        if (context.unlisted == nullptr && context.undropped == nullptr) return;
+        const std::uint16_t index = content().petalIndex(id);
+        if (index == kInvalidIndex) return;
+        const auto flag = [&](const std::vector<bool>* table) {
+            return table != nullptr && index < table->size() && (*table)[index];
+        };
+        if (flag(context.unlisted)) stats.holdsUnlisted = true;
+        if (flag(context.undropped)) stats.holdsUndropped = true;
+    };
     stats.level = levelFromTotalXp(record.totalXp).level;
     stats.mazeLevel = levelFromTotalXp(record.mazeTotalXp).level;
     stats.stars = record.stars;
@@ -117,6 +155,7 @@ AchievementStats achievementStats(const PlayerRecord& record) {
                 if (n <= 0) continue;
                 stats.petalsByRarity[static_cast<std::size_t>(tier)] += n;
                 species.insert(item.substr(sizeof(kPetalPrefix) - 1));
+                notePetal(item.substr(sizeof(kPetalPrefix) - 1));
             }
         }
     }
@@ -126,6 +165,7 @@ AchievementStats achievementStats(const PlayerRecord& record) {
         if (tier < 0 || tier >= kRarityCount) continue;
         stats.petalsByRarity[static_cast<std::size_t>(tier)] += 1;
         species.insert(slot->petalType);
+        notePetal(slot->petalType);
     }
     stats.petalSpecies = static_cast<int>(species.size());
 
@@ -157,6 +197,15 @@ void recordCraft(PlayerRecord& record, Rarity made) {
 void recordInfiniteZone(PlayerRecord& record) {
     Json& count = record.extra[kInfiniteZonesKey];
     count = positiveCount(count) + 1;
+}
+
+void recordAfkDespawn(PlayerRecord& record) {
+    Json& count = record.extra[kAfkDespawnsKey];
+    count = positiveCount(count) + 1;
+}
+
+void recordAfkCloseCall(PlayerRecord& record) {
+    record.extra[kAfkCloseCallKey] = 1.0;
 }
 
 // Get the achievement progress.
@@ -224,6 +273,30 @@ double achievementProgress(const AchievementDef& def, const AchievementStats& st
         case AchievementGoal::InfiniteZones:
             value = stats.infiniteZones;
             break;
+        case AchievementGoal::AfkDespawns:
+            value = stats.afkDespawns;
+            break;
+        case AchievementGoal::AfkCloseCall:
+            value = stats.afkCloseCall ? 1 : 0;
+            break;
+        case AchievementGoal::NoJoinDate:
+            // Opens on Jan 1 of the year after; -1 is an account not looked up.
+            value = stats.nowMillis >= yearStartMillis(def.year + 1) && stats.createdAtMillis == 0
+                        ? 1
+                        : 0;
+            break;
+        case AchievementGoal::JoinedByYear:
+            value = stats.nowMillis >= yearStartMillis(def.year + 1) && stats.createdAtMillis >= 0 &&
+                            stats.createdAtMillis < yearStartMillis(def.year + 1)
+                        ? 1
+                        : 0;
+            break;
+        case AchievementGoal::UnlistedPetal:
+            value = stats.holdsUnlisted ? 1 : 0;
+            break;
+        case AchievementGoal::UndroppedPetal:
+            value = stats.holdsUndropped ? 1 : 0;
+            break;
     }
     if (!(value > 0)) return 0; // NaN included
     return std::min(value, def.target);
@@ -251,6 +324,67 @@ std::uint8_t wornNameStyle(const PlayerRecord& record) {
 // GameServer
 // ---------------------------------------------------------------------------
 
+namespace {
+
+/// Which petals the odd-petal goals count, by petal index. A magic or glitch
+/// form is judged by the petal it is made from. The starter Basic, the
+/// trader's Coin (anyone gets one for a trade) and admin petals never count;
+/// the Key, which every Apex kill hands out, counts as a listed drop. An NPC's
+/// egg always counts for both.
+struct OddPetals {
+    std::vector<bool> unlisted;
+    std::vector<bool> undropped;
+};
+
+// Build the odd-petal tables.
+// Time O(petals), space O(petals).
+OddPetals oddPetals(const ContentRegistry& registry, const DropTables& tables) {
+    OddPetals odd;
+    const std::size_t count = registry.filePetalCount();
+    odd.unlisted.assign(count, false);
+    odd.undropped.assign(count, false);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto index = static_cast<std::uint16_t>(i);
+        const PetalConfig& config = registry.petal(index);
+        if (config.isAdminPetal || config.id == "basic" || config.id == kTraderCoinPetal) continue;
+        std::uint16_t base = index;
+        if (registry.isMagicForm(index)) base = registry.magicSourceOf(index);
+        else if (registry.isGlitchForm(index)) base = registry.glitchSourceOf(index);
+        if (base == kInvalidIndex || base >= count) base = index;
+        const PetalConfig& source = registry.petal(base);
+        if (source.isAdminPetal) continue;
+
+        bool npcEgg = false;
+        static constexpr std::string_view kEgg = "_egg";
+        if (config.egg && config.id.size() > kEgg.size()) {
+            const std::uint16_t mob =
+                registry.mobIndex(config.id.substr(0, config.id.size() - kEgg.size()));
+            npcEgg = mob != kInvalidIndex && registry.mob(mob).npc.present;
+        }
+        const bool named = tables.namedDrop(base) || petalIsElementalStick(source) ||
+                           source.id == kDungeonKeyPetalId;
+        const bool drops = named || tables.inRandomPool(base) || petalHasOwnSource(source);
+        odd.unlisted[i] = npcEgg || !named;
+        odd.undropped[i] = npcEgg || !drops;
+    }
+    return odd;
+}
+
+} // namespace
+
+// Gather what the achievements read off the server besides the player row.
+// Time O(petals + log accounts), space O(petals).
+AchievementStats GameServer::achievementStatsFor(const Session& session, const PlayerRecord& record) const {
+    const OddPetals odd = oddPetals(content(), loot_->dropTables());
+    AchievementContext context;
+    const Account* account = database_.findUserById(session.userId);
+    context.createdAtMillis = account != nullptr ? account->createdAtMillis : -1;
+    context.nowMillis = database_.nowMillis();
+    context.unlisted = &odd.unlisted;
+    context.undropped = &odd.undropped;
+    return achievementStats(record, context);
+}
+
 // Send the achievements.
 // Time O(T), space O(S) (including findProgress() and achievementStats()).
 void GameServer::sendAchievements(Session& session, net::Connection& connection) {
@@ -260,7 +394,7 @@ void GameServer::sendAchievements(Session& session, net::Connection& connection)
     const PlayerRecord* record = std::as_const(database_).findProgress(session.userId);
     const PlayerRecord empty;
     const PlayerRecord& source = record != nullptr ? *record : empty;
-    const AchievementStats stats = achievementStats(source);
+    const AchievementStats stats = achievementStatsFor(session, source);
     const std::uint8_t worn = wornNameStyle(source);
 
     ByteWriter w;
@@ -300,7 +434,7 @@ void GameServer::handleClaimAchievement(Session& session, net::Connection& conne
         sendAchievements(session, connection);
         return;
     }
-    if (!achievementComplete(def, achievementStats(*current))) {
+    if (!achievementComplete(def, achievementStatsFor(session, *current))) {
         sendNotice(connection, net::NoticeSeverity::Warning,
                    std::string("\"") + def.name + "\" is not complete yet.");
         sendAchievements(session, connection);

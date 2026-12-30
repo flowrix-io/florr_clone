@@ -9,6 +9,8 @@
 // T sums the work of helper and callback calls. S is their peak extra space.
 // n bounds the size of each input or loop range, including nested ranges.
 #include <array>
+#include <cstdint>
+#include <vector>
 #include <string>
 #include <unordered_map>
 
@@ -35,6 +37,28 @@ void recordCraft(PlayerRecord& record, Rarity made);
 /// Credit the player who discovered the first area of an Infinite zone.
 void recordInfiniteZone(PlayerRecord& record);
 
+/// Count a trip back to the title screen for failing an AFK check.
+void recordAfkDespawn(PlayerRecord& record);
+
+/// Note an AFK check passed in its last two seconds.
+void recordAfkCloseCall(PlayerRecord& record);
+
+/// What an achievement needs that the player row does not keep: the
+/// account's join date, the clock, and which petals the drop tables hand out.
+/// A default context (the tests', or a lookup that failed) completes none of
+/// the goals that read it.
+struct AchievementContext {
+    /// Account::createdAtMillis: 0 for an account made before join dates were
+    /// kept, -1 when it was not looked up.
+    std::int64_t createdAtMillis = -1;
+    /// Database::nowMillis(), wall-clock milliseconds since the epoch.
+    std::int64_t nowMillis = 0;
+    /// Indexed by petal index: no game mob names it as a drop.
+    const std::vector<bool>* unlisted = nullptr;
+    /// Indexed by petal index: nothing hands it out at all.
+    const std::vector<bool>* undropped = nullptr;
+};
+
 /// Every figure an achievement goal reads, gathered in one pass over the
 /// record.
 struct AchievementStats {
@@ -58,11 +82,19 @@ struct AchievementStats {
     int claimed = 0;
     /// The highest tier ever crafted, or -1 for none.
     int bestCrafted = -1;
+    double afkDespawns = 0;
+    bool afkCloseCall = false;
+    /// From the AchievementContext.
+    std::int64_t createdAtMillis = -1;
+    std::int64_t nowMillis = 0;
+    bool holdsUnlisted = false;
+    bool holdsUndropped = false;
 };
 
 // Get the achievement stats.
 // Time O(n^3 + T), space O(members + bytes + slots) (expected).
-AchievementStats achievementStats(const PlayerRecord& record);
+AchievementStats achievementStats(const PlayerRecord& record,
+                                  const AchievementContext& context = {});
 
 /// The goal's figure for `def`, capped at its target: what the panel's bar
 /// shows. Complete exactly when it equals `def.target`.

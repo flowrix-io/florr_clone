@@ -377,6 +377,10 @@ void DropTables::resolve(const ContentRegistry& content) {
         for (const Entry& row : bonusByMob_[mob]) record(row);
     }
 
+    named_.assign(sources.size(), false);
+    for (std::size_t i = 0; i < sources.size(); ++i)
+        named_[i] = sources[i].first != kInvalidIndex;
+
     // Build a separate pool only for mobs with a random row. Other users
     // (daily rewards and studio mobs) have no source of their own to exclude.
     droppable_.clear();
@@ -395,6 +399,11 @@ void DropTables::resolve(const ContentRegistry& content) {
     // What an `elemental_stick` row may turn into. Taken from the whole
     // catalogue, not from droppable_: the sticks are ownSource precisely so
     // that a `random` row never names them.
+    inPool_.assign(sources.size(), false);
+    for (const std::uint16_t index : droppable_) {
+        if (index < inPool_.size()) inPool_[index] = true;
+    }
+
     elementalSticks_.clear();
     for (const std::uint16_t index : content.petalDisplayOrder()) {
         if (petalIsElementalStick(content.petal(index))) elementalSticks_.push_back(index);

@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    142; // Prestige in SetTitlePick and run checkpoints on cluster link v22.
+    143; // Nine achievements appended (AFK, eternal hoards, the Impossible tier).
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.
