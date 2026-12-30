@@ -3234,7 +3234,7 @@
         },
         "isAdminPetal": false
     },
-    "dungeon_key": {
+    "dungeon_key_1": {
         "name": "Key",
         "damage": 10,
         "health": 10,
