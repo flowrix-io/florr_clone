@@ -521,8 +521,8 @@
     "blood_leaf": {
         "element": "Pyro",
         "name": "Blood Leaf",
-        "damage": 0.6,
-        "health": 500,
+        "damage": 5,
+        "health": 100,
         "size": 1.5,
         "cooldown": 1500,
         "effect": {
