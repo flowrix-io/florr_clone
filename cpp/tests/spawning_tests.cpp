@@ -6335,6 +6335,45 @@ TEST(the_magic_form_table_is_derived_from_the_petal_ids) {
     CHECK_EQ(r.magicFormOf(r.petalIndex("magic_leaf")), kInvalidIndex);
 }
 
+TEST(garbage_only_drops_obtainable_petals) {
+    ContentRegistry data;
+    const auto dir = testsupport::tempDir("garbage_drops");
+    std::string error;
+    CHECK(test::loadFixtureContent(data, dir, R"({
+        "garbage":{"health":10}, "source":{"health":10,"noEggDrop":true}
+    })", R"({
+        "gas":{}, "ordinary":{"minRarity":"rare"}, "unlisted":{},
+        "disabled":{"obtainable":false}, "unfinished":{"inDevelopment":true},
+        "garbage_egg":{"unobtainable":true}, "admin":{"isAdminPetal":true}
+    })", error));
+    const auto path = dir + "/mob_drops.json";
+    CHECK(testsupport::writeText(path, R"({
+        "garbage":{"drops":[
+            {"itemType":"gas","rarity":"common","probability":1},
+            {"itemType":"random","rarity":"common","probability":1},
+            {"itemType":"disabled","rarity":"common","probability":1},
+            {"itemType":"admin","rarity":"common","probability":1},
+            {"itemType":"unfinished","rarity":"common","probability":1,"bonus":true}
+        ]},
+        "source":{"drops":[
+            {"itemType":"ordinary","rarity":"rare","probability":1},
+            {"itemType":"disabled","rarity":"common","probability":1}
+        ]}
+    })"));
+    DropTables tables;
+    CHECK(tables.load(data, path, error));
+    const auto garbage = data.mobIndex("garbage");
+    CHECK(tables.bonusForMob(garbage).empty());
+    const auto& rows = tables.forMob(garbage);
+    CHECK_EQ(rows.size(), std::size_t{2});
+    if (rows.size() != 2) return;
+    CHECK_EQ(rows[0].petalIndex, data.petalIndex("gas"));
+    CHECK(rows[1].kind == DropTables::Kind::RandomPetal);
+    Rng rng(42);
+    CHECK_EQ(tables.petalFor(rows[1], rng, Rarity::Common), kNoPetal);
+    CHECK_EQ(tables.petalFor(rows[1], rng, Rarity::Rare), data.petalIndex("ordinary"));
+}
+
 TEST(random_drops_require_another_mob_or_an_explicit_opt_in) {
     ContentRegistry data;
     const auto dir = testsupport::tempDir("random_drop_sources");

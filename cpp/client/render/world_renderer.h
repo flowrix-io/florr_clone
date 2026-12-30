@@ -206,7 +206,10 @@ class WorldRenderer {
   public:
     // Set the content.
     // Time O(1), space O(1).
-    void setContent(const ContentRegistry* content) { content_ = content; }
+    void setContent(const ContentRegistry* content) {
+        content_ = content;
+        droppablePetals_.clear();
+    }
     /// A dark map's lights (client/render/darkness.h), or null on a lit map.
     /// While set, nothing over the ground is drawn outside their outer discs:
     /// florr's first dark stage. Held, not copied -- the caller keeps the
@@ -906,8 +909,7 @@ class WorldRenderer {
     /// Time O(ticks + T), space O(S) (including drawPetal()).
     void drawLoadedSting(Canvas&, const MobConfig&, const MobDraw&, Vec2 screen, double rotation,
                          double grown, double zoom, double clockSeconds) const;
-    /// The petal types a garbage pile may be built from: the same rule the
-    /// server's drop roll uses, so both clients pick the same artwork.
+    /// Regular petal artwork for a garbage pile, in stable file-index order.
     /// Get the droppable petals.
     /// Time O(items * bytes), space O(bytes) (amortized).
     const std::vector<std::uint16_t>& droppablePetals() const;

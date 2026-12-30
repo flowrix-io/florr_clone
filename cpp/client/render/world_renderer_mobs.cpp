@@ -17,6 +17,7 @@
 #include "client/ui/draw.h"
 #include "shared/game/constants.h"
 #include "shared/game/config.h"
+#include "shared/game/mob_drops.h"
 
 namespace flix {
 
@@ -273,23 +274,9 @@ void WorldRenderer::drawLoadedSting(Canvas& canvas, const MobConfig& config, con
 // Time O(items * bytes), space O(bytes) (amortized).
 const std::vector<std::uint16_t>& WorldRenderer::droppablePetals() const {
     if (!droppablePetals_.empty() || !content_) return droppablePetals_;
-    for (std::uint16_t i = 0; i < content_->petalCount(); ++i) {
-        const PetalConfig& petal = content_->petal(i);
-        // The server's own drop rule: no admin petals, no cutters, nothing
-        // with a source of its own, and no egg for a mob whose config forbids
-        // one.
-        if (petal.isAdminPetal) continue;
-        if (petal.id == "cutter" || petal.id == "lightning_cutter") continue;
-        if (petal.id == "prism_mirror") continue;
-        if (petalHasOwnSource(petal)) continue;
-        const std::string suffix = "_egg";
-        if (petal.id.size() > suffix.size() &&
-            petal.id.compare(petal.id.size() - suffix.size(), suffix.size(), suffix) == 0) {
-            const std::uint16_t mob =
-                content_->mobIndex(petal.id.substr(0, petal.id.size() - suffix.size()));
-            if (mob != kInvalidIndex && content_->mob(mob).noEggDrop) continue;
-        }
-        droppablePetals_.push_back(i);
+    // Keep the seeded picks independent of which studio designs a client has loaded.
+    for (std::uint16_t i = 0; i < content_->filePetalCount(); ++i) {
+        if (garbagePetalEligible(*content_, i)) droppablePetals_.push_back(i);
     }
     return droppablePetals_;
 }

@@ -236,6 +236,7 @@ void DropTables::resolve(const ContentRegistry& content) {
         }
         resolved.petalIndex =
             source.kind == Kind::Petal ? content.petalIndex(source.petalId) : kNoPetal;
+        if (!mobAllowsDropRow(content, source.mobId, resolved.petalIndex)) continue;
         resolved.rarityOffset = source.rarityOffset;
         resolved.probability = source.probability;
         resolved.minCount = source.minCount;

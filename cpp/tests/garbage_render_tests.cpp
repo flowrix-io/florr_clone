@@ -88,21 +88,23 @@ const SpriteCache& pileSprites() {
 /// The frame with the camera on a garbage pile `netId` standing at `at`.
 /// Get the pile frame.
 /// Time O(bytes^2 + T), space O(bytes + S).
-std::vector<std::uint8_t> pileFrame(std::uint32_t netId, Vec2 at) {
+std::vector<std::uint8_t> pileFrame(std::uint32_t netId, Vec2 at,
+                                    const ContentRegistry& registry = pileContent(),
+                                    const SpriteCache& sprites = pileSprites()) {
     WorldView view;
     view.setRealm(Realm::Overworld);
     RemoteEntity mob;
     mob.netId = netId;
     mob.kind = net::EntityKind::Mob;
-    mob.typeIndex = pileContent().mobIndex("garbage");
+    mob.typeIndex = registry.mobIndex("garbage");
     mob.position = mob.targetPosition = at;
     mob.needsSnap = false;
     mob.radius = 30.0;
     view.seedForTest(mob);
 
     WorldRenderer renderer;
-    renderer.setContent(&pileContent());
-    renderer.setSprites(&pileSprites());
+    renderer.setContent(&registry);
+    renderer.setSprites(&sprites);
     Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
     renderer.draw(canvas, view, testsupport::frameCamera(kFrameSize, at), at, 0.0);
     std::vector<std::uint8_t> frame = canvas.getImageData(0, 0, kFrameSize, kFrameSize);
@@ -120,6 +122,23 @@ std::vector<std::uint8_t> pileFrame(std::uint32_t netId, Vec2 at) {
 }
 
 } // namespace
+
+TEST(garbage_piles_look_the_same_with_custom_petals_loaded) {
+    ContentRegistry registry = pileContent();
+    Json design = Json::object();
+    design["price"] = Json(10);
+    design["image"] = Json(registry.petal(registry.petalIndex("p0")).image);
+    std::string error;
+    // Load a live design past two blank slots before the renderer builds its pool.
+    const auto slot = static_cast<std::uint16_t>(registry.filePetalCount() + 2);
+    CHECK_EQ(registry.putCreationPetal(slot, "sk_disc", design, false, error), slot);
+    SpriteCache sprites;
+    sprites.build(registry, testsupport::dataDir());
+    const Vec2 at{1000.0, 1000.0};
+    for (std::uint32_t id = 41; id < 50; ++id) {
+        CHECK(pileFrame(id, at) == pileFrame(id, at, registry, sprites));
+    }
+}
 
 // Check that a garbage pile stays the same pile when it is pushed.
 // Time O(T), space O(S) (including mobIndex() and pileContent()).

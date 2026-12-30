@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 #include "shared/game/config.h"
 
@@ -14,12 +15,27 @@ inline constexpr int kUniversalDropCopies = 60;
 inline constexpr int kUniversalBonusCopies = 100;
 inline constexpr int kUniversalGuaranteedEternalCopies = 50;
 
+/// Garbage shows regular petals and can award them by name. Its random
+/// rolls additionally require another drop source or an explicit opt-in.
+inline bool garbagePetalEligible(const ContentRegistry& content, std::uint16_t index) {
+    return petalIsMobLoot(content, index) && content.petal(index).obtainable.value_or(true);
+}
+
+/// Filter named rewards before merging the rows or calculating their odds.
+/// Sentinels such as `random` have no petal index until the roll.
+inline bool mobAllowsDropRow(const ContentRegistry& content, std::string_view mobId,
+                             std::uint16_t petalIndex) {
+    return mobId != "garbage" || petalIndex == kInvalidIndex ||
+           garbagePetalEligible(content, petalIndex);
+}
+
 /// The mob's own egg. Explicit rewards such as an ant hole's soldier ant
 /// eggs are separate rows with their own rules.
 inline std::uint16_t mobEggPetal(const ContentRegistry& content, const MobConfig& mob) {
     if (mob.noEggDrop || (mob.id.size() >= 4 && mob.id.compare(mob.id.size() - 4, 4, "_pet") == 0))
         return kInvalidIndex;
-    return content.petalIndex(mob.id + "_egg");
+    const auto egg = content.petalIndex(mob.id + "_egg");
+    return mobAllowsDropRow(content, mob.id, egg) ? egg : kInvalidIndex;
 }
 
 /// One chance per species, using its most common spawn group (or replacement

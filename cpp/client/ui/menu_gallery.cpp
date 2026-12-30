@@ -367,6 +367,7 @@ std::vector<MobDropTable> loadDropTables() {
                 def.universalProbability = entry["universalProbability"].asDouble(0.0);
             }
             def.petalIndex = content().petalIndex(def.itemType);
+            if (!mobAllowsDropRow(content(), mobId, def.petalIndex)) continue;
             if (def.itemType == kElementalStickDropId) {
                 for (const std::uint16_t petal : content().petalDisplayOrder()) {
                     if (petalIsElementalStick(content().petal(petal))) def.pool.push_back(petal);
