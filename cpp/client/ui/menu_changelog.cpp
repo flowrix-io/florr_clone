@@ -741,7 +741,14 @@ constexpr ChangelogEntry kChangelog[] = {
         "Fixed Apex and Universal mobs vanishing while part of them was still on screen",
         "Fixed petals sliding on Universals",
      }},
-};
+    {"Decenmber 29, 2026",
+        {
+            "new petal: electric web",
+            "buffed honey: Pulls mobs from way farther (radius 400 -> 1000, and more per tier) Lasts 90s instead of 30s More damage, more health, faster cooldown",
+            "buffed daily reward ods",
+            "squad button for friend menu",
+         }},
+    };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
 
