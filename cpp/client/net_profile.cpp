@@ -23,6 +23,7 @@ void readProfileSection(ByteReader& reader, std::uint8_t section, Profile& profi
             profile.guest = (accountFlags & net::kAccountGuest) != 0;
             profile.hasPassword = (accountFlags & net::kAccountNoPassword) == 0;
             profile.profileHidden = (accountFlags & net::kAccountProfileHidden) != 0;
+            profile.profileShowsBuilds = (accountFlags & net::kAccountProfileShowsBuilds) != 0;
             break;
         }
         case net::kProfileBar: {
@@ -168,6 +169,7 @@ void NetClient::handleProfileDelta(ByteReader& reader) {
         profile_.guest = head.guest;
         profile_.hasPassword = head.hasPassword;
         profile_.profileHidden = head.profileHidden;
+        profile_.profileShowsBuilds = head.profileShowsBuilds;
     }
     if (sections & net::kProfileBar) profile_.loadout = std::move(head.loadout);
     if (sections & net::kProfileSkills) profile_.skills = head.skills;
@@ -304,6 +306,28 @@ void NetClient::handlePlayerProfileView(ByteReader& reader) {
         next.mobKills[static_cast<std::size_t>(mobIndex) * kRarityCount +
                       static_cast<std::size_t>(tier)] = count;
     }
+
+    // The saved loadouts the owner lets the card show (none unless they do).
+    const std::uint8_t buildCount = reader.u8();
+    next.builds.reserve(buildCount);
+    for (std::uint8_t i = 0; i < buildCount; ++i) {
+        const int preset = reader.u8();
+        const std::uint8_t slotCount2 = reader.u8();
+        std::vector<Profile::Slot> slots;
+        slots.reserve(slotCount2);
+        for (std::uint8_t s = 0; s < slotCount2; ++s) {
+            Profile::Slot slot;
+            slot.petalIndex = reader.u16();
+            slot.rarity = clampRarity(reader.u8());
+            if (slot.petalIndex >= petals) slot.petalIndex = 0xFFFF;
+            slots.push_back(slot);
+        }
+        if (preset < kLoadoutPresetCount) next.builds.emplace_back(preset, std::move(slots));
+    }
+    // Compare builds by preset.
+    // Callback time O(1), space O(1).
+    std::sort(next.builds.begin(), next.builds.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
 
     // Replace only once the whole message decoded.
     if (!reader.ok()) return;

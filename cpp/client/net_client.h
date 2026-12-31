@@ -52,6 +52,9 @@ struct Profile {
     /// The owner keeps this account's card from other players' `/profile`
     /// (net::kAccountProfileHidden).
     bool profileHidden = false;
+    /// The owner lets other players' `/profile` show the account's saved
+    /// loadouts (net::kAccountProfileShowsBuilds). Off until chosen.
+    bool profileShowsBuilds = false;
     double totalXp = 0;
     int level = 1;
     double stars = 0; ///< see PlayerProgress::stars
@@ -158,6 +161,9 @@ struct PlayerProfileView {
     /// The account's mob gallery, Profile::mobKills's shape: kills per mob
     /// and tier, flattened as `mobIndex * kRarityCount + tier`.
     std::vector<std::uint32_t> mobKills;
+    /// The saved loadouts, by preset (loadoutPresetName), in preset order --
+    /// empty unless the owner lets the card show them.
+    std::vector<std::pair<int, std::vector<Profile::Slot>>> builds;
 
     // Get the kill count.
     // Time O(1), space O(1).
@@ -182,6 +188,22 @@ struct LeaderboardRow {
     std::string name;
     int level = 1;
     double totalXp = 0;
+};
+
+/// This week's board (net::ServerMessage::WeeklyBoard): the top Apex killers
+/// and damage dealers, best first, and how long until it resets.
+struct WeeklyBoardState {
+    struct Row {
+        std::string name;
+        double value = 0;
+    };
+    std::vector<Row> apexKills;
+    std::vector<Row> damage;
+    /// Until the next Friday 12:00 AM US Central, as of the answer's arrival.
+    double resetInMillis = 0;
+    /// Counts answers, so the panel knows when to restart its countdown.
+    std::uint32_t serial = 0;
+    bool received = false;
 };
 
 /// Damage credited toward loot for one boss (net::MobDamageBoard).
@@ -833,6 +855,10 @@ class NetClient : public net::TransportHandler {
     /// Request a profile visibility change.
     /// Time O(bytes + frames), space O(bytes).
     void requestSetProfileHidden(bool hidden);
+    /// Let (or stop letting) other players' `/profile` show this account's
+    /// saved loadouts. Answered with a Profile whose profileShowsBuilds is
+    /// what was stored.
+    void requestSetProfileShowsBuilds(bool shown);
     // Request sign-in.
     // Time O(bytes + frames), space O(bytes).
     void requestLogin(const std::string& username, const std::string& password);
@@ -1180,6 +1206,8 @@ class NetClient : public net::TransportHandler {
     /// Request the leaderboard.
     /// Time O(bytes + frames), space O(bytes).
     void requestLeaderboard(bool includeAdmins = false);
+    /// Ask for this week's board. Answered with a WeeklyBoard.
+    void requestWeeklyBoard(bool includeAdmins = false);
     /// Tells the server whether to send the mob damage board, and whether it
     /// should cover Super mobs. Sends only when something changes; a fresh
     /// connection starts at "both" on both sides.
@@ -1638,6 +1666,8 @@ class NetClient : public net::TransportHandler {
     /// Check whether the leaderboard is pending.
     /// Time O(1), space O(1).
     bool leaderboardPending() const { return leaderboardPending_; }
+    const WeeklyBoardState& weeklyBoard() const { return weeklyBoard_; }
+    bool weeklyBoardPending() const { return weeklyBoardPending_; }
     /// How many accounts the server holds, and how many of them authenticated
     /// in the last day. The second is 0 for a non-admin, which is how the
     /// browser's payload leaves the field out.
@@ -2045,6 +2075,7 @@ class NetClient : public net::TransportHandler {
     // Handle the request for the leaderboard.
     // Time O(rows + items * bytes), space O(rows + bytes + items) (amortized).
     void handleLeaderboard(ByteReader&);
+    void handleWeeklyBoard(ByteReader&);
     // Handle the player profile view message.
     // Time O(n), space O(n) (amortized).
     void handlePlayerProfileView(ByteReader&);
@@ -2288,6 +2319,8 @@ class NetClient : public net::TransportHandler {
     int exploringSentRealm_ = -1;
     std::uint8_t mobDamageBoardPrefsSent_ = 3;
     bool leaderboardPending_ = false;
+    WeeklyBoardState weeklyBoard_;
+    bool weeklyBoardPending_ = false;
     std::uint32_t totalAccounts_ = 0;
     std::uint32_t dailyActiveUsers_ = 0;
 

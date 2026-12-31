@@ -2190,7 +2190,10 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
     }
     if (PlayerVisuals* visuals = world.tryGet<PlayerVisuals>(player)) {
         visuals->equipFlags = equipFlags;
-        if (CombatSystem::burrowed(world, player)) visuals->equipFlags |= EquipUnderground;
+        const Afflictions* afflictions = world.tryGet<Afflictions>(player);
+        if (afflictions != nullptr && afflictions->burrowed) visuals->equipFlags |= EquipUnderground;
+        if (afflictions != nullptr && afflictions->modInvisible)
+            visuals->equipFlags |= EquipModInvisible;
     }
     return aggregate;
 }
@@ -5088,6 +5091,20 @@ void PetalSystem::creditKills(World& world, const CombatSystem& combat, double n
         if (!death.struck || death.wasPlayer || death.killer == NULL_ENTITY) continue;
         if (!world.isAlive(death.killer) || !world.has<MobTag>(death.entity)) continue;
         creditKill(world, death.killer, nowMillis);
+
+        // A squadmate's kill feeds every totem in the squad: each member
+        // standing in the same realm as the killer, wearing one, gets the
+        // stack too. Only members in play -- one between lives earns nothing.
+        if (combat.squads == nullptr) continue;
+        const std::vector<SquadBody>* members = combat.squads->membersOf(death.killer);
+        if (members == nullptr) continue;
+        const Transform* killerAt = world.tryGet<Transform>(death.killer);
+        for (const SquadBody& mate : *members) {
+            if (mate.away || mate.body == death.killer || !isStanding(world, mate.body)) continue;
+            const Transform* mateAt = world.tryGet<Transform>(mate.body);
+            if (killerAt == nullptr || mateAt == nullptr || mateAt->realm != killerAt->realm) continue;
+            creditKill(world, mate.body, nowMillis);
+        }
     }
 }
 

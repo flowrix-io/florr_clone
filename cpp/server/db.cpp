@@ -846,6 +846,7 @@ Account accountFromJson(const Json& value, const std::string& storedKey) {
     account.guest = value["guest"].asBool(false);
     account.passwordChosen = value["passwordChosen"].asBool(true);
     account.profileHidden = value["profileHidden"].asBool(false);
+    account.profileShowsBuilds = value["profileShowsBuilds"].asBool(false);
 
     collectExtras(value,
                   {"id",
@@ -873,7 +874,8 @@ Account accountFromJson(const Json& value, const std::string& storedKey) {
                    "createdFromHash",
                    "guest",
                    "passwordChosen",
-                   "profileHidden"},
+                   "profileHidden",
+                   "profileShowsBuilds"},
                   account.extra);
     return account;
 }
@@ -941,6 +943,7 @@ Json accountToJson(const Account& account) {
     if (account.guest) out["guest"] = true;
     if (!account.passwordChosen) out["passwordChosen"] = false;
     if (account.profileHidden) out["profileHidden"] = true;
+    if (account.profileShowsBuilds) out["profileShowsBuilds"] = true;
     appendExtras(account.extra, out);
     return out;
 }

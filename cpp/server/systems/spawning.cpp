@@ -866,12 +866,17 @@ Entity SpawnSystem::spawnUniversalMob(World& world, const Terrain& terrain,
 }
 
 // Drop a biome Super on a flower that has not moved for 30s on Ultra ground.
+//
+// "Not moved" is read off the controls, not the position: no movement input
+// at all for the whole 30s (PlayerInput::stillMillis, kept every tick, so a
+// macro's one-tick tap or a slow wiggle restarts it), and none being held now
+// -- a key held against a wall is someone moving. A flower being shoved about
+// by mobs while nobody touches it still counts as standing still.
 // Time O(flowers + zones), space O(flowers).
 void SpawnSystem::stepIdleUltraSupers(World& world, const Terrain& terrain,
                                       const ContentRegistry& content, double nowMillis, Rng& rng) {
     constexpr double kIdleUltraSuperMillis = 30000.0;
     constexpr double kIdleUltraSweepMillis = 1000.0;
-    constexpr double kIdleUltraMoveEpsilon = 6.0;
     bind(world);
     // A clock that went back (a fresh world) sweeps at once.
     if (nowMillis < nextIdleUltraSweep_ && nextIdleUltraSweep_ - nowMillis <= kIdleUltraSweepMillis) {
@@ -893,17 +898,19 @@ void SpawnSystem::stepIdleUltraSupers(World& world, const Terrain& terrain,
 
         IdleWatch watch;
         const auto prior = idleUltra_.find(e);
-        if (prior == idleUltra_.end()) {
-            watch.pos = at;
+        if (prior != idleUltra_.end()) watch = prior->second;
+        watch.pos = at;
+        const PlayerInput* input = world.tryGet<PlayerInput>(e);
+        if (input == nullptr || input->current.moveStrength > 0.0) {
+            // Steering now, or no controls to read: not standing still.
             watch.stillSince = nowMillis;
         } else {
-            watch = prior->second;
-            const Vec2 moved = at - watch.pos;
-            if (moved.x * moved.x + moved.y * moved.y >
-                kIdleUltraMoveEpsilon * kIdleUltraMoveEpsilon) {
-                watch.stillSince = nowMillis;
-            }
-            watch.pos = at;
+            // Still since the controls were last touched -- or since the last
+            // Super, which re-arms the 30s, whichever is later.
+            const double untouchedSince = nowMillis - std::max(0.0, input->stillMillis);
+            watch.stillSince = prior == idleUltra_.end()
+                                   ? untouchedSince
+                                   : std::max(prior->second.stillSince, untouchedSince);
         }
 
         if (nowMillis - watch.stillSince >= kIdleUltraSuperMillis && census_.mobs < mobCap &&

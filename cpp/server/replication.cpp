@@ -239,6 +239,10 @@ void Replicator::indexWorld(World& world, double nowMillis) {
     // Callback time O(1), space O(1) (amortized).
     replicated.each([&](Entity e, NetId& id, Replicated& record, Transform& transform) {
         Indexed entry{e, transform.position, id.value, transform.realm, world.has<DropItem>(e), false};
+        if (record.kind == net::EntityKind::Player) {
+            const Afflictions* afflictions = world.tryGet<Afflictions>(e);
+            entry.modInvisible = afflictions != nullptr && afflictions->modInvisible;
+        }
         if (record.kind == net::EntityKind::Mob) {
             const MobType* mob = world.tryGet<MobType>(e);
             // An apex or a Universal can be wider than the streamed box, so
@@ -656,6 +660,12 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         // A drop's claims after the box: both only ever turn an entity away,
         // and every drop on the map is out of nearly every viewer's box, where
         // reading its claims was a component lookup per drop per viewer.
+        // A "/mod invis" flower, to anyone but staff and the moderator's own
+        // connection (both halves of a split are theirs).
+        if (entry.modInvisible && !frame.seesModInvisible && e != viewer) {
+            const PlayerAccount* account = world.tryGet<PlayerAccount>(e);
+            if (account == nullptr || account->connection != viewerOwner || viewerOwner == 0) return;
+        }
         if (entry.drop) {
             const DropItem* drop = world.tryGet<DropItem>(e);
             if (!drop->eligible.empty() && !claimed(drop->eligible, viewer, viewerOwner)) return;

@@ -1646,6 +1646,11 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
 
     // All health references above have finished being used: the callback can
     // add the event ledger and relocate this entity's component storage.
+    if (applied > 0.0 && onPlayerDamage && world.has<MobTag>(victim)) {
+        forDamageCredits(world, source, applied, [&](Entity player, double share) {
+            onPlayerDamage(victim, player, share);
+        });
+    }
     if (applied > 0.0 && onUniversalDamage) {
         const UniversalEvent* event = world.tryGet<UniversalEvent>(victim);
         if (event != nullptr && event->root == victim) {
@@ -2686,8 +2691,8 @@ bool CombatSystem::healingBlocked(const World& world, Entity entity, double nowM
 bool CombatSystem::burrowed(const World& world, Entity player) {
     if (player == NULL_ENTITY) return false;
     const Afflictions* afflictions = world.tryGet<Afflictions>(player);
-    if (afflictions == nullptr || !afflictions->burrowed) return false;
-    return true;
+    if (afflictions == nullptr) return false;
+    return afflictions->burrowed || afflictions->modInvisible;
 }
 
 // Land the heal.
@@ -3304,7 +3309,11 @@ void CombatSystem::tickGroundEffects(World& world, const SpatialGrid& grid,
         // for the web's tier -- and is otherwise a web: the slow pass below
         // still catches what it hits, and its per-victim damage stays zero so
         // the strike is the only damage. No crackle entity, no extra netcode.
-        if (field.kind == GroundEffectKind::ElectricWeb) {
+        // Only while the flower that laid it is still in play: after its owner
+        // dies or respawns (a new entity), the old handle is gone and the web
+        // stops striking instead of firing as an ownerless shock.
+        if (field.kind == GroundEffectKind::ElectricWeb && world.isAlive(field.owner) &&
+            world.has<PlayerTag>(field.owner)) {
             if (GroundEffect* live = world.tryGet<GroundEffect>(field.effect);
                 live != nullptr && nowMillis >= live->nextStrikeMillis) {
                 const double interval =
@@ -4653,6 +4662,9 @@ bool CombatSystem::strikesAt(World& world, Entity source, Entity victim) {
     // -- without this a player source would fall through to the wild-mob rule
     // below and shock flowers instead.
     if (world.has<PlayerTag>(source)) return world.has<MobTag>(victim) && !world.has<Pet>(victim);
+    // Only a wild mob's shock aims at flowers. A source that is neither (one
+    // since destroyed, such as a respawned flower's old body) hits no one.
+    if (!world.has<MobTag>(source)) return false;
     return world.has<PlayerTag>(victim);
 }
 

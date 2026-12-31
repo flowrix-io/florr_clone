@@ -1209,6 +1209,7 @@ class GameServer : public net::TransportHandler {
     /// Change profile visibility.
     /// Time O(T), space O(S) (including findUserById() and sendProfile()).
     void handleSetProfileHidden(Session&, net::Connection&, ByteReader&);
+    void handleSetProfileShowsBuilds(Session&, net::Connection&, ByteReader&);
     /// The Infinite's checkpoints (shared/game/checkpoints.h, checkpoints.cpp):
     /// list, place, teleport to or remove one, answered with Checkpoints.
     /// Process the checkpoint request.
@@ -1570,6 +1571,17 @@ class GameServer : public net::TransportHandler {
     // Handle the request for the leaderboard.
     // Time O(n^2), space O(rows + accounts + bytes) (amortized).
     void handleLeaderboard(const Session&, net::Connection&, ByteReader&);
+    /// The weekly leaderboard: this week's top Apex killers and damage
+    /// dealers (leaderboard.cpp).
+    void handleWeeklyBoard(const Session&, net::Connection&, ByteReader&);
+    /// Count one hit's damage to a mob toward its dealer's week. Buffered:
+    /// flushWeeklyBoard() writes it to the records.
+    void creditWeeklyDamage(Entity victim, Entity credited, double applied);
+    /// Count one Apex kill toward the account's week.
+    void creditWeeklyApexKill(PlayerRecord& record);
+    /// Write the buffered weekly damage onto the players' records, every few
+    /// seconds.
+    void flushWeeklyBoard(double nowMillis);
     /// `/profile [name]`: tells `connection` one account's public card -- its
     /// level and counters, the bar it wears and its bag -- as a PlayerProfileView,
     /// or says in chat that no account has that name. An empty `name` is the
@@ -2352,6 +2364,9 @@ class GameServer : public net::TransportHandler {
     // Credit the universal damage.
     // Time O((sessions + members) * idBytes), space O(idBytes) (amortized).
     void creditUniversalDamage(Entity victim, Entity credited, double applied);
+    /// The weekly board's damage not yet on the records, by account id.
+    std::unordered_map<std::string, double> weeklyDamagePending_;
+    double nextWeeklyFlushMillis_ = 0;
     // Get the universal recipients.
     // Time O(recipients^2 + T), space O(recipients + S) (amortized).
     std::vector<Entity> universalRecipients(Entity corpse);
@@ -2440,6 +2455,9 @@ class GameServer : public net::TransportHandler {
     // Run the mod command.
     // Time O(strings * bytes + rows * bytes + T), space O(bytes + strings + S) (amortized).
     void runModCommand(Session&, net::Connection&, const std::string& command);
+    /// Puts Session::modInvisible onto the session's bodies (both halves of a
+    /// split), or takes it off. Time O(1), space O(1).
+    void applyModInvisible(Session&);
     // Run the chat terms command.
     // Time O(items * bytes + T), space O(bytes + items + S) (amortized).
     void runChatTermsCommand(Session&, net::Connection&, const std::vector<std::string>& words,

@@ -453,6 +453,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::VoteSkin:
         case net::ClientMessage::FavoriteSkin:
         case net::ClientMessage::RequestLeaderboard:
+        case net::ClientMessage::RequestWeeklyBoard:
         case net::ClientMessage::RequestNotifications:
         case net::ClientMessage::GuildCreate:
         case net::ClientMessage::GuildEdit:
@@ -466,6 +467,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::StartTrialChamber:
         case net::ClientMessage::GuildSetOfficer:
         case net::ClientMessage::SetProfileHidden:
+        case net::ClientMessage::SetProfileShowsBuilds:
         case net::ClientMessage::Checkpoint:
         case net::ClientMessage::RequestDiscoveredAreas:
         case net::ClientMessage::RequestAchievements:
@@ -539,6 +541,9 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             break;
         case net::ClientMessage::SetProfileHidden:
             handleSetProfileHidden(*session, connection, reader);
+            break;
+        case net::ClientMessage::SetProfileShowsBuilds:
+            handleSetProfileShowsBuilds(*session, connection, reader);
             break;
         case net::ClientMessage::Login:
             handleLogin(*session, connection, reader);
@@ -642,6 +647,9 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             break;
         case net::ClientMessage::RequestLeaderboard:
             handleLeaderboard(*session, connection, reader);
+            break;
+        case net::ClientMessage::RequestWeeklyBoard:
+            handleWeeklyBoard(*session, connection, reader);
             break;
         case net::ClientMessage::RequestNotifications:
             handleNotifications(connection, reader);

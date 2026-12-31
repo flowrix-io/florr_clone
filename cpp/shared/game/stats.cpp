@@ -141,7 +141,16 @@ void applyFlowerModifiers(PetalStats& stats, const PetalConfig& petal, Rarity ti
     stats.modifiers.aggroRange = petalAggroRangeScale(petal.modifiers.aggroRange, tier);
     stats.modifiers.attackRange = petalAttackRange(petal.modifiers.attackRange, tier, petal.minRarity);
     stats.modifiers.luck = petal.modifiers.luck * modifier;
-    stats.modifiers.magnetism = petal.modifiers.magnetism * modifier;
+    // Pickup reach climbs faster than the shared modifier ladder: +56% of the
+    // common figure a tier (petalModifierScale gives +37.5%), so Eternal is
+    // 5.5x common rather than 4x -- and Apex and above triple Eternal's.
+    {
+        constexpr int kEternal = static_cast<int>(Rarity::Eternal);
+        const double toEternal =
+            1.0 + (std::min(ladderIndex(tier), kEternal) / static_cast<double>(kEternal)) * 4.5;
+        const double apexJump = rarityIndex(tier) >= rarityIndex(Rarity::Apex) ? 3.0 : 1.0;
+        stats.modifiers.magnetism = petal.modifiers.magnetism * toEternal * apexJump;
+    }
     stats.modifiers.aggroRadius = petal.modifiers.aggroRadius * modifier;
     stats.modifiers.petalAttractionRadius = petal.modifiers.petalAttractionRadius * modifier;
     stats.modifiers.poisonArmor = petal.modifiers.poisonArmor * modifier;

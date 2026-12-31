@@ -12,6 +12,10 @@
 //   Mobs Killed  the kill index, on the Mob Gallery's yellow card: every mob
 //                at every tier, filled in where the account has killed one
 //
+// When the owner shows them (Settings > Advanced, "Show Saved Builds on
+// Profile"), the account's saved loadouts stand in a column to the right of
+// the page, on the Inventory menu's card, a block per build.
+//
 // It draws what NetClient::playerProfileView() holds and asks for nothing, so
 // closing and reopening it, or switching pages, costs no request.
 
@@ -96,6 +100,17 @@ constexpr double kSectionLabelSize = 16.0;
 constexpr double kRuleWidth = 5.0;
 constexpr double kRuleGap = 13.0;
 constexpr double kTierGap = 6.0;
+
+// The saved builds, a column right of the page on the Inventory menu's card.
+constexpr double kBuildsWide = 300.0;
+/// Room to the right of the page widens the column up to this, so a build's
+/// slots are not squeezed small while the screen beside them stands empty.
+constexpr double kBuildsMaxWide = 540.0;
+/// Narrower than this and the page keeps the room: the column is left out.
+constexpr double kBuildsMinPage = 360.0;
+constexpr double kBuildSlotGap = 3.0;
+constexpr double kBuildLabelHeight = 20.0;
+constexpr double kBuildGap = 10.0;
 
 // The kill index, on the Mob Gallery's card, drawn as the gallery draws it.
 constexpr double kIndexCellMin = 32.0;
@@ -594,6 +609,80 @@ void killIndex(Page& p, IndexHover& hover) {
 
 // Reset the player profile panel.
 // Time O(1), space O(1).
+namespace {
+
+// Draw the saved builds the owner shows, a block per build: its name ("K1")
+// over its slots, ten to a row, a second row only when the spare one holds
+// anything. Returns the content's height, for the scroll.
+// Time O(builds * slots * T), space O(S) (including drawItemTile() and text()).
+// The rows a build shows: the spare row only when it has a petal in it.
+// Time O(slots), space O(1).
+std::size_t shownSlots(const std::vector<Profile::Slot>& slots) {
+    std::size_t shown = std::min(slots.size(), static_cast<std::size_t>(kSlotsPerRow));
+    for (std::size_t i = kSlotsPerRow; i < slots.size(); ++i) {
+        if (!slots[i].empty()) shown = slots.size();
+    }
+    return shown;
+}
+
+// How tall the saved builds are at `width`, card padding included: the card
+// is drawn this tall, so it grows with the builds rather than filling the page.
+// Time O(builds * slots), space O(1).
+double savedBuildsHeight(double width, const PlayerProfileView& view) {
+    const double inner = width - kPlatePad * 2;
+    const double side = (inner - (kSlotsPerRow - 1) * kBuildSlotGap) / kSlotsPerRow;
+    double h = kPlatePad + kCaptionHeight + 4.0;
+    for (const auto& build : view.builds) {
+        const std::size_t rows = (shownSlots(build.second) + kSlotsPerRow - 1) / kSlotsPerRow;
+        h += kBuildLabelHeight + static_cast<double>(rows) * (side + kBuildSlotGap) + kBuildGap;
+    }
+    return h + kPlatePad;
+}
+
+double savedBuilds(Canvas& canvas, MenuContext& ctx, Rect column, double offset,
+                   const PlayerProfileView& view) {
+    panelCard(canvas, column, kInventorySkin);
+    const double inner = column.w - kPlatePad * 2;
+    const double side = (inner - (kSlotsPerRow - 1) * kBuildSlotGap) / kSlotsPerRow;
+    double y = column.y + kPlatePad - offset;
+    const double top = y;
+    text(canvas, "Saved Builds", column.x + column.w * 0.5, y + kCaptionHeight * 0.5,
+         style(kCaptionSize, kPaper, Align::Centre));
+    y += kCaptionHeight + 4.0;
+    for (const auto& [preset, slots] : view.builds) {
+        const std::size_t shown = shownSlots(slots);
+        const std::size_t rows = (shown + kSlotsPerRow - 1) / kSlotsPerRow;
+        const double blockHeight =
+            kBuildLabelHeight + static_cast<double>(rows) * (side + kBuildSlotGap);
+        if (y + blockHeight >= column.y && y <= column.bottom()) {
+            text(canvas, loadoutPresetName(preset), column.x + kPlatePad, y + kBuildLabelHeight * 0.5,
+                 style(13.0, kPaper));
+            for (std::size_t i = 0; i < shown; ++i) {
+                const std::size_t row = i / kSlotsPerRow;
+                const std::size_t col = i % kSlotsPerRow;
+                const Rect rect{column.x + kPlatePad + static_cast<double>(col) * (side + kBuildSlotGap),
+                                y + kBuildLabelHeight + static_cast<double>(row) * (side + kBuildSlotGap),
+                                side, side};
+                const Profile::Slot& slot = slots[i];
+                ItemTile tile;
+                tile.petalIndex = slot.empty() ? kNoPetal : slot.petalIndex;
+                tile.rarity = slot.rarity;
+                if (slot.empty()) {
+                    tile.empty = true;
+                    tile.emptyFill = kEmptySlotFill;
+                    tile.emptyBorder = borderOf(kEmptySlotFill);
+                }
+                tile.timeSeconds = ctx.timeSeconds;
+                drawItemTile(canvas, ctx.sprites, rect, tile);
+            }
+        }
+        y += blockHeight + kBuildGap;
+    }
+    return y - top + kPlatePad;
+}
+
+} // namespace
+
 void PlayerProfilePanel::reset() {
     scroll_ = {};
     shownName_.clear();
@@ -762,6 +851,7 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
     // A different account than the card was showing starts over, on Overview.
     if (view.name != shownName_) {
         scroll_.offset = 0;
+        buildsScroll_.offset = 0;
         shownName_ = view.name;
         tab_ = Tab::Overview;
         muted_ = view.muted;
@@ -820,8 +910,22 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
     const double sideWidth = panel.w >= kSideBreak ? kSideWide : kSideNarrow;
     const double areaTop = panel.y + kHeaderHeight;
     const double areaHeight = std::max(0.0, panel.h - kHeaderHeight - kPad);
-    const double width = std::clamp(panel.w - kPad * 3 - sideWidth - kScrollbarLane, 0.0, kPageMax);
-    const double groupWidth = sideWidth + kPad + width + kScrollbarLane;
+    // The saved-builds column, when the owner shows them and the page can
+    // spare the room.
+    const bool showBuilds =
+        !view.builds.empty() &&
+        panel.w - kPad * 4 - sideWidth - kScrollbarLane - kBuildsWide >= kBuildsMinPage;
+    const double buildsSpace = showBuilds ? kPad + kBuildsWide : 0.0;
+    const double width =
+        std::clamp(panel.w - kPad * 3 - sideWidth - kScrollbarLane - buildsSpace, 0.0, kPageMax);
+    // Whatever the page leaves over widens the builds, not the gap round them.
+    double buildsWide = kBuildsWide;
+    if (showBuilds) {
+        const double spare = panel.w - kPad * 2 - (sideWidth + kPad + width + kScrollbarLane + buildsSpace);
+        buildsWide = std::clamp(kBuildsWide + spare, kBuildsWide, kBuildsMaxWide);
+    }
+    const double groupWidth =
+        sideWidth + kPad + width + kScrollbarLane + (showBuilds ? kPad + buildsWide : 0.0);
     const double groupLeft = panel.x + std::max(kPad, (panel.w - groupWidth) * 0.5);
 
     // The staff card goes first, so a short window clips the counters, not it.
@@ -887,10 +991,30 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
         scroll_.offset = 0;
     }
 
+    // --- the saved builds, right of the page ---------------------------------
+    const Rect builds{body.right() + kPad, areaTop, buildsWide,
+                      std::min(areaHeight, savedBuildsHeight(buildsWide, view))};
+    const bool overBuilds = showBuilds && builds.contains(mouse);
+    if (showBuilds) {
+        canvas.save();
+        canvas.beginPath();
+        canvas.rect(static_cast<float>(builds.x), static_cast<float>(builds.y),
+                    static_cast<float>(builds.w), static_cast<float>(builds.h));
+        canvas.clip();
+        buildsScroll_.viewHeight = builds.h;
+        buildsScroll_.contentHeight = savedBuilds(canvas, ctx, builds, buildsScroll_.offset, view);
+        canvas.restore();
+        if (inPanel && overBuilds) {
+            buildsScroll_.offset -= static_cast<double>(ctx.wheel()) * kWheelStep;
+        }
+        buildsScroll_.offset -= touchScroll(ctx.window, builds, buildsScroll_.maxOffset() > 0);
+        buildsScroll_.offset = clamp(buildsScroll_.offset, 0.0, buildsScroll_.maxOffset());
+    }
+
     // The page's height is known once drawn; the scroll it sets shows next frame.
     scroll_.viewHeight = body.h;
     scroll_.contentHeight = page.y;
-    if (inPanel) scroll_.offset -= static_cast<double>(ctx.wheel()) * kWheelStep;
+    if (inPanel && !overBuilds) scroll_.offset -= static_cast<double>(ctx.wheel()) * kWheelStep;
     scroll_.offset -= touchScroll(ctx.window, body, scroll_.maxOffset() > 0);
     scroll_.offset = clamp(scroll_.offset, 0.0, scroll_.maxOffset());
     scrollbar(canvas, body, page.y, scroll_.offset, kProfileSkin.accent, kScrollbarWidth);

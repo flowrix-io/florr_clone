@@ -2351,6 +2351,50 @@ Entity mobWeb(Arena& a, Entity layer, Vec2 at, bool slowsFlowers = true) {
     return field;
 }
 
+/// An electric web as the magic_web petal lays it: owned by its flower and
+/// firing a lightning strike from its centre every second.
+/// Time O(1), space O(1).
+Entity electricWeb(Arena& a, Entity owner, Vec2 at) {
+    const Entity field = a.world.create();
+    a.world.add<GroundEffectTag>(field);
+    GroundEffect web;
+    web.kind = GroundEffectKind::ElectricWeb;
+    web.owner = owner;
+    web.radius = 100.0;
+    web.slowFactor = 0.5;
+    web.damageIntervalMillis = 1000.0;
+    web.lightningDamage = 10.0;
+    a.world.add<GroundEffect>(field, web);
+    a.world.add<Faction>(field, Faction{Team::Players, false});
+    a.world.add<Transform>(field, Transform{at, 0.0});
+    return field;
+}
+
+// Check that an electric web shocks mobs and never flowers -- not while its
+// flower is alive, and not after that flower is gone (died or respawned).
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(an_electric_web_shocks_mobs_and_never_flowers_even_after_its_owner_is_gone) {
+    Arena a;
+    Entity owner = a.player({1000, 1000});
+    const Entity other = a.player({1040, 1000});
+    const Entity mob = a.mob({1060, 1000}, 1000.0);
+    electricWeb(a, owner, {1000, 1000});
+
+    a.step(1000.0);
+    CHECK(a.health(mob) < 1000.0);
+    CHECK_NEAR(a.health(owner), 100.0, 1e-9);
+    CHECK_NEAR(a.health(other), 100.0, 1e-9);
+
+    // The owner respawns: its old body is destroyed and a new one appears.
+    const double mobAfterFirst = a.health(mob);
+    a.world.destroy(owner);
+    owner = a.player({1000, 1000});
+    for (int i = 1; i <= 3; ++i) a.step(1000.0 + i * 1000.0);
+    CHECK_NEAR(a.health(owner), 100.0, 1e-9);
+    CHECK_NEAR(a.health(other), 100.0, 1e-9);
+    CHECK_NEAR(a.health(mob), mobAfterFirst, 1e-9);
+}
+
 // Check that a mob's web holds a flower and spares its own side.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_mobs_web_holds_a_flower_and_spares_its_own_side) {

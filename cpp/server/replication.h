@@ -431,6 +431,10 @@ class Replicator {
         /// The middle of that window, measured from the viewer's body: where
         /// the client's camera is (Terrain::cameraCentre).
         Vec2 viewOffset;
+        /// The viewer is a moderator or admin, and is sent the flowers of
+        /// moderators under "/mod invis" (drawn see-through). Everyone else is
+        /// sent nothing of them, so no modified client can show them.
+        bool seesModInvisible = false;
     };
 
     /// Appends a complete Snapshot payload (message id included) to `out`.
@@ -534,6 +538,7 @@ class Replicator {
         Realm realm;
         bool drop;                   ///< carries a DropItem, whose claims are per viewer
         bool market;                 ///< a market NPC, streamed from any distance
+        bool modInvisible = false;   ///< a "/mod invis" flower: sent only to staff and itself
         double bodyReach = 0.0; ///< an apex, a Universal or a scaled mob: seen by its edge, not its centre
     };
     // Index the entities that can appear in snapshots.

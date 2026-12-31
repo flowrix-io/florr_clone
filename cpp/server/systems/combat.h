@@ -286,6 +286,9 @@ class CombatSystem {
     /// pets and reflected shots to their player. Called only for the event's
     /// root; overkill, healing and rejected hits never enter this ledger.
     std::function<void(Entity, Entity, double)> onUniversalDamage;
+    /// Every hit that takes health off a mob, as (victim, credited player,
+    /// share): the weekly board's damage. The server filters what counts.
+    std::function<void(Entity, Entity, double)> onPlayerDamage;
 
     /// The walls a mob's bump shoves a flower against. Null in a focused
     /// simulation with no map, where the shove is a plain displacement; the

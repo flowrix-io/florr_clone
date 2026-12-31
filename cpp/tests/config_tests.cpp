@@ -3033,3 +3033,20 @@ TEST(admin_sparkle_has_two_to_64_health_damage_and_armor) {
     CHECK_NEAR(registry.petalStats(sparkle, Rarity::Common).damage, 9999999999.0, 0.01);
     CHECK_NEAR(registry.petalStats(sparkle, Rarity::Common).petalArmor, 0.0, 0.01);
 }
+
+// Check that Apex is a real step up from Eternal for antennae and the magnet.
+// Time O(T), space O(S) (including shippedContent() and petalStats()).
+TEST(apex_antennae_see_farther_and_an_apex_magnet_reaches_three_times_eternal) {
+    const ContentRegistry& content = testsupport::shippedContent();
+    const std::uint16_t antennae = content.petalIndex("antennae");
+    const std::uint16_t magnet = content.petalIndex("magnet");
+    CHECK(antennae != kNoPetal && magnet != kNoPetal);
+    if (antennae == kNoPetal || magnet == kNoPetal) return;
+    // A lower zoom sees farther.
+    CHECK(petalCameraZoom(content, antennae, Rarity::Apex) <
+          petalCameraZoom(content, antennae, Rarity::Eternal));
+    const double eternal = content.petalStats(magnet, Rarity::Eternal).modifiers.magnetism;
+    const double apex = content.petalStats(magnet, Rarity::Apex).modifiers.magnetism;
+    CHECK(eternal > content.petalStats(magnet, Rarity::Super).modifiers.magnetism);
+    CHECK_NEAR(apex, eternal * 3.0, 1e-6);
+}

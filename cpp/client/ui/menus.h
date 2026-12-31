@@ -102,6 +102,10 @@ enum class MenuId : std::uint8_t {
     /// Friends and the block list. On the top strip beside the guild's; its
     /// key is unbound and not rebindable.
     Friends,
+    /// This week's top Apex killers and damage dealers, reset every Friday
+    /// 12:00 AM US Central. On the top strip beside the leaderboard; its key
+    /// is unbound by default.
+    WeeklyBoard,
     Count,
 };
 
@@ -202,7 +206,7 @@ inline constexpr const char* kDiscordInvite = "https://discord.gg/mDQRVWeEq5";
 /// bottom-left one. Not every one is shown at once -- see drawIconStrip -- and
 /// two of the top row open no panel (Discord is a link and exit leaves the
 /// game), so this is not `kMenuCount`.
-inline constexpr int kStripSlotCount = 18;
+inline constexpr int kStripSlotCount = 19;
 
 /// The range ClientSettings::zoom is held to, and how far one press of a zoom
 /// key moves it. The step is the browser's own ZOOM_STEP; the range is this
@@ -1774,6 +1778,30 @@ class LeaderboardPanel {
     bool showPolls_ = false;
 };
 
+/// This week's board: the top Apex killers and the top damage dealers, side
+/// by side, with the time left until Friday's reset. menu_leaderboard.cpp.
+class WeeklyBoardPanel {
+  public:
+    // Render the weekly board panel.
+    // Time O(rows * bytes + T), space O(bytes + S).
+    bool render(MenuContext&);
+    // Reset the weekly board panel.
+    // Time O(1), space O(1).
+    void reset();
+    // Get the preferred width.
+    // Time O(1), space O(1).
+    static double preferredWidth();
+    // Find the bounds of the weekly board panel.
+    // Time O(1), space O(1).
+    static Rect bounds(int viewWidth, int viewHeight);
+
+  private:
+    bool requested_ = false;
+    /// The answer the countdown runs from, and the frame time it arrived.
+    std::uint32_t seenSerial_ = 0;
+    double receivedAt_ = 0;
+};
+
 /// Display switches, camera zoom and the menu keys.
 class SettingsPanel {
   public:
@@ -2017,6 +2045,9 @@ class PlayerProfilePanel {
     double staffSentAt_ = 0;
 
     ui::Scroller scroll_;
+    /// The saved-builds column to the right of the page, when the owner shows
+    /// them: scrolled on its own.
+    ui::Scroller buildsScroll_;
     /// The card the scroll position belongs to: a new answer starts at the top.
     std::string shownName_;
     Tab tab_ = Tab::Overview;
@@ -2875,6 +2906,7 @@ class MenuSystem {
     ShopPanel shop_;
     SkinsPanel skins_;
     LeaderboardPanel leaderboard_;
+    WeeklyBoardPanel weekly_;
     SettingsPanel settings_panel_;
     ChangelogPanel changelog_;
     AccountPanel account_;
