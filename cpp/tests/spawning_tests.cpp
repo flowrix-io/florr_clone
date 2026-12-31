@@ -9491,3 +9491,54 @@ TEST(digger_death_spawns_use_nest_chances_and_preserve_exact_rarity) {
         }
     }
 }
+
+// Check that the idle-Ultra Super comes only to a flower nobody is steering:
+// thirty seconds without a touch of the movement controls draws one on top
+// of it, and a tap every few seconds -- a macro's -- never does.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(an_idle_ultra_super_comes_only_to_a_flower_nobody_is_steering) {
+    const Rect band{kCentre.x - 3000.0, kCentre.y - 3000.0, 6000.0, 6000.0};
+    const double ultra = difficultyForTierValue(static_cast<double>(rarityIndex(Rarity::Ultra)));
+    CHECK(dominantTierForDifficulty(ultra) == Rarity::Ultra);
+
+    // Run the flower for 45 seconds; tapping every third second when `macro`.
+    // Callback time O(seconds * tickCost), space O(state).
+    const auto supersOnTop = [&](bool macro) {
+        const std::string path = writeTiledFixture(
+            "flix_idle_ultra.tmj",
+            fixtureMapBody(spawnObject(1, band.x, band.y, band.w, band.h, true, ultra, "bee 100%")));
+        MapData map;
+        map.setId("idle_ultra");
+        std::string error;
+        CHECK(map.loadTiled(path, error));
+        std::remove(path.c_str());
+        WorldMaps maps;
+        maps.adoptSingle(map);
+        Sim sim;
+        sim.spawner.worldMaps = &maps;
+        const Entity flower = sim.world.create();
+        sim.world.add<PlayerTag>(flower);
+        sim.world.add<Transform>(flower, Transform{kCentre, 0.0});
+        sim.world.add<PlayerInput>(flower);
+        for (int second = 0; second < 45; ++second) {
+            PlayerInput& input = sim.world.get<PlayerInput>(flower);
+            if (macro && second % 3 == 0) {
+                input.stillMillis = 0;   // what trackStillness does on any change
+            } else {
+                input.stillMillis += 1000.0;
+            }
+            sim.jump(1000.0, {kCentre});
+        }
+        int supers = 0;
+        Query<MobType, Transform> mobs{sim.world};
+        // Count the Supers right on the flower.
+        // Callback time O(1), space O(1).
+        mobs.each([&](Entity, MobType& type, Transform& t) {
+            if (type.rarity == Rarity::Super && distanceSq(t.position, kCentre) < 200.0 * 200.0)
+                ++supers;
+        });
+        return supers;
+    };
+    CHECK(supersOnTop(false) >= 1);
+    CHECK_EQ(supersOnTop(true), 0);
+}

@@ -414,6 +414,10 @@ struct Account {
     /// private (ClientMessage::SetProfileHidden). Stored as `profileHidden`
     /// only while true.
     bool profileHidden = false;
+    /// The owner's choice to let other players' `/profile` show its saved
+    /// loadouts (ClientMessage::SetProfileShowsBuilds). Off until chosen;
+    /// stored as `profileShowsBuilds` only while true.
+    bool profileShowsBuilds = false;
 
     Json extra = Json::object();
 };

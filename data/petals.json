@@ -726,7 +726,7 @@
             "unrestrictedZoom": true
         },
         "rarityStats": {
-            "cameraZoom": [null, null, 0.8, 0.75, 0.7, 0.5, 0.35, 0.2, 0.1, 0.1]
+            "cameraZoom": [null, null, 0.8, 0.75, 0.7, 0.5, 0.35, 0.2, 0.1, 0.07]
         },
         "price": 10,
         "fixedDirection": 0,
@@ -965,7 +965,7 @@
         "element": "Electro",
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\"><rect x=\"12.5\" y=\"0\" width=\"7\" height=\"16\" fill=\"#346bd1\" stroke=\"#2653a6\" stroke-width=\"1\"/><rect x=\"12.5\" y=\"16\" width=\"7\" height=\"16\" fill=\"#b83a2c\" stroke=\"#942f24\" stroke-width=\"1\"/></svg>",
         "playerModifiers": {
-            "magnetism": 500
+            "magnetism": 600
         },
         "isAdminPetal": false
     },
@@ -2392,7 +2392,7 @@
     },
     "sawblade": {
         "name": "Sawblade",
-        "damage": 96,
+        "damage": 76,
         "health": 96,
         "size": 1,
         "world_scale": 2,

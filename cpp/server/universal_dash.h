@@ -48,7 +48,7 @@ inline void runUniversalDashes(World& world, const ContentRegistry& content,
             if (target.realm != at.realm || !isStanding(world, entity) ||
                 world.has<Intangible>(entity) || world.has<ProjectileTag>(entity)) return;
             if (const auto* afflictions = world.tryGet<Afflictions>(entity);
-                afflictions && afflictions->burrowed) return;
+                afflictions && (afflictions->burrowed || afflictions->modInvisible)) return;
             const Vec2 delta = target.position - at.position;
             const double d = delta.lengthSq();
             if (std::isfinite(d) && d > 1e-6 && d < nearest) {

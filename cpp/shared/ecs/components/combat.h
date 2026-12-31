@@ -295,6 +295,13 @@ struct Afflictions {
     /// out or the flower goes down.
     bool burrowed = false;
     double burrowedUntilMillis = 0;
+    /// "/mod invis": a moderator walking the map unseen. Everything a burrow
+    /// does (CombatSystem::burrowed: no mob targets it or touches it, nothing
+    /// it owns deals or takes damage, the ring is put away) for as long as it
+    /// is on, plus double speed, and the flower is streamed only to staff.
+    /// Copied onto the body from Session::modInvisible before every snapshot
+    /// pass (GameServer::applyModInvisible), so a respawn keeps it.
+    bool modInvisible = false;
     /// How far the ring's reloads have been held for the burrow: every
     /// reload still running at this instant has already been pushed back by
     /// the time underground up to it (PetalSystem::holdReloads). Nothing on

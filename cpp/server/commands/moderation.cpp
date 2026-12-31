@@ -6,6 +6,9 @@
 #include "server/chat_moderation.h"
 #include "server/guilds.h"
 #include "shared/game/mute_time.h"
+#include "shared/ecs/components/combat.h"
+#include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/player.h"
 
 namespace flix {
 using namespace command;
@@ -13,7 +16,7 @@ using namespace command;
 namespace {
 constexpr const char* kModCommands =
     "Moderator commands: /mod mute <username> [10s|10m|1h] (no time = until unmuted), /mod unmute <username>, /mod muted (who is "
-    "muted), /mod afk <username> (send them an AFK check), /mod sac (summon a sacrifice that runs away), /mod terms (the chat filter's terms). Open chat and select Delete beside a "
+    "muted), /mod afk <username> (send them an AFK check), /mod invis (go invisible; again to come back), /mod sac (summon a sacrifice that runs away), /mod terms (the chat filter's terms). Open chat and select Delete beside a "
     "player message, then Confirm to remove it for everyone who received it.";
 constexpr const char* kTermCommands =
     "/mod terms list (every term), /mod terms block <word> [word|start|anywhere], /mod terms "
@@ -95,12 +98,47 @@ void GameServer::runModCommand(Session& session, net::Connection& connection,
         return;
     }
 
+    if (verb == "invis" || verb == "invisible") {
+        if (words.size() != 1) {
+            out("Usage: /mod invis - turns invisibility on, and off again");
+            return;
+        }
+        if (!session.playing() || !world_.isAlive(session.entity) || world_.has<Dead>(session.entity)) {
+            out("You have no living flower. Join the game first.");
+            return;
+        }
+        session.modInvisible = !session.modInvisible;
+        applyModInvisible(session);
+        out(session.modInvisible
+                ? "You are invisible. Players cannot see you; moderators and admins see you faded. "
+                  "Your petals are off, you move twice as fast, and mobs pass through and ignore you. "
+                  "Type /mod invis again to come back."
+                : "You are visible again.");
+        return;
+    }
+
     if (verb == "terms") {
         runChatTermsCommand(session, connection, words, argumentOf(trimmed(command)));
         return;
     }
 
     out(kModCommands);
+}
+
+// Put the session's "/mod invis" onto its bodies.
+// Time O(1), space O(1).
+void GameServer::applyModInvisible(Session& session) {
+    // Staff only: a moderator who lost the role while invisible comes back.
+    if (session.modInvisible && !chatModerates(session)) session.modInvisible = false;
+    for (const Entity body : {session.entity, session.splitOther}) {
+        if (body == NULL_ENTITY || !world_.isAlive(body) || !world_.has<PlayerTag>(body)) continue;
+        Afflictions* afflictions = world_.tryGet<Afflictions>(body);
+        if (afflictions == nullptr) {
+            if (!session.modInvisible) continue;
+            afflictions = &world_.ensure<Afflictions>(body);
+        }
+        afflictions->modInvisible = session.modInvisible;
+    }
 }
 
 // Run the chat terms command.

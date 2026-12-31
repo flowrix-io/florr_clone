@@ -80,7 +80,7 @@ void GameServer::serviceUniversalPetalRings(double nowMillis) {
                 world_.has<Intangible>(player) || world_.has<ProjectileTag>(player))
                 continue;
             if (const auto* afflictions = world_.tryGet<Afflictions>(player);
-                afflictions && afflictions->burrowed)
+                afflictions && (afflictions->burrowed || afflictions->modInvisible))
                 continue;
             Vec2 offset = target->position - origin.position;
             if (!std::isfinite(offset.lengthSq()) || offset.lengthSq() > reach * reach) continue;

@@ -52,6 +52,8 @@ inline constexpr std::uint32_t kPetLabelColor = 0xD2EB34u;
 /// alpha, with dirt clods kicked up round it.
 inline constexpr Color kUndergroundSilhouette{0, 0, 0, 255};
 inline constexpr double kUndergroundAlpha = 0.6;
+/// A moderator under "/mod invis", as staff (and the moderator) see them.
+inline constexpr double kModInvisibleAlpha = 0.45;
 inline constexpr int kDirtClodCount = 7;
 inline constexpr double kDirtClodSeconds = 0.6;
 inline constexpr std::uint32_t kDirtClodDark = 0x6B4A23u;

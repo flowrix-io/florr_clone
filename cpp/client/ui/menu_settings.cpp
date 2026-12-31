@@ -377,6 +377,12 @@ struct PanelState {
     /// does anything -- the same guard the talents panel's reset already uses.
     bool tutorialResetArmed = false;
     double tutorialResetArmedUntil = 0;
+    /// "Show Saved Builds on Profile" is the server's value
+    /// (Profile::profileShowsBuilds). While a click's answer is on its way the
+    /// row shows what was asked, until the Profile agrees or a few seconds pass.
+    bool buildsPending = false;
+    bool buildsWanted = false;
+    double buildsPendingUntil = 0;
     /// The open dropdown (Dropdown), or -1, and where its list is: rows
     /// under the list ignore the cursor while it is open.
     int dropOpen = -1;
@@ -672,6 +678,25 @@ struct Painter {
             if (toggleId == kRequestMobile) ctx.settings.requestMobileChosen = true;
         }
         cy += kRowStride;
+    }
+
+    /// A checkbox row for a value the server keeps rather than ClientSettings:
+    /// drawn as checkbox() draws one, showing `ticked`. Returns true when
+    /// clicked; the caller sends the change.
+    /// Time O(bytes + pixels), space O(bytes + pixels).
+    bool serverCheckbox(const std::string& caption, bool ticked) {
+        const Rect row{x, cy, w, kRowStride};
+        const bool hovered = over(row);
+        fillRound(canvas(), Rect{x, cy + 2.0, kCheckSize, kCheckSize}, 4.0, kCheckShell);
+        const hexcolor_32 inner = ticked ? kCheckOn : kCheckOff;
+        setFill(canvas(), hovered ? hsvScale(inner, 1.1) : inner);
+        canvas().fillRect(static_cast<float>(x + 3.0), static_cast<float>(cy + 5.0),
+                          static_cast<float>(kCheckSize - 6.0), static_cast<float>(kCheckSize - 6.0));
+        text(canvas(), caption, x + kCheckSize + 8.0, cy + 2.0 + kCheckSize * 0.5,
+             bodyStyle(13.0, kPaper, kInk));
+        const bool clicked = click(row);
+        cy += kRowStride;
+        return clicked;
     }
 
     /// A captioned slider: the caption, then the track 22px under it, then
@@ -1085,6 +1110,22 @@ bool SettingsPanel::render(MenuContext& ctx) {
                 if (enabled) pushCategories(p, push >> 2, interactive);
             }
 #endif
+            // Off until chosen. Kept on the account, not in ClientSettings:
+            // it is other players' `/profile` of you that reads it.
+            if (!ctx.net.profile().username.empty()) {
+                const bool stored = ctx.net.profile().profileShowsBuilds;
+                if (st.buildsPending &&
+                    (stored == st.buildsWanted || ctx.timeSeconds > st.buildsPendingUntil)) {
+                    st.buildsPending = false;
+                }
+                const bool shown = st.buildsPending ? st.buildsWanted : stored;
+                if (p.serverCheckbox("Show Saved Builds on Profile", shown)) {
+                    st.buildsPending = true;
+                    st.buildsWanted = !shown;
+                    st.buildsPendingUntil = ctx.timeSeconds + 4.0;
+                    ctx.net.requestSetProfileShowsBuilds(!shown);
+                }
+            }
             p.label("Server IP:", p.cy + 10.0, 13.0, kPaper, kInk);
             p.cy += 25.0;
 

@@ -189,8 +189,9 @@ class PetalSystem {
 
     /// Gives a totem stack for every mob that died this tick to a blow of its
     /// killer's own (DeathRecord::struck) -- its body, petals, shots or pets
-    /// -- and never to a squadmate: nothing resolves a kill onto anyone but
-    /// the one who dealt it.
+    /// -- and the same stack to each of the killer's squadmates in play in
+    /// the same realm (CombatSystem::squads), so a squad's totems all feed
+    /// on its kills. Each still needs a totem on to keep the stack.
     /// Credit the kills.
     /// Time O(deaths), space O(1).
     void creditKills(World& world, const CombatSystem& combat, double nowMillis);

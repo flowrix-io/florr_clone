@@ -344,6 +344,7 @@ void GameServer::gatherProfile(Session& session, ProfileParts& parts) {
         if (account->guest) accountFlags |= net::kAccountGuest;
         if (!account->passwordChosen) accountFlags |= net::kAccountNoPassword;
         if (account->profileHidden) accountFlags |= net::kAccountProfileHidden;
+        if (account->profileShowsBuilds) accountFlags |= net::kAccountProfileShowsBuilds;
     }
     parts.identity.str(session.username);
     parts.identity.u8(accountFlags);

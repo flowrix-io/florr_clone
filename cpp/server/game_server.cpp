@@ -434,6 +434,11 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     combat_->onUniversalDamage = [this](Entity victim, Entity credited, double applied) {
         creditUniversalDamage(victim, credited, applied);
     };
+    // Count damage to mobs toward the weekly board.
+    // Callback time O(1), space O(1) (amortized).
+    combat_->onPlayerDamage = [this](Entity victim, Entity credited, double applied) {
+        creditWeeklyDamage(victim, credited, applied);
+    };
     // Choose who receives the Universal drop.
     // Callback time O(T), space O(S) (including universalRecipients()).
     loot_->universalRecipients = [this](Entity corpse) { return universalRecipients(corpse); };
@@ -1141,6 +1146,7 @@ void GameServer::tick(double nowMillis) {
     // Here for the same reason: a check left open goes with its player, even
     // when they were the last one in the world.
     stepAfkChecks(nowMillis);
+    flushWeeklyBoard(nowMillis);
     tickPhaseCount_ = 0;
     if (!bossClocksRestored_) restoreBossClocks(nowMillis);
     tickStartedMillis_ = monotonicMillis();
@@ -1633,6 +1639,9 @@ void GameServer::replicate(double nowMillis) {
     // Every client's gather reads one listing of the world, taken here: no
     // build changes the world, so it holds for the whole loop.
     refreshGuildBodies();
+    // Before the listing, so a moderator's new body after a respawn is never
+    // listed as visible, not even for one snapshot.
+    for (auto& entry : sessions_) applyModInvisible(entry.second);
     BoardResults boards;
     replicator_.beginPass(world_, nowMillis);
     for (auto& entry : sessions_) {
@@ -1707,6 +1716,7 @@ void GameServer::replicate(double nowMillis) {
             });
         }
         frame.alwaysVisible = squadBodies.empty() ? nullptr : &squadBodies;
+        frame.seesModInvisible = chatModerates(session) || effectiveAdmin(session);
 
         // Built around the flower this client is WATCHING, which is another
         // player's while an admin steers it -- and culled to the window this
