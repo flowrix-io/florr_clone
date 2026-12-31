@@ -344,6 +344,8 @@ void GameServer::bankKills() {
             PlayerRecord& record = scratch ? liveRecord(*session)
                                            : database_.recordKill(session->userId, mobId, type->rarity);
             if (scratch) record.recordKill(mobId, type->rarity);
+            // The weekly board counts real Apex kills only, never Custom's.
+            if (!scratch && type->rarity == Rarity::Apex) creditWeeklyApexKill(record);
 
             // Stars are the mythic-and-above bounty. Awarded on the live entity
             // rather than the record so the HUD sees them this tick;

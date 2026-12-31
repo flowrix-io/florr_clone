@@ -360,6 +360,12 @@ enum class ClientMessage : std::uint8_t {
                             ///< as an admin or chat moderator. (Version 130.)
     RefundSkill,            ///< u8 skillId, u8 tier -- refund this tier and its dependents
     SetPetalSpin,           ///< f32 fraction in [0, 1], same setting as /rot-speed
+    SetProfileShowsBuilds,  ///< u8 shown -- 1 lets other players' `/profile` of this
+                            ///< account show its saved loadouts. Answered with a
+                            ///< Profile. (Version 143.)
+    RequestWeeklyBoard,     ///< bool includeAdmins -- this week's top Apex killers
+                            ///< and damage dealers. Answered with a WeeklyBoard.
+                            ///< (Version 143.)
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -684,7 +690,10 @@ enum class ServerMessage : std::uint8_t {
                          ///< rarity }* (the bar, kNoPetal for an empty slot), u16
                          ///< stacks, { u16 itemType, u8 rarity, u32 count }* (the
                          ///< bag), u16 killCells, { u16 mobType, u8 rarity, u32
-                         ///< kills }* (the mob gallery; version 119). Never sent
+                         ///< kills }* (the mob gallery; version 119), u8 builds,
+                         ///< { u8 preset, u8 slotCount, { u16 itemType, u8
+                         ///< rarity }* }* (the saved loadouts, none unless the
+                         ///< owner shows them; version 143). Never sent
                          ///< for a name that is no account: the
                          ///< asker is told so in chat instead. (Version 99.)
     MobDamageBoard,      ///< u8 count, then { u32 mobNetId, u16 permille, u8
@@ -745,6 +754,10 @@ enum class ServerMessage : std::uint8_t {
                          ///< friend's biome, as GuildUpdate's, and empty in the
                          ///< other two lists. Whole every time: sent at sign-in
                          ///< and whenever any of it changes. (Version 138.)
+    WeeklyBoard,         ///< f64 resetInMillis (until the next Friday 12:00 AM US
+                         ///< Central), u8 count, { str name, f64 apexKills }*,
+                         ///< u8 count, { str name, f64 damage }* -- each list the
+                         ///< week's top kWeeklyBoardRows, best first. (Version 143.)
 };
 
 /// FriendsUpdate's per-entry flags.
@@ -826,6 +839,9 @@ enum AccountFlags : std::uint8_t {
     /// The owner keeps the account's card from other players' `/profile`
     /// (ClientMessage::SetProfileHidden). (Version 100.)
     kAccountProfileHidden = 1u << 2,
+    /// The owner lets other players' `/profile` show the account's saved
+    /// loadouts (ClientMessage::SetProfileShowsBuilds). (Version 143.)
+    kAccountProfileShowsBuilds = 1u << 3,
 };
 
 /// The small parts of a Profile, which a ProfileDelta carries only when they

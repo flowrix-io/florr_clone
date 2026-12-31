@@ -250,14 +250,25 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
             //
             // The plate goes down first so a grown flower paints over the top
             // of its own name rather than the other way round.
-            if (entity.isSelf()) {
-                drawSelfHealthBar(canvas, entity, camera, at, timeSeconds);
-                drawSelfManaBar(canvas, entity, camera, at);
-            } else {
-                drawPlayerPlate(canvas, entity, camera, at, timeSeconds);
+            //
+            // A moderator under "/mod invis" is only ever sent to staff (and
+            // to themselves), and is drawn see-through, furniture and all.
+            {
+                const bool faded = (entity.equipFlags & EquipModInvisible) != 0;
+                if (faded) {
+                    canvas.save();
+                    canvas.setGlobalAlpha(static_cast<float>(canvas.globalAlpha() * kModInvisibleAlpha));
+                }
+                if (entity.isSelf()) {
+                    drawSelfHealthBar(canvas, entity, camera, at, timeSeconds);
+                    drawSelfManaBar(canvas, entity, camera, at);
+                } else {
+                    drawPlayerPlate(canvas, entity, camera, at, timeSeconds);
+                }
+                drawFlower(canvas, entity, camera, at, timeSeconds);
+                drawPlayerHandle(canvas, entity, camera, at);
+                if (faded) canvas.restore();
             }
-            drawFlower(canvas, entity, camera, at, timeSeconds);
-            drawPlayerHandle(canvas, entity, camera, at);
             break;
 
         case net::EntityKind::Mob: {

@@ -2784,6 +2784,111 @@ TEST(spaceship_shots_bring_at_most_three_glitch_flowers_through_the_real_server_
     CHECK_EQ(most, 3);
 }
 
+// Check that a squadmate's kill earns a totem stack through the real server loop.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(a_squadmates_kill_earns_a_totem_stack_through_the_real_server_loop) {
+    // The mate wears the totem and kills nothing; the leader, wearing none,
+    // kills a mob beside them. The kill is the leader's, the stack the mate's.
+    const std::string dir = flix::testsupport::stageDataDirWithPetals("totem-squad", R"JSON({
+      "test_totem": {"name": "Test Totem", "damage": 10, "health": 10, "size": 1.3,
+        "cooldown": 2500, "count": 1, "killHeal": 1, "killHealDuration": 10000,
+        "defendOnly": true, "ignoresMobs": true}
+    })JSON");
+    if (dir.empty()) { CHECK(false); return; }
+    struct Cleanup {
+        std::string dir;
+        // Clean up after the test.
+        // Time O(bytes), space O(bytes).
+        ~Cleanup() { flix::testsupport::removeDataDir(dir); }
+    } cleanup{dir};
+    Harness h("totem-squad", {}, dir, 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient lead, mate;
+    CHECK(flix::testsupport::loginNew(h, lead, "leader", "long-enough-password"));
+    CHECK(flix::testsupport::loginNew(h, mate, "matey", "long-enough-password"));
+    lead.sendChat("/squad-create");
+    h.step(5, {&lead, &mate});
+    lead.sendChat("/squad invite matey");
+    h.step(5, {&lead, &mate});
+    mate.sendChat("/squad-accept");
+    // Check whether both are in the squad.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil({&lead, &mate}, [&] { return lead.squad().members.size() == 2; }));
+    lead.joinGame(1280, 720);
+    mate.joinGame(1280, 720);
+    // Check whether both clients are in the game.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil({&lead, &mate}, [&] {
+        return lead.status() == NetClient::Status::Playing &&
+               mate.status() == NetClient::Status::Playing;
+    }));
+
+    World& world = h.server.world();
+    const Entity leader = flix::testsupport::GameServerPeer::bodyOf(h.server, "leader");
+    const Entity matey = flix::testsupport::GameServerPeer::bodyOf(h.server, "matey");
+    CHECK(leader != NULL_ENTITY && matey != NULL_ENTITY);
+    if (leader == NULL_ENTITY || matey == NULL_ENTITY) return;
+    for (const Entity e : {leader, matey}) world.get<Health>(e).invulnerableUntilMillis = 1e18;
+    // Same realm, but well clear of the mob, so only the leader can land
+    // the blow -- the mate's stack can only be the squad's.
+    world.get<Transform>(matey).position = world.get<Transform>(leader).position + Vec2{400.0, 0.0};
+    const Realm realm = world.get<Transform>(leader).realm;
+    CHECK(world.get<Transform>(matey).realm == realm);
+    // The mate wears the totem and nothing else, so it can kill nothing
+    // itself: any stack it gets is a squadmate's kill.
+    for (LoadoutSlot& s : world.get<Loadout>(matey).slots) s.configIndex = kNoPetal;
+    LoadoutSlot& slot = world.get<Loadout>(matey).slots[0];
+    slot.configIndex = content().petalIndex("test_totem");
+    slot.rarity = Rarity::Rare;
+    // Nor by bumping into one: a flower's body deals damage on contact.
+    world.ensure<ContactDamage>(matey).amount = 0.0;
+
+    Entity mob = NULL_ENTITY;
+    // Find a mob in the realm.
+    // Callback time O(mobs), space O(1).
+    CHECK(h.stepUntil({&lead, &mate}, [&] {
+        Query<MobTag, Transform> mobs{world};
+        mobs.without<Pet, BodySegment, Intangible, NpcTag, RisesUndead>();
+        // Find the matching mob.
+        // Callback time O(1), space O(1).
+        mobs.each([&](Entity e, MobTag&, Transform& at) {
+            if (mob == NULL_ENTITY && at.realm == realm) mob = e;
+        });
+        return mob != NULL_ENTITY;
+    }, 400));
+    if (mob == NULL_ENTITY) return;
+    CHECK(world.get<PetalSlotState>(matey).killHealStacks.empty());
+
+    // Parked on the LEADER one hit from death, so the leader's body or
+    // petals land the blow; the mate stays put beside it.
+    // Check whether the mate holds a stack.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil({&lead, &mate}, [&] {
+        if (!world.get<PetalSlotState>(matey).killHealStacks.empty()) return true;
+        world.ensure<ContactDamage>(matey).amount = 0.0;
+        if (!world.isAlive(mob) || world.has<Dead>(mob)) return false;
+        world.get<Transform>(mob).position = world.get<Transform>(leader).position;
+        world.get<Health>(mob).max = 1.0;
+        world.get<Health>(mob).current = 1.0;
+        world.get<Health>(mob).invulnerableUntilMillis = 0;
+        if (world.has<Armor>(mob)) world.get<Armor>(mob).amount = 0.0;
+        return false;
+    }, 200));
+    // The stack is the squad's and nobody else's: the leader made the kill,
+    // and the mate -- who has no way to kill -- has none of its own.
+    // Count an account's kills.
+    // Callback time O(mobs * tiers), space O(1).
+    const auto kills = [&](const char* name) {
+        const PlayerRecord& r = flix::testsupport::GameServerPeer::record(h.server, name);
+        double n = 0;
+        for (const std::string& id : r.mobKills.keys())
+            for (const std::string& tier : r.mobKills[id].keys()) n += r.mobKills[id][tier].asDouble(0);
+        return n;
+    };
+    CHECK(kills("leader") >= 1.0);
+    CHECK_NEAR(kills("matey"), 0.0, 1e-9);
+}
+
 // Check that a totem kill earns a heal stack through the real server loop.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_totem_kill_earns_a_heal_stack_through_the_real_server_loop) {

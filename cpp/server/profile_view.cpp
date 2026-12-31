@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -233,6 +234,30 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
         w.u16(static_cast<std::uint16_t>(key >> 8));
         w.u8(static_cast<std::uint8_t>(key & 0xFF));
         w.u32(static_cast<std::uint32_t>(std::min<std::uint64_t>(count, 0xFFFFFFFFu)));
+    }
+
+    // The saved loadouts, only when the owner lets the card show them
+    // (Account::profileShowsBuilds) -- and only those that exist, in the
+    // Profile's kProfilePresets shape: u8 count, { u8 preset, u8 slotCount,
+    // { u16 itemType, u8 rarity }* }*.
+    std::vector<std::pair<int, const std::vector<std::optional<StoredItem>>*>> builds;
+    if (account->profileShowsBuilds) {
+        for (const auto& [presetName, slots] : record.loadoutPresets) {
+            const int preset = loadoutPresetIndex(presetName);
+            if (preset >= 0) builds.emplace_back(preset, &slots);
+        }
+    }
+    w.u8(static_cast<std::uint8_t>(builds.size()));
+    for (const auto& [preset, slots] : builds) {
+        w.u8(static_cast<std::uint8_t>(preset));
+        const std::size_t count = std::min<std::size_t>(slots->size(), kLoadoutSlots);
+        w.u8(static_cast<std::uint8_t>(count));
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::optional<StoredItem>& item = (*slots)[i];
+            const std::uint16_t index = item ? content().petalIndex(item->petalType) : kNoPetal;
+            w.u16(index < content().filePetalCount() ? index : kNoPetal);
+            w.u8(static_cast<std::uint8_t>(item ? item->rarity : Rarity::Common));
+        }
     }
     connection.send(w);
 }

@@ -98,6 +98,10 @@ struct Session {
     /// produced. What is genuinely per-body -- position, health, the ring --
     /// is exactly what a second body is for.
     Entity splitOther = NULL_ENTITY;
+    /// "/mod invis" is on: copied onto every body this session has before each
+    /// snapshot pass (GameServer::applyModInvisible), so it outlives a death
+    /// and lasts until the moderator types it again or signs out.
+    bool modInvisible = false;
 
     // -- the mob damage board (GameServer::sendMobDamageBoard) ----------------
     /// The boss-tier mobs this player has damaged and is still following: each

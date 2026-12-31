@@ -49,6 +49,9 @@ enum EquipFlag : std::uint16_t {
     /// Not equipment either: newly corrupted and not yet able to damage other
     /// players (PlayerVisuals::corruptionHarmless), drawn as a red health bar.
     EquipCorruptionHarmless = 1 << 10,
+    /// Not equipment: a moderator's "/mod invis". Only staff are ever sent
+    /// such a flower, and they draw it see-through.
+    EquipModInvisible = 1 << 11,
 };
 
 enum PlayerRenderFlag : std::uint32_t {

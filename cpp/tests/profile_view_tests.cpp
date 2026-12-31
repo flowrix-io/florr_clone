@@ -12,6 +12,7 @@
 #include "test.h"
 
 #include <string>
+#include <vector>
 
 #include "server_harness.h"
 #include "test_data.h"
@@ -281,4 +282,69 @@ TEST(profile_carries_the_accounts_mob_gallery) {
     CHECK_EQ(card.killCount(bee, Rarity::Super), 1u);
     // The bag and the rest still read in order after the new block.
     CHECK(card.mobsKilled == 25.0 + 2.0 + 1.0 + 9.0);
+}
+
+// Check that profile shows saved builds only once the owner chooses to.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(profile_shows_saved_builds_only_once_the_owner_chooses_to) {
+    // Create the test accounts.
+    // Callback time O(bytes * log records), space O(bytes).
+    Harness h("profile-builds", [](const std::string& path) {
+        seedUser(path, "owner", "password7");
+        seedUser(path, "first", "password7");
+        seedUser(path, "second", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient owner, first, second;
+    CHECK(loginAs(h, owner, "owner", "password7"));
+    CHECK(loginAs(h, first, "first", "password7"));
+    CHECK(loginAs(h, second, "second", "password7"));
+    owner.joinGame(1000, 800, {}, "Owner");
+    first.joinGame(1000, 800, {}, "First");
+    second.joinGame(1000, 800, {}, "Second");
+    const std::vector<NetClient*> all{&owner, &first, &second};
+    // Check whether every client is in the game.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil(all, [&] {
+        return owner.status() == NetClient::Status::Playing &&
+               first.status() == NetClient::Status::Playing &&
+               second.status() == NetClient::Status::Playing;
+    }));
+
+    // Off until chosen: a saved build is not on the card.
+    CHECK(!owner.profile().profileShowsBuilds);
+    owner.saveLoadoutPreset(0);
+    h.step(10, all);
+    first.sendChat("/profile owner");
+    // Check whether the requested profile is visible.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil(all, [&] { return first.playerProfileView().name == "owner"; }));
+    CHECK(first.playerProfileView().builds.empty());
+
+    // Turned on, the next card carries it, under its preset.
+    owner.requestSetProfileShowsBuilds(true);
+    // Check whether the server stored the choice.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil(all, [&] { return owner.profile().profileShowsBuilds; }));
+    second.sendChat("/profile owner");
+    // Check whether the requested profile is visible.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil(all, [&] { return second.playerProfileView().name == "owner"; }));
+    const PlayerProfileView& card = second.playerProfileView();
+    CHECK(card.builds.size() == 1);
+    if (!card.builds.empty()) {
+        CHECK(card.builds.front().first == 0);
+        CHECK(card.builds.front().second.size() == static_cast<std::size_t>(kLoadoutSlots));
+    }
+
+    // And off again, it is gone from the card.
+    owner.requestSetProfileShowsBuilds(false);
+    // Check whether the server stored the choice.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil(all, [&] { return !owner.profile().profileShowsBuilds; }));
+    owner.sendChat("/profile owner");
+    // Check whether the requested profile is visible.
+    // Callback time O(1), space O(1).
+    CHECK(h.stepUntil(all, [&] { return owner.playerProfileView().name == "owner"; }));
+    CHECK(owner.playerProfileView().builds.empty());
 }

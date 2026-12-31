@@ -7,6 +7,10 @@
 // An admin's card has a second tab, Polls: the poll history and its results
 // (renderPollResults, menu_poll.cpp). Everyone else never sees the tab row,
 // and their board is laid out exactly as it was before the tab existed.
+//
+// The weekly board (WeeklyBoardPanel) is its own button and card: this week's
+// top ten Apex killers and top ten damage dealers, side by side, and the time
+// left until Friday 12:00 AM US Central resets it. No rewards; just the race.
 
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
@@ -353,6 +357,176 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
         scrollbar(canvas, view, scroll_.contentHeight, scroll_.offset, kLeaderboardSkin.accent,
                   kScrollbarWidth);
     }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Weekly board
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr double kWeeklyListTop = 84.0;   ///< below the heading and the countdown
+constexpr double kWeeklyColumnHeader = 28.0;
+constexpr double kWeeklyRowHeight = 34.0;
+constexpr double kWeeklyColumnGap = 12.0;
+
+/// "2d 5h 13m", "5h 13m", "13m": what is left of the week.
+/// Format the countdown.
+/// Time O(bytes), space O(bytes).
+std::string weeklyCountdown(double millis) {
+    const long long minutes = static_cast<long long>(std::max(0.0, millis) / 60000.0);
+    const long long days = minutes / (60 * 24);
+    const long long hours = (minutes / 60) % 24;
+    const long long mins = minutes % 60;
+    char buffer[48];
+    if (days > 0)
+        std::snprintf(buffer, sizeof buffer, "%lldd %lldh %lldm", days, hours, mins);
+    else if (hours > 0)
+        std::snprintf(buffer, sizeof buffer, "%lldh %lldm", hours, mins);
+    else
+        std::snprintf(buffer, sizeof buffer, "%lldm", std::max(1LL, mins));
+    return buffer;
+}
+
+/// Shorter than the all-time board's: two lists share the card's width.
+/// Get the weekly display name.
+/// Time O(bytes), space O(bytes).
+std::string weeklyName(const std::string& name) {
+    return name.size() > 14 ? name.substr(0, 12) + "..." : name;
+}
+
+} // namespace
+
+// Get the preferred width.
+// Time O(1), space O(1).
+double WeeklyBoardPanel::preferredWidth() {
+    return 520.0;
+}
+
+// Reset the weekly board panel.
+// Time O(1), space O(1).
+void WeeklyBoardPanel::reset() {
+    requested_ = false;
+}
+
+// Render the weekly board panel.
+// Time O(rows * bytes + T), space O(bytes + S).
+bool WeeklyBoardPanel::render(MenuContext& ctx) {
+    Canvas& canvas = ctx.canvas;
+    const Rect panel = ctx.bounds;
+    const Vec2 mouse = ctx.mouse();
+
+    // Asked for on the way in, as the all-time board is.
+    if (!requested_) {
+        requested_ = true;
+        ctx.net.requestWeeklyBoard(ctx.settings.showAdminsOnLeaderboard);
+    }
+    const WeeklyBoardState& board = ctx.net.weeklyBoard();
+    // The countdown runs from the frame the answer arrived on.
+    if (board.serial != seenSerial_) {
+        seenSerial_ = board.serial;
+        receivedAt_ = ctx.timeSeconds;
+    }
+    const double left = board.resetInMillis - (ctx.timeSeconds - receivedAt_) * 1000.0;
+    // The week turned over while the card was open: ask for the new one, once.
+    if (board.received && left <= 0.0 && !ctx.net.weeklyBoardPending()) {
+        ctx.net.requestWeeklyBoard(ctx.settings.showAdminsOnLeaderboard);
+    }
+
+    const Rect closeRect = closeButtonRect(panel);
+    const Rect refreshRect{panel.right() - 140.0, panel.y + 10.0, 80.0, 30.0};
+    if (ctx.pressed()) {
+        if (closeButtonHit(panel, ctx.window).contains(mouse)) return false;
+        if (refreshRect.contains(mouse)) {
+            ctx.net.requestWeeklyBoard(ctx.settings.showAdminsOnLeaderboard);
+        }
+    }
+
+    panelCard(canvas, panel, kLeaderboardSkin);
+    panelHeading(canvas, panel, "Weekly");
+    panelClose(canvas, closeRect, closeRect.contains(mouse));
+    pillButton(canvas, refreshRect, "Refresh", kLeaderboardSkin.border);
+
+    {
+        TextStyle line;
+        line.size = 13.0;
+        line.align = Align::Centre;
+        line.baseline = Baseline::Top;
+        line.strokeWidth = 0.0;
+        const std::string caption = !board.received ? "Loading..."
+                                    : left <= 0.0   ? "Resetting..."
+                                                    : "Resets in " + weeklyCountdown(left) +
+                                                        " (Friday 12 AM Central)";
+        textAtAlpha(canvas, caption, panel.x + panel.w * 0.5, panel.y + 56.0, line, 0.8);
+    }
+
+    const std::string& self = ctx.net.profile().username;
+    const double columnWidth = (panel.w - 30.0 - kWeeklyColumnGap) * 0.5;
+    std::string clickedName;
+
+    // One list: its heading, a rule, and up to ten rows.
+    // Callback time O(rows * bytes + T), space O(bytes + S).
+    const auto column = [&](double x, const char* heading, const char* empty,
+                            const std::vector<WeeklyBoardState::Row>& rows, bool asDamage) {
+        double y = panel.y + kWeeklyListTop;
+        TextStyle head;
+        head.size = 15.0;
+        head.align = Align::Centre;
+        head.baseline = Baseline::Top;
+        text(canvas, heading, x + columnWidth * 0.5, y + 4.0, head);
+        setFill(canvas, kLeaderboardSkin.border, 0.8);
+        canvas.fillRect(static_cast<float>(x), static_cast<float>(y + kWeeklyColumnHeader - 3.0),
+                        static_cast<float>(columnWidth), 2.0f);
+        y += kWeeklyColumnHeader;
+
+        if (rows.empty() && board.received) {
+            TextStyle none;
+            none.size = 13.0;
+            none.align = Align::Centre;
+            none.baseline = Baseline::Top;
+            none.strokeWidth = 0.0;
+            textAtAlpha(canvas, empty, x + columnWidth * 0.5, y + 14.0, none, 0.7);
+            return;
+        }
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const Rect row{x, y, columnWidth, kWeeklyRowHeight};
+            y += kWeeklyRowHeight;
+            const int rank = static_cast<int>(i) + 1;
+            const bool mine = !self.empty() && rows[i].name == self;
+            const bool pointed = row.contains(mouse);
+            // Gold, silver, bronze, and your own row, as on the all-time board.
+            double band = (i % 2 == 0) ? 0.15 : 0.08;
+            if (pointed) band += 0.1;
+            if (rank <= 3 || mine) band = 1.0;
+            setFill(canvas, rank <= 3 ? rankColor(rank) : (mine ? kStatGeneric : kPaper), band);
+            canvas.fillRect(static_cast<float>(row.x), static_cast<float>(row.y),
+                            static_cast<float>(row.w), static_cast<float>(row.h));
+
+            const double middle = row.y + kWeeklyRowHeight * 0.5;
+            TextStyle cell;
+            cell.size = 14.0;
+            cell.fill = rankColor(rank);
+            cell.align = Align::Centre;
+            text(canvas, std::to_string(rank), row.x + 16.0, middle, cell);
+            cell.align = Align::Left;
+            text(canvas, weeklyName(rows[i].name), row.x + 34.0, middle, cell);
+            cell.fill = kPaper;
+            cell.align = Align::Right;
+            cell.size = 13.0;
+            const std::string value =
+                asDamage ? formatXp(rows[i].value)
+                         : std::to_string(static_cast<long long>(rows[i].value + 0.5));
+            text(canvas, value, row.right() - 8.0, middle, cell);
+
+            // A click on a player opens their profile, as on the all-time board.
+            if (pointed && ctx.clicked(row)) clickedName = rows[i].name;
+        }
+    };
+    column(panel.x + 15.0, "Most Apex Kills", "No Apex kills yet this week", board.apexKills, false);
+    column(panel.x + 15.0 + columnWidth + kWeeklyColumnGap, "Most Damage", "No damage yet this week",
+           board.damage, true);
+    if (!clickedName.empty()) ctx.net.sendChat("/profile " + clickedName);
     return true;
 }
 

@@ -86,6 +86,8 @@ const char* clientMessageName(std::uint8_t id) {
             return "buyPetal";
         case net::ClientMessage::RequestLeaderboard:
             return "leaderboard";
+        case net::ClientMessage::RequestWeeklyBoard:
+            return "weeklyBoard";
         case net::ClientMessage::RedeemCode:
             return "redeemCode";
         case net::ClientMessage::PublishSkin:
@@ -148,6 +150,8 @@ const char* clientMessageName(std::uint8_t id) {
             return "setUsername";
         case net::ClientMessage::SetProfileHidden:
             return "setProfileHidden";
+        case net::ClientMessage::SetProfileShowsBuilds:
+            return "setProfileShowsBuilds";
         case net::ClientMessage::ProfileCheck:
             return "profileCheck";
         case net::ClientMessage::VoteSkin:
@@ -220,6 +224,8 @@ const char* serverMessageName(std::uint8_t id) {
             return "craftResult";
         case net::ServerMessage::Leaderboard:
             return "leaderboard";
+        case net::ServerMessage::WeeklyBoard:
+            return "weeklyBoard";
         case net::ServerMessage::PlayerProfileView:
             return "playerProfileView";
         case net::ServerMessage::Pong:
@@ -556,6 +562,15 @@ void NetClient::requestSetProfileHidden(bool hidden) {
     send(w);
 }
 
+// Request a change to whether `/profile` shows this account's saved builds.
+// Time O(bytes + frames), space O(bytes).
+void NetClient::requestSetProfileShowsBuilds(bool shown) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SetProfileShowsBuilds);
+    w.u8(shown ? 1 : 0);
+    send(w);
+}
+
 // Request sign-in.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestLogin(const std::string& username, const std::string& password) {
@@ -631,6 +646,8 @@ void NetClient::forgetAccount() {
     achievements_.clear();
     leaderboard_.clear();
     leaderboardPending_ = false;
+    weeklyBoard_ = WeeklyBoardState{};
+    weeklyBoardPending_ = false;
     notifications_.clear();
     notificationsPending_ = false;
     notificationsMore_ = true;
@@ -835,6 +852,45 @@ void NetClient::requestLeaderboard(bool includeAdmins) {
     send(w);
 }
 
+// Request this week's board.
+// Time O(bytes + frames), space O(bytes).
+void NetClient::requestWeeklyBoard(bool includeAdmins) {
+    weeklyBoardPending_ = true;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RequestWeeklyBoard);
+    w.boolean(includeAdmins);
+    send(w);
+}
+
+// Handle this week's board.
+// Time O(rows * bytes), space O(rows * bytes).
+void NetClient::handleWeeklyBoard(ByteReader& reader) {
+    // A non-finite number is the server's bug, shown as zero.
+    // Callback time O(1), space O(1).
+    const auto finite = [](double value) { return std::isfinite(value) ? value : 0.0; };
+    WeeklyBoardState next;
+    next.resetInMillis = std::max(0.0, finite(reader.f64()));
+    // Read one list.
+    // Callback time O(rows * bytes), space O(rows * bytes).
+    const auto list = [&](std::vector<WeeklyBoardState::Row>& rows) {
+        const std::uint8_t count = reader.u8();
+        rows.reserve(count);
+        for (std::uint8_t i = 0; i < count; ++i) {
+            WeeklyBoardState::Row row;
+            row.name = reader.str();
+            row.value = std::max(0.0, finite(reader.f64()));
+            rows.push_back(std::move(row));
+        }
+    };
+    list(next.apexKills);
+    list(next.damage);
+    if (!reader.ok()) return;
+    next.serial = weeklyBoard_.serial + 1;
+    next.received = true;
+    weeklyBoard_ = std::move(next);
+    weeklyBoardPending_ = false;
+}
+
 // Request the notifications.
 // Time O(bytes + frames), space O(bytes).
 void NetClient::requestNotifications(int limit, double beforeMillis) {
@@ -983,6 +1039,9 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
             break;
         case net::ServerMessage::Leaderboard:
             handleLeaderboard(reader);
+            break;
+        case net::ServerMessage::WeeklyBoard:
+            handleWeeklyBoard(reader);
             break;
         case net::ServerMessage::PlayerProfileView:
             handlePlayerProfileView(reader);

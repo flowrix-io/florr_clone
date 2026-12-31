@@ -1842,7 +1842,9 @@ void parsePetalCurves(Ctx& ctx, PetalConfig& p, const Json& node) {
         double lo = curve.stat ? -kMaxBaseStat : -100.0;
         double hi = curve.stat ? kMaxBaseStat : 100.0;
         if (curve.stat == &PetalStats::cameraZoom) {
-            lo = 0.1;
+            // Down to the 0.05 an admin petal is floored at (stats.cpp), so a
+            // tier above Eternal's 0.1 can still see farther.
+            lo = 0.05;
             hi = 10.0;
         } else if (curve.modifier == &PetalModifiers::petalAttractionRadius) {
             lo = 0;

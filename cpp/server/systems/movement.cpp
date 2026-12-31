@@ -463,6 +463,8 @@ void MovementSystem::movePlayers(World& world, const Terrain& terrain, double no
             if (afflictions->webbed(nowMillis)) {
                 maxSpeed *= clamp(afflictions->webbedFactor, 0.0, 1.0);
             }
+            // "/mod invis" walks at twice whatever the flower would.
+            if (afflictions->modInvisible) maxSpeed *= 2.0;
         }
         if (terrain.inWater(transform.position, transform.realm)) maxSpeed *= kWaterSpeedScale;
 

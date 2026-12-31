@@ -7714,3 +7714,81 @@ TEST(universal_here_uses_authoritative_position_and_preserves_bypass_cooldown) {
     CHECK_EQ(roots,2);
     CHECK_EQ(h.server.database().storedTable("notifications").size(),std::size_t(2));
 }
+
+TEST(mod_invis_hides_a_moderator_from_players_and_mobs_until_typed_again) {
+    // Create the test accounts.
+    // Callback time O(bytes * log records), space O(bytes).
+    Harness h("cmd-mod-invis", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "sneak", "password7");
+        seedUser(path, "watcher", "password7");
+    });
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, sneak, watcher;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, sneak, "sneak", "password7"));
+    CHECK(loginAs(h, watcher, "watcher", "password7"));
+    CHECK(say(h, boss, "/admin grant_mod sneak"));
+    const std::vector<NetClient*> all{&boss, &sneak, &watcher};
+    boss.joinGame(1000, 800, {}, "Boss");
+    sneak.joinGame(1000, 800, {}, "Sneak");
+    watcher.joinGame(1000, 800, {}, "Watcher");
+    // Check whether everyone is placed in the world.
+    // Callback time O(clients), space O(1).
+    CHECK(h.stepUntil(all, [&] {
+        for (NetClient* c : all)
+            if (c->status() != NetClient::Status::Playing || !c->selfPlaced()) return false;
+        return true;
+    }));
+    World& world = h.server.world();
+    const Entity body = GameServerPeer::bodyOf(h.server, "sneak");
+    CHECK(body != NULL_ENTITY);
+    if (body == NULL_ENTITY) return;
+    // Everyone stands on the moderator, so only the flag can keep them apart.
+    for (const char* name : {"boss", "watcher"}) {
+        const Entity other = GameServerPeer::bodyOf(h.server, name);
+        world.get<Transform>(other) = world.get<Transform>(body);
+        world.get<Transform>(other).position += Vec2{30.0, 0.0};
+    }
+    const std::uint32_t net = world.get<NetId>(body).value;
+    CHECK(h.stepUntil(all, [&] { return watcher.view().entities().count(net) == 1; }));
+
+    // A player is told there is no such command.
+    CHECK(say(h, watcher, "/mod invis"));
+    CHECK(sawText(watcher, "Command does not exist."));
+
+    CHECK(say(h, sneak, "/mod invis"));
+    CHECK(sawText(sneak, "You are invisible."));
+    CHECK(h.stepUntil(all, [&] { return watcher.view().entities().count(net) == 0; }));
+    h.step(10, all);
+    CHECK_EQ(watcher.view().entities().count(net), std::size_t{0});
+    // Staff, and the moderator, still see the flower, marked to draw faded.
+    CHECK_EQ(boss.view().entities().count(net), std::size_t{1});
+    CHECK_EQ(sneak.view().entities().count(net), std::size_t{1});
+    if (boss.view().entities().count(net) == 1)
+        CHECK((boss.view().entities().at(net).equipFlags & EquipModInvisible) != 0);
+    // Burrowed in every way that counts: nothing touches it, no petals out.
+    CHECK(world.get<Afflictions>(body).modInvisible);
+    CHECK(CombatSystem::burrowed(world, body));
+    CHECK((world.get<PlayerVisuals>(body).equipFlags & EquipUnderground) == 0);
+    CHECK(world.get<Loadout>(body).spawned.empty() ||
+          [&] {
+              for (const Entity petal : world.get<Loadout>(body).spawned)
+                  if (petal != NULL_ENTITY && world.isAlive(petal)) return false;
+              return true;
+          }());
+    Entity mob = NULL_ENTITY;
+    // Find any mob.
+    // Callback time O(1), space O(1).
+    Query<MobTag>{world}.each([&](Entity e, MobTag&) {
+        if (mob == NULL_ENTITY) mob = e;
+    });
+    if (mob != NULL_ENTITY) CHECK(!CombatSystem::canDamage(world, mob, body));
+
+    // Typed again, it is off: seen by everyone, and mortal.
+    CHECK(say(h, sneak, "/mod invis"));
+    CHECK(sawText(sneak, "You are visible again."));
+    CHECK(h.stepUntil(all, [&] { return watcher.view().entities().count(net) == 1; }));
+    CHECK(!world.get<Afflictions>(body).modInvisible);
+    CHECK(!CombatSystem::burrowed(world, body));
+}

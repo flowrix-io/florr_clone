@@ -760,6 +760,14 @@ constexpr ChangelogEntry kChangelog[] = {
         "Buffed daily reward ods",
         "Added squad button for friend menu",
     }},
+    {"December 30, 2026",
+     {
+        "Fixed Electric Web attacking players after its owner respawns",
+        "Added a Weekly Leaderboard: top 10 Apex kills and damage, resets every Friday at midnight",
+        "Buffed Magnet range: Common 500 -> 600, Eternal 2000 -> 3300, Apex 2190 -> 9900",
+        "Fixed Apex Antennae: it now lets you see farther than Eternal",
+        "Nerfed the 30s anti-AFK super: it only spawns if you are completely still",
+    }},
     };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));

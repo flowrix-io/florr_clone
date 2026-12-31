@@ -601,6 +601,25 @@ void GameServer::handleSetProfileHidden(Session& session, net::Connection& conne
     sendProfile(session, connection);
 }
 
+// Change whether other players' `/profile` shows this account's saved builds.
+// Time O(T), space O(S) (including findUserById() and sendProfile()).
+void GameServer::handleSetProfileShowsBuilds(Session& session, net::Connection& connection,
+                                             ByteReader& reader) {
+    const bool shown = reader.u8() != 0;
+    if (!reader.ok()) return;
+    if (!session.authenticated() || session.userId.empty()) return;
+    const Account* stored = std::as_const(database_).findUserById(session.userId);
+    if (stored == nullptr) return;
+    // As SetProfileHidden: the mutable accessor (which journals the row) only
+    // when the value changes, and always answered with what is stored.
+    if (stored->profileShowsBuilds != shown) {
+        if (Account* account = database_.findUserById(session.userId)) {
+            account->profileShowsBuilds = shown;
+        }
+    }
+    sendProfile(session, connection);
+}
+
 // End the player's session.
 // Time O(sessions * bytes + T), space O(bytes + S).
 void GameServer::handleLogout(Session& session) {
