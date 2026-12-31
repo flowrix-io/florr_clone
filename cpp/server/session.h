@@ -431,6 +431,11 @@ struct Session {
     std::uint32_t sentPatchAck = 0;
     /// The biome this client's body is in, when another server has it.
     std::string elsewhereBiome;
+    /// The gateway supplies the level when this shard has no player record.
+    int remoteSquadLevel = 1;
+    /// The lobby has no live PlayerProgress. Only walk the XP curve when XP changes.
+    mutable double squadLevelXp = 0;
+    mutable int cachedSquadLevel = 1;
     /// A live Universal on another shard still has damage credited to this account.
     bool universalDamageElsewhere = false;
     /// The ClientState the gateway was last told.

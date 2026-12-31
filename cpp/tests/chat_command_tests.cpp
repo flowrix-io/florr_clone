@@ -4347,6 +4347,7 @@ TEST(a_squad_forms_talks_and_disbands) {
     CHECK(mate.squad().id == lead.squad().id);
 
     CHECK(say(h, lead, "/squad-info"));
+    CHECK(sawText(lead, "[levels 1-6]"));
     CHECK(sawText(lead, "@lead [lead] (Leader)"));
     CHECK(sawText(lead, "@mate [mate]"));
 
@@ -4407,6 +4408,163 @@ TEST(a_squad_invite_is_refused_when_it_should_be) {
     CHECK(sawText(one, "That player is already in a squad."));
 }
 
+namespace {
+
+double xpAtLevel(int level) {
+    double xp = 0;
+    for (int i = 1; i < level; ++i) xp += xpForNextLevel(i);
+    return xp;
+}
+
+} // namespace
+
+TEST(squad_level_limits_apply_to_public_squads_and_pending_invites) {
+    Harness h("cmd-squad-limits", [](const std::string& path) {
+        seedUser(path, "lead", "password7");
+        seedUser(path, "mate", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient lead, mate;
+    CHECK(loginAs(h, lead, "lead", "password7"));
+    CHECK(loginAs(h, mate, "mate", "password7"));
+    // In the lobby, 49 and 54 can still squad across the cutoff.
+    GameServerPeer::record(h.server, "lead").totalXp = xpAtLevel(49);
+    GameServerPeer::record(h.server, "mate").totalXp = xpAtLevel(55) - 1;
+    CHECK(say(h, lead, "/squad-create public"));
+    const std::string id = lead.squad().id;
+    CHECK(say(h, lead, "/squad-invite mate"));
+    CHECK(h.stepUntil({&lead, &mate}, [&] { return mate.squadInvite().waiting; }));
+
+    // A one-level increase puts the invitee outside the leader's limit.
+    GameServerPeer::record(h.server, "mate").totalXp = xpAtLevel(55);
+    CHECK(say(h, mate, "/squad-accept"));
+    CHECK(sawText(mate, "This squad can accept levels 44-54."));
+    CHECK(!mate.squadInvite().waiting);
+    CHECK(!mate.squad().inSquad);
+    CHECK(say(h, lead, "/squad-invite mate"));
+    CHECK(sawText(lead, "mate is level 55."));
+    CHECK(say(h, mate, "/squad-find-public"));
+    CHECK(sawText(mate, "No public squads available in your biome at your level."));
+    CHECK(!sawText(mate, id));
+    CHECK(say(h, mate, "/squad-join " + id));
+    CHECK(!mate.squad().inSquad);
+    CHECK(!mate.squadInvite().waiting);
+
+    // The leader reaching 50 widens the gap to 10 without recreating the squad.
+    GameServerPeer::record(h.server, "lead").totalXp = xpAtLevel(50);
+    CHECK(say(h, mate, "/squad-join " + id));
+    CHECK_EQ(mate.squad().members.size(), std::size_t{2});
+}
+
+TEST(a_squad_uses_only_the_current_leaders_level_even_after_promotion) {
+    Harness h("cmd-squad-span", [](const std::string& path) {
+        seedUser(path, "lead", "password7");
+        seedUser(path, "low", "password7");
+        seedUser(path, "high", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient lead, low, high;
+    CHECK(loginAs(h, lead, "lead", "password7"));
+    CHECK(loginAs(h, low, "low", "password7"));
+    CHECK(loginAs(h, high, "high", "password7"));
+    GameServerPeer::record(h.server, "lead").totalXp = xpAtLevel(50);
+    GameServerPeer::record(h.server, "low").totalXp = xpAtLevel(40);
+    GameServerPeer::record(h.server, "high").totalXp = xpAtLevel(60);
+    CHECK(say(h, lead, "/squad-create public"));
+    const std::string id = lead.squad().id;
+    CHECK(say(h, lead, "/squad-invite high"));
+    CHECK(h.stepUntil({&lead, &high}, [&] { return high.squadInvite().waiting; }));
+    CHECK(say(h, low, "/squad-join " + id));
+    CHECK_EQ(low.squad().members.size(), std::size_t{2});
+    CHECK(say(h, high, "/squad-accept"));
+    CHECK(h.stepUntil({&lead, &low, &high}, [&] { return lead.squad().members.size() == 3; }));
+    CHECK(say(h, lead, "/squad-info"));
+    CHECK(sawText(lead, "[levels 40-60]"));
+
+    // The level 40 member inherits the squad and its new range is 35-45.
+    CHECK(say(h, lead, "/squad-leave"));
+    CHECK(h.stepUntil({&lead, &low, &high}, [&] {
+        return !high.squad().inSquad && low.squad().members.size() == 1 &&
+               low.squad().members.front().leader;
+    }));
+    CHECK_EQ(low.squad().id, id);
+    CHECK(sawText(high, "outside the leader's range of 35-45"));
+    CHECK(say(h, lead, "/squad-join " + id));
+    CHECK(!lead.squad().inSquad);
+}
+
+TEST(guild_squad_invites_respect_level_limits) {
+    Harness h("guild-squad-limits", [](const std::string& path) {
+        seedUser(path, "lead", "password7");
+        seedUser(path, "mate", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient lead, mate;
+    CHECK(loginAs(h, lead, "lead", "password7"));
+    CHECK(loginAs(h, mate, "mate", "password7"));
+    CHECK(say(h, lead, "/guild-create ABC12"));
+    CHECK(say(h, lead, "/guild-invite mate"));
+    CHECK(say(h, mate, "/guild-accept"));
+    h.step(3, {&lead, &mate});
+
+    GameServerPeer::record(h.server, "lead").totalXp = xpAtLevel(300);
+    GameServerPeer::record(h.server, "mate").totalXp = xpAtLevel(336);
+    lead.requestGuildInviteToSquad("mate");
+    CHECK(h.stepUntil({&lead, &mate}, [&] { return sawText(lead, "mate is level 336."); }));
+    lead.requestGuildSquadAll();
+    CHECK(h.stepUntil({&lead, &mate}, [&] { return sawText(lead, "No online guildmates available"); }));
+    CHECK(!mate.squadInvite().waiting);
+
+    GameServerPeer::record(h.server, "lead").totalXp = xpAtLevel(301);
+    lead.requestGuildSquadAll();
+    CHECK(h.stepUntil({&lead, &mate}, [&] { return mate.squadInvite().waiting; }));
+    CHECK(say(h, mate, "/squad-accept"));
+    CHECK_EQ(mate.squad().members.size(), std::size_t{2});
+}
+
+TEST(a_squad_stays_together_until_a_member_exceeds_the_level_limit) {
+    Harness h("cmd-squad-level-up", [](const std::string& path) {
+        seedUser(path, "lead", "password7");
+        seedUser(path, "mate", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient lead, mate;
+    CHECK(loginAs(h, lead, "lead", "password7"));
+    CHECK(loginAs(h, mate, "mate", "password7"));
+    lead.joinGame(1000, 800, "garden", "lead");
+    mate.joinGame(1000, 800, "garden", "mate");
+    CHECK(h.stepUntil({&lead, &mate}, [&] { return lead.selfPlaced() && mate.selfPlaced(); }));
+    CHECK(say(h, lead, "/squad-create public"));
+    const std::string id = lead.squad().id;
+    CHECK(say(h, mate, "/squad-join " + id));
+    const auto setLevel = [&](const std::string& name, int level) {
+        auto& progress = h.server.world().get<PlayerProgress>(GameServerPeer::bodyOf(h.server, name));
+        progress.totalXp = xpAtLevel(level);
+        progress.level = level;
+    };
+    // Evaluate the whole tick together. Both players can move up together.
+    setLevel("lead", 210);
+    setLevel("mate", 185);
+    h.step(3, {&lead, &mate});
+    CHECK_EQ(lead.squad().members.size(), std::size_t{2});
+    setLevel("lead", 211);
+    CHECK(h.stepUntil({&lead, &mate}, [&] {
+        return !mate.squad().inSquad && lead.squad().members.size() == 1;
+    }));
+    CHECK_EQ(lead.squad().id, id);
+    CHECK(sawText(mate, "outside the leader's range of 186-236"));
+    CHECK(say(h, mate, "/squad-join " + id));
+    CHECK(!mate.squad().inSquad);
+
+    // A member can also outgrow a stationary leader.
+    setLevel("mate", 236);
+    CHECK(say(h, mate, "/squad-join " + id));
+    CHECK_EQ(mate.squad().members.size(), std::size_t{2});
+    setLevel("mate", 237);
+    CHECK(h.stepUntil({&lead, &mate}, [&] { return !mate.squad().inSquad; }));
+    CHECK_EQ(lead.squad().id, id);
+}
+
 // Check that a squad cannot span biomes.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_squad_cannot_span_biomes) {
@@ -4446,7 +4604,7 @@ TEST(a_squad_cannot_span_biomes) {
 
     // And the public listing does not offer what it would refuse.
     CHECK(say(h, away, "/squad-find-public"));
-    CHECK(sawText(away, "No public squads available in your biome."));
+    CHECK(sawText(away, "No public squads available in your biome at your level."));
     const std::string squadId = here.squad().id;
     CHECK(!squadId.empty());
     CHECK(say(h, away, "/squad-join " + squadId));
@@ -4665,45 +4823,33 @@ TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
     CHECK(!bots.empty());
     if (ownerBody == NULL_ENTITY || bots.empty()) return;
 
-    // The player joins the BOTS' squad, which is the reliable direction:
-    // bots host public squads of their own and advertise the code in their
-    // boss callouts, and a bot that already has one refuses an invite
-    // ("Player already has a squad"), so inviting by name only works on
-    // whichever bot happens to be free that run.
-    //
-    // Only a squad hosted in the owner's own biome, though: bots are spread
-    // over every biome, and one hosting in the pyramid refuses a garden
-    // flower's join ("A squad cannot span biomes").
-    std::string squadId;
-    // Asked on a slow clock: the console refills two commands a second, and
-    // a polling loop that drains the bucket leaves nothing for the spawn
-    // below -- which lands as "the mob never appeared" twenty lines later.
-    for (int attempt = 0; attempt < 20 && squadId.empty(); ++attempt) {
-        owner.sendChat("/admin squads");
-        h.step(30, {&owner});
-        for (const ChatLine& line : owner.chat()) {
-            if (line.text.rfind("squad_", 0) != 0 || line.text.size() < 15) continue;
-            if (line.text.find("(bot, Garden") == std::string::npos) continue;
-            squadId = line.text.substr(0, 15);
-        }
-    }
-    if (!squadId.empty()) {
-        CHECK(say(h, owner, "/squad-join " + squadId));
-        h.step(3, {&owner});
+    // A bot joins instantly but must still fit the level limit.
+    // Bots roll at most level 225, so 301+ cannot invite any of them.
+    auto& ownerProgress = world.get<PlayerProgress>(ownerBody);
+    ownerProgress.level = 301;
+    ownerProgress.totalXp = xpAtLevel(301);
+    CHECK(say(h, owner, "/squad-create"));
+    CHECK(say(h, owner, "/squad-invite " + bots.front().second));
+    CHECK(sawText(owner, "This squad can accept levels 266-336."));
+    CHECK_EQ(owner.squad().members.size(), std::size_t{1});
+    CHECK(say(h, owner, "/squad-leave"));
+
+    // Match a local bot. If it already hosts a public squad, join it by
+    // code. Otherwise invite the bot directly into the player's squad.
+    const auto& botProgress = world.get<PlayerProgress>(bots.front().first);
+    auto& player = world.get<PlayerProgress>(ownerBody);
+    player.level = botProgress.level;
+    player.totalXp = botProgress.totalXp;
+    CHECK(say(h, owner, "/squad-find-public"));
+    const std::string listing = owner.chat().back().text;
+    const auto code = listing.find("squad_");
+    if (code != std::string::npos) {
+        CHECK(say(h, owner, "/squad-join " + listing.substr(code, 15)));
     } else {
-        // No bot happened to host here in that time: a bot hosts on a 3% roll
-        // every eight to twelve seconds, so whether one has by now is down to
-        // where the bots' dice fall, which every change to the world moves.
-        // Then the player hosts and asks the bots in, one at a time: one with
-        // no squad of its own in the owner's biome answers by joining
-        // outright, and the rest -- elsewhere, or already hosting -- refuse.
-        CHECK(say(h, owner, "/squad-create public"));
-        for (const auto& bot : bots) {
-            CHECK(say(h, owner, "/squad-invite " + bot.second));
-            h.step(3, {&owner});
-            if (owner.squad().members.size() >= 2) break;
-        }
+        CHECK(say(h, owner, "/squad-create"));
+        CHECK(say(h, owner, "/squad-invite " + bots.front().second));
     }
+    h.step(3, {&owner});
     CHECK(owner.squad().members.size() >= 2);
     if (owner.squad().members.size() < 2) return;
 
@@ -4719,9 +4865,6 @@ TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
 
     // The console agrees that the two of them are pooled, which is the line
     // an operator reads when this is reported again.
-    // (The listing above was also read while the player was still alone, so
-    // the transcript carries an ALONE from then; only the verdict now is
-    // worth asserting.)
     CHECK(say(h, owner, "/admin squads"));
     CHECK(sawText(owner, "pooled: loot and XP are shared"));
 

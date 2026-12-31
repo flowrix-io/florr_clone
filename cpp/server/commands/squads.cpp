@@ -47,7 +47,8 @@ void GameServer::runSquadCommand(Session& session, net::Connection& connection, 
         }
         sendSquadUpdate(connection, squad);
         out(std::string("<span style=\"color: #4fc3f7;\">") + (isPublic ? "public" : "private") +
-            " squad created! Use /squad-invite &lt;username&gt; to invite players" +
+            " squad created! Use /squad-invite &lt;username&gt; to invite players at levels " +
+            squadJoinRange(*squad).label() +
             (isPublic ? ", or wait for others to join via /squad-find-public" : "") + ".</span>");
         return;
     }
@@ -62,30 +63,27 @@ void GameServer::runSquadCommand(Session& session, net::Connection& connection, 
             out("You cannot invite yourself.");
             return;
         }
-        const std::string refusal = squadRefusal(target, escapedMarkup(squadDisplayName(target)) + " is");
+        const std::string label = escapedMarkup(squadDisplayName(target)) + " is";
+        std::string refusal = squadRefusal(target, label);
         if (!refusal.empty()) {
+            out(refusal);
+            return;
+        }
+        Squad* squad = squads_.forMember(me);
+        if (squad == nullptr) {
+            out("You are not in a squad. Use /squad create first.");
+            return;
+        }
+        if (squad->leader != me) {
+            out("Only the squad leader can invite players.");
+            return;
+        }
+        if (!squadAccepts(*squad, target, &refusal, label)) {
             out(refusal);
             return;
         }
         if (target.bot()) {
             // A bot has nobody to answer an invitation, so it joins outright.
-            // That is also the ONLY way a squad ever gets one, which is why the
-            // leader test is repeated here rather than left to invite().
-            Squad* squad = squads_.forMember(me);
-            if (squad == nullptr) {
-                out("You are not in a squad. Use /squad create first.");
-                return;
-            }
-            if (!(squad->leader == me)) {
-                out("Only the squad leader can invite players.");
-                return;
-            }
-            const std::string wrongBiome =
-                squadBiomeRefusal(*squad, target, escapedMarkup(squadDisplayName(target)) + " is");
-            if (!wrongBiome.empty()) {
-                out(wrongBiome);
-                return;
-            }
             const std::string error = squads_.addBot(squad->id, target);
             if (!error.empty()) {
                 out(error);
@@ -94,17 +92,6 @@ void GameServer::runSquadCommand(Session& session, net::Connection& connection, 
             sendSquadSystem(*squad, escapedMarkup(squadDisplayName(target)) + " has joined the squad.");
             broadcastSquadUpdate(*squad);
             return;
-        }
-        // Checked against the squad the inviter is ALREADY in, and again when
-        // the invitation is accepted: thirty seconds is long enough for either
-        // of them to have respawned into another biome.
-        if (const Squad* mine = squads_.forMember(me)) {
-            const std::string wrongBiome =
-                squadBiomeRefusal(*mine, target, squadAccountName(target) + " is");
-            if (!wrongBiome.empty()) {
-                out(wrongBiome);
-                return;
-            }
         }
         const std::string error = squads_.invite(me, target, now);
         if (!error.empty()) {
@@ -122,18 +109,10 @@ void GameServer::runSquadCommand(Session& session, net::Connection& connection, 
     }
 
     if (sub == "find-public") {
-        std::vector<const Squad*> open = squads_.publicSquads();
-        // Only the ones in this player's own biome. A listing is a list of
-        // things to type `/squad-join` at, and a squad they would be refused
-        // is not one of them.
-        open.erase(std::remove_if(open.begin(), open.end(),
-                                  // Choose which open to remove.
-                                  // Callback time O(T), space O(S) (including squadAcceptsBiome()).
-                                  [&](const Squad* squad) { return !squadAcceptsBiome(*squad, me); }),
-                   open.end());
+        const auto open = publicSquadsFor(me);
         if (open.empty()) {
-            out("No public squads available in your biome. Create one with /squad create "
-                "public.");
+            out("No public squads available in your biome at your level. "
+                "Create one with /squad create public.");
             return;
         }
         std::string lines;
@@ -150,12 +129,11 @@ void GameServer::runSquadCommand(Session& session, net::Connection& connection, 
     }
 
     if (sub == "join" && !argument.empty()) {
-        if (const Squad* wanted = squads_.find(argument)) {
-            const std::string wrongBiome = squadBiomeRefusal(*wanted, me, "You are");
-            if (!wrongBiome.empty()) {
-                out(wrongBiome);
-                return;
-            }
+        std::string refusal;
+        const Squad* wanted = squads_.find(argument);
+        if (wanted && !squadAccepts(*wanted, me, &refusal)) {
+            out(refusal);
+            return;
         }
         const std::string error = squads_.joinPublic(argument, me);
         if (!error.empty()) {
@@ -182,16 +160,14 @@ void GameServer::runSquadCommand(Session& session, net::Connection& connection, 
     }
 
     if (sub == "accept") {
-        // Re-checked here, not only at the invitation: an invite lives for
-        // thirty seconds, and either end of it can have respawned into
-        // another biome in that time.
-        if (const Squad* pending = squads_.pendingInviteSquad(me, now)) {
-            const std::string wrongBiome = squadBiomeRefusal(*pending, me, "You are");
-            if (!wrongBiome.empty()) {
-                squads_.decline(me);
-                out(wrongBiome);
-                return;
-            }
+        // Either player can change biome or level while the invite is pending.
+        std::string refusal;
+        const Squad* pending = squads_.pendingInviteSquad(me, now);
+        if (pending && !squadAccepts(*pending, me, &refusal)) {
+            squads_.decline(me);
+            sendSquadUpdate(connection, squads_.forMember(me));
+            out(refusal);
+            return;
         }
         std::string squadId;
         const std::string error = squads_.accept(me, now, squadId);
@@ -236,8 +212,9 @@ void GameServer::runSquadCommand(Session& session, net::Connection& connection, 
             if (squad->leader == member) lines += " (Leader)";
         }
         out("<span style=\"color: #4fc3f7;\">Squad " + squad->id + " [" +
-            (squad->isPublic ? "public" : "private") + "] (" + std::to_string(squad->members.size()) +
-            "/" + std::to_string(kMaxSquadSize) + "):<br/>" + lines + "</span>");
+            (squad->isPublic ? "public" : "private") + "] [levels " + squadJoinRange(*squad).label() +
+            "] (" + std::to_string(squad->members.size()) + "/" + std::to_string(kMaxSquadSize) +
+            "):<br/>" + lines + "</span>");
         return;
     }
 

@@ -34,6 +34,22 @@ inline constexpr std::size_t kMaxSquadSize = 4;
 /// An invitation lapses after thirty seconds, as the reference's does.
 inline constexpr std::int64_t kSquadInviteMillis = 30000;
 
+/// The allowed gap grows by five at each multiple of 50, up to 35.
+inline constexpr int squadLevelLimit(int level) {
+    return level >= 300 ? 35 : 5 * (1 + level / 50);
+}
+
+struct SquadLevelRange {
+    int min;
+    int max;
+
+    bool contains(int level) const { return min <= level && level <= max; }
+    std::string label() const { return std::to_string(min) + "-" + std::to_string(max); }
+};
+
+/// Inclusive levels that can squad with this leader.
+SquadLevelRange squadLevelRange(int leaderLevel);
+
 /// One squad member: a connected session, or a server-owned bot.
 ///
 /// Connection ids start at 1 (net::Listener::nextId_), so 0 is free to mean
@@ -147,10 +163,8 @@ class SquadRoster {
     /// The squad whose invitation is waiting on this member's answer, or
     /// null when there is none or it has lapsed.
     ///
-    /// Exists so a caller can apply a rule the roster deliberately knows
-    /// nothing about -- where the two of them are standing -- BEFORE
-    /// accept() commits the join. An invitation lives thirty seconds, which
-    /// is long enough for either end to have respawned somewhere else.
+    /// Check live biomes and levels before accept() commits the join.
+    /// Either can change over the thirty seconds an invitation lives.
     /// Get the pending invite squad.
     /// Time O(bytes), space O(1) (expected).
     const Squad* pendingInviteSquad(SquadMemberId target, std::int64_t nowMillis) const;

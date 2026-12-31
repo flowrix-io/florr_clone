@@ -635,6 +635,7 @@ void GameServer::shClient(net::ConnectionId id, ByteReader& reader) {
     session->userId = info.userId;
     session->username = info.username;
     session->elsewhereBiome = info.elsewhere;
+    session->remoteSquadLevel = info.squadLevel;
     if (info.universalDamageElsewhere && !session->universalDamageElsewhere)
         enforceUniversalSolo(squadIdOf(*session));
     session->universalDamageElsewhere = info.universalDamageElsewhere;

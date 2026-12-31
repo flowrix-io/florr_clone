@@ -658,10 +658,8 @@ void GameServer::handleGuildSquadAll(Session& session, net::Connection& connecti
         if (squad->members.size() + 1 >= kMaxSquadSize) break;
         Session* target = sessionForUser(member);
         if (target == nullptr) continue;
-        // A guildmate farming another biome is not someone this squad can
-        // take, so they are passed over rather than sent an invitation they
-        // would be refused on.
-        if (!squadAcceptsBiome(*squad, squadIdOf(*target))) continue;
+        // Skip guildmates who could not accept this invitation.
+        if (!squadAccepts(*squad, squadIdOf(*target))) continue;
         if (!squadRefusal(squadIdOf(*target), member + " is").empty()) continue;
         if (!squads_.invite(squadIdOf(session), squadIdOf(*target), now).empty()) {
             continue;
@@ -718,9 +716,8 @@ void GameServer::guildInviteToSquad(Session& session, net::Connection& connectio
         sendNotice(connection, net::NoticeSeverity::Warning, "Failed to create a squad.");
         return;
     }
-    const std::string wrongBiome = squadBiomeRefusal(*squad, squadIdOf(*peerSession), target + " is");
-    if (!wrongBiome.empty()) {
-        sendNotice(connection, net::NoticeSeverity::Warning, wrongBiome);
+    if (!squadAccepts(*squad, squadIdOf(*peerSession), &refusal, target + " is")) {
+        sendNotice(connection, net::NoticeSeverity::Warning, refusal);
         return;
     }
     const std::string error = squads_.invite(squadIdOf(session), squadIdOf(*peerSession),

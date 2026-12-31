@@ -1015,6 +1015,8 @@ ClientInfo GameServer::gwClientInfo(const Session& session, int slot) const {
     }
     const Session::Elsewhere& e = session.elsewhere;
     if (e.slot != 0 && e.slot != slot) info.elsewhere = biomeOfRealm(e.state.realm);
+    // Squad invitations can reach a shard that has never held this player's record.
+    info.squadLevel = static_cast<std::uint16_t>(squadMemberLevel(squadIdOf(session)));
     // The host reads its own live ledger. Other servers need the account's
     // status even after a transfer, logout or change of connection.
     for (const auto& [link, server] : gateway_->servers) {

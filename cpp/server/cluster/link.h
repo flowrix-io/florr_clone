@@ -36,7 +36,7 @@ namespace flix::cluster {
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
 inline constexpr std::uint32_t kLinkVersion =
-    22; // Carry run checkpoints to the lobby and back on Ready.
+    24; // Carry each player's exact squad level. Squads no longer store a band.
 
 /// Which NPCs a fence or a carried request found the body standing at: the
 /// gateway answers the requests those NPCs gate (the market, the kill-coin
@@ -216,6 +216,7 @@ struct ClientInfo {
     std::string grantedBy;
     /// The biome of the body this client has on ANOTHER server, if any.
     std::string elsewhere;
+    std::uint16_t squadLevel = 1;
     bool universalDamageElsewhere = false;
     double petalSpinFraction = 1.0;
 

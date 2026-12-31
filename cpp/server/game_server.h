@@ -2274,7 +2274,7 @@ class GameServer : public net::TransportHandler {
         return SquadMemberId::ofSession(session.connection);
     }
     /// Restrictions on the member, independent of which squad they want to join.
-    /// `whoLabel` is "You are" or "bob is", as for squadBiomeRefusal.
+    /// `whoLabel` is "You are" or "bob is", as for squadAccepts.
     std::string squadRefusal(SquadMemberId, const std::string& whoLabel);
     bool hasUniversalDamage(SquadMemberId);
     void enforceUniversalSolo(SquadMemberId);
@@ -2388,16 +2388,14 @@ class GameServer : public net::TransportHandler {
     /// Get the squad biome.
     /// Time O(members * bytes + T), space O(bytes + S).
     std::string squadBiome(const Squad&) const;
-    /// Whether `who` may sit in `squad`: they are in its biome, or one of
-    /// the two cannot be placed at all, which is no reason to refuse.
-    /// Check the squad accepts biome.
-    /// Time O(bytes + T), space O(S) (including squadMemberBiome() and squadBiome()).
-    bool squadAcceptsBiome(const Squad&, SquadMemberId who) const;
-    /// The line refusing them, or empty when squadAcceptsBiome() says yes --
-    /// `whoLabel` is how it names them ("You are", "bob is").
-    /// Get the squad biome refusal.
-    /// Time O(bytes + T), space O(bytes + S).
-    std::string squadBiomeRefusal(const Squad&, SquadMemberId who, const std::string& whoLabel) const;
+    /// Current level, including bots and players between lives.
+    int squadMemberLevel(SquadMemberId) const;
+    SquadLevelRange squadJoinRange(const Squad&) const;
+    /// Check biome and level limits again on acceptance.
+    bool squadAccepts(const Squad&, SquadMemberId who, std::string* refusal = nullptr,
+                      const std::string& whoLabel = "You are") const;
+    std::vector<const Squad*> publicSquadsFor(SquadMemberId) const;
+    void enforceSquadLevelLimits();
     /// Takes a member out of their squad when they have just arrived in a
     /// biome the rest of it is not in. Called from the two places a flower
     /// changes realm: a fresh body, and a pad.

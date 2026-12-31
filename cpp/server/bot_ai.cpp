@@ -2042,18 +2042,8 @@ void GameServer::updateBotSquads(double nowMillis) {
         const SquadMemberId member = SquadMemberId::ofBot(bot.entity);
         if (squads_.forMember(member) != nullptr || hasUniversalDamage(member)) continue;
 
-        // Joining an existing public squad comes first: a bot that hosts is
-        // only useful once somebody can find it. Only the squads in this
-        // bot's own biome: a squad is one party working one map, and the
-        // party HUD of a squad whose bot is three biomes away shows a dot
-        // nobody can walk to.
-        std::vector<const Squad*> open = squads_.publicSquads();
-        open.erase(
-            std::remove_if(open.begin(), open.end(),
-                           // Choose which open to remove.
-                           // Callback time O(T), space O(S) (including squadAcceptsBiome()).
-                           [&](const Squad* squad) { return !squadAcceptsBiome(*squad, member); }),
-            open.end());
+        // Bots use the same biome and level limits as players.
+        const auto open = publicSquadsFor(member);
         if (!open.empty() && botRng_.chance(kBotSquadJoinChance)) {
             const std::string id = open[botRng_.below(static_cast<std::uint32_t>(open.size()))]->id;
             if (squads_.addBot(id, member).empty()) {

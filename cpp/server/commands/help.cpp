@@ -33,6 +33,9 @@ std::string GameServer::commandHelp(const Session& session) const {
     help += "/block-list - List the players you blocked<br/>";
     help += "<br/><b>Squad commands (groups of " + std::to_string(kMaxSquadSize) +
             ", share loot as one instance):</b><br/>";
+    help += "Stay in the same biome and within the squad leader's level range.<br/>";
+    help += "Leader levels 1-49 allow ±5, 50-99 ±10, 100-149 ±15, 150-199 ±20, "
+            "200-249 ±25, 250-299 ±30 and 300+ ±35.<br/>";
     help += "/squad-create [public|private] - Create a new squad (defaults to private)<br/>";
     help += "/squad-invite &lt;username&gt; - Invite a player to your squad<br/>";
     help += "/squad-find-public - List joinable public squads<br/>";

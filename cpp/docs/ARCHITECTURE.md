@@ -905,8 +905,12 @@ be restarted.
 
 **What is whose.** Accounts, guilds, the market, shop, skins, polls, global
 chat, whispers, the leaderboard and the database editor are the gateway's.
-Squads live on the server their biome is on (a squad cannot span biomes) and a
-squad whose only body walks to another server goes along (`SquadMoved`). An
+Squad members share a biome. Each member must be within the leader's level
+range. The maximum difference starts at 5, grows by 5 at each multiple of 50
+and stops at 35 at level 300. Teammates can occupy opposite ends of that range.
+The gateway sends each player's level to shards that have no local body for
+them. The biome's server checks membership before pooling rewards each tick.
+A squad whose only body walks to another server goes along (`SquadMoved`). An
 admin command runs where what it acts on is (`gwServerForCommand`): `give` at
 the gateway, `teleport bob` on bob's server, `killall` on all of them. Bots are
 kept by each server in proportion to the bot biomes it has (`botShareOf`). Net

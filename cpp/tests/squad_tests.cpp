@@ -34,6 +34,23 @@ Entity body(std::uint32_t n) { return static_cast<Entity>(1000 + n); }
 
 } // namespace
 
+TEST(squad_level_limits_use_the_leaders_level_at_every_boundary) {
+    struct Example { int level, low, high; };
+    const Example cases[] = {
+        {1, 1, 6},       {49, 44, 54},    {50, 40, 60},    {99, 89, 109},
+        {100, 85, 115},  {149, 134, 164}, {150, 130, 170}, {199, 179, 219},
+        {200, 175, 225}, {249, 224, 274}, {250, 220, 280}, {299, 269, 329},
+        {300, 265, 335}, {9000, 8965, 9035},
+    };
+    for (const auto& row : cases) {
+        const auto range = squadLevelRange(row.level);
+        CHECK(range.contains(row.low));
+        CHECK(range.contains(row.high));
+        CHECK(!range.contains(row.low - 1));
+        CHECK(!range.contains(row.high + 1));
+    }
+}
+
 // Check that a squad holds one leader and at most four.
 // Time O(bytes + T), space O(S).
 TEST(a_squad_holds_one_leader_and_at_most_four) {

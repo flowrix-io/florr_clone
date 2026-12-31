@@ -1164,6 +1164,7 @@ void GameServer::tick(double nowMillis) {
     // BODY changes on every death: cached against the roster it would go stale
     // without the roster ever moving.
     squads_.expire(static_cast<std::int64_t>(nowMillis));
+    enforceSquadLevelLimits();
     rebuildSquadIndex();
 
     // Above the idle gate on purpose: a server with nobody left on it is

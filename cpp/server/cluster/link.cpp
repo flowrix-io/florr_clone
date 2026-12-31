@@ -261,6 +261,7 @@ void ClientInfo::write(ByteWriter& w) const {
     w.i32(grantTier);
     w.str(grantedBy);
     w.str(elsewhere);
+    w.u16(squadLevel);
     w.boolean(universalDamageElsewhere);
     w.f64(petalSpinFraction);
 }
@@ -279,6 +280,7 @@ ClientInfo ClientInfo::read(ByteReader& r) {
     c.grantTier = r.i32();
     c.grantedBy = r.str();
     c.elsewhere = r.str();
+    c.squadLevel = r.u16();
     c.universalDamageElsewhere = r.boolean();
     c.petalSpinFraction = r.f64();
     return c;

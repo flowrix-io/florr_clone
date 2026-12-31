@@ -5,8 +5,11 @@
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
 #include "server/game_server.h"
+#include "shared/ecs/components/player.h"
 #include "shared/ecs/components/replication.h"
+#include "shared/game/constants.h"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -229,16 +232,61 @@ void GameServer::removeBotFromSquad(Entity body) {
     tellSquadOfDeparture(squads_.leave(member), name);
 }
 
-// A squad is one party working ONE biome.
-//
-// The rules in server/squads.h know nothing about where anybody is standing,
-// and should not: they are the membership rules, they are pure, and they are
-// tested without a world. Where a member IS, though, is the one thing a squad
-// must agree about -- the party HUD, the pink minimap dots and the shared loot
-// ranking all describe people you are playing WITH, and a squadmate three
-// biomes away is none of those things. So the biome test lives here, beside
-// the bodies, and it is applied at every door into a squad and again whenever
-// somebody arrives in a new biome.
+int GameServer::squadMemberLevel(SquadMemberId member) const {
+    // Live progress can be ahead of the saved account, including on a different shard.
+    if (const auto* live = world_.tryGet<PlayerProgress>(squadEntityOf(member))) {
+        return live->level;
+    }
+    const auto it = sessions_.find(member.connection);
+    if (it == sessions_.end()) return 0;
+    const Session& session = it->second;
+    if (shard_ && !session.lease) return session.remoteSquadLevel;
+    if (session.elsewhere.slot && session.elsewhere.state.level > 0) {
+        return session.elsewhere.state.level;
+    }
+    const double xp = viewRecord(session).totalXp;
+    if (session.squadLevelXp != xp) {
+        session.cachedSquadLevel = levelFromTotalXp(xp).level;
+        session.squadLevelXp = xp;
+    }
+    return session.cachedSquadLevel;
+}
+
+SquadLevelRange GameServer::squadJoinRange(const Squad& squad) const {
+    return squadLevelRange(squadMemberLevel(squad.leader));
+}
+
+// Check the current leader after promotions and level changes, before the
+// reward index is built. Two teammates may be at opposite ends of the range.
+void GameServer::enforceSquadLevelLimits() {
+    std::vector<std::pair<SquadMemberId, SquadLevelRange>> leaving;
+    for (const auto& entry : squads_.all()) {
+        const Squad& squad = entry.second;
+        if (squad.members.size() < 2) continue;
+        const SquadLevelRange range = squadJoinRange(squad);
+        for (const auto& member : squad.members) {
+            if (member != squad.leader && !range.contains(squadMemberLevel(member))) {
+                leaving.emplace_back(member, range);
+            }
+        }
+    }
+    // Leaving changes the roster, so finish walking it first.
+    for (const auto& [member, range] : leaving) {
+        if (member.bot()) {
+            removeBotFromSquad(member.entity);
+            continue;
+        }
+        Session* session = sessionFor(member.connection);
+        if (!session) continue;
+        auto* peer = squadConnection(member);
+        departSquad(*session, peer, squadDisplayName(member));
+        if (peer) {
+            sendNotice(*peer, net::NoticeSeverity::Warning,
+                       "You left the squad because your level is outside the leader's range of " +
+                           range.label() + ".");
+        }
+    }
+}
 
 // Get the squad member biome.
 // Time O(log fields + entries * bytes), space O(bytes) (expected).
@@ -294,23 +342,35 @@ std::string GameServer::squadBiome(const Squad& squad) const {
     return {};
 }
 
-// Check the squad accepts biome.
-// Time O(bytes + T), space O(S) (including squadMemberBiome() and squadBiome()).
-bool GameServer::squadAcceptsBiome(const Squad& squad, SquadMemberId who) const {
+// Bulk searches only need the verdict. Format a refusal for direct requests.
+bool GameServer::squadAccepts(const Squad& squad, SquadMemberId who, std::string* refusal,
+                              const std::string& whoLabel) const {
     const std::string theirs = squadMemberBiome(who);
     const std::string ours = squadBiome(squad);
-    // An unknown biome is not a biome of its own: a member the world cannot
-    // place yet is no reason to refuse a party that is otherwise legal.
-    return theirs.empty() || ours.empty() || theirs == ours;
+    // An unpicked spawn door does not yet constrain the biome.
+    if (!theirs.empty() && !ours.empty() && theirs != ours) {
+        if (refusal) {
+            *refusal = whoLabel + " in " + biomeLabel(theirs) + ", and the squad is in " +
+                       biomeLabel(ours) + ". A squad cannot span biomes.";
+        }
+        return false;
+    }
+    const int level = squadMemberLevel(who);
+    const SquadLevelRange range = squadJoinRange(squad);
+    if (range.contains(level)) return true;
+    if (refusal) {
+        *refusal = whoLabel + " level " + std::to_string(level) +
+                   ". This squad can accept levels " + range.label() + ".";
+    }
+    return false;
 }
 
-// Get the squad biome refusal.
-// Time O(bytes + T), space O(bytes + S).
-std::string GameServer::squadBiomeRefusal(const Squad& squad, SquadMemberId who,
-                                          const std::string& whoLabel) const {
-    if (squadAcceptsBiome(squad, who)) return {};
-    return whoLabel + " in " + biomeLabel(squadMemberBiome(who)) + ", and the squad is in " +
-           biomeLabel(squadBiome(squad)) + ". A squad cannot span biomes.";
+std::vector<const Squad*> GameServer::publicSquadsFor(SquadMemberId who) const {
+    auto open = squads_.publicSquads();
+    open.erase(std::remove_if(open.begin(), open.end(), [&](const Squad* squad) {
+        return !squadAccepts(*squad, who);
+    }), open.end());
+    return open;
 }
 
 // Enforce the squad biome.

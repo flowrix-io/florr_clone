@@ -24,6 +24,11 @@ std::string mintSquadId(Rng& rng) {
 
 } // namespace
 
+SquadLevelRange squadLevelRange(int leaderLevel) {
+    const int limit = squadLevelLimit(leaderLevel);
+    return {std::max(1, leaderLevel - limit), leaderLevel + limit};
+}
+
 // Check whether the squad contains the requested value.
 // Time O(members), space O(1).
 bool Squad::contains(SquadMemberId who) const {

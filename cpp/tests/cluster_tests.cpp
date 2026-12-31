@@ -1698,6 +1698,28 @@ TEST(universal_squad_restriction_follows_an_account_to_another_shard) {
     CHECK(c.stepUntil({&alice}, [&] { return alice.squad().inSquad; }));
 }
 
+TEST(a_shard_checks_the_exact_squad_level_of_a_lobby_player) {
+    Cluster c("cluster-squad-limits", 2, seedTwo);
+    CHECK(apart(c));
+    NetClient alice, bobby;
+    double level7 = 0;
+    for (int level = 1; level < 7; ++level) level7 += xpForNextLevel(level);
+    GameServerPeer::record(c.gateway, "bobby").totalXp = level7;
+    CHECK(c.signIn(alice, "alice"));
+    CHECK(c.signIn(bobby, "bobby"));
+    CHECK(c.join(alice, {&bobby}));
+    alice.sendChat("/squad-create");
+    CHECK(c.stepUntil({&alice, &bobby}, [&] { return alice.squad().inSquad; }));
+    alice.sendChat("/squad-invite bobby");
+    CHECK(c.stepUntil({&alice, &bobby}, [&] {
+        return heard(alice, "bobby is level 7.");
+    }));
+    CHECK(!bobby.squadInvite().waiting);
+    GameServerPeer::record(c.gateway, "bobby").totalXp = level7 - 1;
+    alice.sendChat("/squad-invite bobby");
+    CHECK(c.stepUntil({&alice, &bobby}, [&] { return bobby.squadInvite().waiting; }));
+}
+
 // Check that a squad works one server and follows its only body.
 // Time O(setup + ticks * servers * tickCost), space O(state) (across the cluster).
 TEST(a_squad_works_one_server_and_follows_its_only_body) {
