@@ -2922,10 +2922,10 @@
         "range": 700,
         "color": "#000000",
         "hideRotation": true,
-        "min_rarity": "eternal",
+        "min_rarity": "apex",
         "noEggDrop": true,
         "replace_chance": {
-            "eternal": 0.1
+            "apex": 0.05
         },
         "replace_biomes": [
             "computer"
@@ -3170,7 +3170,7 @@
         "noEggDrop": true,
         "groups": [],
         "replace_chance": {
-            "apex": 1
+            "apex": 0.95
         },
         "replace_biomes": [
             "jungle"

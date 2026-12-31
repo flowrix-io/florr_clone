@@ -986,9 +986,8 @@ TEST(a_flower_teleported_any_distance_out_in_the_endless_realm_can_still_walk) {
 }
 
 // The Infinite's supers are its stock, as a prestige twin's are: no spawn
-// line, no defeat line, and never upgraded into an eternal or an apex (its
-// clock hands out only the Lurker, in a Jungle section) -- but, unlike a
-// twin, nothing is rolled a tier up.
+// line, no defeat line, and only a section's apex stand-in may replace one.
+// Unlike a twin, nothing is rolled a tier up.
 // Check that an infinite super is neither announced nor mourned nor upgraded.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
@@ -1102,22 +1101,99 @@ TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
 }
 
 
-// The Infinite fields one apex, and only where a stand-in claims the section's
-// biome by name: the Lurker, in its Jungle. It comes on the realm's own apex
-// clock -- here an overdue one -- and the server is told the area it is in.
-// Check that an overdue infinite apex is a lurker in a jungle section announced by area.
-// Time O(setup + ticks * tickCost), space O(state).
-TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area) {
+TEST(folders_get_five_percent_of_infinite_apex_spawns_across_biomes) {
     const ContentRegistry& content = shippedContent();
     const std::uint16_t lurker = content.mobIndex("lurker");
+    const std::uint16_t folder = content.mobIndex("folder");
     CHECK(lurker != kInvalidIndex);
+    CHECK(folder != kInvalidIndex);
+    if (lurker == kInvalidIndex || folder == kInvalidIndex) return;
     CHECK_EQ(content.mob(lurker).minRarity, Rarity::Apex);
+    CHECK_EQ(content.mob(folder).minRarity, Rarity::Apex);
+    CHECK_EQ(content.mob(lurker).replaceChance[ladderIndex(Rarity::Apex)], 0.95);
+    CHECK_EQ(content.mob(folder).replaceChance[ladderIndex(Rarity::Apex)], 0.05);
     CHECK_EQ(SpawnSystem::endlessApexMob(content, "jungle"), lurker);
-    // The magician and the folder are stand-ins in the desert and the
-    // computer, but not apex-only ones: those sections keep no apex.
-    for (const char* other : {"garden", "desert", "ocean", "computer", "ant_hell", "infinite", "sewers", "hel"})
+    CHECK_EQ(SpawnSystem::endlessApexMob(content, "computer"), folder);
+    for (const char* other : {"garden", "desert", "ocean", "ant_hell", "infinite", "sewers", "hel"})
         CHECK_EQ(SpawnSystem::endlessApexMob(content, other), kInvalidIndex);
 
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(maps.load(dataDir(), &terrain, error));
+    const auto* door = maps.choice("infinite");
+    CHECK(door != nullptr);
+    if (!door) return;
+    const Realm realm = door->realm;
+    auto* endless = maps.forRealm(realm)->endless();
+    GeneratedSection jungle, computer;
+    for (int i = 0; i < 40; ++i) {
+        const Vec2 at = endless->door() + Vec2{i * 64.0 * kTileSize, 0};
+        for (const auto& section : endless->sectionsNear(at, 64 * kTileSize)) {
+            if (section.biome != worldgen::Computer && section.biome != worldgen::Jungle) continue;
+            auto& best = section.biome == worldgen::Computer ? computer : jungle;
+            if (section.bounds.w * section.bounds.h > best.bounds.w * best.bounds.h) best = section;
+        }
+    }
+    CHECK(jungle.key && computer.key);
+    if (!jungle.key || !computer.key) return;
+
+    World world;
+    CommandBuffer commands{world};
+    HostedRealms hosted;
+    hosted.all = false;
+    hosted.realm[realmIndex(realm)] = true;
+    SpawnSystem spawner;
+    spawner.worldMaps = &maps;
+    spawner.hosted = &hosted;
+    Rng rng(42);
+    double now = 0.0;
+    const auto pass = [&](const std::vector<RealmPoint>& viewers) {
+        now += kPopulationIntervalMillis;
+        spawner.bossSpawns.clear();
+        spawner.run(world, terrain, content, viewers, rng, now, 0.0, commands);
+        commands.flush();
+    };
+
+    // An overdue Lurker waits through repeated attempts in Computer.
+    spawner.restoreBossClock("infinite", 0, 0, 1, lurker);
+    for (int i = 0; i < 10; ++i) {
+        pass({{computer.label, realm}});
+        CHECK(spawner.bossSpawns.empty());
+    }
+
+    // Count successful placements with both biomes in play. Different band
+    // sizes, difficulty and failed placement attempts must not weight species.
+    const std::vector<RealmPoint> viewers{{computer.label, realm}, {jungle.label, realm}};
+    int folders = 0;
+    for (int i = 0; i < 1000; ++i) {
+        if (i > 0) spawner.restoreBossClock("infinite", 0, 0, 1);
+        pass(viewers);
+        for (int retry = 0; retry < 10 && spawner.bossSpawns.empty(); ++retry) pass(viewers);
+        CHECK_EQ(spawner.bossSpawns.size(), std::size_t(1));
+        if (spawner.bossSpawns.empty()) return;
+        const auto& boss = spawner.bossSpawns.front();
+        if (i == 0) CHECK_EQ(boss.mobIndex, lurker);
+        CHECK_EQ(boss.rarity, Rarity::Apex);
+        const auto biome = endless->sectionAt(boss.position).biome;
+        if (boss.mobIndex == folder) {
+            CHECK_EQ(biome, worldgen::Computer);
+            CHECK(world.has<DungeonEntrance>(boss.entity));
+            ++folders;
+        } else {
+            CHECK_EQ(boss.mobIndex, lurker);
+            CHECK_EQ(biome, worldgen::Jungle);
+        }
+        CHECK(spawner.bossCooldownLeft(Rarity::Apex, realm, now) > 0);
+        world.destroy(boss.entity);
+    }
+    CHECK(folders >= 20 && folders <= 80);
+}
+
+// An overdue clock can force the Jungle's Lurker and announces its area.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area) {
+    const std::uint16_t lurker = shippedContent().mobIndex("lurker");
     // Create the test account.
     // Callback time O(bytes * log records), space O(bytes).
     Harness h("endless-lurker", [](const std::string& path) {
@@ -1177,6 +1253,10 @@ TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area)
     if (clock == nullptr) return;
     clock->apexReadyMillis = 0.0;
     clock->apexDueMillis = 1.0;
+    clock->pendingEndlessApex = lurker;
+    h.server.persistAll();
+    CHECK_EQ(h.server.database().storedTable("bossClocks")["infinite"]["pendingEndlessApex"].asString(),
+             std::string("lurker"));
 
     Query<MobTag, MobType, Transform> mobs{world};
     // Get the apexes.
@@ -1204,6 +1284,8 @@ TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area)
     CHECK(!sawText(client, "Apex Lurker has spawned somewhere"));
     // Spent: the clock is cooling again, and one stands.
     CHECK(clock->apexReadyMillis > 0.0);
+    CHECK_EQ(clock->pendingEndlessApex, kInvalidIndex);
+    CHECK(!h.server.database().storedTable("bossClocks")["infinite"].contains("pendingEndlessApex"));
 }
 
 // The page draws a tunnel through a river of the plains or the desert as a

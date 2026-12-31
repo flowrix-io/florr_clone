@@ -4389,6 +4389,7 @@ class GameServer : public net::TransportHandler {
         double eternalReadyMillis = 0;
         double apexReadyMillis = 0;
         double apexDueMillis = 0;
+        std::uint16_t pendingEndlessApex = kInvalidIndex;
     };
     std::vector<SavedBossClock> savedBossClocks_;
     bool bossClocksRestored_ = false;

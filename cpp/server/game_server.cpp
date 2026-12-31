@@ -763,8 +763,9 @@ void GameServer::restoreBossClocks(double nowMillis) {
                                ? std::max(1.0, std::min(entry["apexDueAt"].asDouble() + offset,
                                                         nowMillis + kApexOverdueMaxMillis))
                                : 0.0;
-        spawning_->restoreBossClock(biome, eternal, apex, due);
-        savedBossClocks_.push_back(SavedBossClock{biome, eternal, apex, due});
+        const auto pending = content().mobIndex(entry["pendingEndlessApex"].asString());
+        spawning_->restoreBossClock(biome, eternal, apex, due, pending);
+        savedBossClocks_.push_back(SavedBossClock{biome, eternal, apex, due, pending});
     }
 }
 
@@ -790,7 +791,8 @@ void GameServer::persistBossClocks() {
             if (candidate.biome == clock.biome) saved = &candidate;
         }
         if (saved != nullptr && saved->eternalReadyMillis == eternal &&
-            saved->apexReadyMillis == apex && saved->apexDueMillis == clock.apexDueMillis) {
+            saved->apexReadyMillis == apex && saved->apexDueMillis == clock.apexDueMillis &&
+            saved->pendingEndlessApex == clock.pendingEndlessApex) {
             continue;
         }
         if (saved == nullptr) {
@@ -800,10 +802,13 @@ void GameServer::persistBossClocks() {
         saved->eternalReadyMillis = eternal;
         saved->apexReadyMillis = apex;
         saved->apexDueMillis = clock.apexDueMillis;
+        saved->pendingEndlessApex = clock.pendingEndlessApex;
         Json entry = Json::object();
         entry["uniqueReadyAt"] = std::round(eternal + offset);
         entry["apexReadyAt"] = std::round(apex + offset);
         if (clock.apexDueMillis > 0) entry["apexDueAt"] = std::round(clock.apexDueMillis + offset);
+        if (clock.pendingEndlessApex != kInvalidIndex)
+            entry["pendingEndlessApex"] = content().mob(clock.pendingEndlessApex).id;
         database_.rawTable("bossClocks")[clock.biome] = std::move(entry);
         database_.markDirty();
     }

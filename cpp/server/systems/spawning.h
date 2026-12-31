@@ -723,12 +723,10 @@ class SpawnSystem {
     Disguise rollDisguise(const ContentRegistry& content, Vec2 at, Realm realm, Rng& rng);
 
     /// The apex endless section biome `biome` fields, or kInvalidIndex: the
-    /// first stand-in that exists only at apex (`min_rarity: apex`), has an
-    /// apex `replace_chance` -- the chance a ready clock's apex comes out as
-    /// it -- and whose `replace_biomes` names `biome` outright. A stand-in of
-    /// a lower floor (the magician, the folder) or one that replaces
-    /// everywhere (the square) claims nothing, so the rest of an endless
-    /// realm keeps no apex.
+    /// first stand-in that exists only at apex (`min_rarity: apex`), has a
+    /// positive apex `replace_chance` and names `biome` in `replace_biomes`.
+    /// These chances weight the realm's single choice of species, independent
+    /// of the number and difficulty of nearby sections.
     /// Get the endless apex mob.
     /// Time O(mobs + T), space O(1) (including replacesIn()).
     static std::uint16_t endlessApexMob(const ContentRegistry& content, const std::string& biome);
@@ -864,6 +862,8 @@ class SpawnSystem {
         double eternalReadyMillis = 0;
         double apexReadyMillis = 0;
         double apexDueMillis = 0;
+        /// Held across placement attempts until the Infinite's apex spawns.
+        std::uint16_t pendingEndlessApex = kInvalidIndex;
         bool scattered = false;
         bool eternalStanding = false;
         bool apexStanding = false;
@@ -955,7 +955,7 @@ class SpawnSystem {
     /// Restore the boss clock.
     /// Time O(clocks * bytes), space O(bytes) (amortized).
     void restoreBossClock(const std::string& biome, double eternalReadyMillis, double apexReadyMillis,
-                          double apexDueMillis = 0);
+                          double apexDueMillis = 0, std::uint16_t pendingEndlessApex = kInvalidIndex);
 
   private:
     /// One `spawn` shape, its population, and the part of that population that
@@ -1025,12 +1025,8 @@ class SpawnSystem {
         /// "jungle"), where `biomeName` is the realm's ("infinite"). Empty
         /// for a band drawn on a map.
         std::string sectionBiome;
-        /// The apex an endless band fields, or kInvalidIndex: the stand-in
-        /// that claims its section biome BY NAME (SpawnSystem::endlessApexMob;
-        /// the Lurker, in the Infinite's Jungle). Such a band's super may come
-        /// out that mob, at apex, when the realm's apex clock is ready -- or
-        /// overdue -- as a biome's super comes out its apex; every other
-        /// endless band's supers stay stock.
+        /// The apex this section can host, or kInvalidIndex. Only sections
+        /// matching the realm's pending choice can place its next apex.
         std::uint16_t apexMob = kInvalidIndex;
         /// No rare finds here: a group row leaves out its members weighted
         /// under kRareGroupWeight, and no stand-in takes a roll's place.
@@ -1256,12 +1252,14 @@ class SpawnSystem {
     /// Time O(clocks + T), space O(S) (including overdueApexBand() and stockZone()).
     void spawnOverdueApexes(World& world, const Terrain& terrain, const ContentRegistry& content,
                             const std::vector<Viewer>& viewers, Rng& rng, double nowMillis);
+    /// Pick once per apex, even if its biome has no active section yet.
+    std::uint16_t pendingEndlessApex(std::uint16_t slot, const ContentRegistry& content);
     /// The band clock `slot`'s overdue apex is placed in, or kInvalidIndex for
     /// a biome with no band: drawn by how much of the biome's supers each band
     /// spawns, or of its best tier in a biome too gentle for supers.
     /// Get the overdue apex band.
     /// Time O(zones), space O(1).
-    std::uint16_t overdueApexBand(std::uint16_t slot);
+    std::uint16_t overdueApexBand(std::uint16_t slot, const ContentRegistry& content);
     /// Restarts clock `slot`'s `rarity` cooldown from `nowMillis`; a slot past
     /// the list, or a tier no clock owns, is left alone.
     /// Restart the boss clock.

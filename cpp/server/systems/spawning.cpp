@@ -3046,12 +3046,14 @@ std::uint16_t SpawnSystem::bossClockFor(const std::string& biome) {
 // Restore the boss clock.
 // Time O(clocks * bytes), space O(bytes) (amortized).
 void SpawnSystem::restoreBossClock(const std::string& biome, double eternalReadyMillis,
-                                   double apexReadyMillis, double apexDueMillis) {
+                                   double apexReadyMillis, double apexDueMillis,
+                                   std::uint16_t pendingEndlessApex) {
     BiomeBossClock restored;
     restored.biome = biome;
     restored.eternalReadyMillis = eternalReadyMillis;
     restored.apexReadyMillis = apexReadyMillis;
     restored.apexDueMillis = apexDueMillis;
+    restored.pendingEndlessApex = pendingEndlessApex;
     restored.scattered = true;
     for (BiomeBossClock& clock : bossClocks_) {
         if (clock.biome == biome) {
@@ -3166,6 +3168,7 @@ void SpawnSystem::restartBossClock(std::uint16_t slot, Rarity rarity, double now
         clock.apexReadyMillis =
             nowMillis + bossRng_.range(kApexSpawnCooldownMinMillis, apexCooldownMaxMillis(slot));
         clock.apexDueMillis = 0;
+        clock.pendingEndlessApex = kInvalidIndex;
     } else if (rarity == Rarity::Eternal) {
         clock.eternalReadyMillis = nowMillis + kEternalSpawnCooldownMillis;
     }
@@ -3193,7 +3196,7 @@ void SpawnSystem::spawnOverdueApexes(World& world, const Terrain& terrain,
         // A few goes, the band drawn afresh each time: a crowded one, or a
         // fixture rolled off its table, is not a reason to wait.
         for (int attempt = 0; attempt < 8; ++attempt) {
-            const std::uint16_t band = overdueApexBand(static_cast<std::uint16_t>(slot));
+            const std::uint16_t band = overdueApexBand(static_cast<std::uint16_t>(slot), content);
             if (band == kInvalidIndex) break;
             if (stockZone(world, terrain, content, zones_[band], band, viewers, rng, nowMillis,
                           Slot::OverdueApex)) {
@@ -3203,17 +3206,41 @@ void SpawnSystem::spawnOverdueApexes(World& world, const Terrain& terrain,
     }
 }
 
+// Each species gets one share, even if its biome covers many sections or
+// nobody is there yet. Waiting for the matching biome preserves those odds.
+std::uint16_t SpawnSystem::pendingEndlessApex(std::uint16_t slot, const ContentRegistry& content) {
+    auto& pending = bossClocks_[slot].pendingEndlessApex;
+    if (pending != kInvalidIndex) return pending;
+
+    std::vector<std::uint16_t> candidates;
+    double total = 0.0;
+    for (int biome = 0; biome < worldgen::kBiomeCount; ++biome) {
+        const auto mob = endlessApexMob(content, worldgen::biomeInfo(biome).id);
+        if (mob == kInvalidIndex || std::find(candidates.begin(), candidates.end(), mob) != candidates.end())
+            continue;
+        candidates.push_back(mob);
+        total += content.mob(mob).replaceChance[ladderIndex(Rarity::Apex)];
+    }
+    double roll = bossRng_.unit() * total;
+    for (const auto mob : candidates) {
+        pending = mob;
+        roll -= content.mob(mob).replaceChance[ladderIndex(Rarity::Apex)];
+        if (roll < 0.0) break;
+    }
+    return pending;
+}
+
 // Get the overdue apex band.
 // Time O(zones), space O(1).
-std::uint16_t SpawnSystem::overdueApexBand(std::uint16_t slot) {
+std::uint16_t SpawnSystem::overdueApexBand(std::uint16_t slot, const ContentRegistry& content) {
     for (int tier = rarityIndex(Rarity::Super); tier >= 0; --tier) {
         // Get the weight.
         // Callback time O(1), space O(1).
         const auto weight = [&](const SpawnZone& zone) {
             if (zone.biome != slot) return 0.0;
-            // An endless band fields an apex only where a stand-in claims it.
-            if (zone.supersAreStock && zone.apexMob == kInvalidIndex) return 0.0;
             if (hosted != nullptr && !hosted->hosts(zone.realm)) return 0.0;
+            if (zone.supersAreStock && (zone.apexMob == kInvalidIndex ||
+                                        zone.apexMob != pendingEndlessApex(slot, content))) return 0.0;
             return spawnChanceAtLeast(zone.difficulty, static_cast<Rarity>(tier)) *
                    static_cast<double>(zone.targetMobs);
         };
@@ -3647,18 +3674,13 @@ bool SpawnSystem::stockZone(World& world, const Terrain& terrain, const ContentR
         upgraded = rarity != Rarity::Super;
     } else if (rarity == Rarity::Super && zone.supersAreStock && zone.apexMob != kInvalidIndex &&
                !content.mob(type).neverAmbient) {
-        // An endless band upgrades none of its stock, but a section whose
-        // biome a stand-in claims at apex fields that one instead, on the
-        // realm's apex clock: the Infinite's Jungle and its Lurker. Never an
-        // eternal, and never anything but that stand-in. An overdue one is
-        // owed, so it is not left to the stand-in's chance.
-        if (overdue || rollBossUpgrade(world, zone, nowMillis) == Rarity::Apex) {
-            const std::size_t apex = static_cast<std::size_t>(ladderIndex(Rarity::Apex));
-            if (overdue || rng.chance(content.mob(zone.apexMob).replaceChance[apex])) {
-                type = zone.apexMob;
-                rarity = Rarity::Apex;
-                upgraded = true;
-            }
+        // A natural upgrade and an overdue placement use the same choice.
+        // A super in any other section stays stock and leaves the clock ready.
+        if ((overdue || rollBossUpgrade(world, zone, nowMillis) == Rarity::Apex) &&
+            zone.apexMob == pendingEndlessApex(zone.biome, content)) {
+            type = zone.apexMob;
+            rarity = Rarity::Apex;
+            upgraded = true;
         }
     }
     // A fixture, or a mob whose own floor is above super: not an apex.

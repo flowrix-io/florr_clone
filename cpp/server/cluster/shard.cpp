@@ -1469,13 +1469,14 @@ void GameServer::restoreBossClock(const std::string& biome, double nowMillis) {
                            ? std::max(1.0, std::min(entry["apexDueAt"].asDouble() + offset,
                                                     nowMillis + kApexOverdueMaxMillis))
                            : 0.0;
-    spawning_->restoreBossClock(biome, eternal, apex, due);
+    const auto pending = content().mobIndex(entry["pendingEndlessApex"].asString());
+    spawning_->restoreBossClock(biome, eternal, apex, due, pending);
     savedBossClocks_.erase(std::remove_if(savedBossClocks_.begin(), savedBossClocks_.end(),
                                           // Choose which saved boss clocks to remove.
                                           // Callback time O(bytes), space O(1).
                                           [&](const SavedBossClock& c) { return c.biome == biome; }),
                            savedBossClocks_.end());
-    savedBossClocks_.push_back(SavedBossClock{biome, eternal, apex, due});
+    savedBossClocks_.push_back(SavedBossClock{biome, eternal, apex, due, pending});
 }
 
 // ---------------------------------------------------------------------------
