@@ -155,6 +155,17 @@ TEST(real_words_that_contain_a_listed_one_are_not_blocked) {
     for (const char* line : kInnocent) CHECK_EQ(blockedWordIn(line), std::string());
 }
 
+TEST(chat_accepts_900k_as_a_dps_amount) {
+    for (const char* line : {"900k", "my loadout does 900K DPS", "900k!", "900k+ DPS",
+                             "over <b>900</b>k DPS", "9&#48;0k"})
+        CHECK_EQ(blockedWordIn(line), std::string());
+
+    for (const char* line : {"gook", "g00k", "9ook", "9o0k", "9.0.0.k", "9 0 0 k",
+                             "900ks", "900k g00k"})
+        CHECK_EQ(blockedWordIn(line), std::string("gook"));
+    CHECK_EQ(blockedWordIn("900k DPS shit"), std::string("shit"));
+}
+
 // Check that a real name is let through backwards only in plain letters.
 // Time O(T), space O(S) (including blocked()).
 TEST(a_real_name_is_let_through_backwards_only_in_plain_letters) {

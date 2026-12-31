@@ -376,12 +376,13 @@ TEST(an_ordinary_line_still_reaches_everyone) {
     CHECK(loginAs(h, listener, "listener", "password7"));
 
     const std::size_t before = listener.chat().size();
-    talker.sendChat("hello everyone");
+    const std::string message = "my loadout does 900k DPS";
+    talker.sendChat(message);
     CHECK(h.stepUntil({&talker, &listener},
                       // Check whether the expected chat message arrived.
                       // Callback time O(1), space O(1).
                       [&] { return listener.chat().size() > before; }, 120));
-    CHECK(sawText(listener, "hello everyone"));
+    CHECK(sawText(listener, message));
 }
 
 // Check that the admin console is denied to a non admin.

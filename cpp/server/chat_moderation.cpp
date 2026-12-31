@@ -624,6 +624,7 @@ std::uint32_t decodeAt(const std::string& text, std::size_t at, std::size_t& len
 struct Drawn {
     Kind kind;
     Cell cell;
+    std::uint32_t plain = 0; // Before digits and symbols are read as letters.
 };
 
 /// Every character `source` draws, in order, read as a client does --
@@ -665,12 +666,24 @@ std::vector<Drawn> drawnCharacters(const std::string& source, bool links) {
             std::size_t length = 1;
             const std::uint32_t codePoint = decodeAt(span.text, at, length);
             eachPlainCharacter(codePoint, [&](std::uint32_t plain) {
-                Drawn character{Kind::Mark, {}};
+                Drawn character{Kind::Mark, {}, plain};
                 character.kind = read(plain, character.cell);
                 drawn.push_back(character);
             });
             at += length;
         }
+    }
+    // In "900k" DPS the k is part of the number. Count it with the digits
+    // before wordsIn joins separated letters, so "9.0.0.k" still gets checked.
+    const auto alphanumeric = [](const Drawn& ch) {
+        return (ch.plain >= '0' && ch.plain <= '9') || (ch.kind == Kind::Letter && !ch.cell.standIn);
+    };
+    for (std::size_t i = 0; i + 3 < drawn.size(); ++i) {
+        if (drawn[i].plain != '9' || drawn[i + 1].plain != '0' || drawn[i + 2].plain != '0' ||
+            (drawn[i + 3].plain != 'k' && drawn[i + 3].plain != 'K')) continue;
+        if ((i > 0 && alphanumeric(drawn[i - 1])) ||
+            (i + 4 < drawn.size() && alphanumeric(drawn[i + 4]))) continue;
+        drawn[i + 3].cell.standIn = true;
     }
     return drawn;
 }
