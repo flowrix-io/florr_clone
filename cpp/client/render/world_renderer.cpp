@@ -288,6 +288,7 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
             mob.chasing = (entity.state & net::StateChasing) != 0;
             mob.pet = (entity.spawnFlags & net::SpawnIsPet) != 0;
             mob.unloaded = (entity.state & net::StateUnloaded) != 0;
+            mob.stingShaking = (entity.state & net::StateStingShaking) != 0;
             mob.disguised = (entity.state & net::StateDisguised) != 0;
             drawMobBody(canvas, camera, mob, timeSeconds);
 

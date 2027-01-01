@@ -118,6 +118,10 @@ struct MobAi {
     /// nose-on and the two sides are a real choice, is what makes the second
     /// leg retrace the first.
     std::int8_t stingerSide = 0;
+    /// Negative ticks count up through the warning, positive ticks through
+    /// three turns. Zero leaves the ordinary stinger volley in control.
+    std::int16_t stingerSpinTick = 0;
+    Rarity stingerSpinRarity = Rarity::Mythic;
     /// Set while a pet is heading back to its owner. A sandstorm turns for
     /// home past kSandstormPetLeash and stops inside kSandstormPetHomeDistance;
     /// every other pet turns when it leaves its owner's screen and stops inside

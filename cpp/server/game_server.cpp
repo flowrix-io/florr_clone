@@ -519,6 +519,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // In production that would silently cost the spawn rectangles, the biome
     // tiers and every teleporter on the map, so it is wired here, once.
     spawning_->worldMaps = &worldMaps_;
+    mobAi_->worldMaps = &worldMaps_;
     movement_->worldMaps = &worldMaps_;
     // A pad leads to another map, which is a realm change: a new tile grid on
     // the wire and a cleared view on the client. Only the connection layer can

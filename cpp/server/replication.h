@@ -98,7 +98,7 @@ class ClientView {
         /// bar sat still through the whole fight.
         double healthFraction = -1;
         double radius = -1;
-        std::uint8_t state = 0xFF; ///< 0xFF is not a valid state, forcing a first send
+        net::EntityStateBits state = UINT16_MAX;
         // Only players need a slot. All other entities share the same sentinel.
         std::uint32_t playerSlot = UINT32_MAX;
     };
@@ -557,7 +557,7 @@ class Replicator {
         bool healthWide = false;
         bool hasBody = false;
         net::EntityKind kind = net::EntityKind::Mob;
-        std::uint8_t state = 0;
+        net::EntityStateBits state = 0;
         double angle = 0;
         double radius = 10;        ///< replicatedRadius: what a spawn says
         double bodyRadius = 0;     ///< the Body's, when hasBody: what an update compares
@@ -649,7 +649,7 @@ class Replicator {
 /// replicated entity per tick.
 /// Compute the entity state.
 /// Time O(1), space O(1).
-std::uint8_t computeEntityState(World& world, Entity e, double nowMillis);
+net::EntityStateBits computeEntityState(World& world, Entity e, double nowMillis);
 
 // Compute the player visuals.
 // Time O(1), space O(1).

@@ -262,8 +262,10 @@ void WorldRenderer::drawLoadedSting(Canvas& canvas, const MobConfig& config, con
     // fireVolley puts that shot's `from`.
     const int count = std::max(1, config.projectile.count);
     const double spacing = config.projectile.shotSpacing(count);
+    // Twitch the entire fan about the tail without disturbing the body's aim.
+    const double shake = mob.stingShaking ? 0.12 * std::sin(clockSeconds * kTau * 7.25) : 0.0;
     for (int i = 0; i < count; ++i) {
-        const double tail = rotation + kPi + (i - (count - 1) * 0.5) * spacing;
+        const double tail = rotation + kPi + shake + (i - (count - 1) * 0.5) * spacing;
         const Vec2 at = screen + Vec2::fromAngle(tail, out * zoom);
         sprites_->drawPetal(canvas, ammo, mob.rarity, at.x, at.y, length * grown * zoom, tail,
                             clockSeconds);

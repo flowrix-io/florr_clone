@@ -80,6 +80,7 @@ namespace flix {
 /// same family in shared/ecs/components/loadout.h.
 struct PetalRingSpec;
 class CustomSpawnLimits;
+class WorldMaps;
 
 // ---------------------------------------------------------------------------
 // Tunables
@@ -589,6 +590,19 @@ inline constexpr double kStingerSideDeadzone = 0.15;
 /// instead of shooting.
 inline constexpr double kStingerAimTolerance = 0.3;
 
+/// Roll once when a Super+ stinger is ready to fire a normal volley.
+inline constexpr double kStingerSpinChance = 0.20;
+/// Advance on simulation ticks so a stun pauses the turn and its shots together.
+inline constexpr int kStingerShakeTicks = static_cast<int>(750.0 / net::kTickMillis + 0.5);
+inline constexpr int kStingerSpinTurns = 3;
+/// Spread 37 volleys over all three turns. The extra volley shifts each
+/// pass by a third of a shot interval so the tail never fires down the same ray.
+inline constexpr int kStingerSpinVolleys = 37;
+inline constexpr int kStingerSpinVolleyTicks =
+    std::max(1, static_cast<int>(100.0 / net::kTickMillis + 0.5));
+inline constexpr int kStingerSpinTicks = kStingerSpinVolleys * kStingerSpinVolleyTicks;
+inline constexpr double kStingerSpinStep = kTau * kStingerSpinTurns / kStingerSpinTicks;
+
 // -- pets --------------------------------------------------------------------
 
 /// A pet sees exactly what its owner's screen shows: its target scan is
@@ -676,6 +690,8 @@ class MobAiSystem {
   public:
     /// Shared with the petal and spawn systems for the lifetime of the server.
     CustomSpawnLimits* customSpawns = nullptr;
+    /// Prestige realms field ordinary Supers alongside the other non-boss spawns.
+    const WorldMaps* worldMaps = nullptr;
     /// Queries are built once against `world` and reused every tick; run() must
     /// be handed that same World. `seed` fixes the AI's own rolls -- the
     /// wanders, a storm's headings, a web's angle -- so a test gets the same
@@ -807,6 +823,7 @@ class MobAiSystem {
         /// Shoots over its TAIL: keeps its rear on the target and holds the
         /// volley until it has come round. See MobConfig::stingerShooter.
         bool stingerShooter = false;
+        bool canSpinStinger = false;
         /// Leaves a web behind it on a clock: the config has a web and this
         /// tier is at or above its `minRarity`. See WebSpec.
         bool laysWeb = false;
@@ -1006,6 +1023,10 @@ class MobAiSystem {
     Vec2 stingerVolley(World& world, Entity self, const MobType& type, MobAi& ai, const Drive& drive,
                        const Transform& transform, double bearing, Vec2 travel, double nowMillis,
                        double dt, CommandBuffer& commands);
+    /// A committed spin holds position and owns facing until the last missile.
+    bool steerStingerSpin(World& world, Entity self, const MobType& type, MobAi& ai,
+                          const Drive& drive, Transform& transform, Motion& motion,
+                          double nowMillis, CommandBuffer& commands);
 
     /// `range` is measured from the mob's centre -- the point it meets the
     /// world with -- and a flower's poo shrinks all of it. `raisedOnly` is a

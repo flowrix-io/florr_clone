@@ -255,7 +255,7 @@ namespace {
 constexpr int kRingSize = 200;
 // Get the mob frame.
 // Time O(seeds + bytes + T), space O(bytes + S).
-std::vector<std::uint8_t> mobFrame(const char* id, double angle, std::uint8_t state,
+std::vector<std::uint8_t> mobFrame(const char* id, double angle, net::EntityStateBits state,
                                    const std::vector<RemoteEntity>& seeds,
                                    std::uint8_t spawnFlags = 0, std::uint32_t netId = 7) {
     const std::uint16_t type = shipped().mobIndex(id);
@@ -406,6 +406,16 @@ TEST(a_hornet_wears_its_missile_until_it_fires_it) {
         if (!loaded || fired) std::printf("    %s: loaded %d, just fired %d\n", id, loaded, fired);
         CHECK(loaded);
         CHECK(!fired);
+    }
+}
+
+TEST(stinger_spin_warning_moves_the_loaded_missiles_only) {
+    for (const char* id : {"hornet", "wasp", "hel_wasp"}) {
+        const auto loaded = mobFrame(id, 0, 0, {});
+        const auto shaking = mobFrame(id, 0, net::StateStingShaking, {});
+        CHECK(differingPixels(loaded, shaking) > 0);
+        const auto bare = mobFrame(id, 0, net::StateUnloaded, {});
+        CHECK_EQ(differingPixels(bare, mobFrame(id, 0, net::StateUnloaded | net::StateStingShaking, {})), 0);
     }
 }
 

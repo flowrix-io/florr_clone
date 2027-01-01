@@ -418,34 +418,7 @@ std::string compactDamage(double value) {
 // Check the died as boss.
 // Time O(1), space O(1).
 bool GameServer::diedAsBoss(Entity mob, const MobType& type) const {
-    if (const UniversalEvent* event = world_.tryGet<UniversalEvent>(mob)) {
-        if (event->root != mob) return false;
-    }
-    // The tiers announced on the way out are exactly the tiers announced on the
-    // way in -- ONE constant, so raising kAnnouncedRarity cannot leave chat
-    // mourning a boss nobody was told about. An ultra dies as quietly as it
-    // spawned.
-    if (rarityIndex(type.rarity) < rarityIndex(kAnnouncedRarity)) return false;
-    // Nor does a prestige biome's super, whose spawn was never announced
-    // either: there it is the bands' everyday stock (shared/game/prestige.h).
-    // Nor a wave's, below eternal, for the same reason (announceIfNotable).
-    // Nor a super born on ground that grows them as everyday stock
-    // (kQuietBossChance): its spawn was silent, so its defeat is.
-    if (world_.has<QuietBoss>(mob)) return false;
-    if (const Transform* at = world_.tryGet<Transform>(mob)) {
-        if (worldMaps_.isPrestige(at->realm)) return false;
-        if (at->realm == kWavesRealm && rarityIndex(type.rarity) < rarityIndex(Rarity::Eternal)) {
-            return false;
-        }
-    }
-    // The head's death is the animal's. A centipede's beads each carry their
-    // own ledger and die one by one, and a line per bead would be ten more
-    // deaths than the one spawn line chat was given.
-    if (content().mob(type.configIndex).chainBody) return false;
-    // A flower's summon was never announced on the way in, and losing one is
-    // not a boss falling -- it simply hatches again.
-    if (world_.has<Pet>(mob)) return false;
-    return true;
+    return isBossMob(world_, mob, type, &worldMaps_);
 }
 
 // Report the boss damage.

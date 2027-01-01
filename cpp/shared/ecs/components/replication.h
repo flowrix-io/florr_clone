@@ -21,7 +21,7 @@ struct NetId {
 /// What the client needs in order to draw this entity, and what changed.
 struct Replicated {
     net::EntityKind kind = net::EntityKind::Mob;
-    std::uint8_t state = 0;      ///< net::EntityState bits, rebuilt each tick
+    net::EntityStateBits state = 0;
     std::uint16_t typeIndex = 0; ///< index into the mob or petal config table
     Rarity rarity = Rarity::Common;
     std::uint8_t spawnFlags = 0;

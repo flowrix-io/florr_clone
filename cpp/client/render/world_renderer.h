@@ -794,6 +794,7 @@ class WorldRenderer {
         /// A stinger mob whose missile has just left (net::StateUnloaded): its
         /// sting is growing back and is drawn part way out, or not at all.
         bool unloaded = false;
+        bool stingShaking = false;
         /// Still wearing its disguise (net::StateDisguised): its body is drawn
         /// as the mob its config's `disguise` names. See DisguiseSpec.
         bool disguised = false;

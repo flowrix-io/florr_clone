@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    144; // Exact player levels for squad limits on cluster link v24.
+    145; // Variable-length entity state includes the stinger spin warning and attack.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.
@@ -1237,7 +1237,7 @@ enum UpdateFields : std::uint8_t {
     /// it costs nothing at all until something is actually hurt -- and then it
     /// costs whatever it takes to describe the hit. See healthFieldIsWide().
     FieldHealth = 1 << 2,
-    FieldState = 1 << 3, ///< u8 EntityState bits
+    FieldState = 1 << 3, ///< varU32 EntityState bits, as on spawn
     FieldSize = 1 << 4,  ///< f32 radius; changes only on level-up or growth
     /// u8 face flags, u16 equipment flags, u32 render/skin flags, u16 level,
     /// u8 best loadout rarity, u32 arena score, u8 shield (255ths of MAX
@@ -1269,11 +1269,10 @@ inline constexpr double kPositionDeltaScale = 32.0;
 
 /// Transient visual state, refreshed whenever FieldState is set.
 ///
-/// The server sets every bit (computeEntityState in server/replication.cpp),
-/// but the client reads only six of them: Invulnerable, Unloaded, Disguised,
-/// Dead, Chasing and PadCharging. Hurt, Poisoned, Slowed, Defending and Attacking
-/// are sent, and nothing on the client draws from them today.
-enum EntityState : std::uint8_t {
+/// Sent as a varU32 on spawn and update. Keep common living states in
+/// the low seven bits so they still cost a single byte.
+using EntityStateBits = std::uint16_t;
+enum EntityState : EntityStateBits {
     StateHurt = 1 << 0, ///< took damage recently (Health::flashUntilMillis);
                         ///< no client draws a flash from it
     StatePoisoned = 1 << 1,
@@ -1283,7 +1282,7 @@ enum EntityState : std::uint8_t {
     /// A stinger mob whose missile has just left and is not loaded yet. Its
     /// sting IS the missile, so the client draws none until this clears and
     /// slides it back out of the tail meanwhile. Shares the bit with
-    /// StateDefending, which only a flower sets -- the byte is full, and the
+    /// StateDefending, which only a flower sets, and the
     /// two can never be on the same record. (Version 49.)
     StateUnloaded = 1 << 4,
     /// A mob still wearing its disguise (MobConfig::disguise): drawn as the
@@ -1297,16 +1296,16 @@ enum EntityState : std::uint8_t {
     /// with StateAttacking, which only a flower sets. (Version 52.)
     StateRitualComplete = 1 << 5,
     StateMobInvisible = 1 << 5, ///< Hide a mob's body, its ring petals, and its direction arrow.
-    StateDead = 1 << 6,         ///< playing its death animation
-    /// A mob that has locked on. Costs no bytes -- it rides in the state byte
-    /// that was already being sent -- and is what makes a chasing bug beat its
-    /// wings at twice the rate an idle one does.
-    StateChasing = 1 << 7,
+    /// A mob that has locked on beats its wings twice as fast.
+    StateChasing = 1 << 6,
     /// A flower charging up on a teleporter pad: standing on one that is not
     /// the pad it just came out of (TeleporterState). Its body spins while
     /// this is set. Shares the bit with StateChasing, which only a mob sets.
     /// (Version 62.)
-    StatePadCharging = 1 << 7,
+    StatePadCharging = StateChasing,
+    StateDead = 1 << 7, ///< playing its death animation
+    StateStingShaking = 1 << 8, ///< loaded missiles shake before a spin
+    StateStingSpinning = 1 << 9, ///< follow the rotating muzzle through the barrage
 };
 
 /// `flag` bits on a Damage event. Poison is called out because the client

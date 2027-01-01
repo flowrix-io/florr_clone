@@ -319,6 +319,9 @@ int endlessBandTarget(const Terrain& terrain, Realm realm, const Rect& bounds,
 /// the spawn that happened rather than of a scheduler.
 inline constexpr Rarity kAnnouncedRarity = Rarity::Super;
 
+/// Whether a living mob or its corpse counts as a boss for attacks and rewards.
+bool isBossMob(const World& world, Entity mob, const MobType& type, const WorldMaps* maps);
+
 /// A super is news only where supers are rare (user, 2026-11-13). On ground
 /// where more than this share of spawns comes out a boss -- a band's chance of
 /// rolling super or above at neutral luck, spawnChanceAtLeast(difficulty,

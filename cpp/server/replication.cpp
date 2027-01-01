@@ -110,8 +110,8 @@ double replicatedAngle(World& world, Entity e, const Transform& transform) {
 
 // Compute the entity state.
 // Time O(1), space O(1).
-std::uint8_t computeEntityState(World& world, Entity e, double nowMillis) {
-    std::uint8_t state = 0;
+net::EntityStateBits computeEntityState(World& world, Entity e, double nowMillis) {
+    net::EntityStateBits state = 0;
 
     if (const Health* health = world.tryGet<Health>(e)) {
         if (nowMillis < health->flashUntilMillis) state |= net::StateHurt;
@@ -138,6 +138,8 @@ std::uint8_t computeEntityState(World& world, Entity e, double nowMillis) {
             state |= net::StateChasing;
         }
         if (nowMillis < ai->stingLoadedAtMillis) state |= net::StateUnloaded;
+        if (ai->stingerSpinTick < 0) state |= net::StateStingShaking;
+        if (ai->stingerSpinTick > 0) state |= net::StateStingSpinning;
         if (ai->disguised) state |= net::StateDisguised;
     }
     // On a pad and charging it -- which the pad a jump put the flower down on
@@ -1005,7 +1007,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         // it next changes, which for a fleeing mob may be never.
         const double spawnFraction = facts.hasHealth ? facts.healthFraction : 1.0;
         const double spawnSent = net::writeHealthFraction(out, spawnFraction, spawnWide);
-        out.u8(facts.state);
+        out.varU32(facts.state);
         ClientView::Tracked tracked;
         if (info.kind == net::EntityKind::Player) {
             const auto& visuals = playerVisuals_[facts.playerSlot];
@@ -1074,7 +1076,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
             continue;
         }
         const Facts& facts = factsOf(world, candidate.at);
-        const std::uint8_t state = facts.state;
+        const auto state = facts.state;
 
         std::uint8_t mask = 0;
         if (distanceSq(position, tracked.position) > tolerances.position * tolerances.position) {
@@ -1138,7 +1140,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
             tracked.healthFraction = healthFraction;
         }
         if (mask & net::FieldState) {
-            out.u8(state);
+            out.varU32(state);
             tracked.state = state;
         }
         if (mask & net::FieldSize) {

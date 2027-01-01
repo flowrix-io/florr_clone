@@ -15,6 +15,7 @@
 #include "shared/ecs/components/effect.h"
 #include "shared/ecs/components/lifecycle.h"
 #include "shared/ecs/components/replication.h"
+#include "shared/ecs/components/universal.h"
 #include "shared/game/config.h"
 #include "shared/game/spatial.h"
 #include "shared/game/terrain.h"
@@ -71,9 +72,9 @@ struct Sim {
     Terrain terrain;
     SpatialGrid grid;
     MobAiSystem ai;
-    Query<Transform, Motion> movers;
-    Query<Transform> placed;
-    Query<PlayerTag, Transform> players;
+    Query<Transform, Motion> movers{world};
+    Query<Transform> placed{world};
+    Query<PlayerTag, Transform> players{world};
 
     std::vector<ViewBox> active;
     /// The clock starts well after zero on purpose: MobAi::lastAttackMillis
@@ -91,7 +92,8 @@ struct Sim {
 
     // Initialize the simulation.
     // Time O(1), space O(1).
-    Sim() : ai(world), movers(world), placed(world), players(world) {}
+    Sim() : ai(world) {}
+    explicit Sim(std::uint64_t seed) : ai(world, seed) {}
 
     // Get the position.
     // Time O(1), space O(1).
@@ -2243,6 +2245,150 @@ Entity fireAndCatch(Sim& sim, int maxTicks = 200) {
 }
 
 } // namespace
+
+TEST(stinger_spin_is_rolled_once_per_ready_volley) {
+    CHECK(contentReady());
+    // Identical fights with different seeds. Set the idle flight phase so
+    // the first random draw belongs to the first ready attack.
+    for (const auto seed : {3, 1, 2}) {
+        Sim sim(seed);
+        const Entity mob = sim.spawnMob("hornet", kOrigin, Rarity::Super);
+        sim.world.add<Wobble>(mob);
+        sim.spawnPlayer(kOrigin + Vec2{850, 0});
+        Rng rolls(seed);
+        for (int attack = 0; attack < 5; ++attack) {
+            const bool spin = rolls.chance(kStingerSpinChance);
+            const auto before = sim.shots();
+            for (int i = 0; i < ticksFor(3) && sim.shots() == before &&
+                            sim.brainOf(mob).stingerSpinTick == 0; ++i) {
+                sim.tickIntent();
+            }
+            CHECK_EQ(sim.brainOf(mob).stingerSpinTick < 0, spin);
+            CHECK_EQ(sim.shots() - before, spin ? 0u : 1u);
+            if (spin) break;
+        }
+    }
+}
+
+TEST(super_stingers_shake_then_fire_from_the_tail_for_exactly_three_turns) {
+    CHECK(contentReady());
+    for (const char* id : {"hornet", "wasp", "hel_wasp"}) {
+        for (bool quiet : {false, true}) {
+            Sim sim(1); // A normal attack, a spin and another normal attack.
+            const Entity mob = sim.spawnMob(id, kOrigin, Rarity::Super);
+            if (quiet) sim.world.add<QuietBoss>(mob);
+            const Entity player = sim.spawnPlayer(kOrigin + Vec2{850, 0});
+            const auto& spec = content().mob(content().mobIndex(id)).projectile;
+            const Rarity grade = quiet ? Rarity::Mythic : Rarity::Ultra;
+            const auto ammo = content().petalStats(spec.ammoPetalIndex, grade);
+            const auto state = [&] {
+                return computeEntityState(sim.world, mob, sim.now - net::kTickMillis);
+            };
+            std::uint32_t fired = 0;
+            sim.ai.allocateNetId = [&] { return ++fired; };
+            for (int i = 0; i < ticksFor(9) && !(state() & net::StateStingShaking); ++i)
+                sim.tickIntent();
+            CHECK(fired > 0);
+            CHECK(state() & net::StateStingShaking);
+            const auto before = fired;
+            double last = sim.angleOf(mob);
+            for (int i = 0; i < kStingerShakeTicks; ++i) {
+                CHECK(state() & net::StateStingShaking);
+                CHECK(!(state() & net::StateUnloaded));
+                CHECK_EQ(fired, before);
+                CHECK_NEAR(sim.angleOf(mob), last, 1e-9);
+                sim.tickIntent();
+            }
+
+            // The target can strafe without dragging the muzzle around with it.
+            sim.world.get<Transform>(player).position = kOrigin + Vec2{0, 900};
+            double turn = 0.0;
+            int volleys = 0;
+            std::vector<double> bearings;
+            Query<Projectile, NetId> shots(sim.world);
+            for (int i = 0; i < ticksFor(5); ++i) {
+                CHECK(!(state() & net::StateStingShaking));
+                const double step = angleDelta(last, sim.angleOf(mob));
+                CHECK(step > 0 && step < kPi / 2);
+                turn += step;
+                last = sim.angleOf(mob);
+                const auto previous = before + volleys * spec.count;
+                if (fired > previous) {
+                    CHECK_EQ(fired - previous, static_cast<unsigned>(spec.count));
+                    ++volleys;
+                    shots.each([&](Entity e, Projectile& p, NetId& netId) {
+                        if (netId.value <= previous) return;
+                        CHECK_EQ(p.owner, mob);
+                        CHECK_EQ(p.petalConfigIndex, spec.ammoPetalIndex);
+                        CHECK(p.rarity == grade);
+                        CHECK(sim.world.get<Replicated>(e).rarity == grade);
+                        CHECK_NEAR(p.damage, ammo.damage, 1e-8);
+                        CHECK_NEAR(sim.world.get<Health>(e).max, ammo.health, 1e-8);
+                        CHECK((p.waveAmplitude > 0) == (std::string(id) == "wasp"));
+                        const double slot = (netId.value - previous - 1) - (spec.count - 1) * 0.5;
+                        const double angle = last + kPi + slot * spec.shotSpacing(spec.count);
+                        const double bearing = sim.velocityOf(e).angle();
+                        CHECK_NEAR(angleDelta(angle, bearing), 0, 1e-8);
+                        // Later passes fill gaps, including between the Hel Wasp's fan shots.
+                        for (double prior : bearings)
+                            CHECK(std::abs(angleDelta(prior, bearing)) > 0.01);
+                        bearings.push_back(bearing);
+                    });
+                }
+                if (state() & net::StateUnloaded) break;
+                CHECK(state() & net::StateStingSpinning);
+                sim.tickIntent();
+            }
+            CHECK_NEAR(turn, 3.0 * kTau, 1e-8);
+            CHECK_EQ(volleys, 37);
+            CHECK_EQ(bearings.size(), static_cast<std::size_t>(volleys * spec.count));
+            CHECK(state() & net::StateUnloaded);
+            const auto after = fired;
+            sim.tickIntent(ticksFor(kStingerAimHoldMillis / 1000.0));
+            CHECK(!(state() & net::StateStingSpinning));
+            CHECK_NEAR(angleDelta(last, sim.angleOf(mob)), 0, 1e-8);
+            CHECK_EQ(fired, after);
+            for (int i = 0; i < ticksFor(3) && fired == after; ++i) sim.tickIntent();
+            CHECK_EQ(fired - after, static_cast<unsigned>(spec.count));
+            shots.each([&](Entity, Projectile& p, NetId& netId) {
+                if (netId.value > after) CHECK(p.rarity == Rarity::Super);
+            });
+        }
+    }
+}
+
+TEST(stinger_spin_requires_super_or_higher_and_uses_the_boss_rules) {
+    CHECK(contentReady());
+    for (const char* id : {"hornet", "wasp", "hel_wasp"}) {
+        Sim sim;
+        const Entity mob = sim.spawnMob(id, kOrigin, Rarity::Ultra);
+        sim.spawnPlayer(kOrigin + Vec2{600, 0});
+        for (int i = 0; i < ticksFor(12); ++i) {
+            sim.tickIntent();
+            CHECK_EQ(sim.brainOf(mob).stingerSpinTick, 0);
+        }
+        CHECK(sim.shots() > 0);
+    }
+    for (const auto rarity : {Rarity::Super, Rarity::Eternal, Rarity::Apex, Rarity::Universal}) {
+        Sim sim(7); // Spin on the opening volley.
+        const Entity mob = sim.spawnMob("hornet", kOrigin, rarity);
+        const Entity player = sim.spawnPlayer(kOrigin + Vec2{900, 0});
+        sim.world.get<Transform>(mob).realm = kWavesRealm;
+        sim.world.get<Transform>(player).realm = kWavesRealm;
+        if (rarity == Rarity::Universal) {
+            sim.world.add<UniversalEvent>(mob, UniversalEvent{mob});
+            sim.world.add<UniversalBoss>(mob);
+        }
+        sim.brainOf(mob).target = player;
+        const Entity e = fireAndCatch(sim);
+        CHECK(e != NULL_ENTITY);
+        if (e == NULL_ENTITY) continue;
+        const Rarity expected = rarity == Rarity::Super ? Rarity::Mythic : Rarity::Ultra;
+        const auto& p = sim.world.get<Projectile>(e);
+        CHECK(p.rarity == expected);
+        CHECK_NEAR(p.damage, content().petalStats(p.petalConfigIndex, expected).damage, 1e-8);
+    }
+}
 
 // Check that a hornets missile inherits the hornets size.
 // Time O(T), space O(S) (including contentReady() and spawnMob()).

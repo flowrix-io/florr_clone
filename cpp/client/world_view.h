@@ -163,7 +163,7 @@ struct RemoteEntity {
     /// eases it. Stepped by interpolate().
     MobPlateEase plate;
     double radius = 10;
-    std::uint8_t state = 0;
+    net::EntityStateBits state = 0;
 
     /// The three flag families used only by the player sprite. They arrive for
     /// player records in a snapshot and remain zero for all other entity kinds.

@@ -198,6 +198,29 @@ TEST(health_and_state_changes_replicate) {
     CHECK((client.entities().at(netIdOf(f.world, mob)).state & net::StateHurt) == 0);
 }
 
+TEST(stinger_spin_warning_and_rotation_replicate_on_spawn_and_update) {
+    Fixture f;
+    const Entity mob = f.addMob({1100, 1000}, Rarity::Super);
+    auto& ai = f.world.add<MobAi>(mob);
+    ai.target = f.viewer;
+    ai.stingerSpinTick = -1;
+    WorldView client;
+    const auto state = [&] { return client.entities().at(netIdOf(f.world, mob)).state; };
+    f.tick(client, 1, 1000);
+    CHECK(state() & net::StateChasing);
+    CHECK(state() & net::StateStingShaking);
+    CHECK(!(state() & net::StateStingSpinning));
+    ai.stingerSpinTick = 1;
+    f.tick(client, 2, 1050);
+    CHECK(!(state() & net::StateStingShaking));
+    CHECK(state() & net::StateStingSpinning);
+    ai.stingerSpinTick = 0;
+    ai.stingLoadedAtMillis = 2000;
+    f.tick(client, 3, 1100);
+    CHECK(!(state() & net::StateStingSpinning));
+    CHECK(state() & net::StateUnloaded);
+}
+
 // Check that a small bite out of a huge pool still reaches the client.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(a_small_bite_out_of_a_huge_pool_still_reaches_the_client) {

@@ -352,7 +352,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         double angle;
         double radius;
         double healthFraction;
-        std::uint8_t state;
+        net::EntityStateBits state;
         std::uint8_t faceFlags;
         std::uint16_t equipFlags;
         std::uint32_t renderFlags;
@@ -386,7 +386,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         s.angle = reader.angle();
         s.radius = reader.f32();
         s.healthFraction = net::readHealthFraction(reader, (s.flags & net::SpawnHealthWide) != 0);
-        s.state = reader.u8();
+        s.state = static_cast<net::EntityStateBits>(reader.varU32());
         s.level = 1;
         s.bestRarity = Rarity::Common;
         s.disguiseMob = 0xFFFF;
@@ -423,7 +423,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         std::int16_t deltaY;
         double angle;
         double healthFraction;
-        std::uint8_t state;
+        net::EntityStateBits state;
         double radius;
         std::uint8_t faceFlags;
         std::uint16_t equipFlags;
@@ -455,7 +455,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         if (u.mask & net::FieldHealth) {
             u.healthFraction = net::readHealthFraction(reader, (u.mask & net::FieldHealthWide) != 0);
         }
-        if (u.mask & net::FieldState) u.state = reader.u8();
+        if (u.mask & net::FieldState) u.state = static_cast<net::EntityStateBits>(reader.varU32());
         if (u.mask & net::FieldSize) u.radius = reader.f32();
         if (u.mask & net::FieldPlayerVisuals) {
             u.faceFlags = reader.u8();
@@ -906,7 +906,11 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
         // interval reads as a snap. An NPC's is eased for the same reason: an
         // idle one glances somewhere new in a single step, and its facing is
         // what its eye follows.
-        if (e.kind == net::EntityKind::Mob || e.kind == net::EntityKind::Npc) {
+        if (e.kind == net::EntityKind::Mob && (e.state & net::StateStingSpinning)) {
+            // A spin is continuous. Play its facing back with its position
+            // so the tail keeps up with the missiles leaving it.
+            e.angle = chasePoint(e, renderMillis).angle;
+        } else if (e.kind == net::EntityKind::Mob || e.kind == net::EntityKind::Npc) {
             e.angle = lerpAngle(e.angle, e.targetAngle, t);
         } else {
             e.angle = e.targetAngle;

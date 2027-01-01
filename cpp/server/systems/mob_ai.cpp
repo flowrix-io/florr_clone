@@ -473,6 +473,10 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
         // for nothing, and a mob drawn upright has no tail to bring round --
         // the aim gate would simply never open and it would never fire.
         drive.stingerShooter = drive.shoots && config.stingerShooter && !config.hideRotation;
+        // Custom designs can also carry a tail weapon. The special attack
+        // belongs to these three species alone.
+        drive.canSpinStinger = drive.stingerShooter && isBossRarity(rarity) &&
+                               (config.id == "hornet" || config.id == "wasp" || config.id == "hel_wasp");
         drive.laysWeb = config.web.present && rarityIndex(rarity) >= rarityIndex(config.web.minRarity);
         drive.dropsProjectile = config.dropProjectile.present;
         drive.recovers = config.recover.present;
@@ -1057,17 +1061,33 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
                          nowMillis - ai.lastProjectileMillis < burstInterval * kBurstStaleFactor;
     if (!inBurst) ai.burstRemaining = 0;
     const double gate = inBurst ? burstInterval : cooldown;
-    if (nowMillis - ai.lastProjectileMillis < gate) return;
+    // A spin schedules its own volleys by angle. Only the last one starts
+    // the normal reload, so the tail stays armed for the whole barrage.
+    const bool spinning = ai.stingerSpinTick > 0;
+    if (!spinning && nowMillis - ai.lastProjectileMillis < gate) return;
+
+    // Replace a ready volley with the warning. Rolling after the firing gate
+    // gives each attack one chance, even when the tail has held aim for many ticks.
+    if (!spinning && drive.canSpinStinger && nowMillis >= ai.stingLoadedAtMillis &&
+        rng_.chance(kStingerSpinChance)) {
+        ai.stingerSpinRarity =
+            isBossMob(world, shooter, type, worldMaps) ? Rarity::Ultra : Rarity::Mythic;
+        ai.stingerSpinTick = -kStingerShakeTicks;
+        ai.stingerSide = 0;
+        return;
+    }
 
     const std::size_t tier =
         static_cast<std::size_t>(ladderIndex(clampRarity(rarityIndex(type.rarity))));
     const double scaling = kMobSizeScale[tier];
 
-    // Ammunition is graded at the SHOOTER's tier rather than at the rarity its
-    // config names, so an apex hornet fires apex missiles.
+    // The spin's fixed grade applies to the actual stats and the projectile
+    // clients see, even when the shooter is a Universal encounter.
     const Transform* shooterAt = world.tryGet<Transform>(shooter);
+    const Rarity rarity = spinning ? ai.stingerSpinRarity : type.rarity;
+    const bool encounterStats = !spinning && attack.root != NULL_ENTITY;
     const PetalStats ammo = ammoStats(registry, spec.ammoPetalIndex,
-                                      attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity,
+                                      encounterStats ? Rarity::Apex : rarity,
                                       shooterAt != nullptr ? shooterAt->realm : Realm::Overworld);
 
     const double speed = spec.speed > 0.0 ? spec.speed : kDefaultProjectileSpeed;
@@ -1130,10 +1150,9 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     const double calibreScale = shot.radius / stockRadius;
     shot.speed = speed;
     shot.distance = reach;
-    shot.damage = ammo.damage * (attack.root != NULL_ENTITY ? phase.projectileDamageScale : 1.0);
+    shot.damage = ammo.damage * (encounterStats ? phase.projectileDamageScale : 1.0);
     shot.universal = attack;
-    // Graded at the shooter's tier alongside the damage, so an apex hornet's
-    // missiles punch through what a common hornet's are stopped by.
+    // Graded alongside the damage.
     shot.health = ammo.breakable && ammo.health > 0.0 ? ammo.health : kProjectileDefaultHealth;
     // The shooter's own travel, carried into the volley.
     shot.inherited = shooterVelocity;
@@ -1166,7 +1185,7 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     shot.waveAmplitude = ammoConfig.waveAmplitude * shot.radius;
     shot.waveFrequency = ammoConfig.waveFrequency / calibreScale;
     shot.petalIndex = spec.ammoPetalIndex;
-    shot.rarity = type.rarity;
+    shot.rarity = rarity;
     // The reference stamps the shooter's TYPE on every shot so the player
     // hook can ask isGlitchInfectingType() of it later; the answer to that
     // question is all this side needs.
@@ -1181,8 +1200,9 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     // bare until the next one is due. Its own clock, not lastProjectileMillis:
     // the wind-up rewinds that one to telegraph an opening shot, and a sting
     // read off it would vanish from a mob that has not fired at all.
-    if (drive.stingerShooter ||
-        (attack.root != NULL_ENTITY && registry.mob(type.configIndex).stingerShooter)) {
+    if ((!spinning || ai.stingerSpinTick == kStingerSpinTicks) &&
+        (drive.stingerShooter ||
+         (attack.root != NULL_ENTITY && registry.mob(type.configIndex).stingerShooter))) {
         ai.stingLoadedAtMillis = nowMillis + (ai.burstRemaining > 0 ? burstInterval : cooldown);
     }
 
@@ -1981,11 +2001,7 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
                        commands);
             return true;
         }
-        // The hornet and the wasp both draw their stinger at the BACK of the
-        // sprite, so the shot leaves the tail. The family runs a three-beat
-        // cycle against its own volley clock, which is all the state this
-        // needs -- `lastProjectileMillis` already says where in the cycle the
-        // mob is, so no component grows a field:
+        // Outside a spin the stingers aim their tails on the normal volley clock.
         //
         //   * WIND UP, from a swing's worth of time plus a hold before the
         //     volley is due: turn the rear onto the flower, sit there while
@@ -2004,6 +2020,30 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
         // after all.
         facing = stingerVolley(world, self, type, ai, drive, transform, bearing, travel, nowMillis, dt,
                                commands);
+    }
+    return true;
+}
+
+// Once committed, finish all three turns even if the target moves.
+bool MobAiSystem::steerStingerSpin(World& world, Entity self, const MobType& type, MobAi& ai,
+                                   const Drive& drive, Transform& transform, Motion& motion,
+                                   double nowMillis, CommandBuffer& commands) {
+    if (ai.stingerSpinTick == 0) return false;
+
+    motion.velocity = {};
+    // Hold the last bearing briefly so the next aiming swing reads as a
+    // separate move. Reload is already running from the last shot.
+    if (ai.stingerSpinTick == kStingerSpinTicks) {
+        if (nowMillis - ai.lastProjectileMillis < kStingerAimHoldMillis) return true;
+        ai.stingerSpinTick = 0;
+        return true;
+    }
+    if (++ai.stingerSpinTick < 0) return true;
+    if (ai.stingerSpinTick == 0) ai.stingerSpinTick = 1;
+    transform.angle = wrapAngle(transform.angle + kStingerSpinStep);
+    if (ai.stingerSpinTick % kStingerSpinVolleyTicks == 0) {
+        fireVolley(world, self, type, ai, drive, transform.position, transform.angle + kPi, {},
+                   nowMillis, commands);
     }
     return true;
 }
@@ -2094,6 +2134,7 @@ void MobAiSystem::steerMob(World& world, const Terrain& terrain, const SpatialGr
         motion.velocity = {};
         return;
     }
+    if (steerStingerSpin(world, self, type, ai, drive, transform, motion, nowMillis, commands)) return;
     const double speed = drive.speed * factor;
     const double chaseSpeed = drive.chaseSpeed * factor;
 
@@ -2415,6 +2456,7 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
         motion.velocity = {};
         return;
     }
+    if (steerStingerSpin(world, self, type, ai, drive, transform, motion, nowMillis, commands)) return;
     const double speed = drive.speed * slow;
     const double chaseSpeed = drive.chaseSpeed * slow;
 

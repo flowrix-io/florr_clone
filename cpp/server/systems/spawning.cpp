@@ -450,6 +450,20 @@ Vec2 samplePointNear(Vec2 around, double radius, const Rect& realm, Rng& rng) {
 
 } // namespace
 
+bool isBossMob(const World& world, Entity mob, const MobType& type, const WorldMaps* maps) {
+    if (type.rarity < kAnnouncedRarity || world.has<QuietBoss>(mob) || world.has<Pet>(mob))
+        return false;
+    // Only the root of a Universal encounter and the head of a chain count.
+    if (const auto* event = world.tryGet<UniversalEvent>(mob); event && event->root != mob)
+        return false;
+    // As in announceIfNotable, Supers are ordinary stock in these realms.
+    if (const auto* at = world.tryGet<Transform>(mob)) {
+        if (maps && maps->isPrestige(at->realm)) return false;
+        if (at->realm == kWavesRealm && type.rarity < Rarity::Eternal) return false;
+    }
+    return !content().mob(type.configIndex).chainBody;
+}
+
 // ---------------------------------------------------------------------------
 // Binding
 // ---------------------------------------------------------------------------
