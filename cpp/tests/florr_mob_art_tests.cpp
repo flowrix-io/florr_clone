@@ -12,6 +12,7 @@
 #include "client/world_view.h"
 #include "shared/core/types.h"
 #include "shared/game/config.h"
+#include "shared/game/spider_geometry.h"
 #include "shared/net/protocol.h"
 #include "fixture_content.h"
 #include "render_rig.h"
@@ -302,6 +303,25 @@ int brightnessAt(const std::vector<std::uint8_t>& rgba, Vec2 offset) {
 }
 
 } // namespace
+
+TEST(spider_visual_radius_reaches_the_outermost_painted_leg_tip) {
+    for (const char* id : {"spider", "hel_spider"}) {
+        const auto type = shipped().mobIndex(id);
+        const auto& config = shipped().mob(type);
+        const double body = shipped().mobStats(type, Rarity::Common).radius;
+        const double expected = body * spiderVisualRadiusScale(config.id == "hel_spider",
+                                                               config.visualScale);
+        const auto frame = mobFrame(id, 0.7, 0, {});
+        double painted = 0;
+        for (int y = 0; y < kRingSize; ++y) {
+            for (int x = 0; x < kRingSize; ++x) {
+                if (frame[(y * kRingSize + x) * 4] < 16) continue;
+                painted = std::max(painted, std::hypot(x + 0.5 - kRingSize / 2, y + 0.5 - kRingSize / 2));
+            }
+        }
+        CHECK_NEAR(expected, painted, 1.0);
+    }
+}
 
 // Check that a dandelions stalks point at its seats whichever way it faces.
 // Time O(items + T), space O(S).

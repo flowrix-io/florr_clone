@@ -906,9 +906,8 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
         // interval reads as a snap. An NPC's is eased for the same reason: an
         // idle one glances somewhere new in a single step, and its facing is
         // what its eye follows.
-        if (e.kind == net::EntityKind::Mob && (e.state & net::StateStingSpinning)) {
-            // A spin is continuous. Play its facing back with its position
-            // so the tail keeps up with the missiles leaving it.
+        if (e.kind == net::EntityKind::Mob && (e.state & net::StateMobSpinning)) {
+            // Follow the full turn of a spider or stinger with its position.
             e.angle = chasePoint(e, renderMillis).angle;
         } else if (e.kind == net::EntityKind::Mob || e.kind == net::EntityKind::Npc) {
             e.angle = lerpAngle(e.angle, e.targetAngle, t);

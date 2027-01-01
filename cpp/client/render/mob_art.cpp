@@ -14,6 +14,7 @@
 #include "client/ui/theme.h"
 #include "shared/core/types.h"
 #include "shared/game/constants.h"
+#include "shared/game/spider_geometry.h"
 #include "svg.h"
 
 namespace flix {
@@ -260,11 +261,11 @@ void paintSpiderLegs(Canvas& canvas, double distance, bool hel) {
         -0.9 - s,       -0.3 + c,       0.3 - s,        0.9 - c,
     };
     ui::setStroke(canvas, hel ? 0x1F1F1Fu : 0x333333u);
-    roundStrokes(canvas, 5.0);
+    roundStrokes(canvas, kSpiderLegWidth);
     canvas.beginPath();
     for (const double angle : legAngles) {
-        const double x = std::sin(angle) * 35.0;
-        const double y = std::cos(angle) * 35.0;
+        const double x = std::sin(angle) * kSpiderLegLength;
+        const double y = std::cos(angle) * kSpiderLegLength;
         canvas.moveTo(0.0f, 0.0f);
         canvas.quadraticCurveTo(static_cast<float>(x * 0.8), static_cast<float>(y * 0.5),
                                 static_cast<float>(x), static_cast<float>(y));
@@ -1027,7 +1028,7 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             // than 15, so its body of 15 sits a little inside the hitbox. A
             // body with a bite out of its front and four fangs in the bite.
             const bool hel = art == MobArt::SpiderHel;
-            const double designRadius = hel ? 17.0 : 15.0;
+            const double designRadius = spiderDesignRadius(hel);
             canvas.save();
             canvas.scale(static_cast<float>(attr.radius / designRadius),
                          static_cast<float>(attr.radius / designRadius));

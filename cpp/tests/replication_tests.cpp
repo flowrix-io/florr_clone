@@ -9,6 +9,7 @@
 #include "client/render/world_renderer.h"
 #include "client/world_view.h"
 #include "server/replication.h"
+#include "server/systems/mob_ai.h"
 #include "server/systems/petals.h"
 #include "shared/ecs/components/combat.h"
 #include "shared/ecs/components/lifecycle.h"
@@ -219,6 +220,35 @@ TEST(stinger_spin_warning_and_rotation_replicate_on_spawn_and_update) {
     f.tick(client, 3, 1100);
     CHECK(!(state() & net::StateStingSpinning));
     CHECK(state() & net::StateUnloaded);
+}
+
+TEST(a_spider_spin_plays_back_two_full_turns_across_the_angle_wrap) {
+    Fixture f;
+    const Entity spider = f.addMob({1100, 1000}, Rarity::Super);
+    auto& ai = f.world.add<MobAi>(spider);
+    WorldView client;
+    double previous = 0;
+    double turn = 0;
+    for (int i = 0; i <= kSpiderSpinTicks; ++i) {
+        ai.webSpinTicksLeft = kSpiderSpinTicks + kSpiderSpinHoldTicks - i;
+        f.world.get<Transform>(spider).angle = wrapAngle(2.75 + i * kSpiderSpinStep);
+        f.tick(client, i + 1, 1000 + i * net::kTickMillis);
+        const auto& e = client.entities().at(netIdOf(f.world, spider));
+        CHECK(e.state & net::StateMobSpinning);
+        const double end = e.samples.back().timeMillis;
+        if (i > 0) {
+            const double start = e.samples[e.samples.size() - 2].timeMillis;
+            client.interpolate((start + end) / 2 + client.interpolationDelayMillis, 0);
+            CHECK_NEAR(angleDelta(previous, e.angle), kSpiderSpinStep / 2, 0.0002);
+        }
+        client.interpolate(end + client.interpolationDelayMillis, 0);
+        if (i > 0) turn += angleDelta(previous, e.angle);
+        previous = e.angle;
+    }
+    CHECK_NEAR(turn, 2 * kTau, 0.0002);
+    ai.webSpinTicksLeft = 0;
+    f.tick(client, kSpiderSpinTicks + 2, 1000 + (kSpiderSpinTicks + 1) * net::kTickMillis);
+    CHECK(!(client.entities().at(netIdOf(f.world, spider)).state & net::StateMobSpinning));
 }
 
 // Check that a small bite out of a huge pool still reaches the client.

@@ -1305,7 +1305,8 @@ enum EntityState : EntityStateBits {
     StatePadCharging = StateChasing,
     StateDead = 1 << 7, ///< playing its death animation
     StateStingShaking = 1 << 8, ///< loaded missiles shake before a spin
-    StateStingSpinning = 1 << 9, ///< follow the rotating muzzle through the barrage
+    StateMobSpinning = 1 << 9, ///< play back the mob's turn with its position
+    StateStingSpinning = StateMobSpinning,
 };
 
 /// `flag` bits on a Damage event. Poison is called out because the client

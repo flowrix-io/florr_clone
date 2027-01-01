@@ -19,6 +19,7 @@
 #include "shared/ecs/components/universal.h"
 #include "shared/game/config.h"
 #include "shared/game/spatial.h"
+#include "shared/game/spider_geometry.h"
 #include "shared/game/terrain.h"
 
 #include "fixture_content.h"
@@ -1020,6 +1021,8 @@ TEST(elemental_freeze_stalls_a_common_mob_and_slows_a_fast_boss) {
         Sim sim;
         const Entity mob = sim.spawnMob("spider", kOrigin, rarity);
         sim.spawnPlayer(kOrigin + Vec2{220, 0});
+        // Measure chase speed after the Apex spider's stationary opening spin.
+        if (rarity == Rarity::Apex) sim.tickIntent(1 + kSpiderSpinTicks + kSpiderSpinHoldTicks);
         sim.tickIntent(20);
         const double before = sim.velocityOf(mob).length();
         CHECK(before > 0.0);
@@ -3971,6 +3974,94 @@ std::vector<Entity> websIn(World& world) {
 }
 
 } // namespace
+
+TEST(super_spiders_turn_twice_in_one_second_and_drop_one_web_twice_their_visual_size) {
+    CHECK(contentReady());
+    for (const char* id : {"spider", "hel_spider"}) {
+        for (Rarity rarity : {Rarity::Super, Rarity::Apex}) {
+            Sim sim;
+            const Entity spider = sim.spawnMob(id, kOrigin, rarity);
+            sim.world.get<Body>(spider).radius *= 1.25;
+            const auto& config = content().mob(content().mobIndex(id));
+            const double visualRadius = sim.world.get<Body>(spider).radius *
+                spiderVisualRadiusScale(config.id == "hel_spider", config.visualScale);
+            const Entity player = sim.spawnPlayer(kOrigin + Vec2{1.8 * visualRadius, 0});
+            sim.world.get<Transform>(spider).angle = 2.75;
+            sim.world.get<Motion>(spider).velocity = {100, 0};
+            const auto spinning = [&] {
+                return (computeEntityState(sim.world, spider, sim.now) & net::StateMobSpinning) != 0;
+            };
+            sim.tick();
+            CHECK(spinning());
+            CHECK(websIn(sim.world).empty());
+            CHECK_NEAR(sim.angleOf(spider), 2.75, 1e-9);
+
+            // A moving target must not add any extra rotation to the attack.
+            sim.world.get<Transform>(player).position = kOrigin + Vec2{0, 3 * visualRadius};
+            const double spinStart = sim.now;
+            double turned = 0;
+            for (int i = 0; i < kSpiderSpinTicks; ++i) {
+                const double before = sim.angleOf(spider);
+                sim.tick();
+                const double step = angleDelta(before, sim.angleOf(spider));
+                CHECK(step > 0 && step < kPi);
+                turned += step;
+                if (i + 1 == kSpiderSpinTicks / 2) CHECK_NEAR(turned, kTau, 1e-9);
+                if (i + 1 < kSpiderSpinTicks) CHECK(websIn(sim.world).empty());
+            }
+            CHECK_NEAR(sim.now - spinStart, 1000.0, 1e-9);
+            CHECK_NEAR(turned, 2 * kTau, 1e-9);
+            CHECK_NEAR(distance(sim.positionOf(spider), kOrigin), 0.0, 1e-9);
+            const auto webs = websIn(sim.world);
+            CHECK_EQ(webs.size(), std::size_t(1));
+            if (webs.size() != 1) continue;
+            const auto& field = sim.world.get<GroundEffect>(webs.front());
+            CHECK(field.kind == GroundEffectKind::Web && field.slowsFlowers);
+            CHECK_EQ(field.owner, spider);
+            CHECK_EQ(field.rarity, rarity);
+            CHECK_NEAR(field.radius, 2.0 * visualRadius, 1e-9);
+            CHECK_NEAR(distance(sim.positionOf(webs.front()), kOrigin), 0.0, 1e-9);
+            sim.tick(kSpiderSpinHoldTicks);
+            CHECK(!spinning());
+            CHECK_NEAR(sim.angleOf(spider), 2.75, 1e-9);
+            CHECK_EQ(websIn(sim.world).size(), std::size_t(1));
+            sim.tick();
+            CHECK(sim.velocityOf(spider).y > 0);
+        }
+    }
+}
+
+TEST(spider_spin_requires_super_rarity_and_a_target_in_web_range_every_ten_seconds) {
+    CHECK(contentReady());
+    for (const char* id : {"spider", "hel_spider"}) {
+        Sim sim;
+        const Entity spider = sim.spawnMob(id, kOrigin, Rarity::Super);
+        const Entity ultra = sim.spawnMob(id, kOrigin, Rarity::Ultra);
+        const auto& config = content().mob(content().mobIndex(id));
+        const double visualRadius = sim.world.get<Body>(spider).radius *
+            spiderVisualRadiusScale(config.id == "hel_spider", config.visualScale);
+        const double reach = 2 * visualRadius + kPlayerBaseRadius;
+        const Entity player = sim.spawnPlayer(kOrigin + Vec2{reach + 1, 0});
+        sim.tickIntent();
+        CHECK_EQ(sim.brainOf(spider).target, player);
+        CHECK_EQ(sim.brainOf(spider).webSpinTicksLeft, 0);
+
+        sim.world.get<Transform>(player).position = kOrigin + Vec2{reach - 1, 0};
+        const double ready = sim.now + 10000.0;
+        sim.tickIntent();
+        CHECK(sim.brainOf(spider).webSpinTicksLeft > 0);
+        sim.world.get<Transform>(player).position = kOrigin + Vec2{50, 0};
+        sim.tickIntent(kSpiderSpinTicks + kSpiderSpinHoldTicks);
+        CHECK_EQ(sim.brainOf(ultra).target, player);
+        CHECK_EQ(sim.brainOf(ultra).webSpinTicksLeft, 0);
+        while (sim.now < ready) {
+            sim.tickIntent();
+            CHECK_EQ(sim.brainOf(spider).webSpinTicksLeft, 0);
+        }
+        sim.tickIntent();
+        CHECK(sim.brainOf(spider).webSpinTicksLeft > 0);
+    }
+}
 
 // Check that a spider lays a web where it stands once a second.
 // Time O(T), space O(S) (including contentReady() and mobIndex()).

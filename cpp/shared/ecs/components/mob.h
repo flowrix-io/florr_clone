@@ -124,6 +124,8 @@ struct MobAi {
     /// three turns. Zero leaves the ordinary stinger volley in control.
     std::int16_t stingerSpinTick = 0;
     Rarity stingerSpinRarity = Rarity::Mythic;
+    /// Two full turns followed by a short hold on the original bearing.
+    std::uint8_t webSpinTicksLeft = 0;
     /// Set while a pet is heading back to its owner. A sandstorm turns for
     /// home past kSandstormPetLeash and stops inside kSandstormPetHomeDistance;
     /// every other pet turns when it leaves its owner's screen and stops inside
@@ -467,6 +469,8 @@ struct LightningClock {
 /// the mob thinks, so a world of mobs that lay nothing carries no column.
 struct WebClock {
     double nextMillis = 0;
+    /// The close-range attack has its own cooldown, independent of the trail.
+    double spinReadyMillis = 0;
 };
 
 /// When a mob with a `dropProjectile` drops its next one. See

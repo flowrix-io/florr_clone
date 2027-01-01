@@ -606,6 +606,16 @@ inline constexpr int kStingerSpinVolleyTicks =
 inline constexpr int kStingerSpinTicks = kStingerSpinVolleys * kStingerSpinVolleyTicks;
 inline constexpr double kStingerSpinStep = kTau * kStingerSpinTurns / kStingerSpinTicks;
 
+/// A spider spins twice in one second, then holds its bearing long enough
+/// for the client's buffered facing to finish both turns before pursuit resumes.
+inline constexpr int kSpiderSpinTurns = 2;
+inline constexpr int kSpiderSpinTicks = static_cast<int>(1000.0 / net::kTickMillis + 0.5);
+inline constexpr double kSpiderSpinStep = kTau * kSpiderSpinTurns / kSpiderSpinTicks;
+inline constexpr int kSpiderSpinHoldTicks = static_cast<int>(250.0 / net::kTickMillis + 0.5);
+inline constexpr double kSpiderSpinWebVisualScale = 2.0;
+/// Minimum time between spin starts, independent of contact attacks and trails.
+inline constexpr double kSpiderSpinCooldownMillis = 10000.0;
+
 // -- pets --------------------------------------------------------------------
 
 /// A pet sees exactly what its owner's screen shows: its target scan is
@@ -831,6 +841,9 @@ class MobAiSystem {
         /// Leaves a web behind it on a clock: the config has a web and this
         /// tier is at or above its `minRarity`. See WebSpec.
         bool laysWeb = false;
+        /// Spin web radius per unit of body radius, including the legs.
+        /// Zero for mobs without this attack.
+        double spinWebRadiusScale = 0;
         /// Drops a petal behind it on a clock. See DropProjectileSpec.
         bool dropsProjectile = false;
         /// Mends itself below a health line, and runs while it does. See
@@ -880,13 +893,10 @@ class MobAiSystem {
     /// Time O(1), space O(1).
     void equipBehaviour(World& world, Entity self, const Drive& drive, double nowMillis);
 
-    /// Lays a web where the mob stands when its WebClock is due. The web is a
-    /// create(), so it lands as a deferred command like a volley. Called after
-    /// the mob has steered, from both the wild and the pet pass, so it lays
-    /// from where this tick's movement decision was made.
-    /// Update the lay web.
+    /// Drop a trail web when due, or the attack web at the end of a spin.
     /// Time O(T), space O(S).
-    void layWeb(World& world, Entity self, double nowMillis, CommandBuffer& commands);
+    void layWeb(World& world, Entity self, double nowMillis, CommandBuffer& commands,
+                double spinWebRadiusScale = 0.0);
 
     /// Drops the mob's `dropProjectile` petal at its tail when its DropClock
     /// is due: a shot born at a standstill that lies where it fell for the
@@ -1027,10 +1037,10 @@ class MobAiSystem {
     Vec2 stingerVolley(World& world, Entity self, const MobType& type, MobAi& ai, const Drive& drive,
                        const Transform& transform, double bearing, Vec2 travel, double nowMillis,
                        double dt, CommandBuffer& commands);
-    /// A committed spin holds position and owns facing until the last missile.
-    bool steerStingerSpin(World& world, Entity self, const MobType& type, MobAi& ai,
-                          const Drive& drive, Transform& transform, Motion& motion,
-                          double nowMillis, CommandBuffer& commands);
+    /// A committed spin holds position and owns facing until it finishes.
+    bool steerSpin(World& world, Entity self, const MobType& type, MobAi& ai,
+                   const Drive& drive, Transform& transform, Motion& motion,
+                   double nowMillis, CommandBuffer& commands);
 
     /// `range` is measured from the mob's centre -- the point it meets the
     /// world with -- and a flower's poo shrinks all of it. `raisedOnly` is a

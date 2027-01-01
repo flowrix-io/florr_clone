@@ -139,7 +139,7 @@ net::EntityStateBits computeEntityState(World& world, Entity e, double nowMillis
         }
         if (nowMillis < ai->stingLoadedAtMillis) state |= net::StateUnloaded;
         if (ai->stingerSpinTick < 0) state |= net::StateStingShaking;
-        if (ai->stingerSpinTick > 0) state |= net::StateStingSpinning;
+        if (ai->stingerSpinTick > 0 || ai->webSpinTicksLeft > 0) state |= net::StateMobSpinning;
         if (ai->disguised) state |= net::StateDisguised;
     }
     // On a pad and charging it -- which the pad a jump put the flower down on

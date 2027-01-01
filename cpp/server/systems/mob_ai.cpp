@@ -16,6 +16,7 @@
 #include "shared/game/constants.h"
 #include "shared/game/rarity.h"
 #include "shared/game/realm.h"
+#include "shared/game/spider_geometry.h"
 #include "shared/game/universal_phase.h"
 #include "shared/game/universal_laser.h"
 
@@ -479,6 +480,11 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
         drive.canSpinStinger = drive.stingerShooter && isBossRarity(rarity) &&
                                (config.id == "hornet" || config.id == "wasp" || config.id == "hel_wasp");
         drive.laysWeb = config.web.present && rarityIndex(rarity) >= rarityIndex(config.web.minRarity);
+        if (drive.laysWeb && isBossRarity(rarity) &&
+            (config.id == "spider" || config.id == "hel_spider")) {
+            drive.spinWebRadiusScale = kSpiderSpinWebVisualScale *
+                spiderVisualRadiusScale(config.id == "hel_spider", config.visualScale);
+        }
         drive.dropsProjectile = config.dropProjectile.present;
         drive.recovers = config.recover.present;
         drive.recoverBelow = config.recover.belowFraction;
@@ -554,11 +560,13 @@ void MobAiSystem::equipBehaviour(World& world, Entity self, const Drive& drive, 
     }
 }
 
-// Update the lay web.
+// Lay a spider's trail or attack web.
 // Time O(T), space O(S).
-void MobAiSystem::layWeb(World& world, Entity self, double nowMillis, CommandBuffer& commands) {
+void MobAiSystem::layWeb(World& world, Entity self, double nowMillis, CommandBuffer& commands,
+                         double spinWebRadiusScale) {
+    const bool spinAttack = spinWebRadiusScale > 0.0;
     WebClock* clock = world.tryGet<WebClock>(self);
-    if (clock == nullptr || nowMillis < clock->nextMillis) return;
+    if (clock == nullptr || (!spinAttack && nowMillis < clock->nextMillis)) return;
     const MobType* type = world.tryGet<MobType>(self);
     const Transform* transform = world.tryGet<Transform>(self);
     const Body* body = world.tryGet<Body>(self);
@@ -567,11 +575,13 @@ void MobAiSystem::layWeb(World& world, Entity self, double nowMillis, CommandBuf
     const WebSpec& spec = content().mob(type->configIndex).web;
     if (!spec.present) return;
 
-    // Stepped from the deadline rather than from now, so a steady layer keeps
-    // to one a second; resynced when it falls a whole interval behind (a mob
-    // that sat unseen) rather than laying a burst.
-    clock->nextMillis += spec.intervalMillis;
-    if (clock->nextMillis <= nowMillis) clock->nextMillis = nowMillis + spec.intervalMillis;
+    if (!spinAttack) {
+        // Keep the trail on its own schedule. Skip a drop during the spin so
+        // two webs never land on the same spot as part of one attack.
+        clock->nextMillis += spec.intervalMillis;
+        if (clock->nextMillis <= nowMillis) clock->nextMillis = nowMillis + spec.intervalMillis;
+        if (world.get<MobAi>(self).webSpinTicksLeft > 0) return;
+    }
 
     WebDrop web;
     web.at = transform->position;
@@ -581,7 +591,7 @@ void MobAiSystem::layWeb(World& world, Entity self, double nowMillis, CommandBuf
     web.faction = *faction;
     // Off the body that is actually there, so a big roll or a big tier lays a
     // web in proportion to the animal that laid it.
-    web.radius = body->radius * spec.radiusScale;
+    web.radius = body->radius * (spinAttack ? spinWebRadiusScale : spec.radiusScale);
     web.slowFactor = spec.slowFactor;
     web.lifetimeSeconds = spec.lifetimeMillis / 1000.0;
     if (content().mob(type->configIndex).creation) {
@@ -1902,6 +1912,17 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
     const double reach = body.radius + threatRadius + kMobContactSlack;
     if (gap <= reach) stampAttack(world, self, ai, nowMillis, drive);
 
+    if (drive.spinWebRadiusScale > 0.0 && gap <= body.radius * drive.spinWebRadiusScale + threatRadius) {
+        WebClock& clock = world.get<WebClock>(self);
+        if (nowMillis >= clock.spinReadyMillis) {
+            clock.spinReadyMillis = nowMillis + kSpiderSpinCooldownMillis;
+            ai.webSpinTicksLeft = kSpiderSpinTicks + kSpiderSpinHoldTicks;
+            // Start from the current bearing, even if the target just moved.
+            world.get<Motion>(self).velocity = {};
+            return true;
+        }
+    }
+
     if (drive.hasFlyInvulnerability && nowMillis >= ai.flyInvulnerabilityReadyMillis) {
         if (Health* health = world.tryGet<Health>(self)) {
             health->invulnerableUntilMillis =
@@ -2033,10 +2054,19 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
     return true;
 }
 
-// Once committed, finish all three turns even if the target moves.
-bool MobAiSystem::steerStingerSpin(World& world, Entity self, const MobType& type, MobAi& ai,
-                                   const Drive& drive, Transform& transform, Motion& motion,
-                                   double nowMillis, CommandBuffer& commands) {
+// Once committed, finish the spin even if the target moves.
+bool MobAiSystem::steerSpin(World& world, Entity self, const MobType& type, MobAi& ai,
+                            const Drive& drive, Transform& transform, Motion& motion,
+                            double nowMillis, CommandBuffer& commands) {
+    if (ai.webSpinTicksLeft > 0) {
+        motion.velocity = {};
+        if (--ai.webSpinTicksLeft >= kSpiderSpinHoldTicks) {
+            transform.angle = wrapAngle(transform.angle + kSpiderSpinStep);
+            if (ai.webSpinTicksLeft == kSpiderSpinHoldTicks)
+                layWeb(world, self, nowMillis, commands, drive.spinWebRadiusScale);
+        }
+        return true;
+    }
     if (ai.stingerSpinTick == 0) return false;
 
     motion.velocity = {};
@@ -2143,7 +2173,7 @@ void MobAiSystem::steerMob(World& world, const Terrain& terrain, const SpatialGr
         motion.velocity = {};
         return;
     }
-    if (steerStingerSpin(world, self, type, ai, drive, transform, motion, nowMillis, commands)) return;
+    if (steerSpin(world, self, type, ai, drive, transform, motion, nowMillis, commands)) return;
     const double speed = drive.speed * factor;
     const double chaseSpeed = drive.chaseSpeed * factor;
 
@@ -2465,7 +2495,7 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
         motion.velocity = {};
         return;
     }
-    if (steerStingerSpin(world, self, type, ai, drive, transform, motion, nowMillis, commands)) return;
+    if (steerSpin(world, self, type, ai, drive, transform, motion, nowMillis, commands)) return;
     const double speed = drive.speed * slow;
     const double chaseSpeed = drive.chaseSpeed * slow;
 
