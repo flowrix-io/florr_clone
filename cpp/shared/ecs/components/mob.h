@@ -304,13 +304,12 @@ struct Pet {
     bool fromEgg = false;
 };
 
-/// A summoned mob whose config spawns minions on a clock (`periodic_spawn` --
-/// the queen ant). The wild one's Spawner is SpawnSystem's and fields WILD
-/// escorts; a pet's brood is hatched by PetalSystem as more of its owner's
-/// pets instead, so a summoned queen's soldiers fight for the same flower.
+/// PetalSystem hatches a pet's minions for its owner, on a clock (queen ant)
+/// or as it loses health (Super+ rocks and bubbles).
 struct PetBrood {
     double nextSpawnMillis = 0; ///< 0: due on the first tick, as a wild queen is
     std::vector<Entity> children;
+    double previousHealth = 0;
 };
 
 /// A segmented body (centipedes). Each segment follows the one ahead.
@@ -464,7 +463,7 @@ struct LightningClock {
     /// the server's clock reads at the moment a mob is spawned.
     double lastStrikeMillis = -1e18;
 
-    /// Only wild Super+ jellyfish schedule waves. Ordinary lightning never
+    /// Only Super+ jellyfish schedule waves. Ordinary lightning never
     /// changes this deadline, even during the tentacle shake.
     double nextWaveMillis = 0;
 

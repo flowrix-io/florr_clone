@@ -613,11 +613,11 @@ class PetalSystem {
     /// Time O(pets + T), space O(pets + S).
     void retireDistantPets(World& world, const ContentRegistry& registry, Entity player,
                            double nowMillis);
-    /// Take back the timed summons (Pet::expiresAtMillis) whose time is up.
+    /// Take back expired summons and copies whose parent is gone.
     /// Their petal owes no reload for it: it has been hatching more all along.
     /// Expire the timed pets.
     /// Time O(pets), space O(pets).
-    void expireTimedPets(World& world, Entity player, double nowMillis);
+    void expirePets(World& world, Entity player, double nowMillis);
     // Update the corruption beetles.
     // Time O(pets + T + bytes), space O(S + bytes) (including mobIndex()).
     void updateCorruptionBeetles(World& world, const ContentRegistry&, Entity player);
@@ -697,7 +697,7 @@ class PetalSystem {
     /// Time O(items * entities + T), space O(S) (amortized).
     void summonPets(World& world, const ContentRegistry& registry, Entity player, std::uint8_t slot,
                     std::uint16_t mobIndex, Rarity rarity, int count, Vec2 at, PetalSlotState& state,
-                    double strength, double expiresAtMillis = 0.0);
+                    double strength, double expiresAtMillis = 0.0, Entity launchFrom = NULL_ENTITY);
     /// `count` summons as summonPets lays them, each its own draw from the
     /// mobs that fight at `rarity`. See PetalConfig::petMobRandom.
     /// Summon the random pets.
@@ -713,8 +713,7 @@ class PetalSystem {
     Entity hatchPetBody(World& world, const ContentRegistry& registry, Entity player, std::uint8_t slot,
                         std::uint16_t mobIndex, Rarity rarity, Vec2 at, double angle, Realm realm,
                         double radius, double sizeJitter, double strength, double expiresAtMillis);
-    /// A summoned queen's soldiers (PetBrood): on her config's clock, up to
-    /// its maxAlive, each a timed pet of the same owner and slot.
+    /// Hatch timed soldiers and health-triggered copies for the same owner and slot.
     /// Run the pet broods.
     /// Time O(n^2 + T), space O(entities + S) (including summonPets()).
     void runPetBroods(World& world, const ContentRegistry& registry, Entity player, double nowMillis);
@@ -801,7 +800,7 @@ class PetalSystem {
         double amount = 0.0;
     };
     std::vector<PendingSelfDamage> pendingSelfDamage_;
-    /// runPetBroods' snapshot of the queens it serves, and the slot each is filed under.
+    /// runPetBroods' snapshot of the parents it serves and their slots.
     std::vector<std::pair<Entity, std::uint8_t>> broodScratch_;
     std::vector<Entity> mobScratch_;
     /// Where a strike's bolts end, rebuilt per strike so the report allocates

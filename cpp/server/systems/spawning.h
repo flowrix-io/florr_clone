@@ -135,6 +135,15 @@ inline constexpr int kMaxLiveMobs = 6000;
 /// of it (HoleTether::emerging), so a queen is not shoved by her own brood.
 inline constexpr double kEscortSpawnScatter = 1.0;
 
+/// Inclusive indices into spawnWaves crossed by one drop in health.
+struct SpawnWaveRange {
+    int first = 0;
+    int last = -1;
+};
+SpawnWaveRange crossedSpawnWaves(const MobConfig& config, double previous, const Health& health);
+/// Launch a stationary Rock or Bubble copy along its spawn bearing.
+void launchSelfCopy(World& world, Entity parent, Entity child, Vec2 anchor, Vec2 at);
+
 /// No spawn lands closer than this to ANY player, not just the one whose view
 /// of the band made it fill. Two players standing together would otherwise
 /// spawn into each other's laps.
@@ -319,7 +328,8 @@ int endlessBandTarget(const Terrain& terrain, Realm realm, const Rect& bounds,
 /// the spawn that happened rather than of a scheduler.
 inline constexpr Rarity kAnnouncedRarity = Rarity::Super;
 
-/// Whether a living mob or its corpse counts as a boss for attacks and rewards.
+/// Pets use the same attack grades as wild mobs, but never award boss rewards.
+bool usesBossAttacks(const World& world, Entity mob, const MobType& type, const WorldMaps* maps);
 bool isBossMob(const World& world, Entity mob, const MobType& type, const WorldMaps* maps);
 
 /// A super is news only where supers are rare (user, 2026-11-13). On ground

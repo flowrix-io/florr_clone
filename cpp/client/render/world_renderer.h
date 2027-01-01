@@ -684,8 +684,7 @@ class WorldRenderer {
     /// Render the arena floor.
     /// Time O(columns + rows), space O(1).
     void drawArena(Canvas&, const Camera&) const;
-    /// The waves realm: the biome's tile on a disc, black outside it.
-    /// Render the wave arena.
+    /// Render the biome's floor and shaded exterior in Waves and Trial Grounds.
     /// Time O(rows * columns + bytes), space O(bytes).
     void drawWaves(Canvas&, const Camera&, double timeSeconds) const;
     /// Teleporters, off the realm's own map.

@@ -2962,7 +2962,7 @@ void CombatSystem::tickMobLightning(World& world, const SpatialGrid& grid,
                                     const ContentRegistry& content, double nowMillis) {
     gatherMobLightning(world, content);
     resolveMobLightning(world, grid, nowMillis);
-    tickJellyfishWaves(world, nowMillis);
+    tickJellyfishWaves(world, grid, nowMillis);
 }
 
 // Run the world phase.
@@ -4608,7 +4608,7 @@ void CombatSystem::gatherMobLightning(World& world, const ContentRegistry& conte
         striker.strikeRange = body.radius + config.lightning.strikeRange;
         striker.cooldownMillis = lightningCooldownOf(config);
         if (isBossRarity(type.rarity) && config.id == "jellyfish" &&
-            !world.has<Pet>(e) && !onPlayerTeam(world, e)) {
+            (world.has<Pet>(e) || !onPlayerTeam(world, e))) {
             striker.waveBellRadius = body.radius;
         }
         striker.realm = transform.realm;
@@ -4629,8 +4629,11 @@ void CombatSystem::resolveMobLightning(World& world, const SpatialGrid& grid, do
                 clock.nextWaveMillis = nowMillis + kJellyfishWavePeriodMillis;
             } else if (nowMillis >= clock.nextWaveMillis) {
                 clock.nextWaveMillis = nowMillis + kJellyfishWavePeriodMillis;
+                // Keep the side and tier even if the pet dies while the wave travels.
+                std::optional<Rarity> petRarity;
+                if (world.has<Pet>(striker.mob)) petRarity = world.get<MobType>(striker.mob).rarity;
                 jellyfishWaves_.push_back({striker.position, striker.realm,
-                                           striker.waveBellRadius, nowMillis, 0, {}});
+                                           striker.waveBellRadius, nowMillis, petRarity, 0, {}});
                 events_->jellyfishWave(striker.position, striker.waveBellRadius,
                                        striker.realm, nowMillis);
             }
@@ -4659,26 +4662,41 @@ void CombatSystem::resolveMobLightning(World& world, const SpatialGrid& grid, do
 }
 
 // Sweep the distance covered since the last tick, including the final step.
-// Time O(waves * players), space O(players crossed per wave).
-void CombatSystem::tickJellyfishWaves(World& world, double nowMillis) {
+// Time O(wild waves * players + pet wave candidates), space O(bodies crossed per wave).
+void CombatSystem::tickJellyfishWaves(World& world, const SpatialGrid& grid, double nowMillis) {
     for (auto& wave : jellyfishWaves_) {
         const double front = jellyfishWaveRadius(wave.bellRadius, nowMillis - wave.startedMillis);
-        queries_->auras.each([&](Entity player, PlayerTag&, Loadout& bar, Transform& at) {
-            if (at.realm != wave.realm) return;
-            const Body* body = world.tryGet<Body>(player);
+        const auto crossed = [&](Entity entity, const Transform& at) {
+            if (at.realm != wave.realm) return false;
+            const Body* body = world.tryGet<Body>(entity);
             const double radius = body ? body->radius : 0.0;
             const double distance = (at.position - wave.origin).length();
-            if (distance > front + radius || distance + radius < wave.previousRadius) return;
+            if (distance > front + radius || distance + radius < wave.previousRadius) return false;
             // Count a dodge as a crossing too. Surfacing on the trailing edge
             // or moving back through this same wave must never apply it twice.
-            if (!wave.crossed.insert(player).second) return;
-            const Health* hp = world.tryGet<Health>(player);
-            if (!hp || !hp->alive() || nowMillis < hp->invulnerableUntilMillis ||
-                world.has<Intangible>(player) || burrowed(world, player)) return;
-            // No damage or knockback. A bolt's brief damage cooldown must
-            // neither block the wave nor extend its timer.
-            bar.disabledUntilMillis = std::max(bar.disabledUntilMillis, nowMillis + kJellyfishDisableMillis);
-        });
+            const Entity target = poolOwner(world, entity);
+            if (!wave.crossed.insert(target).second) return false;
+            const Health* hp = world.tryGet<Health>(target);
+            return hp && hp->alive() && !world.has<Dead>(target) &&
+                   nowMillis >= hp->invulnerableUntilMillis && !world.has<Intangible>(entity) &&
+                   !burrowed(world, target);
+        };
+        if (wave.petRarity) {
+            // Mobs have no loadout to lock. Use the same stun and tier
+            // resistance as other pet attacks, once per shared health pool.
+            grid.query(wave.realm, wave.origin, front, strikeCandidates_);
+            for (const Entity mob : strikeCandidates_) {
+                if (!isWildMob(world, mob)) continue;
+                const Transform* at = world.tryGet<Transform>(mob);
+                if (!at || !crossed(mob, *at)) continue;
+                applySlow(world, mob, 0.0, kJellyfishDisableMillis, *wave.petRarity, nowMillis);
+            }
+        } else {
+            queries_->auras.each([&](Entity player, PlayerTag&, Loadout& bar, Transform& at) {
+                if (!crossed(player, at)) return;
+                bar.disabledUntilMillis = std::max(bar.disabledUntilMillis, nowMillis + kJellyfishDisableMillis);
+            });
+        }
         wave.previousRadius = front;
     }
     jellyfishWaves_.erase(std::remove_if(jellyfishWaves_.begin(), jellyfishWaves_.end(),
