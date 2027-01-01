@@ -720,3 +720,26 @@ TEST(universal_dash_locks_nearest_living_target_and_respects_shovel_and_realms) 
     runUniversalDashes(ordinary.world,content(),1000,rng);
     CHECK(!ordinary.world.has<UniversalDash>(ordinary.mob));
 }
+
+TEST(universal_queen_moves_at_ten_times_apex_speed_without_changing_ordinary_queens) {
+    loadShippedContent();
+    const auto index = content().mobIndex("queen_ant");
+    const auto normal = content().mobStats(index, Rarity::Apex);
+    const auto event = content().universalMobStats(index);
+    CHECK_NEAR(event.speed, normal.speed * 10.0, 1e-8);
+    CHECK_NEAR(event.chaseSpeed, normal.chaseSpeed * 10.0, 1e-8);
+    MovementFixture apex{"queen_ant", Rarity::Apex, false, true};
+    MovementFixture queen{"queen_ant", Rarity::Universal, true, true};
+    const double speed = apex.think();
+    CHECK(speed > 0.0);
+    CHECK_NEAR(queen.think(), speed * 10.0, 1e-8);
+    CHECK_NEAR(queen.move(), apex.move() * 10.0, 1e-8);
+    // Full-speed movement must also survive the physics displacement limit.
+    apex.world.get<Motion>(apex.mob).velocity = {normal.chaseSpeed, 0};
+    queen.world.get<Motion>(queen.mob).velocity = {event.chaseSpeed, 0};
+    CHECK_NEAR(queen.move(), apex.move() * 10.0, 1e-8);
+    queen.world.remove<UniversalEvent>(queen.mob);
+    apex.world.get<Motion>(apex.mob).velocity = {};
+    queen.world.get<Motion>(queen.mob).velocity = {};
+    CHECK_NEAR(queen.think(), apex.think(), 1e-8);
+}

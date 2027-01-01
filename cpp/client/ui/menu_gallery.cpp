@@ -1031,7 +1031,8 @@ void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds
                 if (square.drop == nullptr) continue;
                 int copies = 1;
                 if (!square.drop->fixedRarity && universal) {
-                    copies = square.drop->bonus ? kUniversalBonusCopies : kUniversalDropCopies;
+                    copies = square.drop->bonus ? kUniversalBonusCopies
+                                                : kUniversalDropCopies * universalNormalDropMultiplier(config.id);
                 } else if (!square.drop->fixedRarity && rarity == Rarity::Apex) {
                     copies = kApexDropCopies;
                     if (config.id == "ant_hole" && square.drop->itemType == "soldier_ant_egg")

@@ -5,6 +5,7 @@
 #include "test.h"
 #include "shared/ecs/components/universal.h"
 #include "fixture_content.h"
+#include "test_data.h"
 #include "server_harness.h"
 
 #include <algorithm>
@@ -1079,4 +1080,33 @@ TEST(universal_admin_cleanup_announces_only_the_event_root) {
     CHECK_EQ(defeats("Universal Gambler"), 1);
     CHECK_EQ(defeats("Apex Gambler"), 0);
     CHECK_EQ(defeats("Universal " + content().mob(body).name), 0);
+}
+
+TEST(universal_queen_guarantees_100_to_120_eternals_without_changing_apex_loot) {
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    const auto mob = content().mobIndex("queen_ant");
+    bool additionalEternals = false;
+    for (unsigned seed = 1; seed <= 24; ++seed) {
+        for (bool universal : {true, false}) {
+            const auto drops = rolledRewards(content(), testsupport::dataDir() + "/mob_drops.json",
+                                             mob, universal, seed);
+            std::map<std::uint16_t, int> totals, eternal;
+            for (const auto& drop : drops) {
+                ++totals[drop.configIndex];
+                if (drop.rarity == Rarity::Eternal) ++eternal[drop.configIndex];
+                if (universal) CHECK(drop.rarity <= Rarity::Eternal);
+            }
+            for (const char* id : {"wing", "iris", "stinger", "basil"}) {
+                const auto type = content().petalIndex(id);
+                CHECK_EQ(totals[type], universal ? 120 : 10);
+                if (universal) {
+                    CHECK(eternal[type] >= 100);
+                    CHECK(eternal[type] <= 120);
+                    additionalEternals |= eternal[type] > 100;
+                }
+            }
+        }
+    }
+    CHECK(additionalEternals);
 }

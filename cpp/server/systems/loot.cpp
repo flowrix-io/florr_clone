@@ -1116,11 +1116,12 @@ void LootSystem::awardUniversal(World& world, const ContentRegistry& content, En
         rememberDiggerLooters(world, corpse, eligible_);
     }
     if (eligible_.empty()) return;
-    // Each normal row pays 60 copies, with 50 guaranteed Eternal before
-    // ordinary orb conversions. The remaining copies use event rarity rolls.
+    // Normal rows pay 60 copies with 50 guaranteed Eternal, doubled for
+    // the Universal Queen Ant. Orb conversions still apply afterward.
     // Eligibility and root-only payout still belong to the event system.
     // Same-tier bonuses stop at Eternal; the Crown keeps its separate roll.
-    rollMobRewards(world, content, mobIndex, Rarity::Apex, kUniversalDropCopies, 1.0,
+    const int copies = kUniversalDropCopies * universalNormalDropMultiplier(content.mob(mobIndex).id);
+    rollMobRewards(world, content, mobIndex, Rarity::Apex, copies, 1.0,
                    universalEventCrownChance, rng, true);
     placingBossLoot_ = true;
     placeOutcomes(world, at, realm, rng, events);
@@ -1133,6 +1134,8 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, st
                                 Rarity mobRarity, int copies, double dropShare, double crownChance,
                                 Rng& rng, bool universalEvent) {
     const Rarity bonusCap = universalEvent ? Rarity::Eternal : Rarity::Apex;
+    const int guaranteedEternalCopies = kUniversalGuaranteedEternalCopies *
+                                       universalNormalDropMultiplier(content.mob(mobIndex).id);
     // Universal events also enter here as Apex, with a larger copy count.
     const bool bossAntHole = mobRarity == Rarity::Apex && content.mob(mobIndex).id == "ant_hole";
     const auto soldierEgg = bossAntHole ? content.petalIndex("soldier_ant_egg") : kNoPetal;
@@ -1196,7 +1199,7 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, st
                                     ? scaleDropRarity(clampRarity(entry->rarityOffset), mobRarity, rng)
                                     : chaffDropRarity(mobRarity, rng);
             // Ordinary Apex ant-hole egg copies are full clutches. Universal
-            // normal rows all keep their 60-copy cap, including eggs.
+            // normal rows keep their event copy cap, including eggs.
             const bool clutch = !universalEvent && bossAntHole &&
                                 entry->kind == DropTables::Kind::Petal &&
                                 entry->petalIndex == soldierEgg;
@@ -1205,7 +1208,7 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, st
                 if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
                 Rarity rarity =
                     universalEvent
-                        ? (i < kUniversalGuaranteedEternalCopies ? Rarity::Eternal
+                        ? (i < guaranteedEternalCopies ? Rarity::Eternal
                                                                  : finishUniversalDropRarity(rng))
                         : (!graded ? base : finishDropRarity(base, mobRarity, rng));
                 // A sentinel row (`random`, `elemental_stick`) resolves

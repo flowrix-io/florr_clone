@@ -1713,7 +1713,9 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     }
 
     if (depth < kMaxNestDepth) {
-        if (config.periodicSpawn.present) {
+        // Universal queens fight with their petal ring, without soldier escorts.
+        if (config.periodicSpawn.present &&
+            !(rarity == Rarity::Universal && config.id == "queen_ant")) {
             Spawner spawner;
             spawner.childConfigIndex = config.periodicSpawn.mobIndex;
             spawner.rarityOffset = config.periodicSpawn.rarityOffset;

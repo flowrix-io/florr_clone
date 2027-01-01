@@ -15,6 +15,12 @@ inline constexpr int kUniversalDropCopies = 60;
 inline constexpr int kUniversalBonusCopies = 100;
 inline constexpr int kUniversalGuaranteedEternalCopies = 50;
 
+/// The 2027 Universal Queen Ant doubles normal rows, including the Eternal floor.
+/// Bonus rewards and Crown odds remain independent of this multiplier.
+inline constexpr int universalNormalDropMultiplier(std::string_view mobId) {
+    return mobId == "queen_ant" ? 2 : 1;
+}
+
 /// Count Apex kills across all players and species, separately from the
 /// random petal rows on Garbage and Glitch.
 inline constexpr int kApexKillsPerDungeonKey = 6;

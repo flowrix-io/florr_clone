@@ -3067,10 +3067,11 @@ MobStats ContentRegistry::universalMobStats(std::uint16_t index) const {
     const double massScale = stats.mass / bodyMassForRadius(stats.radius);
     stats.radius *= kUniversalMobSizeScale;
     stats.mass = bodyMassForRadius(stats.radius) * massScale;
-    stats.speed *= kUniversalMobSpeedScale;
-    stats.chaseSpeed *= kUniversalMobSpeedScale;
-    stats.cruiseSpeed *= kUniversalMobSpeedScale;
-    stats.disguiseSpeed *= kUniversalMobSpeedScale;
+    const double speedScale = universalMobSpeedScale(mob(index).id);
+    stats.speed *= speedScale;
+    stats.chaseSpeed *= speedScale;
+    stats.cruiseSpeed *= speedScale;
+    stats.disguiseSpeed *= speedScale;
     return stats;
 }
 
