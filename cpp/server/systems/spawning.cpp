@@ -1726,7 +1726,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
             spawner.maxAlive = config.periodicSpawn.maxAlive;
             world.add<Spawner>(e, std::move(spawner));
         }
-        if (!config.spawnWaves.empty()) {
+        if (!config.spawnWaves.empty() && (!config.bossSelfWaves || isBossRarity(rarity))) {
             NestWaves waves;
             waves.mobIndex = mobIndex;
             // Seeded full: the first band fires on the first damage the hole
@@ -2639,10 +2639,19 @@ void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRe
                 continue;
             }
             for (const std::uint16_t member : wave) {
+                const Vec2 at = escortSpawnPoint(anchor, rng);
                 const Entity child =
-                    spawnEscort(world, terrain, content, member, nestRarity,
-                                escortSpawnPoint(anchor, rng), nestRealm, nest, nowMillis, rng, 1);
+                    spawnEscort(world, terrain, content, member, nestRarity, at, nestRealm, nest,
+                                nowMillis, rng, 1);
                 if (child == NULL_ENTITY) break; // the global cap, nothing else
+                if (config.bossSelfWaves) {
+                    // Rocks and Bubbles cannot walk out. Launch along the escort's
+                    // random bearing until both bodies clear the collision buffer.
+                    const double clearance = world.get<Body>(nest).radius +
+                                             world.get<Body>(child).radius + kMobCollisionBuffer;
+                    world.get<HoleTether>(child).launchRemaining =
+                        (at - anchor).normalized() * clearance;
+                }
                 // Already angry with whoever dug into the nest this tick.
                 provokeIfNeutral(world, child, attacker);
                 if (NestWaves* again = world.tryGet<NestWaves>(nest)) {

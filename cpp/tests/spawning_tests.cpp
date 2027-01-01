@@ -12,6 +12,8 @@
 #include "server/systems/combat.h"
 #include "server/systems/dungeons.h"
 #include "server/systems/loot.h"
+#include "server/systems/mob_ai.h"
+#include "server/systems/movement.h"
 #include "server/systems/spawning.h"
 
 #include <unistd.h>
@@ -4360,6 +4362,93 @@ TEST(a_nest_sends_its_waves_as_it_is_worn_down_and_holds_at_the_last) {
     // not produce another Queen Ant at the ordinary minion tier.
     for (const Entity escort : sim.world.get<NestWaves>(nest).children) {
         CHECK(sim.world.get<MobType>(escort).configIndex != shipped().mobIndex("queen_ant"));
+    }
+}
+
+// Only bosses answer damage, with one Ultra copy per Ant Hole health band.
+// Time O(setup + tiers * tickCost), space O(state).
+TEST(bubbles_and_rocks_release_ultra_copies_only_at_super_and_above) {
+    for (const char* id : {"bubble", "rock"}) {
+        const auto index = shipped().mobIndex(id);
+        for (int i = 0; i <= rarityIndex(Rarity::Universal); ++i) {
+            Sim sim;
+            const Rarity tier = static_cast<Rarity>(i);
+            const Entity parent = sim.spawnAtCentre(index, tier);
+            CHECK(parent != NULL_ENTITY);
+            if (parent == NULL_ENTITY) continue;
+            sim.tick({kCentre});
+            CHECK_EQ(sim.mobCount(), 1);
+            const double full = sim.world.get<Health>(parent).max;
+            sim.world.get<Health>(parent).current = full * 0.99;
+            sim.tick({kCentre});
+            if (tier < Rarity::Super) {
+                CHECK(!sim.world.has<NestWaves>(parent));
+                CHECK_EQ(sim.mobCount(), 1);
+                continue;
+            }
+            CHECK_EQ(sim.mobCount(), 2);
+            sim.world.get<Health>(parent).current = full * 0.5;
+            sim.tick({kCentre});
+            CHECK_EQ(sim.mobCount(), 6);
+            const auto* waves = sim.world.tryGet<NestWaves>(parent);
+            CHECK(waves && waves->children.size() == 5);
+            if (!waves) continue;
+            for (const Entity child : waves->children) {
+                CHECK_EQ(sim.world.get<MobType>(child).configIndex, index);
+                CHECK_EQ(sim.world.get<MobType>(child).rarity, Rarity::Ultra);
+                CHECK_EQ(sim.world.get<HoleTether>(child).hole, parent);
+                CHECK(!sim.world.has<NestWaves>(child));
+                sim.world.get<Health>(child).current *= 0.5;
+            }
+            sim.world.get<Health>(parent).current = full;
+            sim.tick({kCentre});
+            CHECK_EQ(sim.mobCount(), 6);
+        }
+    }
+}
+
+// The launch must move a zero-speed mob out of its parent, then stop.
+// Time O(setup + ticks * tickCost), space O(state).
+TEST(bubbles_and_rocks_shoot_their_copies_clear_even_if_the_parent_dies) {
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    if (!error.empty()) return;
+    for (const bool orphan : {false, true}) {
+        Sim sim;
+        MobAiSystem ai(sim.world);
+        MovementSystem movement;
+        SpatialGrid grid;
+        const auto index = shipped().mobIndex(orphan ? "rock" : "bubble");
+        const Entity parent = sim.spawnAtCentre(index, Rarity::Super);
+        CHECK(parent != NULL_ENTITY);
+        if (parent == NULL_ENTITY) continue;
+        const Entity flower = makePlayer(sim.world, kCentre);
+        sim.world.add<Faction>(flower, Faction{Team::Players, false});
+        CombatSystem combat;
+        const double armor = CombatSystem::effectiveArmor(sim.world, parent, sim.now);
+        CHECK(combat.applyDamage(sim.world, parent, flower, armor + 1.0, sim.now).applied > 0.0);
+        sim.tick({kCentre});
+        const auto* waves = sim.world.tryGet<NestWaves>(parent);
+        CHECK(waves && waves->children.size() == 1);
+        if (!waves || waves->children.empty()) continue;
+        const Entity child = waves->children.front();
+        const double clearance = sim.world.get<Body>(parent).radius + sim.world.get<Body>(child).radius;
+        const auto gap = [&] { return distance(kCentre, sim.world.get<Transform>(child).position); };
+        CHECK(gap() <= kEscortSpawnScatter + 1e-9);
+        if (orphan) sim.world.destroy(parent);
+        for (int tick = 0; tick < ticksFor(1.0); ++tick) {
+            ai.run(sim.world, sim.terrain, grid, {}, sim.now, net::kTickSeconds, sim.commands);
+            movement.runWorldPhase(sim.world, sim.terrain, sim.now, net::kTickSeconds);
+            sim.commands.flush();
+            sim.now += net::kTickMillis;
+            if (tick == 0) CHECK(gap() > kEscortSpawnScatter && gap() < clearance);
+        }
+        CHECK(gap() > clearance);
+        const double restingGap = gap();
+        movement.runWorldPhase(sim.world, sim.terrain, sim.now, net::kTickSeconds);
+        CHECK_NEAR(gap(), restingGap, 1e-9);
+        if (orphan) CHECK(!sim.world.has<HoleTether>(child));
+        else CHECK(!sim.world.get<HoleTether>(child).emerging);
     }
 }
 

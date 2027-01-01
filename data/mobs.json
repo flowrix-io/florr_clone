@@ -372,6 +372,7 @@
         "color": "#777777",
         "image": "$rock",
         "ai_type": "passive",
+        "boss_self_waves": 10,
         "range": 100,
         "groups": [
             "garden"
@@ -758,6 +759,7 @@
         "color": "#a0d8d9",
         "image": "$bubble",
         "ai_type": "passive",
+        "boss_self_waves": 10,
         "range": 200,
         "groups": [
             "ocean"

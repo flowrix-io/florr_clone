@@ -967,6 +967,9 @@ struct MobConfig {
     /// afterwards. Both are already resolved to mob indices.
     std::vector<std::uint16_t> initialSpawns;
     std::vector<std::vector<std::uint16_t>> spawnWaves;
+    /// `boss_self_waves` expands to one copy per health band. Only Super+
+    /// parents launch these waves, so the Ultra copies cannot repeat them.
+    bool bossSelfWaves = false;
     /// The nest's queen (`queen`): the FIRST child of this type the nest sends
     /// out, by any path -- its opening guard, a wave, its ambush brood, its
     /// dungeon -- comes out at the nest's OWN tier, not held to ultra the way

@@ -200,6 +200,8 @@ struct HoleTether {
     /// body aside. Cleared by the separation pass the first time it finds the
     /// pair apart, and never set again.
     bool emerging = false;
+    /// Outward travel left for a stationary copy launched from a boss.
+    Vec2 launchRemaining{};
 };
 
 /// A mob nothing in the world can touch -- the config's `intangible`.

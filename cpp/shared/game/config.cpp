@@ -1433,6 +1433,9 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
                 m.spawnWaves.push_back(std::move(members));
             }
         }
+    } else if (const int count = ctx.integer(src, "boss_self_waves", 0, 0, 100); count > 0) {
+        m.bossSelfWaves = true;
+        m.spawnWaves.assign(static_cast<std::size_t>(count), {mobIds.at(id)});
     }
 
     if (src.contains("queen")) {

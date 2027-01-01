@@ -1671,6 +1671,8 @@ bool MobAiSystem::walkHome(World& world, Entity self, const Transform& transform
                            CommandBuffer& commands) {
     HoleTether* tether = world.tryGet<HoleTether>(self);
     if (tether == nullptr) return false;
+    // Movement still needs the launch distance if the parent dies mid-flight.
+    if (tether->launchRemaining.lengthSq() > 0.0) return false;
 
     // The nest is gone, so there is nothing left to defend: the child is
     // unparented and roams free from here on rather than guarding a hole that

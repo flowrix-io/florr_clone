@@ -47,6 +47,9 @@ constexpr int kMoonContactPasses = 3;
 /// A coasting moon slower than this, in units a second, has stopped.
 constexpr double kMinCoastSpeed = 1e-3;
 
+/// Speed of a stationary copy leaving its parent, in world units per second.
+constexpr double kEscortLaunchSpeed = 3600.0;
+
 /// Range left on a projectile below this is rounding noise, not reach, and the
 /// shot is spent. The last step of a flight is clamped to exactly the budget,
 /// but `velocity * fraction * dt` and the displacement it produces round
@@ -619,8 +622,21 @@ void MovementSystem::moveMobs(World& world, const Terrain& terrain, double nowMi
     // Find the matching mob.
     // Callback time O(T), space O(S) (including mobSeen() and stepCollide()).
     queries_->mobs.each([&](Entity e, MobTag&, Transform& transform, Motion& motion, Body& body) {
-        // Unseen: it does not move at all, under its own power or anything
-        // else's. A shove queued against it is dropped rather than owed --
+        // A large boss's centre can be offscreen even for the flower hitting its
+        // rim. Carry the copy out before the visibility check, through the same
+        // wall resolver as knockback. Ordinary hits still cannot push it.
+        if (HoleTether* tether = world.tryGet<HoleTether>(e);
+            tether && tether->launchRemaining.lengthSq() > 0.0 && dt > 0.0) {
+            const Vec2 step = tether->launchRemaining.clampedLength(
+                std::min(kMaxPopTickTravel, kEscortLaunchSpeed * dt));
+            const bool walls = !universalPhasesWalls(world, terrain, e, transform);
+            const StepOutcome out = stepCollide(terrain, transform.realm, transform.position,
+                                                step, kMobWallRadius, 1.0, walls, walls);
+            tether->launchRemaining = out.blocked ? Vec2{} : tether->launchRemaining - step;
+            if (tether->launchRemaining.lengthSq() == 0.0) tether->emerging = false;
+        }
+
+        // Unseen mobs skip ordinary movement. A shove queued against one is dropped --
         // delivered on waking it would teleport the mob as it came on screen.
         if (!mobSeen(world, e, transform.position, body.radius, transform.realm)) {
             motion.velocity = Vec2{0, 0};
