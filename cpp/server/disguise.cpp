@@ -44,7 +44,7 @@ void GameServer::serviceDisguises() {
         // reload is not worn yet: the disguise is up only once it has reloaded.
         bool worn = false;
         Rarity best = Rarity::Common;
-        for (int i = 0; i < kLoadoutActiveSlots; ++i) {
+        for (int i = 0; !loadout.disabled(clockMillis_) && i < kLoadoutActiveSlots; ++i) {
             if (loadout.slots[static_cast<std::size_t>(i)].broken) continue;
             const EquippedPetal equipped = equippedPetal(registry, loadout, i);
             if (equipped.empty() || equipped.configIndex >= registry.petalCount() ||

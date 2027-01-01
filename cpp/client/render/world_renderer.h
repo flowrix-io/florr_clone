@@ -736,7 +736,7 @@ class WorldRenderer {
     void drawHitbox(Canvas&, const RemoteEntity&, const Camera&, Vec2 at) const;
     // Render the effects.
     // Time O(n^2 + T), space O(bytes + S).
-    void drawEffects(Canvas&, const Camera&) const;
+    void drawEffects(Canvas&, const Camera&, double serverMillis) const;
     // Render the lightning.
     // Time O(items * points), space O(1).
     void drawLightning(Canvas&, const Camera&) const;
@@ -795,6 +795,7 @@ class WorldRenderer {
         /// sting is growing back and is drawn part way out, or not at all.
         bool unloaded = false;
         bool stingShaking = false;
+        bool tentaclesShaking = false;
         /// Still wearing its disguise (net::StateDisguised): its body is drawn
         /// as the mob its config's `disguise` names. See DisguiseSpec.
         bool disguised = false;
@@ -1070,6 +1071,13 @@ class WorldRenderer {
     };
     // Separate from combat numbers: a busy fight cannot swallow its wave cue.
     std::vector<UniversalEcho> universalEchoes_;
+    struct JellyfishRing {
+        Vec2 origin;
+        double radius;
+        double startedMillis;
+        Path2D path;
+    };
+    std::vector<JellyfishRing> jellyfishRings_;
     Realm universalEchoRealm_ = Realm::Overworld;
     std::uint32_t universalEchoEpoch_ = 0;
 

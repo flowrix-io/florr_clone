@@ -987,6 +987,7 @@ CombatSystem::~CombatSystem() = default;
 // Time O(1), space O(1).
 void CombatSystem::bind(World& world) {
     if (boundWorld_ == &world && queries_) return;
+    jellyfishWaves_.clear();
     queries_ = std::make_unique<Queries>(world);
     boundWorld_ = &world;
 }
@@ -2946,7 +2947,7 @@ void CombatSystem::runContactPhase(World& world, const SpatialGrid& grid,
     // window and therefore ahead of the flower's own body and ring contact. It
     // matters: a mob the field finishes off is already Dead when the ring
     // swings, so the ring neither hits it again nor is credited for it.
-    gatherAuras(world, content);
+    gatherAuras(world, content, nowMillis);
     resolveAuras(world, grid, nowMillis);
     lureToHoney(world, grid, content, nowMillis);
     gatherContact(world, content);
@@ -2961,6 +2962,7 @@ void CombatSystem::tickMobLightning(World& world, const SpatialGrid& grid,
                                     const ContentRegistry& content, double nowMillis) {
     gatherMobLightning(world, content);
     resolveMobLightning(world, grid, nowMillis);
+    tickJellyfishWaves(world, nowMillis);
 }
 
 // Run the world phase.
@@ -3488,10 +3490,11 @@ void CombatSystem::poisonFieldOwner(World& world, const FieldSource& field, doub
 
 // Gather the auras.
 // Time O(n^3), space O(bytes).
-void CombatSystem::gatherAuras(World& world, const ContentRegistry& content) {
+void CombatSystem::gatherAuras(World& world, const ContentRegistry& content, double nowMillis) {
     // Collect matching auras.
     // Callback time O(items * bytes), space O(bytes) (amortized).
     queries_->auras.each([&](Entity e, PlayerTag&, Loadout& loadout, Transform& transform) {
+        if (loadout.disabled(nowMillis)) return;
         // Damage and radius are maximised INDEPENDENTLY, which is what the
         // reference does: two raindrops of different tiers give the better
         // number of each rather than the better petal's pair.
@@ -3577,6 +3580,7 @@ void CombatSystem::lureToHoney(World& world, const SpatialGrid& grid, const Cont
     // Collect the flowers with a Honey out, each at its best one's reach.
     // Callback time O(slots), space O(1) (amortized).
     queries_->auras.each([&](Entity e, PlayerTag&, Loadout& loadout, Transform& transform) {
+        if (loadout.disabled(nowMillis)) return;
         double radius = 0;
         for (int i = 0; i < kLoadoutActiveSlots; ++i) {
             const EquippedPetal slot = equippedPetal(content, loadout, i);
@@ -4603,6 +4607,10 @@ void CombatSystem::gatherMobLightning(World& world, const ContentRegistry& conte
                          universalBodyPhaseScale(world, e, config.lightning.damage <= 0.0);
         striker.strikeRange = body.radius + config.lightning.strikeRange;
         striker.cooldownMillis = lightningCooldownOf(config);
+        if (isBossRarity(type.rarity) && config.id == "jellyfish" &&
+            !world.has<Pet>(e) && !onPlayerTeam(world, e)) {
+            striker.waveBellRadius = body.radius;
+        }
         striker.realm = transform.realm;
         strikers_.push_back(striker);
     });
@@ -4613,6 +4621,20 @@ void CombatSystem::gatherMobLightning(World& world, const ContentRegistry& conte
 void CombatSystem::resolveMobLightning(World& world, const SpatialGrid& grid, double nowMillis) {
     for (const LightningSource& striker : strikers_) {
         if (!world.isAlive(striker.mob) || world.has<Dead>(striker.mob)) continue;
+        // The wave follows its own cadence, even if the regular bolt has no
+        // target or the whole party burrows during the warning.
+        if (striker.waveBellRadius > 0) {
+            auto& clock = world.ensure<LightningClock>(striker.mob);
+            if (clock.nextWaveMillis == 0) {
+                clock.nextWaveMillis = nowMillis + kJellyfishWavePeriodMillis;
+            } else if (nowMillis >= clock.nextWaveMillis) {
+                clock.nextWaveMillis = nowMillis + kJellyfishWavePeriodMillis;
+                jellyfishWaves_.push_back({striker.position, striker.realm,
+                                           striker.waveBellRadius, nowMillis, 0, {}});
+                events_->jellyfishWave(striker.position, striker.waveBellRadius,
+                                       striker.realm, nowMillis);
+            }
+        }
         // The clock first: it is the cheap half, and a mob still charging is
         // spared the broadphase query entirely. Read, not created -- a mob that
         // has never struck pays no archetype move for standing in an empty sea.
@@ -4634,6 +4656,35 @@ void CombatSystem::resolveMobLightning(World& world, const SpatialGrid& grid, do
         strikeLightning(world, grid, striker.mob, striker.position, striker.realm, striker.radius,
                         striker.damage, nowMillis);
     }
+}
+
+// Sweep the distance covered since the last tick, including the final step.
+// Time O(waves * players), space O(players crossed per wave).
+void CombatSystem::tickJellyfishWaves(World& world, double nowMillis) {
+    for (auto& wave : jellyfishWaves_) {
+        const double front = jellyfishWaveRadius(wave.bellRadius, nowMillis - wave.startedMillis);
+        queries_->auras.each([&](Entity player, PlayerTag&, Loadout& bar, Transform& at) {
+            if (at.realm != wave.realm) return;
+            const Body* body = world.tryGet<Body>(player);
+            const double radius = body ? body->radius : 0.0;
+            const double distance = (at.position - wave.origin).length();
+            if (distance > front + radius || distance + radius < wave.previousRadius) return;
+            // Count a dodge as a crossing too. Surfacing on the trailing edge
+            // or moving back through this same wave must never apply it twice.
+            if (!wave.crossed.insert(player).second) return;
+            const Health* hp = world.tryGet<Health>(player);
+            if (!hp || !hp->alive() || nowMillis < hp->invulnerableUntilMillis ||
+                world.has<Intangible>(player) || burrowed(world, player)) return;
+            // No damage or knockback. A bolt's brief damage cooldown must
+            // neither block the wave nor extend its timer.
+            bar.disabledUntilMillis = std::max(bar.disabledUntilMillis, nowMillis + kJellyfishDisableMillis);
+        });
+        wave.previousRadius = front;
+    }
+    jellyfishWaves_.erase(std::remove_if(jellyfishWaves_.begin(), jellyfishWaves_.end(),
+        [&](const JellyfishWave& wave) {
+            return nowMillis - wave.startedMillis >= kJellyfishWaveTravelMillis;
+        }), jellyfishWaves_.end());
 }
 
 // Discharge on contact.

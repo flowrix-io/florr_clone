@@ -43,6 +43,10 @@ constexpr std::uint32_t kExplosionSparks[] = {0xFF3B1Fu, 0xFF8A1Eu, 0xFFD43Bu};
 /// Lightning: white arms that flash and fade over half a second.
 constexpr double kLightningLifeSeconds = 0.5;
 
+/// A lightning ring is a closed bolt. The corners can land this far
+/// from the nominal radius, including just inside the viewport.
+constexpr double kLightningRingJitter = 30.0;
+
 /// The flower artwork is drawn in its own radius-25 space and scaled by the
 /// player's size multiplier alone. `entity.radius` is the gameplay hitbox,
 /// which grows with level -- the body never does.

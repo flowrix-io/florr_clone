@@ -4686,6 +4686,38 @@ TEST(a_berry_reloads_on_its_own_short_cooldown_when_the_pool_can_pay) {
     CHECK(rig.world.get<ManaPool>(rig.player).current <= 100.0 - 70.0 + 1e-9);
 }
 
+TEST(jellyfish_lock_suppresses_the_ring_and_passives_without_resetting_cooldowns) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "spade");
+    rig.equip(1, "lucky");
+    rig.equip(2, "pod");
+    rig.equip(3, "wax");
+    rig.equip(kLoadoutActiveSlots - 1, "bone");
+    rig.settleEquips(2000);
+    CHECK_EQ(rig.petals(2).size(), std::size_t(4));
+    CHECK(rig.modifiers().speedScale > 1.0);
+    const auto& registry = fixture().registry;
+    CHECK(rig.system.spendSlot(rig.world, registry, rig.player, 3, rig.now));
+    const double waxReady = rig.slot(3).reloadReadyAtMillis;
+    const double expiry = rig.now + 5000;
+    rig.world.get<Loadout>(rig.player).disabledUntilMillis = expiry;
+    rig.setFlags(net::InputDefend);
+    rig.tick(ticksFor(4.9));
+    CHECK(rig.petals().empty());
+    CHECK_EQ(rig.modifiers().speedScale, 1.0);
+    CHECK(!CombatSystem::burrowed(rig.world, rig.player));
+    CHECK(!rig.system.spendSlot(rig.world, registry, rig.player, 0, rig.now));
+    rig.setFlags(0);
+    CHECK(rig.tickUntil([&] { return rig.now >= expiry; }));
+    CHECK_EQ(rig.petals(0).size(), std::size_t(1));
+    CHECK_EQ(rig.petals(2).size(), std::size_t(4));
+    CHECK_EQ(rig.petals(kLoadoutActiveSlots - 1).size(), std::size_t(1));
+    CHECK(rig.modifiers().speedScale > 1.0);
+    CHECK(rig.slot(3).broken);
+    CHECK_EQ(rig.slot(3).reloadReadyAtMillis, waxReady);
+}
+
 // Check that a popped shovel takes the flower underground for its flat time.
 // Time O(setup + ticks * tickCost), space O(state).
 TEST(a_popped_shovel_takes_the_flower_underground_for_its_flat_time) {

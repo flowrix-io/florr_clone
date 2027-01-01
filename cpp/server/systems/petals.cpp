@@ -658,7 +658,7 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
     // Once for the tick, before any petal is placed: every player's ring reads
     // the same set of mob positions, as the reference's does.
     rebuildAttractionGrid(world);
-    gatherCrownLenders(world, registry);
+    gatherCrownLenders(world, registry, nowMillis);
 
     for (const Entity player : playerList_) {
         if (!world.isAlive(player)) continue;
@@ -701,6 +701,17 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
             holdReloads(world, player, afflictions->burrowedUntilMillis);
             afflictions->burrowed = false;
         }
+        if (const auto* bar = world.tryGet<Loadout>(player); bar && bar->disabled(nowMillis)) {
+            // Fold outstanding damage once before recalling the ring. Existing
+            // reloads keep running, so an intact petal returns at expiry and
+            // a long reload still owes the balance. Leave stored mana alone.
+            if (!bar->spawned.empty()) reconcileSlots(world, registry, player, nowMillis);
+            clearRing(world, player);
+            if (auto* armor = world.tryGet<ArmorStackState>(player)) armor->perStack = 0;
+            const auto aggregate = recomputeModifiers(world, registry, player, nowMillis);
+            applyPassiveHeal(world, player, aggregate, nowMillis, dt);
+            continue;
+        }
         if (CombatSystem::burrowed(world, player)) {
             // Underground (a popped shovel): the whole ring goes, pets and
             // all, and comes back when the flower does. Nothing on the bar
@@ -718,7 +729,7 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
                 reconcileSlots(world, registry, player, nowMillis);
                 clearRing(world, player);
             }
-            const Aggregate aggregate = recomputeModifiers(world, registry, player);
+            const Aggregate aggregate = recomputeModifiers(world, registry, player, nowMillis);
             applyPassiveHeal(world, player, aggregate, nowMillis, dt);
             updateManaPool(world, player, aggregate, dt);
             continue;
@@ -729,7 +740,7 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
         carryLoosePetalsAcrossRealms(world, player);
         reconcileSlots(world, registry, player, nowMillis);
         serveLentPetal(world, registry, player, nowMillis);
-        const Aggregate aggregate = recomputeModifiers(world, registry, player);
+        const Aggregate aggregate = recomputeModifiers(world, registry, player, nowMillis);
         tickArmorStacks(world, player, aggregate, dt);
         applyPassiveHeal(world, player, aggregate, nowMillis, dt);
         updateManaPool(world, player, aggregate, dt);
@@ -759,14 +770,14 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
 
 // Combine the modifiers.
 // Time O(entities + players + T), space O(players + S) (including recomputeModifiers()).
-void PetalSystem::foldModifiers(World& world, const ContentRegistry& registry) {
+void PetalSystem::foldModifiers(World& world, const ContentRegistry& registry, double nowMillis) {
     bindTo(world);
     players_->collect(playerList_);
     for (const Entity player : playerList_) {
         // A corpse keeps the modifiers it died with: run() clears its ring
         // rather than recomputing, and respawn re-folds from the live loadout.
         if (!world.isAlive(player) || playerIsDown(world, player)) continue;
-        recomputeModifiers(world, registry, player);
+        recomputeModifiers(world, registry, player, nowMillis);
     }
 }
 
@@ -1443,7 +1454,7 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
 
 // Gather the crown lenders.
 // Time O(n^3), space O(items + offers + bytes) (amortized).
-void PetalSystem::gatherCrownLenders(World& world, const ContentRegistry& registry) {
+void PetalSystem::gatherCrownLenders(World& world, const ContentRegistry& registry, double nowMillis) {
     // Flowers on both ends. A ring-wearing NPC lends nothing and is lent
     // nothing: florr's crown gives to "flowers around you".
     crownWearers_.clear();
@@ -1453,7 +1464,8 @@ void PetalSystem::gatherCrownLenders(World& world, const ContentRegistry& regist
         if (playerIsDown(world, player)) continue;
         const Loadout* loadout = world.tryGet<Loadout>(player);
         Rarity tier = Rarity::Common;
-        if (loadout == nullptr || !championCrownTier(registry, *loadout, tier)) continue;
+        if (!loadout || loadout->disabled(nowMillis) || !championCrownTier(registry, *loadout, tier))
+            continue;
         // A splitter's halves are one person, with one allowance between them.
         int person = people;
         for (const CrownWearer& earlier : crownWearers_) {
@@ -1495,6 +1507,7 @@ void PetalSystem::gatherCrownLenders(World& world, const ContentRegistry& regist
             state->lent.lender = NULL_ENTITY;
         }
         if (crownWearers_.empty() || playerIsDown(world, player)) continue;
+        if (const auto* bar = world.tryGet<Loadout>(player); bar && bar->disabled(nowMillis)) continue;
 
         const Transform& at = world.get<Transform>(player);
         const std::size_t first = crownOffers_.size();
@@ -1787,7 +1800,7 @@ bool PetalSystem::spendSlot(World& world, const ContentRegistry& registry, Entit
     if (slot >= kLoadoutActiveSlots) return false;
     Loadout* loadout = world.tryGet<Loadout>(player);
     PetalSlotState* state = world.tryGet<PetalSlotState>(player);
-    if (loadout == nullptr || state == nullptr) return false;
+    if (loadout == nullptr || state == nullptr || loadout->disabled(nowMillis)) return false;
     LoadoutSlot& entry = loadout->slots[slot];
     if (entry.empty() || entry.broken) return false;
 
@@ -1852,7 +1865,7 @@ void PetalSystem::assignNetId(World& world, Entity e) {
 // Recompute the modifiers.
 // Time O(slots + pieces + T), space O(S) (including stat calculations).
 PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const ContentRegistry& registry,
-                                                       Entity player) {
+                                                       Entity player, double nowMillis) {
     Aggregate aggregate;
     aggregate.modifiers.magnetism = kBaseMagnetism;
     aggregate.modifiers.luck = 1.0;
@@ -1890,7 +1903,8 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const Conte
     double bestSpeedBoost = 1.0;
     double stardustBonus = 0.0;
 
-    if (const Loadout* loadout = world.tryGet<Loadout>(player)) {
+    if (const Loadout* loadout = world.tryGet<Loadout>(player);
+        loadout && !loadout->disabled(nowMillis)) {
         // Storage grants nothing: the browser breaks out of this same sum at
         // PRIMARY_LOADOUT_SLOTS, so a stashed clover is not a worn one.
         for (int i = 0; i < kLoadoutActiveSlots; ++i) {

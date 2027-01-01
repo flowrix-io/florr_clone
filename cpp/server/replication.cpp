@@ -130,6 +130,10 @@ net::EntityStateBits computeEntityState(World& world, Entity e, double nowMillis
     if (mob && mob->spawnOptions.invisible) {
         state |= net::StateMobInvisible;
     }
+    if (mob) {
+        const auto* clock = world.tryGet<LightningClock>(e);
+        if (clock && clock->shakingTentacles(nowMillis)) state |= net::StateTentaclesShaking;
+    }
     if (const MobAi* ai = world.tryGet<MobAi>(e)) {
         // A mending mob holds its target only to run from it, and a starfish
         // spinning as if it were hunting would say the opposite. So does a
@@ -813,6 +817,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         self.petalSpinRate != last.petalSpinRate) {
         selfMask |= net::SelfPetalSpin;
     }
+    const Loadout* viewerLoadout = world.tryGet<Loadout>(viewer);
+    if (viewerLoadout && viewerLoadout->disabled(frame.nowMillis)) {
+        selfMask |= net::SelfLoadoutDisabled;
+    }
     out.u8(selfMask);
     if (selfMask & net::SelfHealth) {
         out.f32(self.health);
@@ -831,6 +839,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
         out.f32(self.petalSpinFraction);
         out.f32(self.petalSpinRate);
     }
+    if (selfMask & net::SelfLoadoutDisabled) {
+        out.u16(static_cast<std::uint16_t>(std::min(65535.0,
+            std::ceil(viewerLoadout->disabledUntilMillis - frame.nowMillis))));
+    }
     view.self = self;
     view.selfSent = true;
 
@@ -843,7 +855,6 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
     // petal long since back at full health.
     static_assert(net::kMaxReportedSlots == kLoadoutActiveSlots,
                   "the wire caps the slot list at the number of orbiting slots");
-    const Loadout* viewerLoadout = world.tryGet<Loadout>(viewer);
     const PetalSlotState* viewerSlots = world.tryGet<PetalSlotState>(viewer);
 
     struct SlotReport {
@@ -1273,7 +1284,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view, const Fram
             if (eventCount == 0xFFFF) break;
             const bool tile = ownTile(event);
             if (event.wearerOnly && !tile) continue;
-            const bool offView = event.positional && outsideView(event.position);
+            // The front can cross the screen even if the jellyfish is outside it.
+            const double extent = event.kind == net::EventKind::JellyfishWave
+                                      ? event.radius + kJellyfishWaveReach : 0.0;
+            const bool offView = event.positional && outsideView(event.position, extent);
             if (event.positional && !tile && !(ownPickup(event) && event.realm == realm) &&
                 (event.realm != realm || (offView && !event.realmWide && !squadmateHit(event)))) {
                 continue;

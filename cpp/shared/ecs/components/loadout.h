@@ -38,6 +38,11 @@ struct Loadout {
     /// Petal entities currently spawned for each slot. A slot may own several
     /// (clumped petals such as sand spawn as a cluster).
     std::vector<Entity> spawned;
+
+    /// A shockwave suppresses the whole bar without spending its petals or
+    /// changing their individual reload deadlines.
+    double disabledUntilMillis = 0;
+    bool disabled(double nowMillis) const { return nowMillis < disabledUntilMillis; }
 };
 
 /// The orbiting ring's live geometry. On the player, not on each petal, so all

@@ -1542,7 +1542,8 @@ bool InventoryPanel::render(MenuContext& ctx) {
         // Released on the cell it was picked up from: a click, not a drag.
         // Equip it into the first free slot, which is what a player wants nine
         // times out of ten and saves the trip to the bar.
-        for (std::size_t slot = 0; slot < kLoadoutSlots; ++slot) {
+        const bool locked = ctx.net.selfPlaced() && ctx.net.view().self().loadoutDisabledMillis > 0;
+        for (std::size_t slot = 0; !locked && slot < kLoadoutSlots; ++slot) {
             if (slot < profile.loadout.size() && !profile.loadout[slot].empty()) continue;
             ctx.net.setLoadoutSlot(static_cast<int>(slot), ctx.drag.petalIndex, ctx.drag.rarity);
             break;

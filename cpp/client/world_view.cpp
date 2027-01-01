@@ -149,7 +149,10 @@ void WorldView::setRealm(Realm realm) {
             std::remove_if(events_.begin(), events_.end(),
                            // Choose which events to remove.
                            // Callback time O(1), space O(1).
-                           [](const ViewEvent& e) { return e.kind == net::EventKind::UniversalPhase; }),
+                           [](const ViewEvent& e) {
+                               return e.kind == net::EventKind::UniversalPhase ||
+                                      e.kind == net::EventKind::JellyfishWave;
+                           }),
             events_.end());
     }
     realm_ = realm;
@@ -305,6 +308,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         spinFraction = reader.f32();
         spinRate = reader.f32();
     }
+    const double disabledMillis = (selfMask & net::SelfLoadoutDisabled) ? reader.u16() : 0;
 
     // The viewer's own reloading and damaged slots, in wire order with the rest
     // of the self block. A slot that has reloaded or is back at full health is
@@ -549,6 +553,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     self_.petalSpinRate = spinRate;
     self_.slotReloadRemainingMillis = slotReload;
     self_.slotReloadHeld = slotHeld;
+    self_.loadoutDisabledMillis = disabledMillis;
     self_.slotHealthFraction = slotHealth;
     self_.slotCounter = slotCounter;
     self_.terminalForms = terminalForms;
@@ -845,6 +850,7 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
     // wedge that turns through five revolutions smoothly.
     // Except a held one (underground): the server is not counting it down,
     // and a wedge swept here would only be put back by the next snapshot.
+    self_.loadoutDisabledMillis = std::max(0.0, self_.loadoutDisabledMillis - dtSeconds * 1000.0);
     for (std::size_t i = 0; i < self_.slotReloadRemainingMillis.size(); ++i) {
         if (self_.slotReloadHeld[i]) continue;
         double& remaining = self_.slotReloadRemainingMillis[i];

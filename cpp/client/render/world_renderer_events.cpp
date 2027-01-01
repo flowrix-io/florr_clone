@@ -359,6 +359,29 @@ void buildLightningBolt(Vec2 from, Vec2 to, std::vector<Vec2>& out) {
     out.push_back(to);
 }
 
+// The circular lightning in florr_images/client.wasm takes one point per
+// 70 units of circumference, plus one. Offset each point in a random
+// direction once, then keep that exact path while the flash fades.
+// Time and space O(points).
+Path2D lightningRing(double radius) {
+    constexpr double spacing = 70.0;
+    constexpr double maxPoints = 512.0; // Bound the cost of oversized admin spawns.
+    const int count = static_cast<int>(clamp(1.0 + kTau * radius / spacing, 3.0, maxPoints));
+    Path2D path;
+    path.segments().reserve(count + 1);
+    for (int i = 0; i < count; ++i) {
+        const double jitter = kLightningRingJitter * randomUnit();
+        const Vec2 point = Vec2::fromAngle(kTau * i / count, radius) +
+                           Vec2::fromAngle(kTau * randomUnit(), jitter);
+        const float x = static_cast<float>(point.x);
+        const float y = static_cast<float>(point.y);
+        if (i == 0) path.moveTo(x, y);
+        else path.lineTo(x, y);
+    }
+    path.closePath();
+    return path;
+}
+
 // The hit flash, read out of florr's client (the entity's tint list and the
 // handler for its damage message). Its damage message carries a byte; what
 // florr's server packs into it is not in the client, and this server sends
@@ -412,7 +435,12 @@ constexpr double kRitualShakePerTraced = 0.5;
 void WorldRenderer::ingestEvents(WorldView& view) {
     if (universalEchoRealm_ != view.realm() || view.epoch() != universalEchoEpoch_) {
         universalEchoes_.clear();
+        jellyfishRings_.clear();
     }
+    jellyfishRings_.erase(std::remove_if(jellyfishRings_.begin(), jellyfishRings_.end(),
+        [&](const JellyfishRing& ring) {
+            return view.serverRenderMillis() - ring.startedMillis >= kLightningLifeSeconds * 1000.0;
+        }), jellyfishRings_.end());
     universalEchoRealm_ = view.realm();
     universalEchoEpoch_ = view.epoch();
     // Check for a player.
@@ -723,6 +751,19 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                 effects_.push_back(std::move(e));
                 break;
             }
+            case net::EventKind::JellyfishWave:
+                if (!(event.radius > 0) || !std::isfinite(event.radius) || !std::isfinite(event.amount))
+                    break;
+                // Mark the front once per simulation tick, independent of
+                // frame rate. The last flash always lands at maximum reach.
+                for (int tick = 0;; ++tick) {
+                    const double at = std::min(tick * net::kTickMillis, kJellyfishWaveTravelMillis);
+                    const double radius = jellyfishWaveRadius(event.radius, at);
+                    jellyfishRings_.push_back({event.position, radius, event.amount + at,
+                                               lightningRing(radius)});
+                    if (at >= kJellyfishWaveTravelMillis) break;
+                }
+                break;
             case net::EventKind::Lightning: {
                 // Another flower's strike, with their petals hidden: no bolts.
                 if ((event.flag & net::ExplosionForeign) != 0 && options.hideOtherPetals) break;

@@ -23,6 +23,7 @@
 #include "server_harness.h"
 #include "shared/ecs/components/combat.h"
 #include "shared/ecs/components/loadout.h"
+#include "shared/ecs/components/mob.h"
 #include "shared/ecs/components/player.h"
 #include "shared/ecs/query.h"
 #include "shared/ecs/world.h"
@@ -102,6 +103,51 @@ bool twoShovels(Harness& h, NetClient& alice, Rarity tier) {
 }
 
 } // namespace
+
+TEST(jellyfish_wave_can_be_dug_under_and_a_hit_locks_both_loadout_rows_on_the_server) {
+    Harness h("jellyfish-shovel", {}, flix::testsupport::dataDir(), 0);
+    NetClient alice;
+    if (!twoShovels(h, alice, Rarity::Common)) { CHECK(false); return; }
+    World& world = h.server.world();
+    const Entity body = bodyOf(world, "alice");
+    world.get<Health>(body).invulnerableUntilMillis = 0;
+    // A stationary jellyfish well outside lightning range. Bring each
+    // release forward so the test only has to wait out the actual wave.
+    const Entity jelly = world.create();
+    world.add<MobTag>(jelly);
+    world.add<MobType>(jelly, MobType{content().mobIndex("jellyfish"), Rarity::Super, 1, {}});
+    world.add<Body>(jelly, Body{100, 1});
+    world.add<Transform>(jelly, world.get<Transform>(body));
+    world.get<Transform>(jelly).position.x += 600;
+    world.add<LightningClock>(jelly).nextWaveMillis = h.clock + net::kTickMillis;
+    const auto& self = alice.view().self();
+    h.step(3, {&alice});
+    sendFlags(alice, net::InputDefend);
+    CHECK(h.stepUntil({&alice}, [&] { return world.get<Afflictions>(body).burrowed; }, 8));
+    sendFlags(alice, 0);
+    CHECK(h.stepUntil({&alice}, [&] { return !world.get<Afflictions>(body).burrowed; }));
+    CHECK_EQ(self.loadoutDisabledMillis, 0.0);
+    CHECK_EQ(world.get<Loadout>(body).disabledUntilMillis, 0.0);
+
+    world.get<LightningClock>(jelly).nextWaveMillis = h.clock + net::kTickMillis;
+    CHECK(h.stepUntil({&alice}, [&] { return self.loadoutDisabledMillis > 0; }, 50));
+    CHECK_NEAR(self.loadoutDisabledMillis, 5000.0, net::kTickMillis + 1);
+    alice.swapLoadoutSlots(0, 10);
+    alice.swapLoadoutRows();
+    alice.setLoadoutSlot(1, kNoPetal, Rarity::Common);
+    alice.loadLoadoutPreset(0, false);
+    h.step(8, {&alice});
+    const auto& bar = world.get<Loadout>(body);
+    CHECK(bar.spawned.empty());
+    CHECK_EQ(bar.slots[0].configIndex, content().petalIndex("shovel"));
+    CHECK_EQ(bar.slots[1].configIndex, content().petalIndex("shovel"));
+    CHECK_EQ(bar.slots[2].configIndex, content().petalIndex("basic"));
+    CHECK(h.stepUntil({&alice}, [&] { return self.loadoutDisabledMillis == 0; }, 200));
+    alice.swapLoadoutSlots(2, 12);
+    CHECK(h.stepUntil({&alice}, [&] {
+        return world.get<Loadout>(body).slots[12].configIndex == content().petalIndex("basic");
+    }, 20));
+}
 
 // Check that two shovels on a real server reload only above ground.
 // Time O(setup + ticks * tickCost), space O(state).

@@ -122,7 +122,7 @@ class PetalSystem {
     /// stepping the flower at its previous speed.
     /// Combine the modifiers.
     /// Time O(entities + players + T), space O(players + S) (including recomputeModifiers()).
-    void foldModifiers(World& world, const ContentRegistry& registry);
+    void foldModifiers(World& world, const ContentRegistry& registry, double nowMillis);
 
     /// Wire ids for the entities this system spawns -- petals, projectiles,
     /// pets and ground effects.
@@ -305,7 +305,7 @@ class PetalSystem {
     /// (crownLoansOut_), which their crown's slot prints.
     /// Gather the crown lenders.
     /// Time O(n^3), space O(items + offers + bytes) (amortized).
-    void gatherCrownLenders(World& world, const ContentRegistry& registry);
+    void gatherCrownLenders(World& world, const ContentRegistry& registry, double nowMillis);
     /// The number a crown's slot on `player`'s bar prints: how many of the
     /// Basics its wearer -- both splitter halves together -- has lent are out
     /// on the field. 0 for a flower that is no wearer this tick.
@@ -322,7 +322,8 @@ class PetalSystem {
     void serveLentPetal(World& world, const ContentRegistry& registry, Entity player, double nowMillis);
     // Recompute the modifiers.
     // Time O(slots + pieces + T), space O(S) (including stat calculations).
-    Aggregate recomputeModifiers(World& world, const ContentRegistry& registry, Entity player);
+    Aggregate recomputeModifiers(World& world, const ContentRegistry& registry, Entity player,
+                                 double nowMillis);
     /// Bank root's armour: one stack per kArmorStackIntervalMillis, capped at
     /// kMaxArmorStacks, and nothing at all for a flower wearing no root.
     ///

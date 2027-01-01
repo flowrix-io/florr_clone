@@ -1317,7 +1317,7 @@ class GameServer : public net::TransportHandler {
     // Time O(n^2 + T), space O(S).
     void handleDeleteChat(Session&, net::Connection&, ByteReader&);
     // Update the player's loadout.
-    // Time O(T), space O(S) (including petalAllowedIn() and loadoutLockedInMaze()).
+    // Time O(T), space O(S) (including petalAllowedIn() and loadoutLocked()).
     void handleSetLoadout(Session&, net::Connection&, ByteReader&);
     /// A client's digest of the bag and bar it holds, against the server's
     /// own copy: the Profile goes again when they disagree and none has gone
@@ -1331,10 +1331,10 @@ class GameServer : public net::TransportHandler {
     /// Time O(T), space O(S) (including viewRecord() and forEachProfileStack()).
     std::uint32_t profileDigest(Session&);
     // Handle a request to swap a loadout.
-    // Time O(T), space O(S) (including loadoutLockedInMaze() and recordEdited()).
+    // Time O(T), space O(S) (including loadoutLocked() and recordEdited()).
     void handleSwapLoadout(Session&, net::Connection&, ByteReader&);
     // Handle a request to swap loadout rows.
-    // Time O(T), space O(S) (including loadoutLockedInMaze() and recordEdited()).
+    // Time O(T), space O(S) (including loadoutLocked() and recordEdited()).
     void handleSwapLoadoutRows(Session&, net::Connection&);
     // Save a loadout preset.
     // Time O(bytes + T), space O(bytes + S).
@@ -1355,12 +1355,9 @@ class GameServer : public net::TransportHandler {
     /// Load the preset talents.
     /// Time O(bytes * log skills + tiers + items), space O(1).
     TalentLoad loadPresetTalents(Session&, PlayerRecord&, const std::string& name);
-    /// True, with the player told why, when the session's body is in the maze,
-    /// which locks the loadout for the run -- or in a hosted event whose host
-    /// locked it. Every loadout edit asks first.
-    /// Check the loadout locked in maze.
+    /// All edits respect shockwaves, maze rules and the event host's lock.
     /// Time O(log fields + bytes + frames), space O(bytes).
-    bool loadoutLockedInMaze(Session&, net::Connection&);
+    bool loadoutLocked(Session&, net::Connection&);
     /// True, with the player told why, when saved loadouts are closed to the
     /// session: an arena run, or an event with a kit of its own.
     /// Check whether the presets are closed.

@@ -343,6 +343,17 @@ class EventQueue {
         events_.push_back(std::move(e));
     }
 
+    void jellyfishWave(Vec2 at, double bellRadius, Realm realm, double nowMillis) {
+        WireEvent e;
+        e.kind = net::EventKind::JellyfishWave;
+        e.position = at;
+        e.radius = bellRadius;
+        e.realm = realm;
+        e.amount = nowMillis;
+        e.positional = true;
+        events_.push_back(e);
+    }
+
     // Update the universal phase.
     // Time O(1), space O(1) (amortized).
     void universalPhase(std::uint32_t netId, Vec2 at, Realm realm, std::uint8_t phase,

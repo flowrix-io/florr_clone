@@ -633,6 +633,18 @@ inline constexpr double kProjectileRadiusPerSize = 10.0;
 /// Base radius a mob's config `size` multiplies.
 inline constexpr double kMobBaseRadius = 20.0;
 
+/// A boss jellyfish's wave travels from the edge of its bell. Use the same
+/// front for combat and drawing, including on unusually large spawns.
+inline constexpr double kJellyfishWavePeriodMillis = 10000.0;
+inline constexpr double kJellyfishWindupMillis = 1200.0;
+inline constexpr double kJellyfishWaveTravelMillis = 1250.0;
+inline constexpr double kJellyfishWaveReach = 1000.0;
+inline constexpr double kJellyfishDisableMillis = 5000.0;
+
+inline double jellyfishWaveRadius(double bellRadius, double ageMillis) {
+    return bellRadius + kJellyfishWaveReach * std::clamp(ageMillis / kJellyfishWaveTravelMillis, 0.0, 1.0);
+}
+
 /// gardn's BASE_FLOWER_RADIUS, the yardstick it weighs every body by: a
 /// flower's mass is 1 and anything else's `1 + radius / this`
 /// (Server/Spawn.cc). Linear in the radius, not in the area -- an area scale

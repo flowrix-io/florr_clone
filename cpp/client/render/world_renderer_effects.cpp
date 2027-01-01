@@ -74,7 +74,7 @@ std::string formatDamage(double value) {
 
 // Render the effects.
 // Time O(n^2 + T), space O(bytes + S).
-void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
+void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera, double serverMillis) const {
     const double zoom = camera.zoom();
     // Effects are spawned wherever the server says something happened, which
     // is the whole replicated area -- twenty bots fighting off screen produce
@@ -94,6 +94,23 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
     // every mob in it, and a white mesh over the damage it just dealt would
     // hide the one part of the effect that carries information.
     drawLightning(canvas, camera);
+
+    // Each lightning loop stays where the wave passed. The newest flashes
+    // are brightest, and the last one fades after the wave has stopped.
+    for (const auto& ring : jellyfishRings_) {
+        const double age = (serverMillis - ring.startedMillis) / (kLightningLifeSeconds * 1000.0);
+        if (age < 0 || age >= 1 || !onScreen(ring.origin, ring.radius + kLightningRingJitter)) continue;
+        const Vec2 at = camera.worldToScreen(ring.origin);
+        canvas.save();
+        canvas.translate(static_cast<float>(at.x), static_cast<float>(at.y));
+        canvas.scale(static_cast<float>(zoom), static_cast<float>(zoom));
+        ui::setStroke(canvas, kLightningColor, 1.0 - age);
+        canvas.setLineWidth(2.5f);
+        canvas.setLineJoin("miter");
+        canvas.setMiterLimit(30.0f);
+        canvas.stroke(ring.path);
+        canvas.restore();
+    }
 
     // The entry hit is already resolved by the server. Three fading echo
     // rings explain its reach without pretending to be a moving hitbox.

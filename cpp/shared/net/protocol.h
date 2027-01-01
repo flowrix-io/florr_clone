@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    145; // Variable-length entity state includes the stinger spin warning and attack.
+    146; // Jellyfish windup, shockwave and loadout disable time.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.
@@ -1070,6 +1070,7 @@ enum SelfFields : std::uint8_t {
     SelfMana = 1 << 1,     ///< f32 mana, f32 maxMana (0 max: no mana bar)
     SelfProgress = 1 << 2, ///< f64 totalXp, u16 level, f64 stars
     SelfPetalSpin = 1 << 3, ///< f32 setting, f32 signed orbit speed in rad/s
+    SelfLoadoutDisabled = 1 << 4, ///< u16 remaining ms, absent means enabled
 };
 
 /// What a networked entity is, which decides how the client draws it.
@@ -1307,6 +1308,7 @@ enum EntityState : EntityStateBits {
     StateStingShaking = 1 << 8, ///< loaded missiles shake before a spin
     StateMobSpinning = 1 << 9, ///< play back the mob's turn with its position
     StateStingSpinning = StateMobSpinning,
+    StateTentaclesShaking = 1 << 10,
 };
 
 /// `flag` bits on a Damage event. Poison is called out because the client
@@ -1406,6 +1408,9 @@ enum class EventKind : std::uint8_t {
     /// viewport: netId is the root, flag is phase 1..4 or 0 for timeout.
     /// Position/radius describe the phase-3 entry wave; no variable tail.
     UniversalPhase,
+    /// Fixed fields. Position and radius are the bell at release, amount is
+    /// the server time of release in milliseconds.
+    JellyfishWave,
 };
 
 /// How many struck mobs ride a Lightning event.

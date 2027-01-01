@@ -289,6 +289,7 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
             mob.pet = (entity.spawnFlags & net::SpawnIsPet) != 0;
             mob.unloaded = (entity.state & net::StateUnloaded) != 0;
             mob.stingShaking = (entity.state & net::StateStingShaking) != 0;
+            mob.tentaclesShaking = (entity.state & net::StateTentaclesShaking) != 0;
             mob.disguised = (entity.state & net::StateDisguised) != 0;
             const MobConfig* type = content_ ? &content_->mob(mob.typeIndex) : nullptr;
             if ((entity.state & net::StateInvulnerable) && type && type->hasFlyInvulnerability(mob.rarity)) {
@@ -975,7 +976,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
             }
             canvas.restore();
         }
-    drawEffects(canvas, camera);
+    drawEffects(canvas, camera, serverMillis);
     chargeOps(ops_.effects);
     const auto foregroundLabelStart = mobLabels_.size();
     for (const auto* npc : foregroundNpcs)

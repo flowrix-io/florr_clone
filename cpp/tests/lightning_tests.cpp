@@ -13,6 +13,7 @@
 #include "shared/ecs/components/combat.h"
 #include "shared/ecs/components/effect.h"
 #include "shared/ecs/components/lifecycle.h"
+#include "shared/ecs/components/loadout.h"
 #include "shared/ecs/components/mob.h"
 #include "shared/ecs/components/petal.h"
 #include "shared/ecs/components/player.h"
@@ -1019,6 +1020,138 @@ TEST(a_one_shot_burst_lands_once_however_long_the_tick) {
 }
 
 // --- the shipped data ------------------------------------------------------
+
+TEST(only_wild_super_and_higher_jellyfish_warn_then_release_a_wave_every_ten_seconds) {
+    const auto& registry = testsupport::shippedContent();
+    for (Rarity tier : {Rarity::Ultra, Rarity::Super, Rarity::Eternal, Rarity::Apex, Rarity::Universal}) {
+        Sim s;
+        const auto jelly = registry.mobIndex("jellyfish");
+        const Entity wild = s.mob(kStrikeAt, jelly, 0, 100);
+        s.world.get<MobType>(wild).rarity = tier;
+        // The pet's normal lightning can kill a wild jellyfish in reach.
+        const Entity pet = s.mob(kStrikeAt + Vec2{2000, 0}, jelly, 0, 100);
+        s.world.get<MobType>(pet).rarity = tier;
+        s.world.add<Pet>(pet);
+        s.world.get<Faction>(pet).team = Team::Players;
+        const auto shaking = [&](Entity e, double now) {
+            return (computeEntityState(s.world, e, now) & net::StateTentaclesShaking) != 0;
+        };
+        const auto waves = [&] {
+            int count = 0;
+            for (const auto& event : s.events.events())
+                if (event.kind == net::EventKind::JellyfishWave) ++count;
+            return count;
+        };
+        s.step(500, registry);
+        CHECK(!shaking(wild, 500));
+        for (double release : {10500.0, 20500.0}) {
+            s.step(release - kJellyfishWindupMillis - 1, registry);
+            CHECK(!shaking(wild, release - kJellyfishWindupMillis - 1));
+            s.step(release - 500, registry);
+            CHECK_EQ(shaking(wild, release - 500), tier != Rarity::Ultra);
+            CHECK(!shaking(pet, release - 500));
+            CHECK_EQ(waves(), 0);
+            s.step(release, registry);
+            CHECK(!shaking(wild, release));
+            CHECK_EQ(waves(), tier == Rarity::Ultra ? 0 : 1);
+        }
+    }
+}
+
+TEST(jellyfish_wave_crosses_each_flower_once_and_shovel_dodges_at_contact) {
+    const auto& registry = testsupport::shippedContent();
+    Sim s;
+    const Entity jelly = s.mob(kStrikeAt, registry.mobIndex("jellyfish"), 0, 100);
+    s.world.get<MobType>(jelly).rarity = Rarity::Super;
+    const auto flower = [&](double distance) {
+        Entity e = s.player(kStrikeAt + Vec2{distance, 0});
+        s.world.add<Loadout>(e);
+        return e;
+    };
+    const Entity hit = flower(520);
+    const Entity dodge = flower(520);
+    const Entity otherRealm = flower(520);
+    s.world.get<Transform>(otherRealm).realm = Realm::Maze;
+    const Entity far = flower(1100);
+    const Entity outside = flower(1121);
+    const auto until = [&](Entity player) { return s.world.get<Loadout>(player).disabledUntilMillis; };
+    s.step(1000, registry);
+    s.step(11000, registry);
+    CHECK_EQ(until(hit), 0.0);
+    // The wave keeps travelling from its release point. The near flower's
+    // edge is 400 units beyond the bell, half a second away.
+    s.world.get<Transform>(jelly).position = {4000, 4000};
+    s.step(11499, registry);
+    CHECK_EQ(until(hit), 0.0);
+    s.world.add<Afflictions>(dodge).burrowed = true;
+    s.step(11500, registry);
+    CHECK_EQ(until(hit), 16500.0);
+    CHECK_EQ(s.health(hit), 500.0);
+    CHECK_EQ(until(dodge), 0.0);
+    CHECK_EQ(until(far), 0.0);
+    s.world.get<Afflictions>(dodge).burrowed = false;
+    s.step(11533, registry);
+    CHECK_EQ(until(hit), 16500.0);
+    CHECK_EQ(until(dodge), 0.0);
+    s.step(12300, registry);
+    CHECK_EQ(until(far), 17300.0);
+    CHECK_EQ(until(outside), 0.0);
+    CHECK_EQ(until(otherRealm), 0.0);
+    CHECK(s.world.get<Loadout>(hit).disabled(16499));
+    CHECK(!s.world.get<Loadout>(hit).disabled(16500));
+}
+
+TEST(jellyfish_wave_leaves_fading_lightning_rings_on_the_server_timeline) {
+    Camera camera = frameCamera();
+    WorldRenderer renderer;
+    WorldView view;
+    ViewEvent event;
+    event.kind = net::EventKind::JellyfishWave;
+    event.position = kStrikeAt;
+    event.radius = 110;
+    event.amount = 1000;
+    view.events().push_back(event);
+    renderer.ingestEvents(view);
+    const auto frame = [&](double now) {
+        Canvas canvas = Canvas::createVirtual(kFrameSize, kFrameSize);
+        renderer.draw(canvas, view.entities(), camera, kStrikeAt, 0, now);
+        return canvas.getImageData(0, 0, kFrameSize, kFrameSize);
+    };
+    CHECK_EQ(boltPixels(frame(999)), std::size_t(0));
+    const auto first = frame(1000);
+    const auto fading = frame(1025);
+    const auto next = frame(1050);
+    const auto lit = boltPixels(first);
+    CHECK(lit > 0);
+    CHECK(boltPixels(next) > lit);
+    // Each flash stays put and dims between ticks. Count the original
+    // bright pixels still there when the next loop appears.
+    std::size_t held = 0;
+    std::size_t dimmed = 0;
+    std::size_t asymmetric = 0;
+    for (std::size_t i = 0; i < first.size(); i += 4) {
+        if (!isBoltPixel(first, i)) continue;
+        if (isBoltPixel(next, i)) ++held;
+        if (fading[i] > 170 && fading[i] < first[i]) ++dimmed;
+        // Opposite sides of a smooth circle would line up exactly.
+        if (!isBoltPixel(first, first.size() - 4 - i)) ++asymmetric;
+    }
+    CHECK(held > lit / 2);
+    CHECK(dimmed > lit / 2);
+    CHECK(asymmetric > lit / 10);
+    CHECK_EQ(boltPixels(frame(2000)), std::size_t(0));
+
+    // Follow the outermost ring. Its half-second fade continues after
+    // the wave can no longer disable a player's slots.
+    camera.snapTo(kStrikeAt + Vec2{event.radius + kJellyfishWaveReach, 0});
+    const double last = event.amount + kJellyfishWaveTravelMillis;
+    CHECK(boltPixels(frame(last)) > 0);
+    CHECK(boltPixels(frame(last + 50)) > 0);
+    CHECK(frame(last + 500) == frame(999));
+    view.setRealm(Realm::Maze);
+    renderer.ingestEvents(view);
+    CHECK_EQ(boltPixels(frame(last)), std::size_t(0));
+}
 
 // Check that the shipped jellyfish and fireflies declare the strikes they should.
 // Time O(items + bytes + T), space O(bytes + S) (including shippedContent() and mobIndex()).

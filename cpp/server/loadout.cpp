@@ -137,7 +137,7 @@ void GameServer::useDungeonKeys(Session& session, double nowMillis) {
         session.parkedUntilMillis > 0 || !isWorldRealm(session.realm)) return;
     const Entity player = session.entity;
     const Loadout* bar = world_.tryGet<Loadout>(player);
-    if (!bar) return;
+    if (!bar || bar->disabled(nowMillis)) return;
 
     struct UsedKey {
         std::size_t slot;
@@ -181,9 +181,11 @@ void GameServer::useDungeonKeys(Session& session, double nowMillis) {
     sendProfile(session);
 }
 
-// Check the loadout locked in maze.
+// Check whether the current body can edit its loadout.
 // Time O(log fields + bytes + frames), space O(bytes).
-bool GameServer::loadoutLockedInMaze(Session& session, net::Connection& connection) {
+bool GameServer::loadoutLocked(Session& session, net::Connection& connection) {
+    if (const auto* bar = world_.tryGet<Loadout>(session.entity);
+        bar && bar->disabled(clockMillis_)) return true;
     if (session.eventKit && hostedArenaRules_["lockLoadout"].asBool()) {
         sendNotice(connection, net::NoticeSeverity::Warning, "The host locked event loadouts.");
         return true;
@@ -208,7 +210,7 @@ bool GameServer::presetsClosed(const Session& session, net::Connection& connecti
 }
 
 // Update the player's loadout.
-// Time O(T), space O(S) (including petalAllowedIn() and loadoutLockedInMaze()).
+// Time O(T), space O(S) (including petalAllowedIn() and loadoutLocked()).
 void GameServer::handleSetLoadout(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t slot = reader.u8();
     const std::uint16_t petalIndex = reader.u16();
@@ -216,7 +218,7 @@ void GameServer::handleSetLoadout(Session& session, net::Connection& connection,
     if (!reader.ok() || !session.authenticated()) return;
     if (slot >= kLoadoutSlots) return;
     if (petalIndex != kNoPetal && !content().petalAllowedIn(petalIndex, session.accountRealm())) return;
-    if (loadoutLockedInMaze(session, connection)) return;
+    if (loadoutLocked(session, connection)) return;
 
     PlayerRecord& record = editableLoadout(session);
 
@@ -249,13 +251,13 @@ void GameServer::handleSetLoadout(Session& session, net::Connection& connection,
 }
 
 // Handle a request to swap a loadout.
-// Time O(T), space O(S) (including loadoutLockedInMaze() and recordEdited()).
+// Time O(T), space O(S) (including loadoutLocked() and recordEdited()).
 void GameServer::handleSwapLoadout(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t a = reader.u8();
     const std::uint8_t b = reader.u8();
     if (!reader.ok() || !session.authenticated()) return;
     if (a >= kLoadoutSlots || b >= kLoadoutSlots || a == b) return;
-    if (loadoutLockedInMaze(session, connection)) return;
+    if (loadoutLocked(session, connection)) return;
 
     PlayerRecord& record = editableLoadout(session);
     std::swap(record.loadout[a], record.loadout[b]);
@@ -263,10 +265,10 @@ void GameServer::handleSwapLoadout(Session& session, net::Connection& connection
 }
 
 // Handle a request to swap loadout rows.
-// Time O(T), space O(S) (including loadoutLockedInMaze() and recordEdited()).
+// Time O(T), space O(S) (including loadoutLocked() and recordEdited()).
 void GameServer::handleSwapLoadoutRows(Session& session, net::Connection& connection) {
     if (!session.authenticated()) return;
-    if (loadoutLockedInMaze(session, connection)) return;
+    if (loadoutLocked(session, connection)) return;
 
     PlayerRecord& record = editableLoadout(session);
     for (std::size_t i = 0; i < kLoadoutActiveSlots; ++i) {
@@ -369,7 +371,7 @@ void GameServer::handleLoadLoadoutPreset(Session& session, net::Connection& conn
     if (!reader.ok() || !session.authenticated()) return;
     if (preset >= kLoadoutPresetCount) return;
     if (presetsClosed(session, connection)) return;
-    if (loadoutLockedInMaze(session, connection)) return;
+    if (loadoutLocked(session, connection)) return;
 
     // Switching away from the preset the ring was loaded from writes the ring
     // back into it first, when the client asks (the "Automatically Save

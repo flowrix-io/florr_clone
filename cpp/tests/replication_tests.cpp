@@ -1690,6 +1690,39 @@ TEST(snapshot_reports_the_viewers_reloading_slots) {
     CHECK_NEAR(client.self().slotReloadRemainingMillis[2], 1000.0, 1.0);
 }
 
+TEST(jellyfish_warning_wave_and_disable_timer_round_trip_independently_of_reloads) {
+    Fixture f;
+    const Entity jelly = f.addMob({1100, 1000}, Rarity::Super);
+    f.world.add<MobType>(jelly);
+    f.world.add<LightningClock>(jelly).nextWaveMillis = 2000;
+    auto& bar = f.world.add<Loadout>(f.viewer);
+    bar.slots[0] = LoadoutSlot{0, Rarity::Common, 9000.0, true};
+    const auto id = netIdOf(f.world, jelly);
+    WorldView client;
+    f.tick(client, 1, 1500);
+    CHECK(client.entities().at(id).state & net::StateTentaclesShaking);
+    CHECK_EQ(client.self().loadoutDisabledMillis, 0.0);
+    f.events.jellyfishWave({1100, 1000}, 100, Realm::Overworld, 2000);
+    f.events.jellyfishWave({1100, 1000}, 100, Realm::Maze, 2000);
+    bar.disabledUntilMillis = 7000;
+    f.tick(client, 2, 2000);
+    CHECK(!(client.entities().at(id).state & net::StateTentaclesShaking));
+    CHECK_EQ(client.events().size(), std::size_t(1));
+    if (!client.events().empty()) {
+        CHECK(client.events().front().kind == net::EventKind::JellyfishWave);
+        CHECK_EQ(client.events().front().amount, 2000.0);
+        CHECK_EQ(client.events().front().radius, 100.0);
+    }
+    CHECK_EQ(client.self().loadoutDisabledMillis, 5000.0);
+    client.interpolate(2000, 0.2);
+    CHECK_EQ(client.self().loadoutDisabledMillis, 4800.0);
+    CHECK_EQ(client.self().slotReloadRemainingMillis[0], 6800.0);
+    f.events.clear();
+    f.tick(client, 3, 7000);
+    CHECK_EQ(client.self().loadoutDisabledMillis, 0.0);
+    CHECK_EQ(client.self().slotReloadRemainingMillis[0], 2000.0);
+}
+
 // Check that an underground flowers held reloads do not sweep between snapshots.
 // Time O(snapshots * snapshotCost), space O(state + bytes) (including decoding).
 TEST(an_underground_flowers_held_reloads_do_not_sweep_between_snapshots) {

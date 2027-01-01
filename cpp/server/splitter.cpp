@@ -551,7 +551,7 @@ void GameServer::handleUsePetal(Session& session, ByteReader& reader) {
     if (session.controlling != 0) return;
 
     const Loadout* loadout = world_.tryGet<Loadout>(session.entity);
-    if (loadout == nullptr) return;
+    if (!loadout || loadout->disabled(clockMillis_)) return;
     const LoadoutSlot& entry = loadout->slots[slot];
     if (entry.empty()) return;
     // Only the petals that DO something when they are used answer to this, and

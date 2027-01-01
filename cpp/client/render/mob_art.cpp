@@ -2302,9 +2302,8 @@ void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
             //
             // The tentacles sway on the mob's clock, each on its own phase: a
             // tentacle leaves the bell along its spoke and bends
-            // 0.5 sin(0.003 t + 37 i) off it. (florr runs that clock six times as
-            // fast while a second state flag is up, one the attributes do not
-            // carry; here it always runs at the resting rate.)
+            // 0.5 sin(0.003 t + 37 i) off it. The warning changes only the
+            // rate of this clock, in mobMotion.
             canvas.save();
             const double s = attr.radius / 50.0;
             canvas.scale(static_cast<float>(s), static_cast<float>(s));

@@ -347,6 +347,8 @@ struct SelfState {
     /// The slot's reload is paused (the flower is underground): `interpolate`
     /// leaves it alone.
     std::array<bool, kLoadoutActiveSlots> slotReloadHeld{};
+    /// Both rows are locked while the jellyfish's shock lasts.
+    double loadoutDisabledMillis = 0;
 
     /// How much of each orbiting slot's petal is still standing, 1.0 for
     /// untouched. The bar drains its tile by it. Unlike the reload it does not

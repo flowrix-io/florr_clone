@@ -782,7 +782,18 @@ class CombatSystem {
         /// practice; the two are separate numbers in the config.
         double strikeRange = 0;
         double cooldownMillis = 0;
+        double waveBellRadius = 0; ///< Positive only for a wild boss jellyfish.
         Realm realm = Realm::Overworld;
+    };
+
+    /// A released wave stays at its origin even if the jellyfish moves or dies.
+    struct JellyfishWave {
+        Vec2 origin;
+        Realm realm;
+        double bellRadius;
+        double startedMillis;
+        double previousRadius = 0;
+        std::unordered_set<Entity> crossed;
     };
 
     struct FieldSource {
@@ -913,7 +924,7 @@ class CombatSystem {
     /// mark a mob Dead, which relocates the row the gather is walking.
     /// Gather the auras.
     /// Time O(n^3), space O(bytes).
-    void gatherAuras(World& world, const ContentRegistry& content);
+    void gatherAuras(World& world, const ContentRegistry& content, double nowMillis);
     // Apply auras to nearby targets.
     // Time O(effects + cells + candidates + T), space O(peakCandidates + S) (totals across area queries).
     void resolveAuras(World& world, const SpatialGrid& grid, double nowMillis);
@@ -936,6 +947,7 @@ class CombatSystem {
     // Resolve the mob lightning.
     // Time O(items + T), space O(S) (including targetWithin() and strikeLightning()).
     void resolveMobLightning(World& world, const SpatialGrid& grid, double nowMillis);
+    void tickJellyfishWaves(World& world, double nowMillis);
     /// Whether anything this mob could actually hurt is inside `range` -- a
     /// flower, or for a pet a wild mob (strikesAt). The trigger for a strike
     /// at range, kept apart from the strike itself so a mob with nobody near
@@ -1223,6 +1235,7 @@ class CombatSystem {
     /// Sends every mob round a flower with a Honey out after that flower.
     void lureToHoney(World&, const SpatialGrid&, const ContentRegistry&, double nowMillis);
     std::vector<LightningSource> strikers_;
+    std::vector<JellyfishWave> jellyfishWaves_;
     std::vector<FieldSource> fields_;
     std::vector<ShotSource> shots_;
     std::uint64_t projectileCandidates_ = 0;

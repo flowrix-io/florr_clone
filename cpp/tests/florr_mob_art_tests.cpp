@@ -259,7 +259,7 @@ constexpr int kRingSize = 200;
 std::vector<std::uint8_t> mobFrame(const char* id, double angle, net::EntityStateBits state,
                                    const std::vector<RemoteEntity>& seeds,
                                    std::uint8_t spawnFlags = 0, std::uint32_t netId = 7,
-                                   Rarity rarity = Rarity::Common) {
+                                   Rarity rarity = Rarity::Common, double elapsedSeconds = 0.0) {
     const std::uint16_t type = shipped().mobIndex(id);
     WorldRenderer renderer;
     renderer.setContent(&shipped());
@@ -288,6 +288,8 @@ std::vector<std::uint8_t> mobFrame(const char* id, double angle, net::EntityStat
         view.seedForTest(seed);
     }
     Canvas canvas = Canvas::createVirtual(kRingSize, kRingSize);
+    if (elapsedSeconds > 0.0)
+        renderer.draw(canvas, view, testsupport::frameCamera(kRingSize, at), at, 1.0 - elapsedSeconds);
     renderer.draw(canvas, view, testsupport::frameCamera(kRingSize, at), at, 1.0);
     return canvas.getImageData(0, 0, kRingSize, kRingSize);
 }
@@ -321,6 +323,16 @@ TEST(spider_visual_radius_reaches_the_outermost_painted_leg_tip) {
         }
         CHECK_NEAR(expected, painted, 1.0);
     }
+}
+
+TEST(jellyfish_warning_runs_the_same_white_tentacle_animation_at_six_times_speed) {
+    const auto frame = [](net::EntityStateBits state, double elapsed) {
+        return mobFrame("jellyfish", 0, state, {}, 0, 7, Rarity::Super, elapsed);
+    };
+    CHECK(frame(0, 0) == frame(net::StateTentaclesShaking, 0));
+    const auto shake = frame(net::StateTentaclesShaking, 1.0 / 32);
+    CHECK(differingPixels(frame(0, 1.0 / 32), shake) > 100);
+    CHECK(shake == frame(0, 6.0 / 32));
 }
 
 // Check that a dandelions stalks point at its seats whichever way it faces.

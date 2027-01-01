@@ -196,7 +196,9 @@ MobMotion WorldRenderer::mobMotion(const MobDraw& mob, double clockSeconds) cons
             // span frames the mob was not drawn on.
             easeToward(pace.speed, target, kMobSpeedEaseSeconds, dtMs / 1000.0);
             pace.distance += pace.speed * dtMs;
-            pace.clockMs += dtMs;
+            // The reference jellyfish adds five extra frame deltas during
+            // the warning. Its tentacles keep their phase across both edges.
+            pace.clockMs += dtMs * (mob.tentaclesShaking ? 6.0 : 1.0);
             easeToward(pace.aggro, mob.chasing ? 1.0 : 0.0, kMobAggroEaseSeconds, dtMs / 1000.0);
             pace.aggroMs += pace.aggro * dtMs;
             pace.unloadedMs += dtMs;

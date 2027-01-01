@@ -1377,7 +1377,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
         activateHelCorruption(entry.second);
         useDungeonKeys(entry.second, nowMillis);
     }
-    petals_->foldModifiers(world_, content());
+    petals_->foldModifiers(world_, content(), nowMillis);
 
     serviceAdminPhase();
     movement_->runPlayerPhase(world_, *terrain_, nowMillis, dt);

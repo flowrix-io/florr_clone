@@ -461,6 +461,14 @@ struct LightningClock {
     /// Far enough back that the first strike is never on cooldown, whatever
     /// the server's clock reads at the moment a mob is spawned.
     double lastStrikeMillis = -1e18;
+
+    /// Only wild Super+ jellyfish schedule waves. Ordinary lightning never
+    /// changes this deadline, even during the tentacle shake.
+    double nextWaveMillis = 0;
+
+    bool shakingTentacles(double nowMillis) const {
+        return nowMillis < nextWaveMillis && nextWaveMillis - nowMillis <= kJellyfishWindupMillis;
+    }
 };
 
 /// When a web-laying mob lays its next web. See WebSpec.

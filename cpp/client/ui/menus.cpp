@@ -2047,6 +2047,20 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
                                 const SpriteCache& sprites, const WorldRenderer& renderer,
                                 double timeSeconds, double dt) {
     const Profile& profile = net.profile();
+    const int shockedSeconds = inGame_
+        ? static_cast<int>(std::ceil(net.view().self().loadoutDisabledMillis / 1000.0)) : 0;
+    if (shockedSeconds > 0) {
+        // Discard shortcuts and optimistic edits while both rows are locked.
+        expectedLoadout_.clear();
+        selectedSecondary_ = -1;
+        pendingCycle_ = 0;
+        pendingSwapSlot_ = -1;
+        pendingSecondaryDelete_ = false;
+        pendingRowSwap_ = false;
+        pendingPreset_ = -1;
+        presetBankShown_ = -1;
+        if (drag_.source == DragState::Source::LoadoutSlot) drag_.clear();
+    }
     // Whether K or L is down this frame; see presetBankShown_.
     const int presetBank = inGame_ ? presetBankShown_ : -1;
     presetBankShown_ = -1;
@@ -2234,6 +2248,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     if (metrics.hasTrash && hovered < 0 && insideInclusive(layout.trash, mouse)) {
         hovered = kLoadoutTrashSlot;
     }
+    if (shockedSeconds > 0) hovered = -1;
     loadoutHovered_ = hovered;
     barPresetBank_ = presetBank;
     presetHovered_ = -1;
@@ -2248,7 +2263,8 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     for (int i = 0; i < kLoadoutBarSlots; ++i) {
         const auto at = static_cast<std::size_t>(i);
         loadoutGrabbable_[at] =
-            i < owned && !shown[at].empty() && !(secondaryHidden && i >= kLoadoutBarPrimary);
+            !shockedSeconds && i < owned && !shown[at].empty() &&
+            !(secondaryHidden && i >= kLoadoutBarPrimary);
     }
 
     canvas.save();
@@ -2492,6 +2508,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         // something new must be added here, or the bar will not show it.
         LayerKey key;
         key.add(presetBank);
+        key.add(shockedSeconds);
         key.add(hovered);
         key.add(presetHovered_);
         key.add(selectedSecondary_);
@@ -2621,6 +2638,24 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
             drawTile(bar, order[drawn]);
     }
 
+    if (!keptLayer && shockedSeconds > 0) {
+        setFill(bar, kInk, 0.62);
+        for (const auto& slot : layout.slots) {
+            bar.beginPath();
+            bar.roundRect(static_cast<float>(slot.x), static_cast<float>(slot.y),
+                          static_cast<float>(slot.w), static_cast<float>(slot.h),
+                          static_cast<float>(slot.w / 12.0));
+            bar.fill();
+        }
+        const Rect& first = layout.slots.front();
+        const Rect& last = layout.slots[kLoadoutBarPrimary - 1];
+        TextStyle label;
+        label.size = first.h * 0.42;
+        label.align = Align::Centre;
+        label.fill = kStatLightning;
+        text(bar, "Shocked  " + std::to_string(shockedSeconds) + "s",
+             (first.x + last.right()) * 0.5, first.y + first.h * 0.5, label);
+    }
     if (keptLayer)
         blitLayer(canvas, *layer, layerBox, kOverlayPlateAlpha);
     else if (layer != nullptr)
@@ -2722,6 +2757,11 @@ void MenuSystem::clickLoadoutSlot(NetClient& net, double timeSeconds, int slot) 
 // Update the loadout input.
 // Time O(items * bytes + frames), space O(bytes).
 void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeSeconds) {
+    if (inGame_ && net.view().self().loadoutDisabledMillis > 0) {
+        if (drag_.source == DragState::Source::LoadoutSlot || window.mouseReleased(MouseButton::Left))
+            drag_.clear();
+        return;
+    }
     // The bar's own view of the loadout, not the profile's: a petal picked up
     // one frame after a swap was sent must be the one the player can SEE in
     // that slot. See expectedLoadout_.

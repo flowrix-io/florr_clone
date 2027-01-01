@@ -96,7 +96,7 @@ void GameServer::activateHelCorruption(Session& session) {
         if (visuals != nullptr && visuals->isCorrupted()) return;
     }
     const Loadout* loadout = world_.tryGet<Loadout>(session.entity);
-    if (loadout == nullptr) return;
+    if (!loadout || loadout->disabled(clockMillis_)) return;
     const auto corruptionIndex = content().petalIndex("corruption");
     if (corruptionIndex == kInvalidIndex ||
         reusableCorruption(*loadout, corruptionIndex) != Rarity::Common)
@@ -151,7 +151,7 @@ void GameServer::updateReusableCorruption(double nowMillis) {
         for (const Entity body : bodiesOf(session)) {
             const auto* loadout = world_.tryGet<Loadout>(body);
             const auto* at = world_.tryGet<Transform>(body);
-            if (!loadout || !at || !isStanding(world_, body)) continue;
+            if (!loadout || loadout->disabled(nowMillis) || !at || !isStanding(world_, body)) continue;
             const Rarity rarity = reusableCorruption(*loadout, corruptionIndex);
             if (rarity == Rarity::Common) continue;
             wearers.emplace(body, rarity);
