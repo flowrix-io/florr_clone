@@ -784,15 +784,23 @@ EM_JS(int, flix_ch_listen,
       "Sec-WebSocket-Accept: " +
           crypto.createHash("sha1").update(key + kAcceptGuid).digest("base64"),
     ];
-    // Echo the subprotocol when one is offered. Saying nothing means "no
-    // subprotocol", which is a valid answer rather than a refusal.
+    // The public JSON stream shares the game upgrade and framing, but never
+    // creates a game session. Do not downgrade an event request to binary
+    // on a shard, a cluster link or an unsupported protocol version.
     const offered = String(headers["sec-websocket-protocol"] || "")
                         .split(",").map((name) => name.trim());
-    if (offered.indexOf("binary") >= 0) response.push("Sec-WebSocket-Protocol: binary");
-    socket.write(response.join("\r\n") + "\r\n\r\n");
-    // A tick`s worth of state is a few hundred bytes; waiting 40ms for a
-    // fuller segment is the whole latency budget.
-    socket.setNoDelay(true);
+    const events = offered.some(name => name.startsWith("flowrix.events."));
+    if (events) {
+      if (!Module.flixWebhooks || wantsNone) return refuse(404, "Not Found");
+      const api = Module.flixWebhooks.websocket;
+      if (request.method !== "GET" || request.url !== api.path || offered.length !== 1 ||
+          offered[0] !== api.protocol || !/^[A-Za-z0-9+/]{22}==$/.test(key)) {
+        return refuse(400, "Bad Request");
+      }
+      response.push("Sec-WebSocket-Protocol: " + api.protocol);
+    } else if (offered.includes("binary")) {
+      response.push("Sec-WebSocket-Protocol: binary");
+    }
 
     const channel = net.channel();
     channel.peer = (socket.remoteAddress || "") + ":" + (socket.remotePort || 0);
@@ -822,16 +830,22 @@ EM_JS(int, flix_ch_listen,
     // bufferedAmount answers in the page, and the backpressure signal
     // writeAvailable() stops feeding.
     channel.bufferedFn = () => socket.writableLength || 0;
-    open.add(socket);
 
     // Every close this side makes, whoever asked for it: the close frame is
     // queued with end() rather than the socket destroyed, so that it is
     // actually flushed -- and the socket is destroyed anyway once
     // kCloseGraceMs have passed, for the peer that never takes it.
     let ending = false;
+    let stream, heartbeat;
+    const detach = () => {
+      if (!stream) return;
+      clearInterval(heartbeat);
+      stream.detach();
+    };
     const end = (payload) => {
       if (ending) return;
       ending = true;
+      detach();
       try { socket.end(encode(0x8, payload)); } catch (e) { }
       setTimeout(() => { try { socket.destroy(); } catch (e) { } }, kCloseGraceMs).unref();
     };
@@ -855,6 +869,24 @@ EM_JS(int, flix_ch_listen,
       net.fail(channel, reason);
     };
 
+    const writeEvent = (opcode, payload) => {
+      if (ending || socket.destroyed) return;
+      if (socket.writableLength + payload.length > 65536) return drop("slow event reader", 1013);
+      try { socket.write(encode(opcode, payload)); } catch (e) { drop(e, 1011); }
+    };
+    if (events) {
+      const address = Module.ccall("flix_event_address", "string",
+          ["string", "string", "string", "string"],
+          [channel.peer, channel.forwardedFor, channel.realIp, channel.cfConnectingIp]);
+      stream = Module.flixWebhooks.openStream(address,
+          msg => writeEvent(0x1, Buffer.from(JSON.stringify(msg))),
+          code => drop("event stream closed", code));
+      if (!stream) return refuse(429, "Too Many Requests");
+    }
+    open.add(socket);
+    socket.write(response.join("\r\n") + "\r\n\r\n");
+    socket.setNoDelay(true);
+
     // `held` is what has arrived and has been joined into one buffer; `parts`
     // is what has arrived since, not yet joined, and `need` how many bytes the
     // parser has to see before it can get any further. Joining every chunk on
@@ -871,9 +903,17 @@ EM_JS(int, flix_ch_listen,
     let need = 2;
     let fragments = null;
     let fragmentBytes = 0;
+    let frameWindow = 0, frameCount = 0;
+    let awaitingPong = false;
+    const messageLimit = stream ? 1024 : kMaxMessageBytes;
+    const deliver = (bytes) => {
+      if (!stream) return net.deliver(channel, bytes);
+      if (!require("buffer").isUtf8(bytes)) return drop("invalid event text", 1007);
+      stream.receive(bytes.toString("utf8"));
+    };
 
     const consume = (chunk) => {
-      if (channel.state === 2) return;
+      if (ending || channel.state === 2) return;
       if (chunk && chunk.length) {
         // Most inputs arrive in one read. Node gives this socket ownership
         // of the chunk, so only a split frame needs reassembly.
@@ -888,7 +928,7 @@ EM_JS(int, flix_ch_listen,
           partBytes = 0;
         }
       }
-      for (;;) {
+      while (!ending) {
         if (held.length < 2) { need = 2; return; }
         const first = held[0];
         const second = held[1];
@@ -917,8 +957,16 @@ EM_JS(int, flix_ch_listen,
         // never fragmented, and nothing may claim more than the cap.
         if ((second & 0x80) === 0) return drop("client frame is not masked", 1002);
         if (control && (length > 125 || !fin)) return drop("bad control frame", 1002);
-        if (length > kMaxMessageBytes) return drop("frame too large", 1009);
+        if (length > messageLimit || (opcode === 0 && fragmentBytes + length > messageLimit))
+          return drop("message too large", 1009);
+        if (stream && opcode === 0x2) return drop("event stream requires text", 1003);
         if (held.length < at + 4 + length) { need = at + 4 + length; return; }
+        if (stream) {
+          const now = Date.now();
+          if (now >= frameWindow) { frameCount = 0; frameWindow = now + 1000; }
+          if (++frameCount > 64 || (opcode === 0 && fragments && fragments.length >= 32))
+            return drop("too many event frames", 1008);
+        }
 
         // The mask, payload and next frame occupy disjoint ranges. Unmask
         // in place and hand the queue a view until its next drain.
@@ -945,15 +993,14 @@ EM_JS(int, flix_ch_listen,
           }
           continue;
         }
-        if (opcode === 0xa) continue;          // pong, to a ping this never sends
+        if (opcode === 0xa) { awaitingPong = false; continue; }
 
         if (opcode === 0x0) {                  // continuation
           if (!fragments) return drop("continuation without a start", 1002);
           fragmentBytes += length;
-          if (fragmentBytes > kMaxMessageBytes) return drop("message too large", 1009);
           fragments.push(Buffer.from(payload));
           if (fin) {
-            net.deliver(channel, Buffer.concat(fragments, fragmentBytes));
+            deliver(Buffer.concat(fragments, fragmentBytes));
             fragments = null;
             fragmentBytes = 0;
           }
@@ -961,9 +1008,7 @@ EM_JS(int, flix_ch_listen,
         }
         if (opcode !== 0x1 && opcode !== 0x2) return drop("unknown opcode", 1002);
         if (fragments) return drop("message inside a message", 1002);
-        // Text and binary arrive the same way: transport.cpp`s own length
-        // prefix is what finds message boundaries, not the opcode.
-        if (fin) { net.deliver(channel, payload); continue; }
+        if (fin) { deliver(payload); continue; }
         // A fragment can outlive this turn. Do not pin a whole TCP read
         // behind a tiny piece of a message while waiting for the rest.
         fragments = [Buffer.from(payload)];
@@ -981,6 +1026,7 @@ EM_JS(int, flix_ch_listen,
     // error's code) from a peer that hung up without a close frame -- a proxy
     // in front, or a client whose network went -- from a clean close above.
     socket.on("error", (e) => {
+      detach();
       net.fail(channel, "socket error " + String((e && (e.code || e.message)) || "unknown"));
     });
     // An http.Server's sockets are half-open: a peer that hangs up (FIN) is
@@ -993,11 +1039,23 @@ EM_JS(int, flix_ch_listen,
       channel.closer();
     });
     socket.on("close", () => {
+      detach();
       open.delete(socket);
       net.fail(channel, "connection ended without a close frame");
     });
 
-    listener.pending.push(net.alloc(channel));
+    if (stream) {
+      // A quiet subscription may wait hours for a rare spawn. Automatic
+      // WebSocket pongs keep it live and reclaim disconnected readers.
+      heartbeat = setInterval(() => {
+        if (awaitingPong) return drop("event reader timed out", 1008);
+        awaitingPong = true;
+        writeEvent(0x9, empty);
+      }, 30000);
+      writeEvent(0x1, Buffer.from(JSON.stringify(stream.ready)));
+    } else {
+      listener.pending.push(net.alloc(channel));
+    }
     // The HTTP parser may have read past the handshake into the first frame.
     if (held.length) { try { consume(null); } catch (e) { drop(e, 1011); } }
   };

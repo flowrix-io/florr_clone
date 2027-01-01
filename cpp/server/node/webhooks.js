@@ -1,24 +1,28 @@
-// Linked into the Node server only. Each bearer token controls exactly one
-// operator-provisioned HTTPS destination. No URL ever comes from HTTP input.
+// Linked into the Node server only. Public readers have a connection-local
+// filter. Only operator-provisioned receivers ever get the full event or an
+// outbound HTTPS request. Both use the same source mask across the cluster.
 Module.createWebhooks = (databasePath) => {
     const crypto = require('crypto');
     const fs = require('fs');
     const path = require('path');
     const base = '/api/v1/webhooks';
     const events = ['chat.message', 'craft.result', 'mob.spawn'];
+    const websocket = { path: '/ws', protocol: 'flowrix.events.v1',
+                        events: ['chat.message', 'craft.result', 'mob.spawn'] };
     // Keep in rarityName() order. Bits 0 and 1 belong to chat and crafts.
     const rarities = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic',
                       'ultra', 'super', 'eternal', 'apex', 'universal'];
     const directory = databasePath + '.webhooks';
     const clients = new Map();
+    const readers = new Set();
     const digest = value => crypto.createHash('sha256').update(value).digest('hex');
     let closed = false;
     let mask = 0;
 
-    function preferences(value) {
+    function preferences(value, allowed = events) {
         if (!value || !Array.isArray(value.events) || !value.events.length ||
             Object.keys(value).some(k => k !== 'events' && k !== 'minMobRarity') ||
-            value.events.some(name => !events.includes(name)) ||
+            value.events.some(name => !allowed.includes(name)) ||
             new Set(value.events).size !== value.events.length) throw new Error();
         const prefs = { events: value.events };
         if (value.minMobRarity !== undefined) {
@@ -29,6 +33,23 @@ Module.createWebhooks = (databasePath) => {
         return prefs;
     }
 
+    function eventBits(prefs) {
+        let bits = 0;
+        if (prefs.events.includes('chat.message')) bits |= 1;
+        if (prefs.events.includes('craft.result')) bits |= 2;
+        if (prefs.events.includes('mob.spawn')) {
+            for (let i = rarities.indexOf(prefs.minMobRarity || 'common'); i < rarities.length; ++i)
+                bits |= 4 << i;
+        }
+        return bits;
+    }
+
+    function refreshMask() {
+        mask = 0;
+        for (const c of clients.values()) mask |= c.subscription?.bits || 0;
+        for (const reader of readers) mask |= reader.bits;
+    }
+
     function configure(client, prefs) {
         // An update, unsubscribe or cluster role change invalidates queued work
         // and retries, even when this token subscribes again immediately.
@@ -37,19 +58,10 @@ Module.createWebhooks = (databasePath) => {
             clearTimeout(old.retry);
             old.request?.abort();
         }
-        client.subscription = null;
-        if (prefs) {
-            let bits = 0;
-            if (prefs.events.includes('chat.message')) bits |= 1;
-            if (prefs.events.includes('craft.result')) bits |= 2;
-            if (prefs.events.includes('mob.spawn')) {
-                for (let i = rarities.indexOf(prefs.minMobRarity || 'common'); i < rarities.length; ++i)
-                    bits |= 4 << i;
-            }
-            client.subscription = { prefs, bits, pending: [], busy: false, dropped: 0, delivered: 0 };
-        }
-        mask = 0;
-        for (const c of clients.values()) mask |= c.subscription?.bits || 0;
+        client.subscription = prefs
+            ? { prefs, bits: eventBits(prefs), pending: [], busy: false, dropped: 0, delivered: 0 }
+            : null;
+        refreshMask();
     }
 
     try {
@@ -94,8 +106,10 @@ Module.createWebhooks = (databasePath) => {
         };
         if (closed) return reply(503);
         if (url === base + '/events') {
-            if (req.method !== 'GET') return reply(405, undefined, { Allow: 'GET' });
-            return reply(200, { version: 1, events, rarities });
+            const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET' };
+            if (req.method === 'OPTIONS') return reply(204, undefined, headers);
+            if (req.method !== 'GET') return reply(405, undefined, { Allow: 'GET, OPTIONS' });
+            return reply(200, { version: 1, events, rarities, websocket }, headers);
         }
         if (url !== base) return reply(404);
         if (!clients.size) return reply(503, { error: 'Webhooks are disabled' });
@@ -203,6 +217,101 @@ Module.createWebhooks = (databasePath) => {
         });
     }
 
+    // Project each public payload from scratch, even for trusted publishers.
+    // New webhook fields and nested objects must never become public by accident.
+    function publicData(type, data) {
+        if (type === 'chat.message' && data.channel === 'global' &&
+            typeof data.author === 'string' && data.author.length > 0 && data.author.length <= 128 &&
+            typeof data.text === 'string' && data.text.length > 0 && data.text.length <= 200 &&
+            !data.text.startsWith('/')) {
+            return { channel: 'global', author: data.author, text: data.text };
+        }
+        if (type === 'craft.result' && typeof data.success === 'boolean' &&
+            ['table', 'oracle', 'assembler', 'titan'].includes(data.method)) {
+            return { method: data.method, success: data.success };
+        }
+        // Rarity has already been checked against the public ladder in publish().
+        const id = value => typeof value === 'string' && /^[a-zA-Z0-9_+-]{1,64}$/.test(value);
+        if (type === 'mob.spawn' && id(data.mob) && id(data.biome) &&
+            !['custom', 'admin_arena', 'trials'].includes(data.biome)) {
+            return { mob: data.mob, rarity: data.rarity, biome: data.biome };
+        }
+        return null;
+    }
+
+    // One ephemeral subscription per socket. No persistent state, delivery
+    // destinations, credentials or game session are involved in this path.
+    function openStream(address, send, disconnect) {
+        if (closed || readers.size >= 128) return null;
+        let peers = 0;
+        for (const r of readers) if (r.address === address && ++peers >= 8) return null;
+
+        let commands = 0, resetAt = 0;
+        let idle, flush;
+        const reader = { address, bits: 0, pending: [], dropped: 0, enqueue, stop };
+        readers.add(reader);
+
+        function reset(bits) {
+            clearTimeout(idle);
+            clearTimeout(flush);
+            reader.pending.length = 0;
+            reader.dropped = 0;
+            reader.bits = bits;
+            refreshMask();
+            if (!bits && readers.has(reader)) idle = setTimeout(() => stop(1008), 10000);
+        }
+
+        function detach() {
+            if (readers.delete(reader)) reset(0);
+        }
+
+        function stop(code) {
+            detach();
+            disconnect(code);
+        }
+
+        // Bound both the backlog and how often a burst can trigger writes.
+        function enqueue(event) {
+            if (reader.pending.length >= 32) {
+                ++reader.dropped;
+                return;
+            }
+            reader.pending.push(event);
+            if (reader.pending.length === 1) {
+                flush = setTimeout(() => {
+                    send({ op: 'events', events: reader.pending, dropped: reader.dropped });
+                    reader.pending = [];
+                    reader.dropped = 0;
+                }, 100);
+            }
+        }
+
+        function receive(text) {
+            if (!readers.has(reader)) return;
+            const now = Date.now();
+            if (now >= resetAt) {
+                commands = 0;
+                resetAt = now + 60000;
+            }
+            if (++commands > 30) return stop(1008);
+            let prefs;
+            try {
+                const { op, ...params } = JSON.parse(text);
+                if (op === 'subscribe') prefs = preferences(params, websocket.events);
+                else if (op !== 'unsubscribe' || Object.keys(params).length) throw new Error();
+            } catch {
+                return send({ op: 'error', error: 'Invalid subscription request' });
+            }
+            // Repeated unsubscribe requests cannot extend the idle deadline.
+            if (prefs || reader.bits) reset(prefs ? eventBits(prefs) : 0);
+            send(prefs ? { op: 'subscribed', ...prefs } : { op: 'unsubscribed' });
+        }
+
+        const ready = { op: 'ready', version: 1, events: websocket.events, rarities };
+        reset(0);
+        return { ready, receive, detach };
+    }
+
     function publish(type, json) {
         if (!mask || !events.includes(type)) return;
         let data;
@@ -211,7 +320,15 @@ Module.createWebhooks = (databasePath) => {
         const tier = type === 'mob.spawn' ? rarities.indexOf(data.rarity) : 0;
         if (tier < 0) return;
         const bit = type === 'mob.spawn' ? 4 << tier : type === 'craft.result' ? 2 : 1;
+        if (!(mask & bit)) return;
         const event = { type, timestamp: Date.now(), data };
+        if (readers.size) {
+            const fields = publicData(type, data);
+            if (fields) {
+                const item = { type, timestamp: event.timestamp, data: fields };
+                for (const reader of readers) if (reader.bits & bit) reader.enqueue(item);
+            }
+        }
         for (const client of clients.values()) {
             const sub = client.subscription;
             if (!sub || !(sub.bits & bit)) continue;
@@ -226,7 +343,8 @@ Module.createWebhooks = (databasePath) => {
 
     function close() {
         closed = true;
+        for (const reader of readers) reader.stop(1001);
         for (const client of clients.values()) configure(client, null);
     }
-    return { handle, publish, close, get mask() { return mask; } };
+    return { handle, publish, close, websocket, openStream, get mask() { return mask; } };
 };

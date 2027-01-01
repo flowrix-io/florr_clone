@@ -1,11 +1,96 @@
-# Flowrix webhooks v1
+# Flowrix event API v1
 
-The Node game server sends signed JSON batches to HTTPS receivers. The standalone
-server or cluster gateway owns the HTTP API. Use the same origin as the game.
-Anyone can read the event catalog at `GET /api/v1/webhooks/events`. Each bearer
-token can manage one subscription at a destination approved by the operator.
+The standalone Node server or cluster gateway serves a public, read-only
+WebSocket feed and operator-managed HTTPS webhooks. Connect to the game
+origin. A simulation shard forwards events to its gateway.
 
-## Set up a receiver
+## Subscribe from a browser or bot
+
+Use the game's existing `/ws` endpoint with the `flowrix.events.v1` subprotocol.
+It accepts clients from any origin, including clients without an Origin header.
+No account, API key, callback URL or `FLIX_WEBHOOKS` configuration is needed.
+The server ignores cookies and authentication headers for this feed. Use
+`wss://` in production and forward the WebSocket upgrade and subprotocol
+headers through your proxy. The regular game continues to use `binary`.
+
+Replace the example host with the game host and port. This example runs in
+a browser or Node 22+.
+
+```js
+const feed = new WebSocket('wss://game.example/ws', 'flowrix.events.v1')
+feed.onmessage = ({ data }) => {
+    const message = JSON.parse(data)
+    if (message.op === 'ready') {
+        feed.send(JSON.stringify({
+            op: 'subscribe',
+            events: ['chat.message', 'craft.result', 'mob.spawn'],
+            minMobRarity: 'super'
+        }))
+    } else if (message.op === 'events') {
+        for (const event of message.events) console.log(event.type, event.data)
+        if (message.dropped) console.warn('Missed events', message.dropped)
+    } else if (message.op === 'error') {
+        console.warn(message.error)
+    }
+}
+```
+
+Each WebSocket text message contains one JSON object. The initial `ready`
+message lists `version`, `events` and `rarities`. For discovery before connecting,
+any origin can also read `GET /api/v1/webhooks/events`. Its `websocket` object
+lists the path, subprotocol (`protocol`) and public event names.
+
+Send `subscribe` with one or more distinct event names. The optional
+`minMobRarity` applies only to `mob.spawn` and includes the named tier.
+The reply is `{"op":"subscribed","events":["chat.message"]}` for a chat-only
+subscription. A new subscription replaces the previous filter and discards
+unsent events. Invalid commands return `op: "error"` and preserve the filter.
+Send `{"op":"unsubscribe"}` for an `unsubscribed` reply or close the socket.
+Each connection starts empty. Reconnect with backoff and subscribe again
+after a disconnect. Changes can take about a second to reach shards.
+
+The public feed sends only these fields in each event's `data` object.
+
+| Event | Public fields |
+| --- | --- |
+| `chat.message` | `channel` (always `global`), the public `author` name and moderated `text` |
+| `craft.result` | `method` (table, oracle, assembler or titan) and boolean `success` |
+| `mob.spawn` | `mob`, `rarity` and `biome` |
+
+Treat chat as untrusted user text. Display it with `textContent`, avoid
+loading embedded URLs and disable mentions when relaying to a chat service.
+Only accepted global player messages appear. Private chat, commands and
+history are excluded. Players may type sensitive information into public
+chat. Later moderation cannot recall a message already delivered.
+
+```json
+{
+  "op": "events",
+  "dropped": 0,
+  "events": [
+    { "type": "craft.result", "timestamp": 1798522393980,
+      "data": { "method": "table", "success": true } }
+  ]
+}
+```
+
+Timestamps are Unix milliseconds. Delivery is live and best effort. Each
+reader receives up to 32 events per 100 ms batch. The `dropped` count covers
+overflow in that batch. There is no replay.
+
+The server admits 128 readers overall and eight per client address (IPv6
+/64). A full pool returns HTTP 429. Subscribe within ten seconds of connecting
+or unsubscribing. Each reader may send 30 commands per minute, at most 1 KiB
+and 32 fragments per command, and 64 frames per second including controls.
+Standard WebSocket clients answer the server's 30-second pings automatically.
+Close codes include 1003 for binary input, 1007 for invalid UTF-8, 1009 for
+oversized input, 1008 for idle or over-limit clients and 1013 for slow readers.
+
+## Set up a private HTTPS receiver
+
+Webhooks deliver signed JSON batches with additional craft details.
+Keep the bearer token and signing secret on the receiving server. Each
+token manages one subscription at a destination approved by the operator.
 
 1. Give the operator your HTTPS callback URL. Each receiver can subscribe to
    player names, public chat and crafting results, so grant access only to
@@ -36,7 +121,7 @@ delivery. Callback URLs must use HTTPS and cannot contain credentials or
 fragments. Redirects are never followed. Preferences are saved separately in
 `<database>.webhooks/`. Changing the token or URL requires a new subscription.
 
-## Manage events
+## Manage HTTPS webhooks
 
 Set `FLOWRIX_ORIGIN` to the HTTPS origin of your game server. This request
 subscribes to global chat, craft results and Super or rarer mobs.
@@ -74,7 +159,7 @@ Invalid preferences return 400, invalid credentials 401, oversized bodies 413
 and unsupported content types 415. More than 30 write requests per token per
 minute return 429. A disabled service or storage failure returns 503.
 
-## Receive events
+## Receive webhook events
 
 Each POST is one delivery with a unique `id` and 1–32 events in arrival order.
 Each `timestamp` is the publishing server's Unix time in milliseconds.

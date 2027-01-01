@@ -870,7 +870,7 @@ if(EMSCRIPTEN)
     "-sEVAL_CTORS=0"
     "-lnodefs.js"
     "-sWASM_BIGINT"
-    "-sEXPORTED_RUNTIME_METHODS=['FS']"
+    "-sEXPORTED_RUNTIME_METHODS=['FS','ccall']"
     "-O3"
     ${FLIX_EMBED_DATA}
     # The server sets no text and draws nothing: of the staged files it reads

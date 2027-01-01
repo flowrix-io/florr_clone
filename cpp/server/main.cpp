@@ -21,6 +21,7 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "server/account_limits.h"
 #endif
 
 #ifdef __EMSCRIPTEN__
@@ -36,6 +37,16 @@ flix::ServerHost* g_wasmServer = nullptr;
 /// Time O(1), space O(1).
 extern "C" EMSCRIPTEN_KEEPALIVE void flix_server_wake() {
     if (g_wasmServer) g_wasmServer->serviceArrivals();
+}
+
+// Public event sockets never create game sessions. Apply the same proxy
+// trust rules and IPv6 /64 grouping before admitting one. ccall copies the
+// result into a JS string synchronously on the Node event loop.
+extern "C" EMSCRIPTEN_KEEPALIVE const char* flix_event_address(
+    const char* peer, const char* forwardedFor, const char* realIp, const char* cfConnectingIp) {
+    static std::string key;
+    key = flix::addressKey(flix::clientAddress(peer, {forwardedFor, realIp, cfConnectingIp}));
+    return key.c_str();
 }
 
 namespace {

@@ -102,7 +102,7 @@ const appFrame = (body) => {                         // transport.cpp's [u32 len
 
 // `trailing` is appended to the same write as the handshake, which is how a
 // frame ends up in the upgrade event`s `head` rather than in a data event.
-function connect(trailing) {
+function connect(trailing, protocol = 'binary', route = '/ws', headers = localHeaders) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ port: PORT, host: '127.0.0.1' });
     socket.on('error', reject);
@@ -124,14 +124,17 @@ function connect(trailing) {
       }
       for (const waiter of waiters.splice(0)) waiter();
     });
-    socket.on('close', () => { for (const waiter of waiters.splice(0)) waiter(); });
+    socket.on('close', () => {
+      if (!handshake) reject(new Error('connection closed before upgrade reply'));
+      for (const waiter of waiters.splice(0)) waiter();
+    });
     socket.write(
-      'GET /ws HTTP/1.1\r\n' +
-      localHeaders +
+      'GET ' + route + ' HTTP/1.1\r\n' +
+      headers +
       'Upgrade: websocket\r\n' +
       'Connection: Upgrade\r\n' +
       'Sec-WebSocket-Key: ' + key + '\r\n' +
-      'Sec-WebSocket-Protocol: binary\r\n' +
+      'Sec-WebSocket-Protocol: ' + protocol + '\r\n' +
       'Sec-WebSocket-Version: 13\r\n\r\n' +
       (trailing ? trailing.toString('binary') : ''), trailing ? 'binary' : 'utf8');
   });
@@ -172,7 +175,8 @@ function startServer() {
                       [server, '--host', '127.0.0.1', '--port', String(PORT),
                        '--db', path.join(scratch, 'inventory.json'),
                        '--web-root', scratch],
-                      { cwd: scratch, stdio: ['ignore', 'pipe', 'pipe'] });
+                      { cwd: scratch, env: { ...process.env, FLIX_WEBHOOKS: '[]' },
+                        stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((resolve, reject) => {
     let output = '';
     // The C++ start line can precede Node binding the loopback address.
@@ -235,6 +239,67 @@ function startServer() {
     check('a remote Host still needs TLS', await worker({ host: 'game.example' }) === 400);
     check('a forwarded request still needs TLS',
           await worker({ host, 'x-forwarded-for': '192.0.2.1' }) === 400);
+  }
+
+  // Public API readers share /ws with the game, without a binary Hello,
+  // an account, a callback URL or any operator-provisioned tokens.
+  const protocol = 'flowrix.events.v1';
+  {
+    const request = await fetch('http://127.0.0.1:' + PORT + '/api/v1/webhooks/events');
+    const catalog = await request.json();
+    check('public catalog advertises the event subprotocol',
+          request.headers.get('access-control-allow-origin') === '*' &&
+          catalog.websocket.protocol === protocol && catalog.websocket.path === '/ws');
+    const headers = DEV_CERT ? localHeaders :
+      'Host: localhost:' + PORT + '\r\nOrigin: https://other.example\r\n';
+    const command = Buffer.from(JSON.stringify({ op: 'subscribe', events: ['chat.message'] }));
+    const s = await connect(Buffer.concat([
+      maskedFrame(1, command.subarray(0, 6), false),
+      maskedFrame(9, Buffer.from('ping')),
+      maskedFrame(0, command.subarray(6)),
+      maskedFrame(1, Buffer.from('{"op":"publish"}')),
+      maskedFrame(1, Buffer.from('{"op":"unsubscribe"}')),
+    ]), protocol, '/ws', headers);
+    await settle(s);
+    check('public WebSocket subprotocol negotiated', s.handshake.includes('Sec-WebSocket-Protocol: ' + protocol));
+    const frames = s.frames();
+    const messages = frames.filter(f => f.opcode === 1).map(f => JSON.parse(f.payload));
+    check('JSON only, fragmented subscriptions, rejected writes and unsubscribe',
+          messages.map(m => m.op).join() === 'ready,subscribed,error,unsubscribed' &&
+          messages[1].events.join() === 'chat.message' && frames.every(f => f.opcode !== 2));
+    check('event stream shares WebSocket control frames', frames.some(f => f.opcode === 10));
+    s.socket.destroy();
+  }
+  for (const [offer, route] of [[protocol, '/link'], [protocol, '/reach'], [protocol + ', binary', '/ws'],
+                                ['flowrix.events.v2', '/ws']]) {
+    const s = await connect(null, offer, route);
+    check('refused event negotiation on ' + route + ' with ' + offer, /^HTTP\/1\.1 4/.test(s.handshake));
+    s.socket.destroy();
+  }
+  for (const [name, frames, code] of [
+    ['binary game packet', [maskedFrame(2, appFrame(helloBody()))], 1003],
+    ['invalid UTF-8', [maskedFrame(1, Buffer.from([0xff]))], 1007],
+    ['oversized message', [maskedFrame(1, Buffer.alloc(1025))], 1009],
+    ['oversized fragments', [maskedFrame(1, Buffer.alloc(1024), false), maskedFrame(0, Buffer.alloc(1))], 1009],
+    ['command limit', Array.from({ length: 31 }, () => maskedFrame(1, Buffer.from('{}'))), 1008],
+  ]) {
+    const s = await connect(Buffer.concat(frames), protocol);
+    await settle(s);
+    const close = s.frames().find(f => f.opcode === 8);
+    check('event stream closes on ' + name, close && close.payload.readUInt16BE(0) === code);
+    s.socket.destroy();
+  }
+  {
+    const readers = [];
+    for (let i = 0; i < 8; ++i) readers.push(await connect(null, protocol));
+    const excess = await connect(null, protocol);
+    check('reader cap is keyed by address across TCP ports',
+          readers.every(s => /^HTTP\/1\.1 101 /.test(s.handshake)) &&
+          /^HTTP\/1\.1 429 /.test(excess.handshake));
+    const game = await connect(maskedFrame(2, appFrame(helloBody())));
+    await settle(game);
+    check('a full event reader pool leaves game sockets available', welcomeIn(game.frames()));
+    for (const s of [...readers, excess, game]) s.socket.destroy();
   }
 
   // 1. the handshake itself
