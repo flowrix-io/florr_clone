@@ -339,6 +339,9 @@ inline constexpr double kBeePulsePeriodMillis = 1500.0;
 inline constexpr double kBeePulseMillis = 500.0;
 inline constexpr double kBeePulseScale = 0.5;
 
+/// Super+ flies become invulnerable for this long on each chase cooldown.
+inline constexpr double kFlyInvulnerabilityMillis = 500.0;
+
 /// What a cruise tops out at, in units a second, whatever the cruiser's size.
 ///
 /// The cruise is SUSTAINED where the hop is pulsed, so the same acceleration
@@ -796,6 +799,7 @@ class MobAiSystem {
         BeeCruiseDrive cruise;
         /// Flies that sway about its bearing while chasing, too.
         bool beeChaseWeave = false;
+        bool hasFlyInvulnerability = false;
         /// Fights by sidestepping and charging. See steerCrab().
         bool crabStrafe = false;
         /// A chain head that crawls on a bending heading. See crawl().

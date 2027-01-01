@@ -1099,8 +1099,8 @@ class WorldRenderer {
     /// that are still flying to their taker or spinning out.
     std::unordered_map<std::uint32_t, DropSpawn> dropSpawns_;
     std::vector<DyingDrop> dyingDrops_;
-    /// Composite the legs and petal before fading a departing Sacrifice.
-    mutable std::unique_ptr<Canvas> runnerLayer_;
+    /// Composite a departing Sacrifice or an invulnerable fly before fading it.
+    mutable std::unique_ptr<Canvas> fadeLayer_;
 
     /// Mobs the server has destroyed, still playing their 200 ms death
     /// animation. Bounded: past the cap the oldest simply stops animating,

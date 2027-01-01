@@ -445,6 +445,7 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
         drive.beeFlight = config.beeFlight;
         drive.cruise = beeCruiseDrive(stats.speed, stats.cruiseSpeed);
         drive.beeChaseWeave = config.beeChaseWeave;
+        drive.hasFlyInvulnerability = config.hasFlyInvulnerability(rarity);
         drive.crabStrafe = config.crabStrafe;
         // Read only by a chain head (steerIdle), so the flag goes on the body
         // too: a piece cut off the chain is a head of its own, and crawls as
@@ -1900,6 +1901,14 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
     const double threatRadius = threatBody != nullptr ? threatBody->radius : 0.0;
     const double reach = body.radius + threatRadius + kMobContactSlack;
     if (gap <= reach) stampAttack(world, self, ai, nowMillis, drive);
+
+    if (drive.hasFlyInvulnerability && nowMillis >= ai.flyInvulnerabilityReadyMillis) {
+        if (Health* health = world.tryGet<Health>(self)) {
+            health->invulnerableUntilMillis =
+                std::max(health->invulnerableUntilMillis, nowMillis + kFlyInvulnerabilityMillis);
+            ai.flyInvulnerabilityReadyMillis = nowMillis + drive.attackCooldownMillis;
+        }
+    }
 
     if (drive.combatOrbit) {
         const auto* ring = world.tryGet<MobPetalRing>(self);

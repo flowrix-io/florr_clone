@@ -4,6 +4,7 @@
 #include "test.h"
 
 #include "server/replication.h"
+#include "server/systems/combat.h"
 #include "server/systems/mob_ai.h"
 #include "server/systems/movement.h"
 #include "server/systems/spawning.h"
@@ -3412,6 +3413,58 @@ TEST(a_bee_ai_always_mob_weaves_on_the_chase_without_losing_ground) {
     // nothing from it.
     CHECK_NEAR(fly.slowestClosing, chaseSpeedOf("fly"), 1.0);
     CHECK_NEAR(fly.fastestClosing, chaseSpeedOf("fly"), 1.0);
+}
+
+TEST(a_super_fly_becomes_invulnerable_for_half_a_second_on_its_chase_cooldown) {
+    CHECK(contentReady());
+    Sim sim;
+    const Entity fly = sim.spawnMob("fly", {1000, 1000}, Rarity::Super);
+    const auto invulnerable = [&](double when) {
+        return (computeEntityState(sim.world, fly, when) & net::StateInvulnerable) != 0;
+    };
+    sim.tickIntent();
+    CHECK(!invulnerable(sim.now));
+
+    const Entity player = sim.spawnPlayer({1200, 1000});
+    const double start = sim.now;
+    sim.tickIntent();
+    CHECK_EQ(sim.brainOf(fly).target, player);
+    CHECK(invulnerable(start));
+    sim.tickIntent();
+    CHECK(invulnerable(start + 499));
+    CHECK(!invulnerable(start + 500));
+
+    // Even poison and lightning, which normally bypass evasion, are blocked.
+    CombatSystem combat;
+    for (const auto kind : {DamageKind::Direct, DamageKind::Poison, DamageKind::Lightning}) {
+        CHECK(combat.applyDamage(sim.world, fly, player, 10, start + 499, kind).refused);
+    }
+    CHECK_EQ(combat.applyDamage(sim.world, fly, player, 10, start + 500, DamageKind::Poison).applied,
+             10.0);
+
+    const double ready = start + content().mob(content().mobIndex("fly")).cooldownMillis;
+    sim.now = ready - 1;
+    sim.tickIntent();
+    CHECK(!invulnerable(ready - 1));
+    sim.now = ready;
+    sim.tickIntent();
+    CHECK(invulnerable(ready));
+    CHECK(!invulnerable(ready + 500));
+}
+
+TEST(only_super_and_higher_flies_gain_invulnerability_on_pursuit) {
+    CHECK(contentReady());
+    Sim sim;
+    const Entity player = sim.spawnPlayer({1200, 1000});
+    const Entity ultra = sim.spawnMob("fly", {1000, 1000}, Rarity::Ultra);
+    const Entity apex = sim.spawnMob("fly", {1000, 1000}, Rarity::Apex);
+    const Entity moth = sim.spawnMob("moth", {1000, 1000}, Rarity::Super);
+    sim.hurt(moth, player);
+    sim.tickIntent();
+    for (const Entity mob : {ultra, apex, moth}) {
+        CHECK_EQ(sim.brainOf(mob).target, player);
+        CHECK_EQ(sim.world.get<Health>(mob).shielded(sim.now), mob == apex);
+    }
 }
 
 // Check that a fast chaser weaves as wide as a slow one.

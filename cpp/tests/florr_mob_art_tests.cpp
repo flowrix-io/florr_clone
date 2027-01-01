@@ -249,7 +249,7 @@ TEST(the_spider_and_the_crab_step_on_the_ground_they_cover) {
 
 namespace {
 
-/// One frame of a common `id` facing `angle` with entity `state` bits, drawn
+/// One frame of `id` at common size facing `angle` with entity `state` bits, drawn
 /// through the world renderer at zoom 1 with the camera on it, plus any ring
 /// seeds in `seeds`, as RGBA. The mob sits at the canvas centre.
 constexpr int kRingSize = 200;
@@ -257,7 +257,8 @@ constexpr int kRingSize = 200;
 // Time O(seeds + bytes + T), space O(bytes + S).
 std::vector<std::uint8_t> mobFrame(const char* id, double angle, net::EntityStateBits state,
                                    const std::vector<RemoteEntity>& seeds,
-                                   std::uint8_t spawnFlags = 0, std::uint32_t netId = 7) {
+                                   std::uint8_t spawnFlags = 0, std::uint32_t netId = 7,
+                                   Rarity rarity = Rarity::Common) {
     const std::uint16_t type = shipped().mobIndex(id);
     WorldRenderer renderer;
     renderer.setContent(&shipped());
@@ -275,6 +276,7 @@ std::vector<std::uint8_t> mobFrame(const char* id, double angle, net::EntityStat
     mob.typeIndex = type;
     mob.angle = angle;
     mob.state = state;
+    mob.rarity = rarity;
     mob.spawnFlags = spawnFlags;
     mob.radius = shipped().mobStats(type, Rarity::Common).radius;
     view.seedForTest(mob);
@@ -407,6 +409,21 @@ TEST(a_hornet_wears_its_missile_until_it_fires_it) {
         CHECK(loaded);
         CHECK(!fired);
     }
+}
+
+TEST(an_invulnerable_super_fly_fades_its_body_and_wings_together) {
+    // On black, half opacity halves every colour channel, even where wings cross.
+    auto expected = mobFrame("fly", 0, 0, {}, 0, 7, Rarity::Super);
+    CHECK(brightnessAt(expected, {}) > 0);
+    for (std::size_t i = 0; i < expected.size(); i += 4) {
+        for (int c = 0; c < 3; ++c) expected[i + c] /= 2;
+    }
+    const auto faded = mobFrame("fly", 0, net::StateInvulnerable, {}, 0, 7, Rarity::Super);
+    CHECK_EQ(differingPixels(expected, faded, 1), 0);
+    CHECK(mobFrame("fly", 0, net::StateInvulnerable, {}, 0, 7, Rarity::Ultra) ==
+          mobFrame("fly", 0, 0, {}, 0, 7, Rarity::Ultra));
+    CHECK(mobFrame("moth", 0, net::StateInvulnerable, {}, 0, 7, Rarity::Super) ==
+          mobFrame("moth", 0, 0, {}, 0, 7, Rarity::Super));
 }
 
 TEST(stinger_spin_warning_moves_the_loaded_missiles_only) {

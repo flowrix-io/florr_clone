@@ -666,6 +666,9 @@ struct MobConfig {
     /// Chance, 0..1, to dodge damage other than poison and lightning.
     /// The fly's 0.9 stays the same at every tier.
     double evasion = 0.0;
+    /// Super and higher flies can also become briefly invulnerable.
+    bool hasFlyInvulnerability(Rarity rarity) const { return isBossRarity(rarity) && id == "fly"; }
+
     double size = 1;           ///< body diameter in "size units"; see mobStats()
     double speed = 0;          ///< config units; mobStats() converts to units/s
     double cooldownMillis = 0; ///< gap between attacks

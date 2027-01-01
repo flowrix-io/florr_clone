@@ -285,11 +285,11 @@ void WorldRenderer::drawSacrificeRunner(Canvas& canvas, const Camera& camera, Ve
     // Fade the whole runner during pickup or despawn, so the limbs cannot
     // show through the tile.
     ui::LayerBox box;
-    if (alpha < 1.0 && !ui::beginLayer(canvas, runnerLayer_, {-60, -60, 120, 125}, box)) {
+    if (alpha < 1.0 && !ui::beginLayer(canvas, fadeLayer_, {-60, -60, 120, 125}, box)) {
         canvas.restore();
         return;
     }
-    Canvas& target = alpha < 1.0 ? *runnerLayer_ : canvas;
+    Canvas& target = alpha < 1.0 ? *fadeLayer_ : canvas;
 
     const double t = nowSeconds_;
     const double pace = clamp(runner.pace, 0.0, 1.0);

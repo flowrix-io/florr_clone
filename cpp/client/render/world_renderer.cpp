@@ -290,7 +290,19 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
             mob.unloaded = (entity.state & net::StateUnloaded) != 0;
             mob.stingShaking = (entity.state & net::StateStingShaking) != 0;
             mob.disguised = (entity.state & net::StateDisguised) != 0;
-            drawMobBody(canvas, camera, mob, timeSeconds);
+            const MobConfig* type = content_ ? &content_->mob(mob.typeIndex) : nullptr;
+            if ((entity.state & net::StateInvulnerable) && type && type->hasFlyInvulnerability(mob.rarity)) {
+                // Fade the whole fly once, including where its wings overlap the body.
+                const double reach = 2.0 * radius * type->visualScale;
+                const Rect bounds{screen.x - reach, screen.y - reach, 2 * reach, 2 * reach};
+                ui::LayerBox box;
+                if (ui::beginLayer(canvas, fadeLayer_, bounds, box)) {
+                    drawMobBody(*fadeLayer_, camera, mob, timeSeconds);
+                    ui::endLayer(canvas, *fadeLayer_, box, canvas.globalAlpha() * 0.5);
+                }
+            } else {
+                drawMobBody(canvas, camera, mob, timeSeconds);
+            }
 
             // A Killed event arrives after the snapshot has already erased the
             // entity, so remember what the mob looked like while it is here.
@@ -304,7 +316,6 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
             // the same thing -- stacked less than a diameter apart, over a
             // name and a tier that are equally redundant. The plate is one
             // block (see drawMobLabel), so it goes or stays whole.
-            const MobConfig* type = content_ ? &content_->mob(mob.typeIndex) : nullptr;
             if (type == nullptr || !type->sharedChainBody()) mobLabels_.push_back(mob);
             break;
         }

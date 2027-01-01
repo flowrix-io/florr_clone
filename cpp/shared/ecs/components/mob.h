@@ -61,6 +61,8 @@ struct MobAi {
     /// rather than fight it, so the client does not draw it hunting.
     bool fleeing = false;
     double lastAttackMillis = 0;
+    /// Independent of contact attacks and retained across target changes.
+    double flyInvulnerabilityReadyMillis = 0;
     /// The target a wall is hiding, and since when -- the grace a hostile mob
     /// gives it before letting go (kMobSightGraceMillis). NULL_ENTITY while
     /// the target is in sight.
