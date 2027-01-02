@@ -45,8 +45,10 @@
 #include "client/ui/item_tile.h"
 #include "client/ui/menu_style.h"
 #include "client/ui/menu_theme.h"
+#include "client/ui/menu_widgets.h"
 #include "client/ui/menus.h"
 #include "client/ui/text.h"
+#include "shared/core/civil_date.h"
 #include "shared/game/absorb.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
@@ -373,6 +375,18 @@ bool AbsorbPanel::render(MenuContext& ctx) {
                       staged_.end());
     }
 
+    // The allowance follows the actual level, even while the bar is still
+    // animating an earlier level. Keep only the petals that can earn XP.
+    const SelfState& self = ctx.net.view().self();
+    const bool live = self.maxHealth > 0.0 && !ctx.net.controllingFlower();
+    const double untilReset = profile.absorbResetAtMillis - renderClockMillis();
+    const AbsorbUsage usage = untilReset > 0 ? profile.absorbUsage : AbsorbUsage{};
+    const double remaining = usage.remaining(live ? self.level : profile.level);
+    const double available = absorbPayout(remaining, profile.skills);
+    const double baseXp = waiting_ ? 0 : capAbsorbStacks(staged_, available > 0 ? remaining : 0);
+    const double payout = absorbPayout(baseXp, profile.skills);
+    const bool full = available == 0 || baseXp >= remaining;
+
     const SlotCardLayout card =
         drawSlotCard(canvas, ctx.bounds, kAbsorbSkin, "Absorb", "Absorb", mouse);
     const Rect panel = card.panel;
@@ -479,7 +493,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     const double rim = kButtonBorder * 0.5;
     const Rect buttonHit{button.x - rim, button.y - rim, button.w + kButtonBorder,
                          button.h + kButtonBorder};
-    const bool usable = !staged_.empty() && !waiting_;
+    const bool usable = payout > 0;
     const bool overButton = usable && buttonHit.contains(mouse);
     drawFlorrButton(canvas, button, usable ? kButtonFace : kButtonIdleFace, kButtonBorder,
                     kButtonRadius, overButton, overButton && mouseDown);
@@ -490,8 +504,6 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     // The level the flower is playing at -- the body's, live, in the world, or
     // the account's on the title screen -- and never a flower this client is
     // only steering for somebody else.
-    const SelfState& self = ctx.net.view().self();
-    const bool live = self.maxHealth > 0.0 && !ctx.net.controllingFlower();
     const double barLeft = centreX - kBarHalf;
     const double barRight = centreX + kBarHalf;
     const double barY = panel.y + kBarY;
@@ -503,11 +515,8 @@ bool AbsorbPanel::render(MenuContext& ctx) {
 
     // What the staged petals would grant, priced exactly as the server will
     // price it, and eased in from the fill and back out to it.
-    double units = 0.0;
-    for (const Staged& s : staged_)
-        units += static_cast<double>(s.count) * absorbUnits(s.rarity);
-    if (!staged_.empty()) {
-        const double target = absorbXpTotal(units, profile.skills) / need + barFill_;
+    if (payout > 0) {
+        const double target = payout / need + barFill_;
         if (previewShown_) {
             preview_ += (target - preview_) * settle(0.8, dtMs);
         } else {
@@ -523,13 +532,11 @@ bool AbsorbPanel::render(MenuContext& ctx) {
 
     const double length = barRight - barLeft;
     barStroke(canvas, barLeft, barRight, barY, kBarTrackWidth, kBarTrack, 1.0);
-    double plus = 0.0;
     if (previewShown_) {
         const double reach = clamp(preview_, 0.0, 1.0);
         const double ramp = clamp(reach * kBarRamp, 0.0, 1.0);
         barStroke(canvas, barLeft, barLeft + reach * length, barY, ramp * kBarPreviewWidth, kBarPreview,
                   ramp);
-        plus = (preview_ - barFill_) * need;
     }
     if (barFlash_) {
         // The level just filled: the whole bar, swelling as it fades.
@@ -546,23 +553,48 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     outlinedText(canvas, "Next level: +1 TP", barRight,
                  barY - kBarTrackWidth * 0.5 - 1.0 - kNextSize * kLineHeight * 0.5,
                  panelLabel(kNextSize, Align::Right, Baseline::Middle), 1.0);
-    if (plus >= 0.5) {
-        outlinedText(canvas, "+" + florrShort(plus) + " XP", barRight, barY,
+    double labelWidth = length;
+    if (payout > 0) {
+        const std::string gain = "+" + florrShort(payout) + " XP";
+        labelWidth -= 2.0 * (measure(gain, kLevelSize) + 6.0);
+        outlinedText(canvas, gain, barRight, barY,
                      panelLabel(kLevelSize, Align::Right, Baseline::Middle), 1.0);
     }
-    outlinedText(canvas, levelLine(barLevel_, barFill_ * need, need, length), centreX, barY,
+    outlinedText(canvas, levelLine(barLevel_, barFill_ * need, need, labelWidth), centreX, barY,
                  panelLabel(kLevelSize, Align::Centre, Baseline::Middle), 1.0);
     sparks_.drawGrains(canvas, dtMs);
 
     // --- the lines ---------------------------------------------------------------
-    outlinedText(canvas, "Absorb petals to gain XP", centreX, panel.y + kLine1Y,
+    std::string allowance = "Daily Absorb limit reached";
+    if (available > 0) {
+        const std::string left = remaining < 1000 && remaining != std::floor(remaining)
+                                     ? fixedDecimals(remaining, 2)
+                                     : withSeparators(std::floor(remaining));
+        allowance = left + " base XP left today";
+        if (absorbXpScale(profile.skills) > 1)
+            allowance += "  •  " + withSeparators(available) + " XP with talent";
+    }
+    if (profile.absorbResetAtMillis > 0) {
+        // A panel left open past midnight may still have yesterday's profile.
+        const double left =
+            untilReset > 0 ? untilReset : kUtcDayMillis + std::fmod(untilReset, kUtcDayMillis);
+        const int hours = static_cast<int>(std::ceil(left / 3600000.0));
+        allowance += "  •  Resetting in " + std::to_string(hours) + (hours == 1 ? " hour" : " hours");
+    }
+    outlinedText(canvas, allowance, centreX, panel.y + kLine1Y,
                  panelLabel(kLineSize, Align::Centre, Baseline::Middle), 1.0);
     // A refusal says why where the warning stands, for as long as it is news.
     const bool refused = !refusal_.empty() && nowMs < refusalUntil_;
     TextStyle second = panelLabel(kLineSize, Align::Centre, Baseline::Middle);
     if (refused) second.fill = kSlotCardRefusalInk;
-    outlinedText(canvas, refused ? refusal_ : "WARNING: The petals will be destroyed in the process",
-                 centreX, panel.y + kLine2Y, second, 1.0);
+    const char* hint = "Absorb will destroy the selected petals.";
+    if (staged_.empty())
+        hint = "The daily cap is half a level or 50 Eternal petals before talent bonuses.";
+    else if (!waiting_ && payout == 0)
+        hint = "Add more petals to earn at least 1 XP.";
+    else if (full)
+        hint = "Absorb destroys the selected petals. Only base XP counts toward the limit.";
+    outlinedText(canvas, refused ? refusal_ : hint, centreX, panel.y + kLine2Y, second, 1.0);
 
     // --- the grid ----------------------------------------------------------------
     SlotCardLayout list = card;
@@ -579,7 +611,8 @@ bool AbsorbPanel::render(MenuContext& ctx) {
             // What is staged has left the stack as far as the player can see.
             const std::uint32_t inSlot = staged(petalIndex, rarity);
             cell.count = owned > inSlot ? owned - inSlot : 0;
-            cell.greyed = !knownPetal(petalIndex) || !absorbable(content().petal(petalIndex), rarity);
+            cell.greyed = full || !knownPetal(petalIndex) ||
+                          !absorbable(content().petal(petalIndex), rarity);
             if (cell.count > 1) cell.badge = "x" + stackCountText(cell.count);
             return cell;
         });
@@ -592,7 +625,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
             mouseDown && hovered && hovered->petalIndex == heldPetal_ && hovered->rarity == heldRarity_;
         if (!still) {
             heldPetal_ = kNoPetal;
-        } else if (!waiting_ && nowMs >= heldNextMs_) {
+        } else if (!waiting_ && !full && nowMs >= heldNextMs_) {
             stage(profile, heldPetal_, heldRarity_, heldStep_);
             const double next = std::floor(static_cast<double>(heldStep_) * kHoldGrowth + 1.0);
             heldStep_ =
@@ -632,7 +665,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
                       staged_.end());
         return true;
     }
-    if (hovered) {
+    if (hovered && !full) {
         stage(profile, hovered->petalIndex, hovered->rarity, ctx.window.shiftHeld() ? UINT32_MAX : 1u);
         heldPetal_ = hovered->petalIndex;
         heldRarity_ = hovered->rarity;

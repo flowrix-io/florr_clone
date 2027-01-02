@@ -18,6 +18,7 @@
 
 #include "server/game_server_internal.h"
 #include "server/systems/combat.h"
+#include "shared/core/civil_date.h"
 #include "shared/ecs/components/lifecycle.h"
 #include "shared/game/shop.h"
 #include "server/systems/npcs.h"
@@ -585,9 +586,7 @@ void GameServer::handleAbsorb(Session& session, net::Connection& connection, Byt
 
     // All or nothing: every stack is checked before any is taken, so a
     // request one petal short destroys none of the others.
-    PlayerRecord& record = liveRecord(session);
-    double units = 0.0;
-    std::int64_t absorbed = 0;
+    const PlayerRecord& bag = viewRecord(session);
     for (const Stack& stack : stacks) {
         if (stack.petalIndex >= content().petalCount() || stack.count <= 0 ||
             stack.count > kMaxStackCount) {
@@ -599,44 +598,65 @@ void GameServer::handleAbsorb(Session& session, net::Connection& connection, Byt
             reply(false, 0, 0, petal.name + " cannot be absorbed.");
             return;
         }
-        if (record.itemCount(stack.rarity, inventoryKey(stack.petalIndex)) < stack.count) {
+        if (bag.itemCount(stack.rarity, inventoryKey(stack.petalIndex)) < stack.count) {
             reply(false, 0, 0, "You don't have enough " + petal.name + ".");
             resyncProfile(session, connection);
             return;
         }
-        units += static_cast<double>(stack.count) * absorbUnits(stack.rarity);
-        absorbed += stack.count;
-    }
-    for (const Stack& stack : stacks) {
-        takeFromInventory(record, stack.petalIndex, stack.rarity, static_cast<int>(stack.count));
     }
 
-    // Priced by the tree the flower is playing on -- the maze's in the maze,
-    // the arena run's (which buys nothing) in the ring -- which is the tree
-    // the Profile shows, so the "+N XP" the window printed is what lands.
+    // Price the active track, but charge the account even in the arena.
+    // Custom runs are the exception: their XP never reaches the account.
     const bool onMazeTrack = session.playingIn(Realm::Maze);
-    const double xp = absorbXpTotal(units, onMazeTrack ? record.mazeSkills : record.skills);
-    PlayerRecord& account = database_.progress(session.userId);
+    const SkillSet& skills = onMazeTrack ? bag.mazeSkills : bag.skills;
+    PlayerProgress* live = session.playing() && world_.isAlive(session.entity)
+                               ? world_.tryGet<PlayerProgress>(session.entity)
+                               : nullptr;
+    const int level = live ? live->level : levelFromTotalXp(bag.totalXp).level;
+    const auto today = utcDayNumber(database_.nowMillis());
+    const PlayerRecord* account = database_.findProgress(session.userId);
+    const PlayerRecord& owner = session.customRun || !account ? bag : *account;
+    const AbsorbUsage usage = owner.absorbedOn(today);
+    const double remaining = usage.remaining(level);
+    if (absorbPayout(remaining, skills) == 0) {
+        reply(false, 0, 0, "You have no Absorb XP left today.");
+        sendProfile(session, connection);
+        return;
+    }
+    const double baseXp = capAbsorbStacks(stacks, remaining);
+    const double xp = absorbPayout(baseXp, skills);
+    if (xp == 0) {
+        reply(false, 0, 0, "Add more petals to earn at least 1 XP.");
+        return;
+    }
+
+    PlayerRecord& record = liveRecord(session);
+    std::int64_t absorbed = 0;
+    for (const Stack& stack : stacks) {
+        takeFromInventory(record, stack.petalIndex, stack.rarity, static_cast<int>(stack.count));
+        absorbed += stack.count;
+    }
+    PlayerRecord& progress =
+        session.arena && !session.customRun ? database_.progress(session.userId) : record;
+    progress.absorbDay = today;
+    progress.absorbUsage = {usage.limitLevel(level), usage.baseXp + baseXp};
+
     // Onto the body whenever there is one, as a kill's XP is: it is the XP
     // authority while it exists, and the record is brought level with it
     // straight after so the Profile below already shows the new level. A
     // living flower levels up on the spot -- health and body damage -- and a
     // corpse simply holds the XP until the respawn reads it back out of the
     // record. With no body at all the account's own track takes it.
-    const bool hasBody = session.playing() && world_.isAlive(session.entity) &&
-                         world_.has<PlayerProgress>(session.entity);
-    if (xp > 0.0) {
-        if (hasBody && !world_.has<Dead>(session.entity)) {
-            CombatSystem::grantXp(world_, session.entity, xp);
-            persistPlayer(session);
-        } else if (hasBody) {
-            PlayerProgress& progress = world_.get<PlayerProgress>(session.entity);
-            progress.totalXp += xp;
-            progress.level = levelFromTotalXp(progress.totalXp).level;
-            persistPlayer(session);
+    if (live) {
+        if (world_.has<Dead>(session.entity)) {
+            live->totalXp += xp;
+            live->level = levelFromTotalXp(live->totalXp).level;
         } else {
-            account.totalXp += xp;
+            CombatSystem::grantXp(world_, session.entity, xp);
         }
+        persistPlayer(session);
+    } else {
+        progress.totalXp += xp;
     }
     database_.markDirty();
 

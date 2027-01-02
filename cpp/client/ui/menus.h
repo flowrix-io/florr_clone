@@ -102,10 +102,6 @@ enum class MenuId : std::uint8_t {
     /// Friends and the block list. On the top strip beside the guild's; its
     /// key is unbound and not rebindable.
     Friends,
-    /// This week's top Apex killers and damage dealers, reset every Friday
-    /// 12:00 AM US Central. On the top strip beside the leaderboard; its key
-    /// is unbound by default.
-    WeeklyBoard,
     Count,
 };
 
@@ -202,11 +198,11 @@ inline constexpr int kLoadoutTrashSlot = kLoadoutBarSlots;
 /// The link the Discord button opens.
 inline constexpr const char* kDiscordInvite = "https://discord.gg/mDQRVWeEq5";
 
-/// Slots in the icon strip: thirteen across the top-left corner, three down the
+/// Slots in the icon strip: fifteen across the top-left corner, three down the
 /// bottom-left one. Not every one is shown at once -- see drawIconStrip -- and
 /// two of the top row open no panel (Discord is a link and exit leaves the
 /// game), so this is not `kMenuCount`.
-inline constexpr int kStripSlotCount = 19;
+inline constexpr int kStripSlotCount = 18;
 
 /// The range ClientSettings::zoom is held to, and how far one press of a zoom
 /// key moves it. The step is the browser's own ZOOM_STEP; the range is this
@@ -1753,8 +1749,7 @@ class SkinsPanel {
     static Rect bounds(int viewWidth, int viewHeight);
 };
 
-/// Account rankings, straight from the server, and for an admin the poll
-/// history beside them.
+/// Lifetime XP and this week's Apex kills and damage. Admins also see poll history.
 class LeaderboardPanel {
   public:
     // Render the leaderboard panel.
@@ -1771,35 +1766,24 @@ class LeaderboardPanel {
     static Rect bounds(int viewWidth, int viewHeight);
 
   private:
+    enum class Tab { Players, Weekly, Polls };
+    Tab tab_ = Tab::Players;
+    bool playersRequested_ = false;
+    bool weeklyRequested_ = false;
+
     ui::Scroller scroll_;
-    bool requested_ = false;
-    /// The admin-only Polls tab (renderPollResults) rather than the board.
-    /// Anyone else never sees the tab row and always gets the board.
-    bool showPolls_ = false;
-};
+    struct {
+        bool active = false;
+        double anchorY = 0;
+        double anchorScroll = 0;
+    } barDrag_;
 
-/// This week's board: the top Apex killers and the top damage dealers, side
-/// by side, with the time left until Friday's reset. menu_leaderboard.cpp.
-class WeeklyBoardPanel {
-  public:
-    // Render the weekly board panel.
-    // Time O(rows * bytes + T), space O(bytes + S).
-    bool render(MenuContext&);
-    // Reset the weekly board panel.
-    // Time O(1), space O(1).
-    void reset();
-    // Get the preferred width.
-    // Time O(1), space O(1).
-    static double preferredWidth();
-    // Find the bounds of the weekly board panel.
-    // Time O(1), space O(1).
-    static Rect bounds(int viewWidth, int viewHeight);
+    /// Keep the countdown running across tab changes.
+    std::uint32_t weeklySerial_ = 0;
+    double weeklyResetAt_ = 0;
 
-  private:
-    bool requested_ = false;
-    /// The answer the countdown runs from, and the frame time it arrived.
-    std::uint32_t seenSerial_ = 0;
-    double receivedAt_ = 0;
+    void renderPlayers(MenuContext&, Rect body);
+    void renderWeekly(MenuContext&, Rect body, double millisLeft);
 };
 
 /// Display switches, camera zoom and the menu keys.
@@ -2906,7 +2890,6 @@ class MenuSystem {
     ShopPanel shop_;
     SkinsPanel skins_;
     LeaderboardPanel leaderboard_;
-    WeeklyBoardPanel weekly_;
     SettingsPanel settings_panel_;
     ChangelogPanel changelog_;
     AccountPanel account_;

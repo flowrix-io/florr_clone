@@ -24,7 +24,7 @@ using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
 inline constexpr std::uint16_t kProtocolVersion =
-    146; // Jellyfish windup, shockwave and loadout disable time.
+    148; // Daily Absorb usage in fractional base XP and reset time in kProfileWaits.
 
 /// The client transcript, sign-in backlog and server's per-recipient list of
 /// deletable messages share a limit. Super spawn/kill lines have their own cap.
@@ -239,8 +239,8 @@ enum class ClientMessage : std::uint8_t {
                             ///< all or nothing. (Version 55.)
     Absorb,                 ///< u16 stackCount, { u16 itemType, u8 rarity, u32 count }*
                             ///< -- the craft window's Absorb side: every staged
-                            ///< stack in ONE request, destroyed for XP
-                            ///< (shared/game/absorb.h). All or nothing: one stack
+                            ///< stack in ONE request. Only petals up to the daily
+                            ///< XP limit are taken (shared/game/absorb.h). One stack
                             ///< the bag cannot cover, or that may not be absorbed,
                             ///< refuses the lot. Anywhere, in or out of the world.
                             ///< (Version 58.)
@@ -855,6 +855,8 @@ enum ProfileSection : std::uint8_t {
     kProfileSkills = 1u << 2,
     /// u32 milliseconds until the account may craft at an oracle again (0
     /// when it may now), u32 the same until it may trade at a trader.
+    /// Then u16 Absorb limit level (0 if unused), f64 base XP absorbed today,
+    /// u32 milliseconds until the next UTC midnight.
     kProfileWaits = 1u << 3,
     /// The saved loadouts (loadoutPresetName), only those that exist: u8
     /// count, { u8 preset, u8 slotCount, { u16 itemType, u8 rarity }* }*.

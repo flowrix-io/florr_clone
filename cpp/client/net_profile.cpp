@@ -53,6 +53,9 @@ void readProfileSection(ByteReader& reader, std::uint8_t section, Profile& profi
         case net::kProfileWaits:
             profile.oracleCooldownMillis = reader.u32();
             profile.traderCooldownMillis = reader.u32();
+            profile.absorbUsage.level = reader.u16();
+            profile.absorbUsage.baseXp = reader.f64();
+            profile.absorbResetAtMillis = renderClockMillis() + reader.u32();
             break;
         case net::kProfilePresets: {
             for (std::vector<Profile::Slot>& preset : profile.presets)
@@ -176,6 +179,8 @@ void NetClient::handleProfileDelta(ByteReader& reader) {
     if (sections & net::kProfileWaits) {
         profile_.oracleCooldownMillis = head.oracleCooldownMillis;
         profile_.traderCooldownMillis = head.traderCooldownMillis;
+        profile_.absorbUsage = head.absorbUsage;
+        profile_.absorbResetAtMillis = head.absorbResetAtMillis;
         oracleReadyAtMillis_ = renderClockMillis() + static_cast<double>(profile_.oracleCooldownMillis);
         traderReadyAtMillis_ = renderClockMillis() + static_cast<double>(profile_.traderCooldownMillis);
     }

@@ -23,6 +23,7 @@
 #include "server/chat_moderation.h"
 #include "server/crypto.h"
 #include "shared/core/json.h"
+#include "shared/game/absorb.h"
 #include "shared/game/rarity.h"
 #include "shared/game/skills.h"
 #include "shared/game/skin_format.h"
@@ -110,6 +111,11 @@ struct PlayerRecord {
     /// "YYYY-MM-DD" in UTC. A date string rather than a timestamp because the
     /// reward is per calendar day, and comparing days is what the rule is.
     std::string lastStreakDate;
+    std::int64_t absorbDay = 0; ///< UTC day of the last successful Absorb.
+    AbsorbUsage absorbUsage;
+    AbsorbUsage absorbedOn(std::int64_t day) const {
+        return day == absorbDay ? absorbUsage : AbsorbUsage{};
+    }
     LogoutSpot logoutSpot;
     std::uint32_t renderFlags = 0;
     std::string equippedSkinId;

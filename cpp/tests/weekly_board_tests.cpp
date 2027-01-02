@@ -7,6 +7,10 @@
 #include <chrono>
 #include <string>
 
+#include <SDL.h>
+
+#include "client/ui/menus.h"
+#include "render_rig.h"
 #include "server_harness.h"
 #include "shared/game/weekly_board.h"
 #include "test_data.h"
@@ -86,4 +90,79 @@ TEST(the_weekly_board_ranks_this_week_only_and_leaves_staff_off) {
     }
     // Under a week to go, and never nothing.
     CHECK(board.resetInMillis > 0.0 && board.resetInMillis <= 7.0 * 86400000.0);
+}
+
+// A regular player can switch boards in one card. Switching back reuses the
+// rows already loaded, while Refresh requests only the visible ranking.
+TEST(the_leaderboard_loads_and_refreshes_the_weekly_tab_on_demand) {
+    Harness h("leaderboard-tabs", [](const std::string& path) {
+        seedUser(path, "viewer", "password7");
+    }, dataDir(), 0);
+    CHECK(h.ready);
+    if (!h.ready) return;
+    NetClient client;
+    CHECK(loginAs(h, client, "viewer", "password7"));
+    CHECK(fontsReady());
+
+    // Exercise the same pointer hit tests as the game, without a visible window.
+    SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
+    Window window;
+    std::string error;
+    CHECK(window.open(1280, 900, "Leaderboard", error, false));
+    if (!window.isOpen()) return;
+    SpriteCache sprites;
+    WorldRenderer renderer;
+    MenuSystem menus;
+    const Rect card = LeaderboardPanel::bounds(window.width(), window.height());
+    double time = 0;
+    const auto draw = [&] {
+        CHECK(window.pump());
+        time += 0.5;
+        menus.render(window.canvas(), window, client, sprites, renderer, time, 0.5);
+    };
+    const auto click = [&](int x, int y) {
+        SDL_Event motion{};
+        motion.type = SDL_MOUSEMOTION;
+        motion.motion.x = static_cast<int>(card.x) + x;
+        motion.motion.y = static_cast<int>(card.y) + y;
+        CHECK(SDL_PushEvent(&motion) == 1);
+        for (auto type : {SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP}) {
+            SDL_Event event{};
+            event.type = type;
+            event.button.button = SDL_BUTTON_LEFT;
+            event.button.x = motion.motion.x;
+            event.button.y = motion.motion.y;
+            CHECK(SDL_PushEvent(&event) == 1);
+            draw();
+        }
+        CHECK(menus.open() == MenuId::Leaderboard);
+    };
+    const auto waitForRows = [&] {
+        CHECK(h.stepUntil({&client}, [&] {
+            return !client.leaderboardPending() && !client.weeklyBoardPending();
+        }));
+    };
+
+    menus.toggle(MenuId::Leaderboard);
+    draw();
+    draw(); // Let the card slide into place.
+    CHECK(client.leaderboardPending() && !client.weeklyBoardPending());
+    waitForRows();
+    click(155, 63); // Weekly
+    CHECK(client.weeklyBoardPending() && !client.leaderboardPending());
+    waitForRows();
+    click(60, 63); // Players
+    CHECK(!client.leaderboardPending() && !client.weeklyBoardPending());
+    click(400, 30); // Refresh
+    CHECK(client.leaderboardPending() && !client.weeklyBoardPending());
+    waitForRows();
+    click(155, 63);
+    CHECK(!client.weeklyBoardPending());
+    click(400, 30);
+    CHECK(client.weeklyBoardPending() && !client.leaderboardPending());
+    waitForRows();
+    menus.close();
+    menus.toggle(MenuId::Leaderboard);
+    draw();
+    CHECK(client.leaderboardPending() && !client.weeklyBoardPending());
 }

@@ -19,6 +19,7 @@
 #include "client/boost_view.h"
 #include "client/inventory.h"
 #include "client/world_view.h"
+#include "shared/game/absorb.h"
 #include "shared/game/checkpoints.h"
 #include "shared/game/config.h"
 #include "shared/game/skin_format.h"
@@ -107,6 +108,8 @@ struct Profile {
     std::uint32_t oracleCooldownMillis = 0;
     /// The same for the account's next trade at a trader.
     std::uint32_t traderCooldownMillis = 0;
+    AbsorbUsage absorbUsage;
+    double absorbResetAtMillis = 0; ///< On renderClockMillis().
     /// Kills per mob and tier, flattened as `mobIndex * kRarityCount + tier`.
     /// A dense grid rather than a map: the gallery reads every cell of it once
     /// per frame, and there are only a few hundred.
@@ -1036,8 +1039,8 @@ class NetClient : public net::TransportHandler {
         Rarity rarity = Rarity::Common;
         std::uint32_t count = 0;
     };
-    /// Destroys every one of `stacks` for XP, in one request (shared/game/
-    /// absorb.h prices it). The answer lands in absorbOutcome().
+    /// Exchanges petals in order up to the daily XP limit. The answer
+    /// lands in absorbOutcome().
     /// Request petal absorption.
     /// Time O(stacks + bytes + frames), space O(bytes).
     void requestAbsorb(const std::vector<AbsorbStack>& stacks);

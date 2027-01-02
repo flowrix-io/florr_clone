@@ -100,7 +100,6 @@ const std::array<MenuMeta, kMenuCount> kMenus = {{
     {"Achievements", Key::Unknown},
     {"Admin Log", Key::Unknown},
     {"Friends", Key::Unknown},
-    {"Weekly Leaderboard", Key::Unknown},
 }};
 
 /// Every rebindable action, indexed by ControlAction, in the browser's
@@ -1117,9 +1116,6 @@ void MenuSystem::toggle(MenuId id) {
         case MenuId::Leaderboard:
             leaderboard_.reset();
             break;
-        case MenuId::WeeklyBoard:
-            weekly_.reset();
-            break;
         case MenuId::Settings:
             settings_panel_.reset();
             break;
@@ -1406,12 +1402,6 @@ Rect SkinsPanel::bounds(int w, int h) {
 Rect LeaderboardPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), 500.0, kMenuCornerY, w, h);
 }
-/// The weekly board is the leaderboard's size, in the same corner.
-/// Find the bounds of the weekly board panel.
-/// Time O(1), space O(1).
-Rect WeeklyBoardPanel::bounds(int w, int h) {
-    return cornerPanel(preferredWidth(), 500.0, kMenuCornerY, w, h);
-}
 /// Achievements is a corner overlay too, beside the leaderboard and the
 /// notifications it is drawn like.
 /// Find the bounds of the achievements panel.
@@ -1481,8 +1471,6 @@ Rect MenuSystem::panelBounds(MenuId id, int viewWidth, int viewHeight) {
             return SkinsPanel::bounds(viewWidth, viewHeight);
         case MenuId::Leaderboard:
             return LeaderboardPanel::bounds(viewWidth, viewHeight);
-        case MenuId::WeeklyBoard:
-            return WeeklyBoardPanel::bounds(viewWidth, viewHeight);
         case MenuId::Settings:
             return SettingsPanel::bounds(viewWidth, viewHeight);
         case MenuId::Changelog:
@@ -1547,8 +1535,7 @@ const std::array<MenuSystem::StripSlot, kStripSlotCount>& MenuSystem::strip() {
         {MenuId::Settings, A::OpenMenu, "settings", true, 0xB3B3B3u},
         {MenuId::Changelog, A::OpenMenu, "changelog", true, 0x00DB3Eu},
         {MenuId::Notifications, A::OpenMenu, "notifications", true, 0x4A90E2u},
-        {MenuId::Leaderboard, A::OpenMenu, "leaderboard", true, 0xE8A023u},
-        {MenuId::WeeklyBoard, A::OpenMenu, "weekly", true, 0xD9622Bu},
+        {MenuId::Leaderboard, A::OpenMenu, "leaderboard", true, kLeaderboardSkin.fill},
         {MenuId::Achievements, A::OpenMenu, "achievements", true, kAchievementsSkin.fill},
         {MenuId::Guild, A::OpenMenu, "guild", true, 0x27DADEu},
         {MenuId::Friends, A::OpenMenu, "friends", true, kFriendsSkin.fill},
@@ -3675,9 +3662,6 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
             break;
         case MenuId::Leaderboard:
             keepOpen = leaderboard_.render(ctx);
-            break;
-        case MenuId::WeeklyBoard:
-            keepOpen = weekly_.render(ctx);
             break;
         case MenuId::Settings:
             keepOpen = settings_panel_.render(ctx);

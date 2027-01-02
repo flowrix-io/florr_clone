@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "server/game_server_internal.h"
+#include "shared/core/civil_date.h"
 #include "shared/game/config.h"
 #include "shared/game/skills.h"
 
@@ -384,10 +385,20 @@ void GameServer::gatherProfile(Session& session, ProfileParts& parts) {
     const double tradeWait = traderWaitMillis(session.userId);
     parts.waits.u32(static_cast<std::uint32_t>(clamp<double>(std::ceil(tradeWait), 0.0, 4294967295.0)));
 
+    // The arena has a temporary bag, but XP and the daily allowance belong
+    // to the account. Custom runs keep their own progress.
+    const PlayerRecord* account = database_.findProgress(session.userId);
+    const auto now = database_.nowMillis();
+    const auto day = utcDayNumber(now);
+    const PlayerRecord& owner = session.customRun || !account ? record : *account;
+    const AbsorbUsage usage = owner.absorbedOn(day);
+    parts.waits.u16(static_cast<std::uint16_t>(usage.level));
+    parts.waits.f64(usage.baseXp);
+    parts.waits.u32(static_cast<std::uint32_t>((day + 1) * kUtcDayMillis - now));
+
     // The saved loadouts, for the row the bar shows while K or L is held --
     // only the ones that exist. The ACCOUNT's, even from inside an arena run:
     // presets are never the run's.
-    const PlayerRecord* account = database_.findProgress(session.userId);
     std::vector<std::pair<int, const std::vector<std::optional<StoredItem>>*>> presets;
     if (account != nullptr) {
         for (const auto& [name, slots] : account->loadoutPresets) {

@@ -4,11 +4,14 @@
 #include "test.h"
 
 #include "server_harness.h"
+#include "shared/core/civil_date.h"
 #include "shared/game/absorb.h"
 #include "shared/ecs/components/combat.h"
 #include "shared/ecs/components/player.h"
 #include "shared/ecs/world.h"
 #include "shared/game/constants.h"
+
+#include <optional>
 
 using namespace flix;
 using flix::testsupport::awaitProfile;
@@ -26,16 +29,19 @@ using flix::testsupport::seedUser;
 
 namespace {
 
-/// Seeds an account's Absorption talent, for the cases about the multiplier.
-/// Set up the absorbing.
-/// Time O(T), space O(S) (including load() and findUser()).
-void seedAbsorbing(const std::string& path, const std::string& username, Rarity tier) {
+std::int64_t wallMillis;
+
+void seedProgress(const std::string& path, int level, double into = 0,
+                  std::optional<Rarity> talent = std::nullopt) {
     Database db;
     std::string error;
     db.load(path, error);
-    const Account* account = db.findUser(username);
+    const Account* account = db.findUser("eater");
     if (account == nullptr) return;
-    db.progress(account->id).skills.set(SkillId::Absorbing, rarityIndex(tier));
+    PlayerRecord& record = db.progress(account->id);
+    record.totalXp = into;
+    for (int i = 1; i < level; ++i) record.totalXp += xpForNextLevel(i);
+    if (talent) record.skills.set(SkillId::Absorbing, rarityIndex(*talent));
     db.markDirty();
     db.save();
 }
@@ -90,6 +96,32 @@ TEST(a_request_is_floored_once_so_fractions_add_up) {
     CHECK_EQ(absorbXpTotal(absorbUnits(Rarity::Rare), apex), 8.0);
 }
 
+TEST(absorb_preview_keeps_only_the_petals_needed_for_the_remaining_xp) {
+    std::vector<NetClient::AbsorbStack> stacks{{0, Rarity::Eternal, 55}};
+    const double base = capAbsorbStacks(stacks, dailyAbsorbXpLimit(240));
+    CHECK_EQ(absorbPayout(base, SkillSet{}), 264492640);
+    CHECK_EQ(stacks.front().count, 50u);
+
+    AbsorbUsage daily;
+    for (int i = 0; i < 49; ++i) {
+        stacks = {{0, Rarity::Eternal, 1}};
+        daily.baseXp += capAbsorbStacks(stacks, daily.remaining(240));
+    }
+    stacks = {{0, Rarity::Eternal, 2}};
+    daily.baseXp += capAbsorbStacks(stacks, daily.remaining(240));
+    CHECK_EQ(stacks.front().count, 1u);
+    CHECK_EQ(daily.remaining(240), 0.0);
+
+    // The uncommon fraction counts towards the same point as the commons.
+    stacks = {{0, Rarity::Uncommon, 1}, {1, Rarity::Common, kMaxStackCount},
+              {2, Rarity::Apex, 1}};
+    CHECK_EQ(capAbsorbStacks(stacks, 1), 1);
+    CHECK_EQ(stacks.size(), 2u);
+    CHECK_EQ(stacks.back().count, 162u);
+    CHECK_EQ(capAbsorbStacks(stacks, 0), 0);
+    CHECK(stacks.empty());
+}
+
 // Check that the basic and universals cannot be absorbed.
 // Time O(bytes), space O(1).
 TEST(the_basic_and_universals_cannot_be_absorbed) {
@@ -114,6 +146,7 @@ TEST(absorbing_on_the_title_screen_pays_the_account) {
         seedStack(path, "eater", "petal_rose", Rarity::Rare, 10);
         seedStack(path, "eater", "petal_light", Rarity::Epic, 3);
         seedStack(path, "eater", "petal_light", Rarity::Common, 100);
+        seedProgress(path, 23); // Half of this level allows the full 36 XP.
     });
     if (!h.ready) { CHECK(false); return; }
     const std::uint16_t rose = content().petalIndex("rose");
@@ -157,6 +190,7 @@ TEST(an_absorb_short_of_one_stack_takes_nothing) {
         seedStack(path, "eater", "petal_light", Rarity::Epic, 3);
         seedStack(path, "eater", "petal_basic", Rarity::Rare, 5);
         seedStack(path, "eater", "petal_rose", Rarity::Universal, 1);
+        seedStack(path, "eater", "petal_rose", Rarity::Common, 1);
     });
     if (!h.ready) { CHECK(false); return; }
     const std::uint16_t rose = content().petalIndex("rose");
@@ -190,6 +224,10 @@ TEST(an_absorb_short_of_one_stack_takes_nothing) {
     CHECK(!outcome.success);
     CHECK(absorb(h, client, {{rose, Rarity::Universal, 1}}, outcome));
     CHECK(!outcome.success);
+    // A selection that pays less than one XP cannot destroy a petal.
+    CHECK(absorb(h, client, {{rose, Rarity::Common, 1}}, outcome));
+    CHECK(!outcome.success);
+    CHECK_EQ(outcome.absorbed, 0u);
 
     h.step(10, {&client});
     const Profile& p = client.profile();
@@ -197,6 +235,8 @@ TEST(an_absorb_short_of_one_stack_takes_nothing) {
     CHECK_EQ(p.stackCount(light, Rarity::Epic), 3u);
     CHECK_EQ(p.stackCount(basic, Rarity::Rare), 5u);
     CHECK_EQ(p.stackCount(rose, Rarity::Universal), 1u);
+    CHECK_EQ(p.stackCount(rose, Rarity::Common), 1u);
+    CHECK_EQ(p.absorbUsage.baseXp, 0);
     CHECK_EQ(p.totalXp, before);
 }
 
@@ -208,7 +248,7 @@ TEST(the_absorption_talent_multiplies_what_absorbing_pays) {
     Harness h("absorb-talent", [](const std::string& path) {
         seedUser(path, "eater", "password7");
         seedStack(path, "eater", "petal_rose", Rarity::Rare, 50);
-        seedAbsorbing(path, "eater", Rarity::Legendary);
+        seedProgress(path, 40, 0, Rarity::Legendary);
     });
     if (!h.ready) { CHECK(false); return; }
     const std::uint16_t rose = content().petalIndex("rose");
@@ -225,6 +265,9 @@ TEST(the_absorption_talent_multiplies_what_absorbing_pays) {
     CHECK(absorb(h, client, {{rose, Rarity::Rare, 50}}, outcome));
     CHECK(outcome.success);
     CHECK_EQ(outcome.xpGained, 126.0);
+    CHECK(awaitProfile(h, client, [](const Profile& p) {
+        return p.absorbUsage.baseXp == 50 && p.absorbUsage.remaining(p.level) == 100;
+    }));
 }
 
 // Check that absorbing in the world levels the flower up on the spot.
@@ -237,6 +280,7 @@ TEST(absorbing_in_the_world_levels_the_flower_up_on_the_spot) {
         [](const std::string& path) {
             seedUser(path, "eater", "password7");
             seedStack(path, "eater", "petal_rose", Rarity::Legendary, 2);
+            seedProgress(path, 54, xpForNextLevel(54) - 100);
         },
         dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
@@ -277,4 +321,144 @@ TEST(absorbing_in_the_world_levels_the_flower_up_on_the_spot) {
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.totalXp == before + 348.0 && p.stackCount(rose, Rarity::Legendary) == 0u;
     }));
+}
+
+TEST(absorb_daily_limit_survives_level_up_relogin_and_resets_at_utc_midnight) {
+    Harness h("absorb-daily", [](const std::string& path) {
+        seedUser(path, "eater", "password7");
+        seedStack(path, "eater", "petal_rose", Rarity::Rare, 30);
+        seedStack(path, "eater", "petal_light", Rarity::Epic, 2);
+        seedProgress(path, 1, 12);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    const auto rose = content().petalIndex("rose");
+    const auto light = content().petalIndex("light");
+    const auto day = utcDayNumber(h.server.database().nowMillis());
+    const auto midnight = (day + 1) * kUtcDayMillis;
+    wallMillis = midnight - 60000;
+    testsupport::GameServerPeer::setDatabaseClock(h.server, [] { return wallMillis; });
+
+    NetClient first;
+    CHECK(loginAs(h, first, "eater", "password7"));
+    CHECK_EQ(dailyAbsorbXpLimit(1), 7);
+    AbsorbOutcome outcome;
+    CHECK(absorb(h, first, {{rose, Rarity::Rare, 4}}, outcome));
+    CHECK(outcome.success);
+    CHECK_EQ(outcome.xpGained, 4.0);
+    CHECK(awaitProfile(h, first, [](const Profile& p) {
+        return p.level == 2 && p.absorbUsage.remaining(p.level) == 3;
+    }));
+    // The database representation must also keep the original level and the
+    // usage, even when a fresh process loads it after a level-up.
+    const auto& db = h.server.database();
+    const auto* account = db.findUser("eater");
+    if (!account) { CHECK(false); return; }
+    const auto saved = parsePlayerRecord(Json::parseOrNull(db.progressText(account->id)));
+    CHECK_EQ(saved.absorbedOn(day).remaining(2), 3);
+    CHECK_EQ(saved.absorbedOn(day + 1).remaining(2), 8);
+    first.disconnect();
+    h.step(5, {});
+
+    NetClient back;
+    CHECK(loginAs(h, back, "eater", "password7"));
+    CHECK(awaitProfile(h, back, [](const Profile& p) {
+        return p.level == 2 && p.absorbUsage.remaining(p.level) == 3;
+    }));
+    back.joinGame(1920, 1080, {}, "Eater");
+    CHECK(h.stepUntil({&back}, [&] { return back.status() == NetClient::Status::Playing; }, 200));
+    CHECK(absorb(h, back, {{rose, Rarity::Rare, 10}, {light, Rarity::Epic, 1}}, outcome));
+    CHECK(outcome.success);
+    CHECK_EQ(outcome.xpGained, 3.0);
+    CHECK_EQ(outcome.absorbed, 3u);
+    CHECK(awaitProfile(h, back, [&](const Profile& p) {
+        return p.totalXp == 19 && p.absorbUsage.remaining(p.level) == 0 &&
+               p.stackCount(rose, Rarity::Rare) == 23 && p.stackCount(light, Rarity::Epic) == 2;
+    }));
+
+    wallMillis = midnight - 1;
+    CHECK(absorb(h, back, {{light, Rarity::Epic, 1}}, outcome));
+    CHECK(!outcome.success);
+    CHECK(!outcome.reason.empty());
+    CHECK_EQ(outcome.absorbed, 0u);
+    CHECK_EQ(outcome.xpGained, 0.0);
+    wallMillis = midnight;
+    CHECK(absorb(h, back, {{light, Rarity::Epic, 2}}, outcome));
+    CHECK(outcome.success);
+    CHECK_EQ(outcome.xpGained, 8.0);
+    CHECK_EQ(outcome.absorbed, 1u);
+    CHECK(awaitProfile(h, back, [&](const Profile& p) {
+        return p.totalXp == 27 && p.absorbUsage.baseXp == 8 && p.stackCount(light, Rarity::Epic) == 1;
+    }));
+}
+
+TEST(absorb_fifty_eternal_ceiling_applies_before_talents_and_across_requests) {
+    Harness h("absorb-eternal", [](const std::string& path) {
+        seedUser(path, "eater", "password7");
+        seedStack(path, "eater", "petal_rose", Rarity::Eternal, 55);
+        seedProgress(path, 240, 0, Rarity::Apex);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    const auto rose = content().petalIndex("rose");
+    NetClient client;
+    CHECK(loginAs(h, client, "eater", "password7"));
+    CHECK(awaitProfile(h, client, [](const Profile& p) { return p.level == 240; }));
+    const double before = client.profile().totalXp;
+    const double ceiling = 50 * absorbXpPerPetal(Rarity::Eternal);
+    CHECK_EQ(dailyAbsorbXpLimit(240), ceiling);
+    const double boosted = absorbXpTotal(50 * absorbUnits(Rarity::Eternal), client.profile().skills);
+    CHECK_EQ(boosted, 2115941120.0);
+    AbsorbOutcome outcome;
+    CHECK(absorb(h, client, {{rose, Rarity::Eternal, 5}}, outcome));
+    CHECK(outcome.success);
+    const double first = outcome.xpGained;
+    CHECK_EQ(first, absorbXpTotal(5 * absorbUnits(Rarity::Eternal), client.profile().skills));
+    CHECK(absorb(h, client, {{rose, Rarity::Eternal, 50}}, outcome));
+    CHECK(outcome.success);
+    CHECK_EQ(first + outcome.xpGained, boosted);
+    CHECK_EQ(outcome.absorbed, 45u);
+    CHECK(absorb(h, client, {{rose, Rarity::Eternal, 1}}, outcome));
+    CHECK(!outcome.success);
+    CHECK(awaitProfile(h, client, [&](const Profile& p) {
+        return p.totalXp == before + boosted && p.stackCount(rose, Rarity::Eternal) == 5 &&
+               p.absorbUsage.remaining(p.level) == 0;
+    }));
+}
+
+TEST(absorb_half_level_cap_counts_fractional_base_xp_before_talents) {
+    Harness h("absorb-fraction", [](const std::string& path) {
+        seedUser(path, "eater", "password7");
+        seedStack(path, "eater", "petal_rose", Rarity::Common, 100);
+        seedStack(path, "eater", "petal_rose", Rarity::Rare, 12);
+        seedProgress(path, 1, 0, Rarity::Apex);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    const auto rose = content().petalIndex("rose");
+    NetClient client;
+    CHECK(loginAs(h, client, "eater", "password7"));
+    AbsorbOutcome outcome;
+    // Less than one base XP can still pay a whole point. It must be charged.
+    CHECK(absorb(h, client, {{rose, Rarity::Common, 22}}, outcome));
+    CHECK(outcome.success);
+    CHECK_EQ(outcome.xpGained, 1.0);
+    CHECK(awaitProfile(h, client, [](const Profile& p) { return p.totalXp == 1; }));
+    const double spent = 22 * absorbXpPerPetal(Rarity::Common);
+    CHECK_NEAR(client.profile().absorbUsage.baseXp, spent, 1e-10);
+    const auto& db = h.server.database();
+    const auto* account = db.findUser("eater");
+    if (!account) { CHECK(false); return; }
+    const auto saved = parsePlayerRecord(Json::parseOrNull(db.progressText(account->id)));
+    CHECK_NEAR(saved.absorbUsage.baseXp, spent, 1e-10);
+
+    // The remaining 6.87... base XP buys 54 XP at 8x. A level-up cannot
+    // renew the original seven-point budget.
+    CHECK(absorb(h, client, {{rose, Rarity::Rare, 12}}, outcome));
+    CHECK(outcome.success);
+    CHECK_EQ(outcome.absorbed, 7u);
+    CHECK_EQ(outcome.xpGained, 54.0);
+    CHECK(awaitProfile(h, client, [&](const Profile& p) {
+        return p.totalXp == 55 && p.absorbUsage.baseXp == 7 && p.absorbUsage.remaining(p.level) == 0 &&
+               p.stackCount(rose, Rarity::Rare) == 5;
+    }));
+    CHECK(absorb(h, client, {{rose, Rarity::Rare, 1}}, outcome));
+    CHECK(!outcome.success);
 }

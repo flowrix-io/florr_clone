@@ -1,16 +1,6 @@
-// Account rankings.
-//
-// Ranked over accounts rather than over who happens to be online, so the board
-// is a record of progress and not a snapshot of the lobby. The server answers
-// on request; the panel asks once when it opens and again only when told to.
-//
-// An admin's card has a second tab, Polls: the poll history and its results
-// (renderPollResults, menu_poll.cpp). Everyone else never sees the tab row,
-// and their board is laid out exactly as it was before the tab existed.
-//
-// The weekly board (WeeklyBoardPanel) is its own button and card: this week's
-// top ten Apex killers and top ten damage dealers, side by side, and the time
-// left until Friday 12:00 AM US Central resets it. No rewards; just the race.
+// The Leaderboard card shows lifetime XP, this week's Apex kills and damage,
+// and poll history for admins. Each ranking is requested on its first visit
+// per open and refreshed independently.
 
 // Costs assume average hash lookups and amortized growth. Space includes new buffers and results.
 // T sums the work of helper and callback calls. S is their peak extra space.
@@ -32,21 +22,18 @@ namespace {
 /// The card is a fixed 500x500 pinned under the top icon row, and every metric
 /// here is measured off it rather than off the window.
 constexpr double kHeaderHeight = 50.0; ///< chrome above the scrolling body
-/// An admin's Players/Polls tabs, under the header: the row, and the room it
-/// takes from the top of the body (the row and a gap under it).
 constexpr double kTabWidth = 90.0;
 constexpr double kTabHeight = 26.0;
-constexpr double kTabGap = 5.0;
+constexpr double kTabGap = 9.0;
 constexpr double kTabBand = kTabHeight + 6.0;
-constexpr double kRowHeight = 40.0;
-constexpr double kColumnHeader = 30.0;
+constexpr double kRefreshInset = 140.0;
+/// Ten whole rows fit below the tabs and column labels.
+constexpr double kRowHeight = 38.0;
+constexpr double kColumnHeader = 31.0;
 constexpr double kScrollbarWidth = 10.0;
 /// ui::scrollbar measures its viewport as the track plus this: the track stops
 /// this much short of the bottom of the span the board scrolls through.
 constexpr double kTrackBottomInset = 5.0;
-/// A thumb drag maps the pointer over the card height less this, which is the
-/// two insets the track sits between rather than the track's own length.
-constexpr double kThumbTravelInset = 45.0;
 /// A wheel notch carries no pixel count of its own here, but the browser panel
 /// scrolls by the wheel event's raw delta -- ~100px a notch in Chrome -- so
 /// the distance is spelled out to land on the same place.
@@ -90,22 +77,6 @@ std::string displayName(const std::string& name) {
     return name.size() > 20 ? name.substr(0, 17) + "..." : name;
 }
 
-/// Where a scrollbar drag started. This belongs on LeaderboardPanel beside the
-/// scroller, but menus.h is not this file's to change; there is exactly one
-/// panel instance, so one copy here is that state under another name.
-struct BarDrag {
-    bool active = false;
-    double anchorY = 0;
-    double anchorScroll = 0;
-};
-
-// Get the bar drag.
-// Time O(1), space O(1).
-BarDrag& barDrag() {
-    static BarDrag drag;
-    return drag;
-}
-
 } // namespace
 
 // Get the preferred width.
@@ -117,70 +88,114 @@ double LeaderboardPanel::preferredWidth() {
 // Reset the leaderboard panel.
 // Time O(1), space O(1).
 void LeaderboardPanel::reset() {
+    tab_ = Tab::Players;
+    playersRequested_ = false;
+    weeklyRequested_ = false;
     scroll_ = {};
-    requested_ = false;
-    barDrag() = {};
+    barDrag_ = {};
 }
 
 // Render the leaderboard panel.
-// Time O(rows * bytes + T), space O(bytes + S).
+// Time O(rows * bytes * bytes + T), space O(bytes + S).
 bool LeaderboardPanel::render(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Rect panel = ctx.bounds;
     const Vec2 mouse = ctx.mouse();
+    const Rect closeRect = closeButtonRect(panel);
+    const Rect refreshRect{panel.right() - kRefreshInset, closeRect.y, 80.0, closeRect.h};
+    const Rect playersTab{panel.x + kMenuPadding, panel.y + kHeaderHeight, kTabWidth, kTabHeight};
+    const Rect weeklyTab{playersTab.right() + kTabGap, playersTab.y, kTabWidth, kTabHeight};
+    const Rect pollsTab{weeklyTab.right() + kTabGap, playersTab.y, kTabWidth, kTabHeight};
+    const double top = playersTab.y + kTabBand;
+    const Rect body{panel.x, top, panel.w, panel.bottom() - top - kMenuBorder};
 
-    // Asked for on the way in rather than every frame: the server walks its
-    // whole account table to answer, and the board does not move that fast.
-    if (!requested_) {
-        requested_ = true;
-        ctx.net.requestLeaderboard(ctx.settings.showAdminsOnLeaderboard);
+    const bool admin = ctx.net.isSkinAdmin();
+    if (!admin && tab_ == Tab::Polls) tab_ = Tab::Players;
+    if (ctx.pressed()) {
+        if (closeButtonHit(panel, ctx.window).contains(mouse)) return false;
+        if (playersTab.contains(mouse)) tab_ = Tab::Players;
+        if (weeklyTab.contains(mouse)) tab_ = Tab::Weekly;
+        if (admin && pollsTab.contains(mouse)) tab_ = Tab::Polls;
+        if (tab_ != Tab::Players) barDrag_.active = false;
     }
 
+    panelCard(canvas, panel, kLeaderboardSkin);
+    panelHeading(canvas, panel, "Leaderboard");
+    panelClose(canvas, closeRect, closeRect.contains(mouse));
+    const auto tab = [&](Rect r, const char* label, Tab id) {
+        ButtonStyle style;
+        style.fill = tab_ == id ? kAccent : kContinue;
+        style.textSize = 13.0;
+        style.outlineWidth = 3.0;
+        button(canvas, r, label, tab_ != id && r.contains(mouse), false, style);
+    };
+    tab(playersTab, "Players", Tab::Players);
+    tab(weeklyTab, "Weekly", Tab::Weekly);
+    if (admin) tab(pollsTab, "Polls", Tab::Polls);
+
+    // A reply can land after the player has already switched to another tab.
+    const WeeklyBoardState& board = ctx.net.weeklyBoard();
+    if (board.serial != weeklySerial_) {
+        weeklySerial_ = board.serial;
+        weeklyResetAt_ = ctx.timeSeconds + board.resetInMillis / 1000.0;
+    }
+    if (tab_ == Tab::Polls) {
+        renderPollResults(ctx, body);
+        return true;
+    }
+
+    pillButton(canvas, refreshRect, "Refresh", kLeaderboardSkin.border);
+    const bool refresh = ctx.pressed() && refreshRect.contains(mouse);
+    if (tab_ == Tab::Weekly) {
+        const double left = (weeklyResetAt_ - ctx.timeSeconds) * 1000.0;
+        const bool resetDue = board.received && left <= 0.0 && !ctx.net.weeklyBoardPending();
+        if (!weeklyRequested_ || refresh || resetDue) {
+            weeklyRequested_ = true;
+            ctx.net.requestWeeklyBoard(ctx.settings.showAdminsOnLeaderboard);
+        }
+        renderWeekly(ctx, body, left);
+    } else {
+        if (!playersRequested_ || refresh) {
+            playersRequested_ = true;
+            ctx.net.requestLeaderboard(ctx.settings.showAdminsOnLeaderboard);
+        }
+        renderPlayers(ctx, body);
+    }
+    return true;
+}
+
+// Render the scrolling lifetime XP rankings.
+// Time O(rows * bytes + T), space O(bytes + S).
+void LeaderboardPanel::renderPlayers(MenuContext& ctx, Rect body) {
+    Canvas& canvas = ctx.canvas;
+    const Rect panel = ctx.bounds;
+    const Vec2 mouse = ctx.mouse();
     const std::vector<LeaderboardRow>& rows = ctx.net.leaderboard();
     const bool pending = ctx.net.leaderboardPending();
-
-    // The tab row is an admin's alone, as the poll history is: the server
-    // answers anybody else's request for it with a refusal.
-    const bool admin = ctx.net.isSkinAdmin();
-    if (!admin) showPolls_ = false;
-    const double tabBand = admin ? kTabBand : 0.0;
-    const Rect boardTab{panel.x + 15.0, panel.y + kHeaderHeight, kTabWidth, kTabHeight};
-    const Rect pollsTab{boardTab.right() + kTabGap, boardTab.y, kTabWidth, kTabHeight};
-
-    const Rect closeRect = closeButtonRect(panel);
-    const Rect refreshRect{panel.right() - 140.0, panel.y + 10.0, 80.0, 30.0};
-    // Inside the card's border on three sides, so neither the rows nor the
-    // track ever paint over the frame.
-    const double top = kHeaderHeight + tabBand;
-    const Rect view{panel.x + kMenuBorder, panel.y + top, panel.w - kMenuBorder * 2,
-                    std::max(0.0, panel.h - top - kMenuBorder)};
-    const Rect bar{view.right() - kScrollbarWidth, view.y, kScrollbarWidth, view.h};
+    const Rect view{body.x + kMenuBorder, body.y, body.w - kMenuBorder * 2, body.h};
+    const Rect bar{view.right() - kScrollbarWidth, view.y, kScrollbarWidth, view.h - kTrackBottomInset};
 
     // An empty board still reserves a row's worth of height, which is what
     // keeps its one line of prose from being the only thing that can scroll.
     scroll_.contentHeight = rows.empty() && !pending
                                 ? kRowHeight
                                 : kColumnHeader + static_cast<double>(rows.size()) * kRowHeight;
-    // Clamped against the viewport ui::scrollbar measures, not against the
-    // clipped view, so the thumb lands on the end of its track exactly when
-    // the board does; at the end of a long board that last 5px of content
-    // sits under the card's border.
-    scroll_.viewHeight = view.h + kTrackBottomInset;
-    const bool scrollable = !showPolls_ && scroll_.contentHeight > scroll_.viewHeight;
+    scroll_.viewHeight = view.h;
+    const bool scrollable = scroll_.contentHeight > scroll_.viewHeight;
 
     // The reference SUBTRACTS the wheel delta from its scroll offset, so a
     // wheel-down there walks the board back toward rank 1 rather than on to
     // rank 50 -- the other way round from the other panels, and kept.
-    // The poll history scrolls itself; the board must not move under it.
-    if (!showPolls_ && panel.contains(mouse)) scroll_.offset += ctx.wheel() * kWheelStep;
+    if (panel.contains(mouse)) scroll_.offset += ctx.wheel() * kWheelStep;
     // A finger is not inverted: the board follows it. Everything but the
     // track, which a finger drags the other way.
-    scroll_.offset -= touchScroll(ctx.window, Rect{view.x, view.y, bar.x - view.x, view.h}, scrollable);
+    const Rect rowsView{view.x, view.y, bar.x - view.x, view.h};
+    scroll_.offset -= touchScroll(ctx.window, rowsView, scrollable);
 
     // The player row under the pointer, if any: the body below the column
     // header, left of the track.
     int pointedRow = -1;
-    if (!showPolls_ && !rows.empty() && view.contains(mouse) && mouse.x < bar.x) {
+    if (!rows.empty() && rowsView.contains(mouse)) {
         const double along = mouse.y - view.y + scroll_.offset - kColumnHeader;
         if (along >= 0.0) {
             const int index = static_cast<int>(along / kRowHeight);
@@ -188,66 +203,24 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
         }
     }
 
-    // Press, not release: the browser panel acts on mousedown, and a press
-    // that reaches the track is one the two buttons did not take.
-    BarDrag& drag = barDrag();
-    bool closing = false;
-    if (ctx.pressed()) {
-        if (closeButtonHit(panel, ctx.window).contains(mouse)) {
-            closing = true;
-        } else if (admin && boardTab.contains(mouse)) {
-            showPolls_ = false;
-        } else if (admin && pollsTab.contains(mouse)) {
-            showPolls_ = true;
-            drag.active = false;
-        } else if (showPolls_) {
-            // The history's own buttons act on release, through ctx.clicked.
-        } else if (refreshRect.contains(mouse)) {
-            ctx.net.requestLeaderboard(ctx.settings.showAdminsOnLeaderboard);
-        } else if (scrollable && bar.contains(mouse)) {
-            drag.active = true;
-            drag.anchorY = mouse.y;
-            drag.anchorScroll = scroll_.offset;
-        }
+    if (ctx.pressed() && scrollable && bar.contains(mouse)) {
+        barDrag_.active = true;
+        barDrag_.anchorY = mouse.y;
+        barDrag_.anchorScroll = scroll_.offset;
     }
     // A click on a player opens their profile, as /profile does: the server
     // answers a private one with a chat line and no card.
-    if (pointedRow >= 0 && !drag.active && ctx.clicked(Rect{view.x, view.y, bar.x - view.x, view.h})) {
+    if (pointedRow >= 0 && !barDrag_.active && ctx.clicked(rowsView)) {
         ctx.net.sendChat("/profile " + rows[static_cast<std::size_t>(pointedRow)].name);
     }
-    if (!ctx.window.mouseDown(MouseButton::Left)) drag.active = false;
-    if (drag.active) {
+    if (!ctx.window.mouseDown(MouseButton::Left)) barDrag_.active = false;
+    if (barDrag_.active) {
         // Anywhere in the track column starts the drag and the content follows
         // the pointer from there; the thumb is never snapped under the cursor.
-        const double ratio = (mouse.y - drag.anchorY) / (panel.h - kThumbTravelInset - tabBand);
-        scroll_.offset = drag.anchorScroll + ratio * scroll_.maxOffset();
+        const double delta = (mouse.y - barDrag_.anchorY) * scroll_.contentHeight / bar.h;
+        scroll_.offset = barDrag_.anchorScroll + delta;
     }
     scroll_.offset = clamp(scroll_.offset, 0.0, scroll_.maxOffset());
-
-    if (closing) return false;
-
-    panelCard(canvas, panel, kLeaderboardSkin);
-
-    panelHeading(canvas, panel, "Leaderboard");
-    panelClose(canvas, closeRect, closeRect.contains(mouse));
-
-    if (admin) {
-        // Build the tab.
-        // Callback time O(bytes + pixels), space O(bytes + pixels).
-        const auto tab = [&](Rect r, const char* label, bool active) {
-            ButtonStyle style;
-            style.fill = active ? 0x8C5E0Eu : kLeaderboardSkin.border;
-            style.textSize = 13.0;
-            button(canvas, r, label, !active && r.contains(mouse), false, style);
-        };
-        tab(boardTab, "Players", !showPolls_);
-        tab(pollsTab, "Polls", showPolls_);
-    }
-    if (showPolls_) {
-        renderPollResults(
-            ctx, Rect{panel.x, panel.y + top, panel.w, std::max(0.0, panel.h - top - kMenuBorder)});
-        return true;
-    }
 
     // The count of every account the server holds, beside the title. It comes
     // with the board rather than being derived from it: the board is the top
@@ -256,17 +229,18 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
     if (ctx.net.totalAccounts() > 0) {
         TextStyle stats;
         stats.size = 13.0;
-        stats.baseline = Baseline::Top;
         stats.strokeWidth = 0.0;
         std::string line = std::to_string(ctx.net.totalAccounts()) + " total players";
         if (ctx.net.dailyActiveUsers() > 0) {
             // U+00B7, a middle dot, not a hyphen.
             line += " · " + std::to_string(ctx.net.dailyActiveUsers()) + " active today";
         }
-        textAtAlpha(canvas, line, panel.x + 160.0, panel.y + 25.0, stats, 0.7);
+        const double statsX = panel.x + 160.0;
+        const double space = panel.right() - kRefreshInset - 8.0 - statsX;
+        const double width = measure(line, stats.size);
+        if (width > space) stats.size *= space / width;
+        textAtAlpha(canvas, line, statsX, panel.y + 30.0, stats, 0.7);
     }
-
-    pillButton(canvas, refreshRect, "Refresh", kLeaderboardSkin.border);
 
     canvas.save();
     canvas.beginPath();
@@ -285,11 +259,7 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
         textAtAlpha(canvas, pending ? "Loading..." : "Nothing here", panel.x + panel.w * 0.5, y + 20.0,
                     empty, 0.7);
     } else {
-        // The rank sits centred in a small bubble, so 1 to 50 line up.
         const double rankX = panel.x + 32.0;
-        constexpr double kRankBubble = 13.0; ///< radius
-        constexpr double kLevelBubbleW = 46.0;
-        constexpr double kLevelBubbleH = 22.0;
         const double nameX = panel.x + 60.0;
         const double levelX = panel.right() - 160.0;
         const double xpX = panel.right() - 30.0;
@@ -354,10 +324,9 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
     canvas.restore();
 
     if (scrollable) {
-        scrollbar(canvas, view, scroll_.contentHeight, scroll_.offset, kLeaderboardSkin.accent,
+        scrollbar(canvas, bar, scroll_.contentHeight, scroll_.offset, kLeaderboardSkin.accent,
                   kScrollbarWidth);
     }
-    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +335,7 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
 
 namespace {
 
-constexpr double kWeeklyListTop = 84.0;   ///< below the heading and the countdown
+constexpr double kWeeklyListTop = 28.0; ///< room for the reset countdown
 constexpr double kWeeklyColumnHeader = 28.0;
 constexpr double kWeeklyRowHeight = 34.0;
 constexpr double kWeeklyColumnGap = 12.0;
@@ -389,64 +358,14 @@ std::string weeklyCountdown(double millis) {
     return buffer;
 }
 
-/// Shorter than the all-time board's: two lists share the card's width.
-/// Get the weekly display name.
-/// Time O(bytes), space O(bytes).
-std::string weeklyName(const std::string& name) {
-    return name.size() > 14 ? name.substr(0, 12) + "..." : name;
-}
-
 } // namespace
 
-// Get the preferred width.
-// Time O(1), space O(1).
-double WeeklyBoardPanel::preferredWidth() {
-    return 520.0;
-}
-
-// Reset the weekly board panel.
-// Time O(1), space O(1).
-void WeeklyBoardPanel::reset() {
-    requested_ = false;
-}
-
-// Render the weekly board panel.
-// Time O(rows * bytes + T), space O(bytes + S).
-bool WeeklyBoardPanel::render(MenuContext& ctx) {
+// Render the weekly top ten in each category.
+// Time O(rows * bytes * bytes + T), space O(bytes + S).
+void LeaderboardPanel::renderWeekly(MenuContext& ctx, Rect body, double millisLeft) {
     Canvas& canvas = ctx.canvas;
-    const Rect panel = ctx.bounds;
     const Vec2 mouse = ctx.mouse();
-
-    // Asked for on the way in, as the all-time board is.
-    if (!requested_) {
-        requested_ = true;
-        ctx.net.requestWeeklyBoard(ctx.settings.showAdminsOnLeaderboard);
-    }
     const WeeklyBoardState& board = ctx.net.weeklyBoard();
-    // The countdown runs from the frame the answer arrived on.
-    if (board.serial != seenSerial_) {
-        seenSerial_ = board.serial;
-        receivedAt_ = ctx.timeSeconds;
-    }
-    const double left = board.resetInMillis - (ctx.timeSeconds - receivedAt_) * 1000.0;
-    // The week turned over while the card was open: ask for the new one, once.
-    if (board.received && left <= 0.0 && !ctx.net.weeklyBoardPending()) {
-        ctx.net.requestWeeklyBoard(ctx.settings.showAdminsOnLeaderboard);
-    }
-
-    const Rect closeRect = closeButtonRect(panel);
-    const Rect refreshRect{panel.right() - 140.0, panel.y + 10.0, 80.0, 30.0};
-    if (ctx.pressed()) {
-        if (closeButtonHit(panel, ctx.window).contains(mouse)) return false;
-        if (refreshRect.contains(mouse)) {
-            ctx.net.requestWeeklyBoard(ctx.settings.showAdminsOnLeaderboard);
-        }
-    }
-
-    panelCard(canvas, panel, kLeaderboardSkin);
-    panelHeading(canvas, panel, "Weekly");
-    panelClose(canvas, closeRect, closeRect.contains(mouse));
-    pillButton(canvas, refreshRect, "Refresh", kLeaderboardSkin.border);
 
     {
         TextStyle line;
@@ -454,22 +373,22 @@ bool WeeklyBoardPanel::render(MenuContext& ctx) {
         line.align = Align::Centre;
         line.baseline = Baseline::Top;
         line.strokeWidth = 0.0;
-        const std::string caption = !board.received ? "Loading..."
-                                    : left <= 0.0   ? "Resetting..."
-                                                    : "Resets in " + weeklyCountdown(left) +
-                                                        " (Friday 12 AM Central)";
-        textAtAlpha(canvas, caption, panel.x + panel.w * 0.5, panel.y + 56.0, line, 0.8);
+        const std::string caption =
+            !board.received   ? "Loading..."
+            : millisLeft <= 0 ? "Resetting..."
+                              : "Resets in " + weeklyCountdown(millisLeft) + " (Friday 12 AM Central)";
+        textAtAlpha(canvas, caption, body.x + body.w * 0.5, body.y + 6.0, line, 0.8);
     }
 
     const std::string& self = ctx.net.profile().username;
-    const double columnWidth = (panel.w - 30.0 - kWeeklyColumnGap) * 0.5;
+    const double columnWidth = (body.w - 2 * kMenuPadding - kWeeklyColumnGap) * 0.5;
     std::string clickedName;
 
     // One list: its heading, a rule, and up to ten rows.
-    // Callback time O(rows * bytes + T), space O(bytes + S).
+    // Callback time O(rows * bytes * bytes + T), space O(bytes + S).
     const auto column = [&](double x, const char* heading, const char* empty,
                             const std::vector<WeeklyBoardState::Row>& rows, bool asDamage) {
-        double y = panel.y + kWeeklyListTop;
+        double y = body.y + kWeeklyListTop;
         TextStyle head;
         head.size = 15.0;
         head.align = Align::Centre;
@@ -509,25 +428,29 @@ bool WeeklyBoardPanel::render(MenuContext& ctx) {
             cell.fill = rankColor(rank);
             cell.align = Align::Centre;
             text(canvas, std::to_string(rank), row.x + 16.0, middle, cell);
-            cell.align = Align::Left;
-            text(canvas, weeklyName(rows[i].name), row.x + 34.0, middle, cell);
-            cell.fill = kPaper;
-            cell.align = Align::Right;
-            cell.size = 13.0;
             const std::string value =
                 asDamage ? formatXp(rows[i].value)
                          : std::to_string(static_cast<long long>(rows[i].value + 0.5));
-            text(canvas, value, row.right() - 8.0, middle, cell);
+            const double nameX = row.x + 34.0;
+            const double valueX = row.right() - 8.0;
+            constexpr double kValueSize = 13.0;
+            const double nameWidth = valueX - measure(value, kValueSize) - 8.0 - nameX;
+            cell.align = Align::Left;
+            text(canvas, ellipsize(rows[i].name, cell.size, nameWidth), nameX, middle, cell);
+            cell.fill = kPaper;
+            cell.align = Align::Right;
+            cell.size = kValueSize;
+            text(canvas, value, valueX, middle, cell);
 
             // A click on a player opens their profile, as on the all-time board.
             if (pointed && ctx.clicked(row)) clickedName = rows[i].name;
         }
     };
-    column(panel.x + 15.0, "Most Apex Kills", "No Apex kills yet this week", board.apexKills, false);
-    column(panel.x + 15.0 + columnWidth + kWeeklyColumnGap, "Most Damage", "No damage yet this week",
+    const double firstX = body.x + kMenuPadding;
+    column(firstX, "Most Apex Kills", "No Apex kills yet this week", board.apexKills, false);
+    column(firstX + columnWidth + kWeeklyColumnGap, "Most Damage", "No damage yet this week",
            board.damage, true);
     if (!clickedName.empty()) ctx.net.sendChat("/profile " + clickedName);
-    return true;
 }
 
 } // namespace flix

@@ -11,6 +11,13 @@
 
 namespace flix {
 
+inline constexpr std::int64_t kUtcDayMillis = 86400000;
+
+// Floor even before the epoch so every daily allowance resets at UTC midnight.
+inline constexpr std::int64_t utcDayNumber(std::int64_t millis) {
+    return millis / kUtcDayMillis - (millis % kUtcDayMillis < 0 ? 1 : 0);
+}
+
 // Convert a calendar date to a day number.
 // Time O(1), space O(1).
 inline std::int64_t daysFromCivil(int y, unsigned m, unsigned d) {

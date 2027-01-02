@@ -283,6 +283,10 @@ PlayerRecord playerFromJson(Row&& row) {
     record.casinoReadyAt = value["casinoReadyAt"].asDouble(0);
     record.dailyStreak = value["dailyStreak"].asInt(0);
     record.lastStreakDate = value["lastStreakDate"].asString();
+    const Json& absorb = value["dailyAbsorb"];
+    record.absorbDay = absorb["day"].asInt64(0);
+    record.absorbUsage.level = std::clamp(absorb["level"].asInt(0), 0, 65535);
+    record.absorbUsage.baseXp = std::max(0.0, absorb["xp"].asDouble(0));
     if (value["logoutSpot"].isObject()) {
         const Json& spot = value["logoutSpot"];
         record.logoutSpot.map = spot["map"].asString();
@@ -420,6 +424,7 @@ PlayerRecord playerFromJson(Row&& row) {
                    "casinoReadyAt",
                    "dailyStreak",
                    "lastStreakDate",
+                   "dailyAbsorb",
                    "logoutSpot",
                    "renderFlags",
                    "equippedSkinId",
@@ -564,6 +569,12 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
     }
     if (record.dailyStreak != 0) out["dailyStreak"] = record.dailyStreak;
     if (!record.lastStreakDate.empty()) out["lastStreakDate"] = record.lastStreakDate;
+    if (record.absorbUsage.baseXp > 0) {
+        Json& absorb = out["dailyAbsorb"];
+        absorb["day"] = static_cast<double>(record.absorbDay);
+        absorb["level"] = record.absorbUsage.level;
+        absorb["xp"] = record.absorbUsage.baseXp;
+    }
     if (record.logoutSpot.held()) {
         Json spot = Json::object();
         spot["map"] = record.logoutSpot.map;
@@ -3844,14 +3855,10 @@ const PlayerRecord* Database::findProgress(const std::string& userId) const {
 // Process the daily streak.
 // Time O(bytes), space O(bytes).
 DailyStreakResult Database::processDailyStreak(const std::string& userId) {
-    constexpr std::int64_t kMillisPerDay = 86400000;
     PlayerRecord& record = progress(userId);
 
-    const std::int64_t now = nowMillis();
-    // Floor division: before 1970 the truncating form would round the wrong
-    // way and hand out a second reward on the same day.
-    const std::int64_t today = (now >= 0 ? now : now - (kMillisPerDay - 1)) / kMillisPerDay;
-    const std::int64_t todayMillis = today * kMillisPerDay;
+    const std::int64_t today = utcDayNumber(nowMillis());
+    const std::int64_t todayMillis = today * kUtcDayMillis;
     const std::string todayText = civilFromDays(today);
 
     DailyStreakResult result;
@@ -3871,8 +3878,8 @@ DailyStreakResult Database::processDailyStreak(const std::string& userId) {
         markDirty();
     }
 
-    result.nextClaimAtMillis = todayMillis + kMillisPerDay;
-    result.streakExpiresAtMillis = todayMillis + 2 * kMillisPerDay;
+    result.nextClaimAtMillis = todayMillis + kUtcDayMillis;
+    result.streakExpiresAtMillis = todayMillis + 2 * kUtcDayMillis;
     return result;
 }
 
