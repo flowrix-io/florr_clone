@@ -1116,11 +1116,11 @@ void LootSystem::awardUniversal(World& world, const ContentRegistry& content, En
         rememberDiggerLooters(world, corpse, eligible_);
     }
     if (eligible_.empty()) return;
-    // Normal rows pay 60 copies with 50 guaranteed Eternal, doubled for
-    // the Universal Queen Ant. Orb conversions still apply afterward.
+    // Normal rows pay 60 copies with 50 guaranteed Eternal; the 2027 Queen
+    // pays 90 with 70 guaranteed. Orb conversions still apply afterward.
     // Eligibility and root-only payout still belong to the event system.
     // Same-tier bonuses stop at Eternal; the Crown keeps its separate roll.
-    const int copies = kUniversalDropCopies * universalNormalDropMultiplier(content.mob(mobIndex).id);
+    const int copies = universalNormalDropCopies(content.mob(mobIndex).id);
     rollMobRewards(world, content, mobIndex, Rarity::Apex, copies, 1.0,
                    universalEventCrownChance, rng, true);
     placingBossLoot_ = true;
@@ -1134,8 +1134,7 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content, st
                                 Rarity mobRarity, int copies, double dropShare, double crownChance,
                                 Rng& rng, bool universalEvent) {
     const Rarity bonusCap = universalEvent ? Rarity::Eternal : Rarity::Apex;
-    const int guaranteedEternalCopies = kUniversalGuaranteedEternalCopies *
-                                       universalNormalDropMultiplier(content.mob(mobIndex).id);
+    const int guaranteedEternalCopies = universalGuaranteedEternalCopies(content.mob(mobIndex).id);
     // Universal events also enter here as Apex, with a larger copy count.
     const bool bossAntHole = mobRarity == Rarity::Apex && content.mob(mobIndex).id == "ant_hole";
     const auto soldierEgg = bossAntHole ? content.petalIndex("soldier_ant_egg") : kNoPetal;

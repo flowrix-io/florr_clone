@@ -1082,7 +1082,7 @@ TEST(universal_admin_cleanup_announces_only_the_event_root) {
     CHECK_EQ(defeats("Universal " + content().mob(body).name), 0);
 }
 
-TEST(universal_queen_guarantees_100_to_120_eternals_without_changing_apex_loot) {
+TEST(universal_queen_guarantees_70_to_90_eternals_without_changing_apex_loot) {
     std::string error;
     CHECK(loadContent(testsupport::dataDir(), error));
     const auto mob = content().mobIndex("queen_ant");
@@ -1099,11 +1099,11 @@ TEST(universal_queen_guarantees_100_to_120_eternals_without_changing_apex_loot) 
             }
             for (const char* id : {"wing", "iris", "stinger", "basil"}) {
                 const auto type = content().petalIndex(id);
-                CHECK_EQ(totals[type], universal ? 120 : 10);
+                CHECK_EQ(totals[type], universal ? 90 : 10);
                 if (universal) {
-                    CHECK(eternal[type] >= 100);
-                    CHECK(eternal[type] <= 120);
-                    additionalEternals |= eternal[type] > 100;
+                    CHECK(eternal[type] >= 70);
+                    CHECK(eternal[type] <= 90);
+                    additionalEternals |= eternal[type] > 70;
                 }
             }
         }
