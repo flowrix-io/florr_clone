@@ -3975,6 +3975,87 @@ std::vector<Entity> websIn(World& world) {
 
 } // namespace
 
+TEST(super_pet_sandstorms_pull_only_wild_mobs_and_keep_their_leash) {
+    CHECK(contentReady());
+    for (Rarity tier : {Rarity::Ultra, Rarity::Super, Rarity::Eternal}) {
+        Sim sim;
+        const Entity owner = sim.spawnPlayer(kOrigin + Vec2{100, 0});
+        const Entity storm = sim.spawnMob("sandstorm", kOrigin, tier);
+        sim.world.add<Pet>(storm, Pet{owner, 0});
+        sim.world.get<Faction>(storm).team = Team::Players;
+        const auto rock = [&] { return sim.spawnMob("rock", kOrigin + Vec2{200, 0}); };
+        const Entity wild = rock(), pet = rock(), ally = rock(), other = rock();
+        sim.world.add<Pet>(pet, Pet{owner, 1});
+        sim.world.get<Faction>(ally).team = Team::Players;
+        sim.world.get<Transform>(other).realm = Realm::Maze;
+        sim.tickIntent();
+        const double pull = tier >= Rarity::Super ? kSandstormSuckSpeed * sim.dt * 0.5 : 0.0;
+        CHECK_NEAR(sim.gap(wild, storm), 200.0 - pull, 1e-9);
+        CHECK_NEAR(sim.gap(owner, storm), 100.0, 1e-9);
+        for (Entity e : {pet, ally, other}) CHECK_NEAR(sim.gap(e, storm), 200.0, 1e-9);
+        CHECK_EQ(sim.brainOf(storm).target, NULL_ENTITY);
+    }
+}
+
+TEST(super_pet_flies_and_spiders_use_their_abilities_with_or_without_cursor_control) {
+    CHECK(contentReady());
+    for (bool cursor : {false, true}) {
+        Sim sim;
+        const Entity owner = sim.spawnPlayer(kOrigin);
+        if (cursor) wearCursor(sim, owner, Rarity::Super, 0, 450);
+        const auto pet = [&](const char* id) {
+            const Entity e = sim.spawnMob(id, kOrigin, Rarity::Super);
+            sim.world.add<Pet>(e, Pet{owner, 0});
+            sim.world.get<Faction>(e).team = Team::Players;
+            return e;
+        };
+        const Entity fly = pet("fly"), spider = pet("spider"), hel = pet("hel_spider");
+        const Entity prey = sim.spawnMob("rock", kOrigin + Vec2{30, 0});
+        const double start = sim.now;
+        sim.tickIntent();
+        CHECK_EQ(sim.brainOf(fly).target, prey);
+        CHECK_EQ(sim.world.get<Health>(fly).invulnerableUntilMillis, start + kFlyInvulnerabilityMillis);
+        CHECK(sim.brainOf(spider).webSpinTicksLeft > 0);
+        CHECK(sim.brainOf(hel).webSpinTicksLeft > 0);
+        sim.tickIntent(kSpiderSpinTicks);
+        const auto webs = websIn(sim.world);
+        CHECK_EQ(webs.size(), 2u);
+        for (Entity web : webs) {
+            const auto source = sim.world.get<GroundEffect>(web).owner;
+            CHECK(source == spider || source == hel);
+            CHECK_EQ(sim.world.get<Faction>(web).team, Team::Players);
+        }
+    }
+}
+
+TEST(super_pet_stingers_fire_boss_grade_spins_for_their_owner_without_boss_rewards) {
+    CHECK(contentReady());
+    for (const char* id : {"hornet", "wasp", "hel_wasp"}) {
+        Sim sim(7);
+        const Entity owner = sim.spawnPlayer(kOrigin);
+        const Entity pet = sim.spawnMob(id, kOrigin, Rarity::Super);
+        sim.world.add<Pet>(pet, Pet{owner, 0});
+        sim.world.get<Faction>(pet).team = Team::Players;
+        sim.spawnMob("rock", kOrigin + Vec2{700, 0});
+        CHECK(!isBossMob(sim.world, pet, sim.world.get<MobType>(pet), nullptr));
+        for (int i = 0; i < ticksFor(20) && sim.brainOf(pet).stingerSpinTick == 0; ++i)
+            sim.tickIntent();
+        CHECK(sim.brainOf(pet).stingerSpinTick < 0);
+        sim.tickIntent(kStingerShakeTicks + kStingerSpinVolleyTicks);
+        int spinningShots = 0;
+        Query<Projectile> shots{sim.world};
+        shots.each([&](Entity e, Projectile& shot) {
+            if (shot.rarity == Rarity::Super) return;
+            ++spinningShots;
+            CHECK_EQ(shot.rarity, Rarity::Ultra);
+            CHECK_EQ(shot.owner, pet);
+            CHECK_EQ(shot.creditTo, owner);
+            CHECK_EQ(sim.world.get<Faction>(e).team, Team::Players);
+        });
+        CHECK(spinningShots > 0);
+    }
+}
+
 TEST(super_spiders_turn_twice_in_one_second_and_drop_one_web_twice_their_visual_size) {
     CHECK(contentReady());
     for (const char* id : {"spider", "hel_spider"}) {

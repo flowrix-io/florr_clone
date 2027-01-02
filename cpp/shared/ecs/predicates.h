@@ -14,6 +14,11 @@ inline bool onPlayerTeam(const World& world, Entity e) {
     return faction && faction->team == Team::Players;
 }
 
+/// Wild targets for a pet's attacks, including area effects.
+inline bool isWildMob(const World& world, Entity e) {
+    return world.has<MobTag>(e) && !world.has<Pet>(e) && !onPlayerTeam(world, e);
+}
+
 /// Whether `e` is still a standing body: in the world, not yet marked Dead
 /// for the reaper, and -- if it has a pool at all -- with health left in it.
 inline bool isStanding(const World& world, Entity e) {

@@ -782,7 +782,7 @@ class CombatSystem {
         /// practice; the two are separate numbers in the config.
         double strikeRange = 0;
         double cooldownMillis = 0;
-        double waveBellRadius = 0; ///< Positive only for a wild boss jellyfish.
+        double waveBellRadius = 0; ///< Positive only for a Super+ jellyfish.
         Realm realm = Realm::Overworld;
     };
 
@@ -792,6 +792,8 @@ class CombatSystem {
         Realm realm;
         double bellRadius;
         double startedMillis;
+        /// A pet wave stalls wild mobs at the summon's tier. A wild wave locks flowers.
+        std::optional<Rarity> petRarity;
         double previousRadius = 0;
         std::unordered_set<Entity> crossed;
     };
@@ -947,7 +949,7 @@ class CombatSystem {
     // Resolve the mob lightning.
     // Time O(items + T), space O(S) (including targetWithin() and strikeLightning()).
     void resolveMobLightning(World& world, const SpatialGrid& grid, double nowMillis);
-    void tickJellyfishWaves(World& world, double nowMillis);
+    void tickJellyfishWaves(World& world, const SpatialGrid& grid, double nowMillis);
     /// Whether anything this mob could actually hurt is inside `range` -- a
     /// flower, or for a pet a wild mob (strikesAt). The trigger for a strike
     /// at range, kept apart from the strike itself so a mob with nobody near

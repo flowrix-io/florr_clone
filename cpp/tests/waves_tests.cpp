@@ -20,6 +20,7 @@
 #include "server_harness.h"
 #include "shared/game/spatial.h"
 #include "shared/game/terrain.h"
+#include "shared/game/trials.h"
 #include "shared/game/waves.h"
 #include "test.h"
 
@@ -1916,6 +1917,35 @@ TEST(the_waves_disc_is_paved_in_its_biome_and_black_outside) {
     // A grown disc is floor, unshaded, out there.
     const auto grown = sample(WaveBiome::Desert, beyond, 3000.0);
     CHECK_EQ(grown[0], floor[0]);
+}
+
+// Check both sides of the Computer boundary with the shipped tile art.
+// Time O(T), space O(S) (including sprite loading and drawing).
+TEST(computer_waves_and_trials_have_a_black_floor_and_green_outside) {
+    SpriteCache sprites;
+    sprites.build(shippedContent(), dataDir());
+    for (const Realm realm : {kWavesRealm, kFirstTrialRealm}) {
+        const double radius = realm == kWavesRealm ? kWavesStartRadius : kTrialMinArenaRadius;
+        WorldRenderer renderer;
+        renderer.setSprites(&sprites);
+        renderer.setWaveBiome(WaveBiome::Computer);
+        renderer.setWaveRadius(radius);
+        WorldView view;
+        view.setRealm(realm);
+        const Vec2 edge{kWavesCentre.x + radius, kWavesCentre.y};
+        const Camera camera = frameCamera(128, edge);
+        Canvas canvas = Canvas::createVirtual(128, 128);
+        renderer.draw(canvas, view, camera, edge, 0.0);
+        const auto inside = canvas.getImageData(48, 64, 1, 1);
+        const auto outside = canvas.getImageData(80, 64, 1, 1);
+        CHECK(inside.size() == 4 && inside[0] + inside[1] + inside[2] == 0);
+        CHECK(outside.size() == 4 && outside[0] == 0 && outside[1] > 200 && outside[2] == 0);
+
+        // The same spot becomes black as the disc grows over it.
+        renderer.setWaveRadius(radius + kWaveRadiusGrowth);
+        renderer.draw(canvas, view, camera, edge, 0.25);
+        CHECK(canvas.getImageData(80, 64, 1, 1) == inside);
+    }
 }
 
 // Check that the PvP ring has the waves border.

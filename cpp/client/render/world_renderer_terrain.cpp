@@ -713,9 +713,8 @@ void drawBoundaryBlocks(Canvas& canvas, const Camera& camera, const SvgDocument*
 // Render the wave arena.
 // Time O(rows * columns + bytes), space O(bytes).
 void WorldRenderer::drawWaves(Canvas& canvas, const Camera& camera, double timeSeconds) const {
-    // flooooio paves its disc with the biome's tile at 300 units, the ground
-    // carrying on 0.875 radii past the edge under its border, and black
-    // beyond that.
+    // Most floors carry on 0.875 radii past the edge under the shaded border.
+    // Computer's black floor ends at the edge so the green outside is visible.
     constexpr double kWaveTileSize = 300.0;
     const WaveBiomeInfo& biome = waveBiomeInfo(waveBiome_);
     const double dt = std::clamp(timeSeconds - waveRadiusAt_, 0.0, 0.25);
@@ -728,16 +727,29 @@ void WorldRenderer::drawWaves(Canvas& canvas, const Camera& camera, double timeS
     const double radius = waveRadiusDrawn_;
     const auto width = static_cast<float>(camera.viewportWidth());
     const auto height = static_cast<float>(camera.viewportHeight());
-    ui::setFill(canvas, 0x000000u);
-    canvas.fillRect(0, 0, width, height);
-
-    const Rect ground = discGroundOnScreen(camera, kWavesCentre, radius);
     canvas.save();
-    canvas.beginPath();
-    canvas.rect(static_cast<float>(ground.x), static_cast<float>(ground.y),
-                static_cast<float>(ground.w), static_cast<float>(ground.h));
+    const bool computer = waveBiome_ == WaveBiome::Computer;
+    if (computer) {
+        // The green tile is solid, so one copy covers the whole backdrop.
+        const auto* outside = sprites_ ? sprites_->tileArt("computer_ground_green.svg") : nullptr;
+        if (!outside || !outside->renderFitted(canvas, 0, 0, std::max(width, height))) {
+            ui::setFill(canvas, biome.gaugeColor);
+            canvas.fillRect(0, 0, width, height);
+        }
+        const Vec2 centre = camera.worldToScreen(kWavesCentre);
+        canvas.beginPath();
+        canvas.arc(static_cast<float>(centre.x), static_cast<float>(centre.y),
+                   static_cast<float>(radius * camera.zoom()), 0.0f, static_cast<float>(kTau), false);
+    } else {
+        ui::setFill(canvas, 0x000000u);
+        canvas.fillRect(0, 0, width, height);
+        const Rect ground = discGroundOnScreen(camera, kWavesCentre, radius);
+        canvas.beginPath();
+        canvas.rect(static_cast<float>(ground.x), static_cast<float>(ground.y),
+                    static_cast<float>(ground.w), static_cast<float>(ground.h));
+    }
     canvas.clip();
-    ui::setFill(canvas, biome.gaugeColor);
+    ui::setFill(canvas, computer ? 0x000000u : biome.gaugeColor);
     canvas.fillRect(0, 0, width, height);
 
     const SvgDocument* art = sprites_ != nullptr ? sprites_->tileArt(biome.tile) : nullptr;

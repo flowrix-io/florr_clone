@@ -450,9 +450,26 @@ Vec2 samplePointNear(Vec2 around, double radius, const Rect& realm, Rng& rng) {
 
 } // namespace
 
-bool isBossMob(const World& world, Entity mob, const MobType& type, const WorldMaps* maps) {
-    if (type.rarity < kAnnouncedRarity || world.has<QuietBoss>(mob) || world.has<Pet>(mob))
-        return false;
+SpawnWaveRange crossedSpawnWaves(const MobConfig& config, double previous, const Health& health) {
+    if (health.current >= previous || config.spawnWaves.empty()) return {};
+    // The first hit releases wave zero. A large hit releases every band it
+    // crosses. Clamp before converting so overkill cannot extend the loop.
+    const int last = static_cast<int>(config.spawnWaves.size()) - 1;
+    const double max = health.max > 0.0 ? health.max : 1.0;
+    const auto band = [&](double hp) { return std::clamp(hp / max, 0.0, 1.0) * last; };
+    return {last - static_cast<int>(std::floor(band(previous))),
+            last - static_cast<int>(std::ceil(band(health.current)))};
+}
+
+void launchSelfCopy(World& world, Entity parent, Entity child, Vec2 anchor, Vec2 at) {
+    const double clearance = world.get<Body>(parent).radius + world.get<Body>(child).radius +
+                             kMobCollisionBuffer;
+    world.ensure<HoleTether>(child) =
+        HoleTether{parent, anchor, false, true, (at - anchor).normalized() * clearance};
+}
+
+bool usesBossAttacks(const World& world, Entity mob, const MobType& type, const WorldMaps* maps) {
+    if (type.rarity < kAnnouncedRarity || world.has<QuietBoss>(mob)) return false;
     // Only the root of a Universal encounter and the head of a chain count.
     if (const auto* event = world.tryGet<UniversalEvent>(mob); event && event->root != mob)
         return false;
@@ -462,6 +479,10 @@ bool isBossMob(const World& world, Entity mob, const MobType& type, const WorldM
         if (at->realm == kWavesRealm && type.rarity < Rarity::Eternal) return false;
     }
     return !content().mob(type.configIndex).chainBody;
+}
+
+bool isBossMob(const World& world, Entity mob, const MobType& type, const WorldMaps* maps) {
+    return !world.has<Pet>(mob) && usesBossAttacks(world, mob, type, maps);
 }
 
 // ---------------------------------------------------------------------------
@@ -2614,24 +2635,12 @@ void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRe
         // `transform` all point into an archetype column and do not survive the
         // first create() below. The wave lists live in the registry rather than
         // in the world, so they are safe to walk while entities are appearing.
-        const int lastWave = static_cast<int>(config.spawnWaves.size()) - 1;
-        const double maxHealth = health->max > 0.0 ? health->max : 1.0;
+        const auto range = crossedSpawnWaves(config, previous, *health);
         const Rarity nestRarity = type->rarity;
         const Vec2 anchor = transform->position;
         const Realm nestRealm = transform->realm;
 
-        // Both ends are clamped into the list. An overkill drives `current` far
-        // negative, and an unclamped end index turns the loop below into
-        // millions of iterations that all just skip -- a flat-heap CPU hang.
-        const int startBand =
-            std::min(lastWave, static_cast<int>(std::floor(previous / maxHealth * lastWave)));
-        const int endBand = std::max(0, static_cast<int>(std::ceil(current / maxHealth * lastWave)));
-
-        // Counted DOWN from the health the hole had, so the band escalates as it
-        // is worn away and one big hit releases every band it crossed at once.
-        for (int band = startBand; band >= endBand; --band) {
-            const int index = lastWave - band;
-            if (index < 0 || index > lastWave) continue;
+        for (int index = range.first; index <= range.last; ++index) {
             const auto& wave = config.spawnWaves[static_cast<std::size_t>(index)];
             // Healing can cross a band again. A dedicated queen wave fires
             // once, even when the nest has healed since she emerged.
@@ -2644,14 +2653,7 @@ void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRe
                     spawnEscort(world, terrain, content, member, nestRarity, at, nestRealm, nest,
                                 nowMillis, rng, 1);
                 if (child == NULL_ENTITY) break; // the global cap, nothing else
-                if (config.bossSelfWaves) {
-                    // Rocks and Bubbles cannot walk out. Launch along the escort's
-                    // random bearing until both bodies clear the collision buffer.
-                    const double clearance = world.get<Body>(nest).radius +
-                                             world.get<Body>(child).radius + kMobCollisionBuffer;
-                    world.get<HoleTether>(child).launchRemaining =
-                        (at - anchor).normalized() * clearance;
-                }
+                if (config.bossSelfWaves) launchSelfCopy(world, nest, child, anchor, at);
                 // Already angry with whoever dug into the nest this tick.
                 provokeIfNeutral(world, child, attacker);
                 if (NestWaves* again = world.tryGet<NestWaves>(nest)) {
@@ -2661,7 +2663,7 @@ void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRe
         }
 
         if (NestWaves* again = world.tryGet<NestWaves>(nest)) {
-            again->nextWave = static_cast<std::uint16_t>(std::max(0, lastWave - endBand));
+            again->nextWave = static_cast<std::uint16_t>(range.last);
         }
     }
 

@@ -1021,7 +1021,7 @@ TEST(a_one_shot_burst_lands_once_however_long_the_tick) {
 
 // --- the shipped data ------------------------------------------------------
 
-TEST(only_wild_super_and_higher_jellyfish_warn_then_release_a_wave_every_ten_seconds) {
+TEST(wild_and_pet_jellyfish_warn_then_release_waves_every_ten_seconds_at_super_and_above) {
     const auto& registry = testsupport::shippedContent();
     for (Rarity tier : {Rarity::Ultra, Rarity::Super, Rarity::Eternal, Rarity::Apex, Rarity::Universal}) {
         Sim s;
@@ -1049,13 +1049,47 @@ TEST(only_wild_super_and_higher_jellyfish_warn_then_release_a_wave_every_ten_sec
             CHECK(!shaking(wild, release - kJellyfishWindupMillis - 1));
             s.step(release - 500, registry);
             CHECK_EQ(shaking(wild, release - 500), tier != Rarity::Ultra);
-            CHECK(!shaking(pet, release - 500));
+            CHECK_EQ(shaking(pet, release - 500), tier != Rarity::Ultra);
             CHECK_EQ(waves(), 0);
             s.step(release, registry);
             CHECK(!shaking(wild, release));
-            CHECK_EQ(waves(), tier == Rarity::Ultra ? 0 : 1);
+            CHECK(!shaking(pet, release));
+            CHECK_EQ(waves(), tier == Rarity::Ultra ? 0 : 2);
         }
     }
+}
+
+TEST(super_pet_jellyfish_wave_stalls_only_wild_mobs_once_even_after_the_pet_dies) {
+    const auto& registry = testsupport::shippedContent();
+    Sim s;
+    const Vec2 edge = kStrikeAt + Vec2{520, 0};
+    const Entity owner = s.player(edge);
+    s.world.add<Loadout>(owner);
+    const Entity jelly = s.mob(kStrikeAt, registry.mobIndex("jellyfish"), 0, 100);
+    s.world.get<MobType>(jelly).rarity = Rarity::Super;
+    s.world.add<Pet>(jelly, Pet{owner, 0});
+    s.world.get<Faction>(jelly).team = Team::Players;
+    const auto mob = [&] { return s.mob(edge, registry.mobIndex("bee"), 0); };
+    const Entity hit = mob(), stronger = mob(), ally = mob(), pet = mob(), other = mob(), immune = mob();
+    s.world.get<MobType>(stronger).rarity = Rarity::Eternal;
+    s.world.get<Faction>(ally).team = Team::Players;
+    s.world.add<Pet>(pet, Pet{owner, 1});
+    s.world.get<Transform>(other).realm = Realm::Maze;
+    s.world.get<Health>(immune).invulnerableUntilMillis = 11501;
+    s.step(1000, registry);
+    s.step(11000, registry);
+    s.world.destroy(jelly);
+    s.step(11499, registry);
+    CHECK(!s.world.has<Afflictions>(hit));
+    s.step(11500, registry);
+    s.step(11533, registry);
+    for (Entity e : {ally, pet, other, immune}) CHECK(!s.world.has<Afflictions>(e));
+    CHECK_EQ(s.world.get<Loadout>(owner).disabledUntilMillis, 0.0);
+    CHECK_EQ(s.health(hit), 500.0);
+    const auto* stun = s.world.tryGet<Afflictions>(hit);
+    const auto* resist = s.world.tryGet<Afflictions>(stronger);
+    CHECK(stun && stun->slowFactor == 0.0 && stun->slowUntilMillis == 16500.0);
+    CHECK(resist && resist->slowFactor > 0.0 && resist->slowFactor < 1.0);
 }
 
 TEST(jellyfish_wave_crosses_each_flower_once_and_shovel_dodges_at_contact) {

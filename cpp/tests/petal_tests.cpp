@@ -9744,6 +9744,85 @@ TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
     CHECK_NEAR(stats("fang", Rarity::Apex).health, fang.health * petalStatScale(Rarity::Apex), 1e-12);
 }
 
+TEST(super_pet_rocks_and_bubbles_launch_ultra_copies_from_their_own_health_bands) {
+    const auto& registry = testsupport::shippedContent();
+    for (const char* id : {"rock", "bubble"}) {
+        for (Rarity tier : {Rarity::Ultra, Rarity::Super, Rarity::Eternal, Rarity::Apex}) {
+            Rig rig;
+            auto& world = rig.world;
+            auto& egg = world.get<Loadout>(rig.player).slots[0];
+            egg.configIndex = registry.petalIndex(std::string(id) + "_egg");
+            egg.rarity = tier;
+            const auto tick = [&] {
+                rig.now += net::kTickMillis;
+                rig.system.run(world, registry, rig.now, net::kTickSeconds,
+                               rig.commands, &rig.terrain, &rig.events);
+                rig.commands.flush();
+            };
+            for (int t = 0; t < ticksFor(15) && rig.petCount() == 0; ++t) tick();
+            CHECK(rig.petCount() > 0);
+            if (!rig.petCount()) continue;
+            const auto pets = [&] { return world.get<PetalSlotState>(rig.player).slots[0].pets; };
+            const auto parents = pets();
+            const Entity parent = parents.front();
+            const double full = world.get<Health>(parent).max;
+            world.get<Health>(parent).current = full * 0.99;
+            tick();
+            if (tier == Rarity::Ultra) {
+                CHECK_EQ(rig.petCount(), 1u);
+                CHECK(!world.has<PetBrood>(parent));
+                continue;
+            }
+            CHECK_EQ(rig.petCount(), parents.size() + 1);
+            world.get<Health>(parent).current = full * 0.5;
+            tick();
+            CHECK_EQ(rig.petCount(), parents.size() + 5);
+            for (Entity child : pets()) {
+                if (std::find(parents.begin(), parents.end(), child) != parents.end()) continue;
+                CHECK_EQ(world.get<Pet>(child).owner, rig.player);
+                CHECK_EQ(world.get<Pet>(child).slot, 0);
+                CHECK_EQ(world.get<Faction>(child).team, Team::Players);
+                CHECK_EQ(world.get<MobType>(child).configIndex, registry.mobIndex(id));
+                CHECK_EQ(world.get<MobType>(child).rarity, Rarity::Ultra);
+                CHECK(!world.has<Bounty>(child) && !world.has<PetBrood>(child));
+                const auto* tether = world.tryGet<HoleTether>(child);
+                CHECK(tether && tether->hole == parent && tether->launchRemaining.length() >
+                      world.get<Body>(parent).radius + world.get<Body>(child).radius);
+                world.get<Health>(child).current *= 0.5;
+            }
+            world.get<Health>(parent).current = full;
+            tick();
+            CHECK_EQ(rig.petCount(), parents.size() + 5);
+            if (tier == Rarity::Apex) {
+                for (Entity e : parents) world.get<Health>(e).current *= 0.01;
+                tick();
+                CHECK_EQ(rig.petCount(), 30u);
+            }
+            // Losing a copy must neither spend the egg nor hold a place in the squad.
+            rig.now = world.get<Loadout>(rig.player).slots[0].reloadReadyAtMillis;
+            tick();
+            const Entity lost = pets().back();
+            world.get<Transform>(lost).position.x += 2 * kPetRecallDistance;
+            tick();
+            CHECK(!world.isAlive(lost));
+            CHECK(!world.get<Loadout>(rig.player).slots[0].broken);
+            world.destroy(parent);
+            for (int t = 0; t < ticksFor(2); ++t) tick();
+            const auto remaining = pets();
+            CHECK(std::none_of(remaining.begin(), remaining.end(), [&](Entity e) {
+                const auto* tether = world.tryGet<HoleTether>(e);
+                return tether && tether->hole == parent;
+            }));
+            CHECK_EQ(std::count_if(remaining.begin(), remaining.end(),
+                                   [&](Entity e) { return !world.has<HoleTether>(e); }),
+                     static_cast<int>(parents.size()));
+            rig.unequip(0);
+            tick();
+            CHECK_EQ(rig.petCount(), 0u);
+        }
+    }
+}
+
 TEST(digger_egg_summons_have_rebalanced_health_and_five_times_original_damage) {
     const auto& registry = testsupport::shippedContent();
     const auto egg = registry.petalIndex("digger_egg");

@@ -437,8 +437,7 @@ inline constexpr double kSandstormHeadingMillis = 300.0;
 /// this is a heading with an arrival test rather than a destination.
 inline constexpr double kSandstormWanderRange = kEnemyWanderRange * 2.0;
 
-/// From this tier up a sandstorm drags players toward its centre. Below it a
-/// storm is only something to walk around.
+/// From this tier up a wild sandstorm drags players and a pet drags wild mobs.
 inline constexpr Rarity kSandstormSuckRarity = Rarity::Super;
 
 /// How close a player has to be to feel the drag, and how hard it pulls at the
@@ -985,11 +984,10 @@ class MobAiSystem {
     Vec2 steerSandstorm(World& world, const SpatialGrid& grid, Entity self, const MobType& type,
                         const Transform& transform, MobAi& ai, double speed, double nowMillis,
                         double dt);
-    /// Drags every player within kSandstormSuckRange toward `from`, which is
-    /// where the storm ends this tick rather than where it started it.
-    /// Update the suck players.
+    /// Pull targets toward the storm's position at the end of this tick.
     /// Time O(entities + cells + entries), space O(hits).
-    void suckPlayers(World& world, const SpatialGrid& grid, Vec2 from, Realm realm, double dt);
+    void pullSandstormTargets(World& world, const SpatialGrid& grid, Vec2 from, Realm realm,
+                              double dt, bool pet);
     /// True when the mob spent this tick walking back to whatever spawned it,
     /// with `desired` holding that walk. Crossing the retreat radius is also
     /// what makes it drop the target it was dragged out on.
@@ -1017,6 +1015,9 @@ class MobAiSystem {
     /// Time O(1), space O(1).
     bool fleeTarget(World& world, const Transform& transform, MobAi& ai, double chaseSpeed,
                     Vec2& desired);
+    /// Shared by pursuit and cursor-controlled pets. A web spin takes over steering.
+    bool usePursuitAbility(World& world, Entity self, MobAi& ai, const Drive& drive,
+                           double radius, double gap, double targetRadius, double nowMillis);
     /// The chase itself, once `ai.target` is settled: closes on it at
     /// `chaseSpeed` (crab, bee weave, shooter standoff and volley included)
     /// and reports `desired` and `facing` as steerAggressive does. False when

@@ -487,13 +487,11 @@ bool canAffordMana(World& world, Entity player, double cost) {
     return pool != nullptr && pool->canAfford(cost);
 }
 
-/// A magic stick's storm rather than a member of its type's squad. See
-/// Pet::expiresAtMillis.
-/// Check for a timed pet.
-/// Time O(1), space O(1).
-bool isTimedPet(World& world, Entity pet) {
+/// Only direct, permanent summons fill an egg's squad or cost it a reload.
+/// A Rock or Bubble copy shares the parent's type and slot, but has a tether.
+bool isSquadPet(World& world, Entity pet) {
     const Pet* tag = world.tryGet<Pet>(pet);
-    return tag != nullptr && tag->expiresAtMillis > 0.0;
+    return tag && tag->expiresAtMillis == 0.0 && !world.has<HoleTether>(pet);
 }
 
 /// Puts `amount` back, up to the pool's ceiling. Silently does nothing on a
@@ -735,7 +733,7 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
             continue;
         }
         retireDistantPets(world, registry, player, nowMillis);
-        expireTimedPets(world, player, nowMillis);
+        expirePets(world, player, nowMillis);
         runPetBroods(world, registry, player, nowMillis);
         carryLoosePetalsAcrossRealms(world, player);
         reconcileSlots(world, registry, player, nowMillis);
@@ -4410,14 +4408,12 @@ void PetalSystem::retireDistantPets(World& world, const ContentRegistry& registr
             const MobType* type = world.tryGet<MobType>(pet);
             const std::uint16_t mobIndex = type ? type->configIndex : kInvalidIndex;
             const Pet* tag = world.tryGet<Pet>(pet);
-            const bool timed = tag != nullptr && tag->expiresAtMillis > 0.0;
+            const bool reload = isSquadPet(world, pet);
             const std::uint8_t hatchedBy = tag != nullptr ? tag->slot : 0;
             // Destroyed rather than killed: a summon that got lost has not
             // died, so it raises no death event and drops nothing.
             world.destroy(pet);
-            // Its egg hatches a fresh one on the reload. A timed summon was
-            // paid for in mana, one at a time, and is simply gone.
-            if (!timed) {
+            if (reload) {
                 reloadEggForPet(world, registry, *state, *loadout, hatchedBy, mobIndex,
                                 reloadScaleOf(world, registry, player), nowMillis);
             }
@@ -4485,7 +4481,7 @@ void PetalSystem::reloadHatcher(World& world, const ContentRegistry& registry, E
                                 double nowMillis) {
     const Pet* tag = world.tryGet<Pet>(pet);
     const MobType* type = world.tryGet<MobType>(pet);
-    if (tag == nullptr || type == nullptr || !world.isAlive(tag->owner)) return;
+    if (tag == nullptr || type == nullptr || !world.isAlive(tag->owner) || world.has<HoleTether>(pet)) return;
     PetalSlotState* state = world.tryGet<PetalSlotState>(tag->owner);
     Loadout* loadout = world.tryGet<Loadout>(tag->owner);
     if (state == nullptr || loadout == nullptr) return;
@@ -4553,9 +4549,9 @@ bool PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
         // Held until the last of it is gone. A squad of one mob can be topped
         // back up to what it was; a roll has nothing to top up to, and
         // re-rolling on every loss would swap survivors out from under a fight.
-        // A queen's soldiers are timed and do not hold it.
+        // Timed summons and copies do not hold it.
         for (const Entity pet : slotState.pets) {
-            if (!isTimedPet(world, pet)) return false;
+            if (isSquadPet(world, pet)) return false;
         }
         const Transform* owner = world.tryGet<Transform>(player);
         if (owner == nullptr) return false;
@@ -4631,7 +4627,7 @@ int PetalSystem::countPetsOfType(World& world, const PetalSlotState& state, std:
     if (mobIndex == kInvalidIndex) return 0;
     int count = 0;
     for (const Entity pet : state.slots[static_cast<std::size_t>(slot)].pets) {
-        if (!world.isAlive(pet) || world.has<Dead>(pet) || isTimedPet(world, pet)) continue;
+        if (!world.isAlive(pet) || world.has<Dead>(pet) || !isSquadPet(world, pet)) continue;
         const MobType* type = world.tryGet<MobType>(pet);
         if (type != nullptr && type->configIndex == mobIndex) ++count;
     }
@@ -4662,7 +4658,7 @@ void PetalSystem::recallPetsOfType(World& world, PetalSlotState& state, std::uin
     // Callback time O(1), space O(1).
     const auto recalled = [&](Entity pet) {
         const MobType* type = world.tryGet<MobType>(pet);
-        return type != nullptr && type->configIndex == mobIndex && !isTimedPet(world, pet);
+        return type != nullptr && type->configIndex == mobIndex && isSquadPet(world, pet);
     };
     // A recalled centipede's body goes with its head, in the same pass, so
     // the replacement is not held back by a body still counted to the cap.
@@ -4727,9 +4723,9 @@ void PetalSystem::summonTimedPets(World& world, const ContentRegistry& registry,
     }
 }
 
-// Expire the timed pets.
+// Expire timed pets and retire copies with their parent.
 // Time O(pets), space O(pets).
-void PetalSystem::expireTimedPets(World& world, Entity player, double nowMillis) {
+void PetalSystem::expirePets(World& world, Entity player, double nowMillis) {
     PetalSlotState* state = world.tryGet<PetalSlotState>(player);
     if (state == nullptr) return;
     for (PetalSlotState::Slot& slot : state->slots) {
@@ -4737,8 +4733,9 @@ void PetalSystem::expireTimedPets(World& world, Entity player, double nowMillis)
         for (const Entity pet : slot.pets) {
             if (!world.isAlive(pet)) continue;
             const Pet* tag = world.tryGet<Pet>(pet);
-            if (tag != nullptr && tag->expiresAtMillis > 0.0 && nowMillis >= tag->expiresAtMillis &&
-                !world.has<Dead>(pet)) {
+            const auto* tether = world.tryGet<HoleTether>(pet);
+            const bool expired = tag && tag->expiresAtMillis > 0.0 && nowMillis >= tag->expiresAtMillis;
+            if ((expired || (tether && !isStanding(world, tether->hole))) && !world.has<Dead>(pet)) {
                 // Destroyed, not killed, as an escort that runs out of time
                 // is: the storm blowing itself out is not a death.
                 world.destroy(pet);
@@ -4900,7 +4897,8 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
 // Time O(items * entities + T), space O(S) (amortized).
 void PetalSystem::summonPets(World& world, const ContentRegistry& registry, Entity player,
                              std::uint8_t slot, std::uint16_t mobIndex, Rarity rarity, int count,
-                             Vec2 at, PetalSlotState& state, double strength, double expiresAtMillis) {
+                             Vec2 at, PetalSlotState& state, double strength, double expiresAtMillis,
+                             Entity launchFrom) {
     if (mobIndex == kInvalidIndex || count <= 0) return;
     PetalSlotState::Slot& slotState = state.slots[static_cast<std::size_t>(slot)];
 
@@ -4928,16 +4926,20 @@ void PetalSystem::summonPets(World& world, const ContentRegistry& registry, Enti
             !customSpawns->reserveMob(world, customSpawns->nowMillis())) return;
         const double sizeJitter = config.rollRandomSize(rng_) * petSizeScale;
         const double radius = mob.radius * sizeJitter;
-        const Vec2 spawnAt = at + rng_.insideCircle(radius * 2.0 + kPlayerBaseRadius);
+        const Vec2 spawnAt = at + (launchFrom != NULL_ENTITY
+                                       ? Vec2::fromAngle(rng_.angle(), kEscortSpawnScatter)
+                                       : rng_.insideCircle(radius * 2.0 + kPlayerBaseRadius));
         const double angle = rng_.angle();
         const Entity pet = hatchPetBody(world, registry, player, slot, mobIndex, rarity, spawnAt, angle,
                                         realm, radius, sizeJitter, strength, expiresAtMillis);
         slotState.pets.push_back(pet);
         ++owned;
 
-        // The queen's soldiers: her own clock, hatched as more of the owner's
-        // pets (runPetBroods) rather than as the wild escorts a Spawner fields.
-        if (config.periodicSpawn.present && config.periodicSpawn.mobIndex != kInvalidIndex) {
+        if (launchFrom != NULL_ENTITY) launchSelfCopy(world, launchFrom, pet, at, spawnAt);
+        if (config.bossSelfWaves && isBossRarity(rarity)) {
+            const double full = world.get<Health>(pet).max;
+            world.add<PetBrood>(pet).previousHealth = full;
+        } else if (config.periodicSpawn.present && config.periodicSpawn.mobIndex != kInvalidIndex) {
             world.add<PetBrood>(pet);
         }
 
@@ -5013,11 +5015,26 @@ void PetalSystem::runPetBroods(World& world, const ContentRegistry& registry, En
         }
     }
 
-    for (const auto& [queen, slot] : broodScratch_) {
-        PetBrood* brood = world.tryGet<PetBrood>(queen);
-        const MobType* type = world.tryGet<MobType>(queen);
-        const Transform* transform = world.tryGet<Transform>(queen);
+    for (const auto& [parent, slot] : broodScratch_) {
+        PetBrood* brood = world.tryGet<PetBrood>(parent);
+        const MobType* type = world.tryGet<MobType>(parent);
+        const Transform* transform = world.tryGet<Transform>(parent);
         if (brood == nullptr || type == nullptr || transform == nullptr) continue;
+
+        const MobConfig& config = registry.mob(type->configIndex);
+        if (config.bossSelfWaves) {
+            const auto& hp = world.get<Health>(parent);
+            const auto range = crossedSpawnWaves(config, brood->previousHealth, hp);
+            brood->previousHealth = hp.current;
+            // boss_self_waves contains one copy per band. Ultra copies cannot
+            // spawn their own waves and still count against the owner's cap.
+            if (range.first <= range.last) {
+                summonPets(world, registry, player, slot, type->configIndex, minionRarity(type->rarity),
+                           range.last - range.first + 1, transform->position,
+                           world.get<PetalSlotState>(player), 1.0, 0.0, parent);
+            }
+            continue;
+        }
 
         std::size_t live = 0;
         for (const Entity child : brood->children) {
@@ -5026,11 +5043,11 @@ void PetalSystem::runPetBroods(World& world, const ContentRegistry& registry, En
         brood->children.resize(live);
 
         if (nowMillis < brood->nextSpawnMillis) continue;
-        const PeriodicSpawnSpec& spec = registry.mob(type->configIndex).periodicSpawn;
+        const PeriodicSpawnSpec& spec = config.periodicSpawn;
         brood->nextSpawnMillis = nowMillis + std::max(1.0, spec.intervalMillis);
         if (static_cast<int>(live) >= spec.maxAlive) continue;
 
-        // The wild queen's rule for her soldiers' tier: hers, offset, and held
+        // The wild parent's rule for her soldiers' tier: hers, offset, and held
         // to ultra like every minion. Timed on the spec's lifetime, which also
         // keeps them out of a soldier egg's squad count.
         const Rarity childRarity =
@@ -5044,7 +5061,7 @@ void PetalSystem::runPetBroods(World& world, const ContentRegistry& registry, En
                    expires);
         if (current->slots[slot].pets.size() > before) {
             const Entity child = current->slots[slot].pets[before];
-            if (PetBrood* again = world.tryGet<PetBrood>(queen)) again->children.push_back(child);
+            if (PetBrood* again = world.tryGet<PetBrood>(parent)) again->children.push_back(child);
         }
     }
 }

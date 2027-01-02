@@ -1082,7 +1082,7 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     if (!spinning && drive.canSpinStinger && nowMillis >= ai.stingLoadedAtMillis &&
         rng_.chance(kStingerSpinChance)) {
         ai.stingerSpinRarity =
-            isBossMob(world, shooter, type, worldMaps) ? Rarity::Ultra : Rarity::Mythic;
+            usesBossAttacks(world, shooter, type, worldMaps) ? Rarity::Ultra : Rarity::Mythic;
         ai.stingerSpinTick = -kStingerShakeTicks;
         ai.stingerSide = 0;
         return;
@@ -1634,21 +1634,21 @@ Vec2 MobAiSystem::steerSandstorm(World& world, const SpatialGrid& grid, Entity s
     // Measured from where the storm ENDS this tick, which is the order the
     // reference resolves the two in: it takes its own step and then drags.
     if (rarityIndex(type.rarity) >= rarityIndex(kSandstormSuckRarity)) {
-        suckPlayers(world, grid, transform.position + blow * dt, transform.realm, dt);
+        pullSandstormTargets(world, grid, transform.position + blow * dt, transform.realm, dt, false);
     }
     return blow;
 }
 
-// Update the suck players.
 // Time O(entities + cells + entries), space O(hits).
-void MobAiSystem::suckPlayers(World& world, const SpatialGrid& grid, Vec2 from, Realm realm,
-                              double dt) {
+void MobAiSystem::pullSandstormTargets(World& world, const SpatialGrid& grid, Vec2 from, Realm realm,
+                                       double dt, bool pet) {
     grid.query(realm, from, kSandstormSuckRange, gridScratch_);
     for (const Entity candidate : gridScratch_) {
-        if (!world.has<PlayerTag>(candidate)) continue;
+        if (pet ? !isWildMob(world, candidate) || world.has<Intangible>(candidate)
+                : !world.has<PlayerTag>(candidate)) continue;
         if (!isStanding(world, candidate)) continue;
         Transform* at = world.tryGet<Transform>(candidate);
-        if (at == nullptr) continue;
+        if (at == nullptr || at->realm != realm) continue;
 
         const Vec2 offset = from - at->position;
         const double gap = offset.length();
@@ -1892,6 +1892,29 @@ bool MobAiSystem::fleeTarget(World& world, const Transform& transform, MobAi& ai
     return true;
 }
 
+bool MobAiSystem::usePursuitAbility(World& world, Entity self, MobAi& ai, const Drive& drive,
+                                    double radius, double gap, double targetRadius, double nowMillis) {
+    if (drive.spinWebRadiusScale > 0.0 && gap <= radius * drive.spinWebRadiusScale + targetRadius) {
+        WebClock& clock = world.get<WebClock>(self);
+        if (nowMillis >= clock.spinReadyMillis) {
+            clock.spinReadyMillis = nowMillis + kSpiderSpinCooldownMillis;
+            ai.webSpinTicksLeft = kSpiderSpinTicks + kSpiderSpinHoldTicks;
+            // Start from the current bearing, even if the target just moved.
+            world.get<Motion>(self).velocity = {};
+            return true;
+        }
+    }
+
+    if (drive.hasFlyInvulnerability && nowMillis >= ai.flyInvulnerabilityReadyMillis) {
+        if (Health* health = world.tryGet<Health>(self)) {
+            health->invulnerableUntilMillis =
+                std::max(health->invulnerableUntilMillis, nowMillis + kFlyInvulnerabilityMillis);
+            ai.flyInvulnerabilityReadyMillis = nowMillis + drive.attackCooldownMillis;
+        }
+    }
+    return false;
+}
+
 // Check the pursue target.
 // Time O(T), space O(S) (including stampAttack() and fireVolley()).
 bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
@@ -1914,23 +1937,8 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
     const double reach = body.radius + threatRadius + kMobContactSlack;
     if (gap <= reach) stampAttack(world, self, ai, nowMillis, drive);
 
-    if (drive.spinWebRadiusScale > 0.0 && gap <= body.radius * drive.spinWebRadiusScale + threatRadius) {
-        WebClock& clock = world.get<WebClock>(self);
-        if (nowMillis >= clock.spinReadyMillis) {
-            clock.spinReadyMillis = nowMillis + kSpiderSpinCooldownMillis;
-            ai.webSpinTicksLeft = kSpiderSpinTicks + kSpiderSpinHoldTicks;
-            // Start from the current bearing, even if the target just moved.
-            world.get<Motion>(self).velocity = {};
-            return true;
-        }
-    }
-
-    if (drive.hasFlyInvulnerability && nowMillis >= ai.flyInvulnerabilityReadyMillis) {
-        if (Health* health = world.tryGet<Health>(self)) {
-            health->invulnerableUntilMillis =
-                std::max(health->invulnerableUntilMillis, nowMillis + kFlyInvulnerabilityMillis);
-            ai.flyInvulnerabilityReadyMillis = nowMillis + drive.attackCooldownMillis;
-        }
+    if (usePursuitAbility(world, self, ai, drive, body.radius, gap, threatRadius, nowMillis)) {
+        return true;
     }
 
     if (drive.combatOrbit) {
@@ -2330,8 +2338,7 @@ Entity MobAiSystem::acquirePetPrey(World& world, const Terrain& terrain, const S
             const Faction* faction = world.tryGet<Faction>(candidate);
             return faction != nullptr && faction->team == Team::Hostiles;
         }();
-        if (!hostileNpc && (!world.has<MobTag>(candidate) || world.has<Pet>(candidate) ||
-                            onPlayerTeam(world, candidate))) continue;
+        if (!hostileNpc && !isWildMob(world, candidate)) continue;
         if (!isStanding(world, candidate)) continue;
         const Transform* at = world.tryGet<Transform>(candidate);
         if (at == nullptr) continue;
@@ -2554,9 +2561,18 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
         ai.petReturning = false;
         ai.crabPhase = CrabPhase::None;
         ai.target = NULL_ENTITY;
-        if (attacks && drive.shoots) {
+        // The cursor chooses travel, but a nearby enemy can still trigger a
+        // fly's shield or a spider's spin just as it can trigger a volley.
+        if (attacks && (drive.shoots || drive.hasFlyInvulnerability || drive.spinWebRadiusScale > 0.0)) {
             ai.target = acquirePetPrey(world, terrain, grid, self, transform.position, transform.realm,
                                        ai, true, ownerPosition, range);
+            if (ai.target != NULL_ENTITY && !drive.shoots) {
+                const auto& prey = world.get<Transform>(ai.target);
+                const auto* targetBody = world.tryGet<Body>(ai.target);
+                if (usePursuitAbility(world, self, ai, drive, body.radius,
+                                      distance(transform.position, prey.position),
+                                      targetBody ? targetBody->radius : 0.0, nowMillis)) return;
+            }
         }
         const Vec2 toPointer = pointer - transform.position;
         const double gap = toPointer.length();
@@ -2676,6 +2692,10 @@ void MobAiSystem::steerPets(World& world, const Terrain& terrain, const SpatialG
 
         steerPet(world, terrain, grid, self, *transform, *motion, *body, *kind, *ai, owner, ownerAlive,
                  drive, nowMillis, dt, commands);
+        if (drive.ai == AiKind::Sandstorm && kind->rarity >= kSandstormSuckRarity) {
+            pullSandstormTargets(world, grid, transform->position + motion->velocity * dt,
+                                 transform->realm, dt, true);
+        }
         if (drive.laysWeb) layWeb(world, self, nowMillis, commands);
         if (drive.dropsProjectile) dropProjectile(world, self, nowMillis, commands);
     }
