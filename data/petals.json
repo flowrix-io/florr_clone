@@ -2998,7 +2998,7 @@
         "knockback": 0,
         "count": 1,
         "color": "#AD1717",
-        "description": "Binds to a fallen flower, then revives them in Hel. The mark can be broken while charging. Higher rarities charge faster. The marked flower must remain in Hel for 5 minutes.",
+        "description": "Binds to a fallen flower, then sends them back to the home screen. The mark can be broken while charging. Higher rarities charge faster.",
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-16 -15.266 29.135 30.532\"><path d=\"M-15 0 12.135-8.817-4.635 14.266-4.635-14.266 12.135 8.817Z\" fill=\"#AD1717\" stroke=\"#8C1313\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
     },
     "corruption": {
