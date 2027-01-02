@@ -255,8 +255,9 @@ void GameServer::completeUniversalSpawn(const std::string& request, bool placed,
     const std::uint16_t mob = content().mobIndex(state["mob"].asString());
     std::string answer;
     if (placed && mob != kInvalidIndex) {
-        const std::string message =
-            "A Universal " + content().mob(mob).name + " has spawned " +
+        const std::string message = content().mob(mob).id == "queen_ant"
+            ? "The 2027 Queen Ant Has Spawned Somewhere!"
+            : "A Universal " + content().mob(mob).name + " has spawned " +
             (state["here"].asBool() ? std::string("at an administrator’s location in ")
                                     : std::string("in an Ultra zone in ")) +
             biomeLabel(biomeOfRealm(realm)) + "!";

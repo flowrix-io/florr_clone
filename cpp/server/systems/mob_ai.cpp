@@ -507,7 +507,7 @@ MobAiSystem::Drive MobAiSystem::driveOf(World& world, Entity self, const MobType
     const UniversalAttack attack = universalAttackOf(world, self);
     if (attack.root != NULL_ENTITY) {
         const auto phase = universalPhaseStats(attack.phase);
-        drive.movementScale = kUniversalMobSpeedScale;
+        drive.movementScale = universalMobSpeedScale(content().mob(type.configIndex).id);
         drive.speed *= drive.movementScale;
         drive.chaseSpeed *= drive.movementScale;
         drive.cruise.thrust *= drive.movementScale;

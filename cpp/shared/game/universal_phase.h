@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace flix {
 
@@ -26,6 +27,11 @@ inline constexpr double kUniversalBossTimeoutMillis = 30.0 * 60.0 * 1000.0;
 // Time O(1), space O(1).
 inline constexpr UniversalPhaseStats universalPhaseStats(std::uint8_t /*legacyPhase*/) {
     return {5.0, 5.0, 5.0, 5.0, 1.0, false};
+}
+
+/// Encounter movement relative to Apex; the 2027 Queen Ant has a faster gait.
+inline constexpr double universalMobSpeedScale(std::string_view mobId) {
+    return mobId == "queen_ant" ? 10.0 : universalPhaseStats(1).speedScale;
 }
 
 // Projectile cadence is separate from melee/ring regrowth timing.

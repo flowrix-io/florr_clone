@@ -667,8 +667,10 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // Uncommon grades every successful row. Universal events also pay every
     // successful row alike, with a guaranteed Eternal portion in each batch.
     if (tier == rarityIndex(Rarity::Uncommon) || universal) {
-        const double guaranteed =
-            universal ? double(kUniversalGuaranteedEternalCopies) / kUniversalDropCopies : 0.0;
+        const auto& mobId = content().mob(mobIndex).id;
+        const double guaranteed = universal
+            ? double(universalGuaranteedEternalCopies(mobId)) / universalNormalDropCopies(mobId)
+            : 0.0;
         for (const auto& [drop, probability] : merged) {
             const double chance = drop->mobEgg ? probability : 1.0;
             push(*drop, Rarity::Eternal, chance * guaranteed * 100.0);
@@ -1031,7 +1033,8 @@ void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds
                 if (square.drop == nullptr) continue;
                 int copies = 1;
                 if (!square.drop->fixedRarity && universal) {
-                    copies = square.drop->bonus ? kUniversalBonusCopies : kUniversalDropCopies;
+                    copies = square.drop->bonus ? kUniversalBonusCopies
+                                                : universalNormalDropCopies(config.id);
                 } else if (!square.drop->fixedRarity && rarity == Rarity::Apex) {
                     copies = kApexDropCopies;
                     if (config.id == "ant_hole" && square.drop->itemType == "soldier_ant_egg")

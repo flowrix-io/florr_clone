@@ -669,6 +669,37 @@ void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobD
         // mob worth reading from across the screen.
         ui::disc(canvas, art, diameter * 0.5, rarityColor(mob.rarity), ui::kInk, 2.0 * zoom);
     }
+    if (id == "queen_ant" && mob.rarity == Rarity::Universal) {
+        // The queen's painter uses radius-40 art with the head at (25, 0).
+        // Follow that head while keeping the crown upright, as flower headwear
+        // does. The death pose still scales and fades the whole drawing.
+        canvas.save();
+        const Vec2 head = art + Vec2::fromAngle(rotation,
+            (mirrored ? -1.0 : 1.0) * diameter * 25.0 / 80.0);
+        canvas.translate(static_cast<float>(head.x), static_cast<float>(head.y));
+        const float scale = static_cast<float>(diameter / 80.0);
+        canvas.scale(scale, scale);
+        canvas.translate(-25.0f, 0.0f);
+        ui::setFill(canvas, 0xFFD43Bu);
+        ui::setStroke(canvas, 0xA97516u);
+        canvas.setLineWidth(2.0f);
+        canvas.beginPath();
+        canvas.moveTo(10, -15);
+        canvas.lineTo(6, -34);
+        canvas.lineTo(17, -27);
+        canvas.lineTo(25, -40);
+        canvas.lineTo(33, -27);
+        canvas.lineTo(44, -34);
+        canvas.lineTo(40, -15);
+        canvas.closePath();
+        canvas.fill();
+        canvas.stroke();
+        ui::setFill(canvas, 0xE84747u);
+        canvas.beginPath();
+        canvas.arc(25, -22, 3, 0, static_cast<float>(kTau));
+        canvas.fill();
+        canvas.restore();
+    }
     canvas.restore();
 }
 

@@ -822,7 +822,10 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
         name.size = kNameSize;
         name.align = Align::Centre;
         name.baseline = Baseline::Alphabetic;
-        text(canvas, content().mob(boss.typeIndex).name, centreX, barY + kNameDrop, name);
+        const auto& mob = content().mob(boss.typeIndex);
+        const std::string title = boss.rarity == Rarity::Universal && mob.id == "queen_ant"
+                                           ? "2027 Queen Ant" : mob.name;
+        text(canvas, title, centreX, barY + kNameDrop, name);
 
         // The tier under it, in the tier's own colour -- the same label and
         // the same colour the plate under the body carries. ALT swaps it for

@@ -325,3 +325,34 @@ TEST(universal_ring_petals_render_above_overlapping_giant_mob_art) {
     CHECK(testsupport::differingPixels(bare,frame(true,Rarity::Universal))>300);
     CHECK_EQ(testsupport::differingPixels(bare,frame(true,Rarity::Apex)),0);
 }
+
+TEST(universal_queen_crown_is_visible_only_on_the_universal_queen) {
+    const auto& registry = testsupport::shippedContent();
+    SpriteCache sprites; CHECK(sprites.build(registry, testsupport::dataDir()));
+    const auto frame = [&](const char* species, Rarity rarity, double angle) {
+        WorldView view;
+        RemoteEntity queen;
+        queen.netId = 1; queen.kind = net::EntityKind::Mob;
+        queen.typeIndex = registry.mobIndex(species); queen.rarity = rarity;
+        queen.radius = 150; queen.position = queen.targetPosition = kAt;
+        queen.angle = queen.targetAngle = angle;
+        view.seedForTest(queen);
+        WorldRenderer renderer; renderer.setContent(&registry); renderer.setSprites(&sprites);
+        renderer.options.names = false; renderer.options.healthBars = false;
+        renderer.ingestEvents(view); renderer.update(.4);
+        Canvas canvas = Canvas::createVirtual(kSize, kSize);
+        renderer.draw(canvas, view, testsupport::frameCamera(kSize, kAt), kAt, 0);
+        if (rarity == Rarity::Universal && std::string(species) == "queen_ant")
+            saveVisual(canvas, angle == 0 ? "universal-queen-crown" : "universal-queen-crown-turned");
+        const auto pixels = canvas.getImageData(0, 0, kSize, kSize);
+        int gold = 0;
+        for (std::size_t i = 0; i + 3 < pixels.size(); i += 4)
+            if (pixels[i] > 210 && pixels[i+1] > 150 && pixels[i+1] < 235 && pixels[i+2] < 100)
+                ++gold;
+        return gold;
+    };
+    CHECK(frame("queen_ant", Rarity::Universal, 0) > 400);
+    CHECK(frame("queen_ant", Rarity::Universal, kPi / 2) > 400);
+    CHECK_EQ(frame("queen_ant", Rarity::Apex, 0), 0);
+    CHECK_EQ(frame("soldier_ant", Rarity::Universal, 0), 0);
+}
