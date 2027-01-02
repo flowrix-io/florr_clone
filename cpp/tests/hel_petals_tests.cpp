@@ -169,10 +169,10 @@ TEST(hel_corruption_carries_the_same_life_without_buying_new_grace_and_death_cle
     CHECK(!GameServerPeer::record(h.server, "alice").loadout[0]);
 }
 
-// Check that Hel dark mark stays disabled during play.
+// Check that Hel dark mark automatically binds a nearby fallen player during play.
 // Time O(setup + T), space O(state + S).
-TEST(hel_dark_mark_stays_disabled_during_play) {
-    Harness h("hel-mark-disabled", {}, dataDir(), 0);
+TEST(hel_dark_mark_automatically_binds_a_nearby_fallen_player) {
+    Harness h("hel-mark-enabled", {}, dataDir(), 0);
     CHECK(h.ready);
     if (!h.ready) return;
     NetClient alice, bob;
@@ -184,9 +184,11 @@ TEST(hel_dark_mark_stays_disabled_during_play) {
     const Entity source = markingPetal(h, owner, target, Rarity::Super);
 
     GameServerPeer::serviceHel(h.server, h.clock);
-    CHECK(GameServerPeer::darkMarks(h.server).empty());
-    CHECK_EQ(h.server.world().get<Health>(source).current, 100);
+    CHECK_EQ(GameServerPeer::darkMarks(h.server).size(), 1u);
+    CHECK_EQ(h.server.world().get<Health>(source).current, 0);
     CHECK(h.server.world().has<Dead>(target));
+    GameServerPeer::serviceHel(h.server, h.clock);
+    CHECK_EQ(GameServerPeer::darkMarks(h.server).size(), 1u);
 }
 
 // Check that Hel dark mark waits then revives in Hel and confinement blocks escape and respawn
@@ -202,7 +204,7 @@ TEST(hel_dark_mark_waits_then_revives_in_hel_and_confinement_blocks_escape_and_r
     const Vec2 before = h.server.world().get<Transform>(target).position;
     down(h, target);
     const Entity source = markingPetal(h, owner, target, Rarity::Super);
-    CHECK(GameServerPeer::placeDarkMark(h.server, source, target, h.clock));
+    GameServerPeer::serviceHel(h.server, h.clock);
     CHECK_EQ(GameServerPeer::darkMarks(h.server).size(), 1u);
     const auto placed = GameServerPeer::darkMarks(h.server).front();
     CHECK_EQ(placed.activatesAtMillis - h.clock, 4000);
@@ -222,7 +224,8 @@ TEST(hel_dark_mark_waits_then_revives_in_hel_and_confinement_blocks_escape_and_r
     CHECK(h.server.world().get<Transform>(target).realm == hel);
     CHECK(GameServerPeer::spawnRealmFor(h.server, "bob") == hel);
     const double until = GameServerPeer::record(h.server, "bob").extra[kHelConfinementKey].asDouble();
-    CHECK_NEAR(until - h.server.database().nowMillis(), kDarkMarkConfinementMillis, 1000);
+    CHECK_EQ(kDarkMarkConfinementMillis, 300000.0);
+    CHECK_NEAR(until - h.server.database().nowMillis(), 300000.0, 1000);
     GameServerPeer::carry(h.server, "bob", Realm::Overworld, before);
     CHECK(h.server.world().get<Transform>(target).realm == hel);
     GameServerPeer::record(h.server, "bob").extra[kHelConfinementKey] =

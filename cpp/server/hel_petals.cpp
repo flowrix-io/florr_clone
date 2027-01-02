@@ -302,10 +302,6 @@ void GameServer::serviceHelPetals(double nowMillis) {
         darkMarks_.erase(darkMarks_.begin() + static_cast<std::ptrdiff_t>(i));
     }
 
-    // Dark Mark is on hold. Keep resolving existing marks, but don't place new ones.
-    constexpr bool enableDarkMark = false;
-    if (!enableDarkMark) return;
-
     const auto index = content().petalIndex("dark_mark");
     if (index == kInvalidIndex) return;
     std::vector<Entity> petals;
