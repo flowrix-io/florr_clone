@@ -237,43 +237,27 @@ bool GameServer::placeDarkMark(Entity petal, Entity target, double nowMillis) {
     if (net::Connection* connection = listener_.find(victim->connection)) {
         sendNotice(
             *connection, net::NoticeSeverity::Warning,
-            "Dark Mark is binding your fallen flower. When it activates, you will revive in Hel for five minutes.");
+            "Dark Mark is binding your fallen flower. When it activates, you will return to the home screen.");
     }
     return true;
 }
 
 // Complete the dark mark.
 // Time O(n + T), space O(nodes + bytes + S).
-bool GameServer::completeDarkMark(Entity owner, Entity target) {
+bool GameServer::completeDarkMark(Entity, Entity target) {
     Session* victim = sessionForEntity(target);
     if (!victim || victim->entity != target || !world_.has<Dead>(target)) return false;
-    bool found = false;
-    const Realm hel = worldMaps_.realmOfId("hel", found);
-    if (!found || (shard_ && !hosted_.hosts(hel) && !shard_->reachable[realmIndex(hel)])) return false;
-    const MapData* map = worldMaps_.forRealm(hel);
-    if (!map) return false;
-    std::vector<MobDisc> blockers;
-    collectSpawnBlockers(hel, blockers);
-    const Vec2 spawn = map->defaultSpawn(rng_, *terrain_, &blockers);
-    const Json oldExtra = viewRecord(*victim).extra;
-    database_.progress(victim->userId).extra[kHelConfinementKey] =
-        static_cast<double>(database_.nowMillis()) + kDarkMarkConfinementMillis;
-    if (!database_.flushJournal()) {
-        database_.progress(victim->userId).extra = oldExtra;
-        database_.markDirty();
-        return false;
-    }
-    endSplit(*victim, clockMillis_, false);
-    if (Health* health = world_.tryGet<Health>(target)) {
-        health->current = health->max;
-        health->invulnerableUntilMillis = clockMillis_ + kRespawnInvulnerabilitySeconds * 1000;
-    }
-    world_.remove<Dead>(target);
-    if (world_.has<Unrevivable>(target)) world_.remove<Unrevivable>(target);
-    victim->trialFloor = 0;
-    victim->prestige = false;
-    onPlayerRevived(target, owner);
-    moveEntityToRealm(target, hel, spawn);
+    net::Connection* connection = listener_.find(victim->connection);
+    if (!connection) return false;
+    // Use the normal server-directed return to title: preserve the account
+    // and inventory, remove its bodies, and let the player join again.
+    leaveWorld(*victim);
+    ByteWriter message;
+    message.u8(static_cast<std::uint8_t>(net::ServerMessage::LeftWorld));
+    connection->send(message);
+    sendProfile(*victim, *connection);
+    sendNotice(*connection, net::NoticeSeverity::Warning,
+               "Dark Mark sent you back to the home screen.");
     return true;
 }
 

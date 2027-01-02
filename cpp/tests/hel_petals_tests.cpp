@@ -191,17 +191,16 @@ TEST(hel_dark_mark_automatically_binds_a_nearby_fallen_player) {
     CHECK_EQ(GameServerPeer::darkMarks(h.server).size(), 1u);
 }
 
-// Check that Hel dark mark waits then revives in Hel and confinement blocks escape and respawn
-// choices.
+// Check that Dark Mark returns the fallen player home without signing out or trapping them.
 // Time O(setup + T), space O(state + S).
-TEST(hel_dark_mark_waits_then_revives_in_hel_and_confinement_blocks_escape_and_respawn_choices) {
+TEST(hel_dark_mark_waits_then_returns_home_and_allows_rejoining) {
     Harness h("hel-mark-complete", {}, dataDir(), 0);
     CHECK(h.ready); if (!h.ready) return;
     NetClient alice, bob;
     CHECK(joinHelTest(h, alice, "alice")); CHECK(joinHelTest(h, bob, "bob"));
     const Entity owner = GameServerPeer::bodyOf(h.server, "alice");
     const Entity target = GameServerPeer::bodyOf(h.server, "bob");
-    const Vec2 before = h.server.world().get<Transform>(target).position;
+    GameServerPeer::record(h.server, "bob").setItemCount(Rarity::Eternal, "petal_basic", 7);
     down(h, target);
     const Entity source = markingPetal(h, owner, target, Rarity::Super);
     GameServerPeer::serviceHel(h.server, h.clock);
@@ -216,22 +215,19 @@ TEST(hel_dark_mark_waits_then_revives_in_hel_and_confinement_blocks_escape_and_r
     GameServerPeer::serviceHel(h.server, placed.activatesAtMillis);
     CHECK(GameServerPeer::darkMarks(h.server).empty());
     CHECK(!h.server.world().isAlive(placed.petal));
-    CHECK(!h.server.world().has<Dead>(target));
-    CHECK(h.server.world().get<Health>(target).current > 0);
-    bool found = false;
-    const Realm hel = h.server.worldMaps().realmOfId("hel", found);
-    CHECK(found);
-    CHECK(h.server.world().get<Transform>(target).realm == hel);
-    CHECK(GameServerPeer::spawnRealmFor(h.server, "bob") == hel);
-    const double until = GameServerPeer::record(h.server, "bob").extra[kHelConfinementKey].asDouble();
-    CHECK_EQ(kDarkMarkConfinementMillis, 300000.0);
-    CHECK_NEAR(until - h.server.database().nowMillis(), 300000.0, 1000);
-    GameServerPeer::carry(h.server, "bob", Realm::Overworld, before);
-    CHECK(h.server.world().get<Transform>(target).realm == hel);
-    GameServerPeer::record(h.server, "bob").extra[kHelConfinementKey] =
-        static_cast<double>(h.server.database().nowMillis()) - 1;
-    GameServerPeer::carry(h.server, "bob", Realm::Overworld, before);
-    CHECK(h.server.world().get<Transform>(target).realm == Realm::Overworld);
+    CHECK(GameServerPeer::sessionOf(h.server, "bob")->authenticated());
+    CHECK(!GameServerPeer::sessionOf(h.server, "bob")->playing());
+    CHECK_EQ(GameServerPeer::record(h.server, "bob").extra[kHelConfinementKey].asDouble(), 0);
+    CHECK_EQ(GameServerPeer::record(h.server, "bob").itemCount(Rarity::Eternal, "petal_basic"), 7);
+    CHECK(h.stepUntil({&alice, &bob}, [&] { return bob.leftWorld; }));
+    CHECK(!h.server.world().isAlive(target));
+    CHECK(bob.status() == NetClient::Status::LoggedIn);
+    CHECK(!bob.sessionToken().empty());
+    bob.joinGame(1280, 720);
+    CHECK(h.stepUntil({&alice, &bob}, [&] { return bob.status() == NetClient::Status::Playing; }));
+    const Entity rejoined = GameServerPeer::bodyOf(h.server, "bob");
+    CHECK(h.server.world().get<Transform>(rejoined).realm == Realm::Overworld);
+    CHECK_EQ(GameServerPeer::record(h.server, "bob").itemCount(Rarity::Eternal, "petal_basic"), 7);
 }
 
 // Check that Hel dark mark destroyed or revived target never completes and does not retarget.
